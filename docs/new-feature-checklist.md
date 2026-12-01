@@ -31,8 +31,8 @@ with a message that says what is missing.
 - [ ] `slurm/modulefiles/bhaskera/<version>.lua`: the help text mentions what is new.
 - [ ] `python scripts/release.py prepare <version>`, commit, `python scripts/release.py check`.
 - [ ] Tag and push: `git tag -a v<version> -m "Release <version>" && git push origin main v<version>` (never move a tag that is already pushed: make a new version).
-- [ ] On PARAM Rudra, as the maintainer account: `bash scripts/deploy_central.sh <version>` builds `/home/apps/bhaskera/<version>`, installs the modulefile and checks it.
-- [ ] Try it as an ordinary user: `module load bhaskera/<version>`, then the feature from the dashboard.
+- [ ] On PARAM Rudra there is one shared version, `bhaskera/1.0.0`. As the maintainer account, on a login node with internet: `bash scripts/update_central.sh v<version>` switches it to the new release in place (it refuses if the release needs different packages or if ExaAI jobs are running, and it keeps a backup). Only a release with different packages is built as a separate new version: `bash scripts/deploy_central.sh <version>`.
+- [ ] Try it as an ordinary user: `module load bhaskera`, then the feature from the dashboard.
 
 ## Habits that avoid the problems we hit
 - **Never assume the login name is the Slurm account.** Use `launcher/account.py`.

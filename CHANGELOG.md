@@ -7,6 +7,8 @@ runs, **MINOR** for new features that keep existing configs working, **PATCH** f
 
 ## [Unreleased]
 
+- **One shared version.** On PARAM Rudra the shared install is a single version, `bhaskera/1.0.0`, and it now runs the 1.0.2 code. New releases reach it with `scripts/update_central.sh <tag>`, which switches the code, job scripts, recipes and modulefile in place and keeps a backup; the name users type does not change. `scripts/deploy_central.sh` still builds a separate version for a release that needs different packages.
+
 ## [1.0.2] - 2026-12-01
 
 ### What is new

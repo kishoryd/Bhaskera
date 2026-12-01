@@ -22,7 +22,7 @@ Version 1.0.2. Python 3.11, PyTorch 2.6, transformers 4.57. The full guide is at
 On PARAM Rudra the module has everything:
 
 ```bash
-module load bhaskera/1.0.2
+module load bhaskera                 # the shared install; its full name is bhaskera/1.0.0
 mkdir -p ~/bhaskera-runs && cp -r $BHASKERA_KIT/. ~/bhaskera-runs/ && cd ~/bhaskera-runs        # or any folder you choose; the dashboard makes ~/bhaskera-runs for you if you skip this
 
 ./submit.sh recipes/qwen3-14b-qlora.yaml 8 1     # recipe, nodes, hours
@@ -148,7 +148,7 @@ uv pip install -r slurm/requirements-paramrudra.lock    # the package versions t
 export BHASKERA_DIR=$PWD
 ```
 
-For all users of a cluster, `slurm/install-bhaskera.sh` builds a shared install and `slurm/modulefiles/` has the Lmod modulefile; flash-attention and the other details are in the guide. The maintainer can do the whole thing for a released version with one command, `bash scripts/deploy_central.sh 1.0.2`: it builds the new version next to the old ones, installs the modulefile without changing the default version, and checks that it loads. `WITH_ENGINES=1` also installs vLLM and SGLang.
+For all users of a cluster, `slurm/install-bhaskera.sh` builds a shared install and `slurm/modulefiles/` has the Lmod modulefile; flash-attention and the other details are in the guide. On PARAM Rudra there is one shared version, `bhaskera/1.0.0`, and the maintainer keeps it up to date in place with `bash scripts/update_central.sh v1.0.2`: it checks that the release needs the same packages, keeps a backup with the commit to go back to, switches the code, job scripts and recipes, refreshes the modulefile, and checks that the module loads. The name users type never changes. A release that needs different packages is built as a separate version with `bash scripts/deploy_central.sh 1.0.3` (`WITH_ENGINES=1` also installs vLLM and SGLang).
 
 Adding a feature? [docs/new-feature-checklist.md](docs/new-feature-checklist.md) lists everything a feature has to reach (the install script, the dashboard, the release notes) and `test_integration.py` fails when something is missing.
 
