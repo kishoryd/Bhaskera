@@ -242,3 +242,21 @@ def test_hop_port_differs_between_users(monkeypatch):
         assert 40000 <= port <= 49999
         seen.add(port)
     assert len(seen) == 4
+
+
+def test_a_recorded_mlflow_that_shows_no_page_is_replaced(monkeypatch, capsys):
+    """The pid file named an old MLflow (started from a source checkout, so it has no web files) that was still alive:
+    the page used to say "MLflow is running" and send you to its error text. Now a new one is started on a free port."""
+    started, cleared = [], []
+    monkeypatch.setattr(dashboard, "_read_pid", lambda: 123)
+    monkeypatch.setattr(dashboard, "_pid_alive", lambda pid: True)
+    monkeypatch.setattr(dashboard, "_clear_pid", lambda: cleared.append(True))
+    monkeypatch.setattr(dashboard, "close_orphan_runs", lambda cfg: 0)
+    monkeypatch.setattr(dashboard, "mlflow_page_state", lambda port, fetch=None: False)
+    monkeypatch.setattr(dashboard.ray_hub, "free_port", lambda: 45678)
+    monkeypatch.setattr(dashboard, "cmd_start", lambda cfg, show_tunnel=True: started.append(cfg.port))
+    cfg = _cfg(login_node="x", user="u")
+    cfg.port = 5055
+    dashboard.ensure_mlflow(cfg)
+    out = capsys.readouterr().out
+    assert started == [45678] and cleared and "does not work" in out and "MLflow is running" not in out

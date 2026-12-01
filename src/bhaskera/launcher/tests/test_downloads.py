@@ -49,6 +49,20 @@ class Proc:
         return self.code
 
 
+class Slow(Proc):
+    """A download that never ends by itself: it stops only when its own process group is signalled (killpg is replaced in the tests)."""
+    count = 0
+    killed: set = set()
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        Slow.count += 1
+        self.pid = 9000 + Slow.count
+
+    def poll(self):
+        return 1 if self.pid in Slow.killed else None
+
+
 def wait_for(mgr, states, timeout=10):
     t0 = time.time()
     while time.time() - t0 < timeout:
@@ -190,21 +204,36 @@ def test_large_downloads_need_confirmation_and_space_is_checked(world, tmp_path,
         m.start_download("model", "a/b", "main", str(tmp_path / "y"), confirm_large=True, info_fn=lambda *a: info(*a, size=80 << 30))
 
 
-def test_only_one_task_runs_at_a_time_and_a_download_can_be_cancelled(world, tmp_path, monkeypatch):
-    killed = []
-
-    class Slow(Proc):
-        def poll(self):
-            return None if not killed else 1
-
+def test_several_downloads_run_together_and_each_can_be_cancelled(world, tmp_path, monkeypatch):
+    Slow.killed = set()
     m = dl.Manager(popen=lambda cmd, **kw: Slow(Path(cmd[cmd.index("--target") + 1]), 0))
-    monkeypatch.setattr(dl.os, "killpg", lambda pid, sig: killed.append(sig))
-    m.start_download("model", "a/b", "main", str(tmp_path / "s"), info_fn=lambda *a: info(*a, size=10))
-    with pytest.raises(dl.DownloadError, match="still running"):
-        m.start_download("model", "c/d", "main", str(tmp_path / "s2"), info_fn=lambda *a: info(*a, size=10))
+    monkeypatch.setattr(dl.os, "killpg", lambda pid, sig: Slow.killed.add(pid))
+    first = m.start_download("model", "a/b", "main", str(tmp_path / "s"), info_fn=lambda *a: info(*a, size=10))
+    second = m.start_download("dataset", "c/d", "main", str(tmp_path / "s2"), info_fn=lambda *a: info(*a, size=10))   # while the first runs
+    assert first["id"] != second["id"]
+    assert [t["state"] for t in m.tasks()] == ["running", "running"]
+    with pytest.raises(dl.DownloadError, match="already running"):                  # the same folder twice is refused
+        m.start_download("model", "a/b", "main", str(tmp_path / "s"), info_fn=lambda *a: info(*a, size=10))
+    m.cancel(first["id"])                                                           # only the first one is stopped
+    for _ in range(100):
+        if m.tasks()[0]["state"] == "cancelled":
+            break
+        time.sleep(0.1)
+    assert m.tasks()[0]["state"] == "cancelled" and m.tasks()[1]["state"] == "running" and len(Slow.killed) == 1
     m.cancel()
-    s = wait_for(m, ("cancelled", "failed"), timeout=8)
-    assert s["state"] == "cancelled" and killed
+
+
+def test_at_most_max_running_downloads_at_once(world, tmp_path, monkeypatch):
+    Slow.killed = set()
+    monkeypatch.setattr(dl, "MAX_RUNNING", 2)
+    monkeypatch.setattr(dl.os, "killpg", lambda pid, sig: Slow.killed.add(pid))    # never signal a real process group in a test
+    m = dl.Manager(popen=lambda cmd, **kw: Slow(Path(cmd[cmd.index("--target") + 1]), 0))
+    for n in range(2):
+        m.start_download("model", f"a/b{n}", "main", str(tmp_path / f"t{n}"), info_fn=lambda *a: info(*a, size=10))
+    with pytest.raises(dl.DownloadError, match="2 downloads are running"):
+        m.start_download("model", "a/b9", "main", str(tmp_path / "t9"), info_fn=lambda *a: info(*a, size=10))
+    m.cancel()                                                                      # no id: every running one
+    assert len(Slow.killed) == 2
 
 
 def test_fingerprinting_a_dataset_runs_in_the_background(world, tmp_path):

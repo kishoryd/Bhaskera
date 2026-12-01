@@ -430,16 +430,19 @@ def ensure_mlflow(cfg: DashboardConfig) -> None:
     if closed:
         print(f"{closed} MLflow run(s) of finished jobs were still marked running; marked as killed.")
     pid = _read_pid()
-    if pid and _pid_alive(pid):
+    broken = mlflow_page_state(cfg.port) is False
+    if pid and _pid_alive(pid) and not broken:
         print(f"MLflow is running on {socket.gethostname()}, port {cfg.port}.")
         return
-    if mlflow_page_state(cfg.port) is False:
-        # something answers on the port but is not a working MLflow (an old one whose files are gone, say): leave it alone and
-        # start a fresh one on a free port
+    if broken:
+        # something answers on the port but is not a working MLflow (an old one started from a source checkout, whose web files are
+        # missing, or one whose files were removed): leave it alone, forget it, and start a fresh one on a free port
         old = cfg.port
         cfg.port = ray_hub.free_port()
-        print(f"The MLflow page on port {old} of {socket.gethostname()} does not work (it is probably an old MLflow whose files were "
-              f"removed); starting a new one on port {cfg.port}.")
+        if pid and _pid_alive(pid):
+            _clear_pid()
+        print(f"The MLflow page on port {old} of {socket.gethostname()} does not work (it is probably an old MLflow whose web files are "
+              f"missing); starting a new one on port {cfg.port}.")
     try:
         cmd_start(cfg, show_tunnel=False)
     except SystemExit:

@@ -37,6 +37,9 @@ LARGE_BYTES = 50 << 30
 MAX_WORKERS = "4"
 
 
+MAX_RUNNING = 6                     # downloads and fingerprinting jobs that may run at the same time
+
+
 class DownloadError(ValueError):
     """A problem with the request, in words for the person who made it."""
 
@@ -133,7 +136,9 @@ def _failure(e: Exception, signing_in: bool = False) -> str:
     if "401" in text and signing_in:
         return "Hugging Face did not accept this key"
     if any(w in name for w in ("Connection", "Timeout", "Offline", "SSL")) or any(w in text.lower() for w in ("connection", "timed out", "resolve", "network", "offline", "unreachable")):
-        return "could not reach Hugging Face from this machine: compute nodes have no internet, so start the page on a login node"
+        import socket
+        return (f"could not reach Hugging Face from {socket.gethostname().split('.')[0]}: this node has no internet (or the connection timed out). "
+                "Downloads still run on a login node that has internet; to check your key here, restart the page on one of those")
     return text[:300] or name
 
 
@@ -327,61 +332,88 @@ def _tree_bytes(root: Path) -> int:
 
 
 class Manager:
-    """One background task at a time: a download, or the fingerprinting of a dataset. Poll ``status()``."""
+    """Background tasks: downloads and the fingerprinting of datasets. Several can run at the same time (a model and a dataset, or two
+    models). ``tasks()`` lists them all, ``status()`` is the newest one. Two things are refused: the same folder twice, and more than
+    MAX_RUNNING at once (the network and the disk would only be shared out more thinly)."""
 
     def __init__(self, env: Optional[dict] = None, popen: Callable = subprocess.Popen, python: Optional[str] = None):
         self._env = dict(os.environ if env is None else env)
         self._popen, self._python = popen, python or sys.executable
         self._lock = threading.Lock()
-        self._task: Optional[dict] = None
-        self._proc = None
-        self._stop = threading.Event()
+        self._tasks: dict[str, dict] = {}                # task id -> its state, oldest first
+        self._procs: dict[str, object] = {}              # task id -> the process that downloads
+        self._stops: dict[str, threading.Event] = {}     # task id -> set when the user cancels it
+        self._count = 0
+
+    @staticmethod
+    def _live(task: dict) -> bool:
+        return task["state"] in ("running", "hashing")
 
     def status(self) -> dict:
+        """The newest task, or {"state": "idle"} when there has been none."""
         with self._lock:
-            return dict(self._task) if self._task else {"state": "idle"}
+            return dict(list(self._tasks.values())[-1]) if self._tasks else {"state": "idle"}
+
+    def tasks(self) -> list[dict]:
+        """Every task of this session, oldest first (finished ones stay so that the page can show how they ended)."""
+        with self._lock:
+            return [dict(t) for t in self._tasks.values()]
 
     def busy(self) -> bool:
         with self._lock:
-            return bool(self._task and self._task["state"] in ("running", "hashing"))
+            return any(self._live(t) for t in self._tasks.values())
 
-    def _begin(self, task: dict) -> None:
+    def _begin(self, task: dict) -> tuple[str, threading.Event]:
+        """Register a new task. Returns its id and the event that is set when it is cancelled."""
         with self._lock:
-            if self._task and self._task["state"] in ("running", "hashing"):
-                raise DownloadError("another download or check is still running; wait for it or cancel it")
-            self._stop = threading.Event()
-            self._task = {"id": f"{int(time.time() * 1000)}", "started": time.time(), **task}
+            running = [t for t in self._tasks.values() if self._live(t)]
+            if len(running) >= MAX_RUNNING:
+                raise DownloadError(f"{MAX_RUNNING} downloads are running already; wait for one to finish or cancel one")
+            for t in running:
+                same = (task.get("target") and t.get("target") == task["target"]) or (task["kind"] == "hash" and t["kind"] == "hash" and t.get("name") == task.get("name"))
+                if same:
+                    raise DownloadError("this is already running; wait for it or cancel it")
+            self._count += 1
+            tid = f"{int(time.time() * 1000)}-{self._count}"
+            stop = self._stops[tid] = threading.Event()
+            self._tasks[tid] = {"id": tid, "started": time.time(), **task}
+            for old in [k for k, t in self._tasks.items() if not self._live(t)][:-20]:       # keep the last 20 finished ones
+                self._tasks.pop(old, None); self._procs.pop(old, None); self._stops.pop(old, None)
+            return tid, stop
 
-    def _set(self, **kw) -> None:
+    def _set(self, tid: str, **kw) -> None:
         with self._lock:
-            if self._task:
-                self._task.update(kw)
+            if tid in self._tasks:
+                self._tasks[tid].update(kw)
+
+    def _get(self, tid: str) -> dict:
+        with self._lock:
+            return dict(self._tasks.get(tid) or {"state": "idle"})
 
     # -- datasets: fingerprint in the background
     def hash_dataset(self, name, path, note: str = "", source: Optional[dict] = None, verify_only: bool = False, version=None) -> dict:
         dataversions._check_name(name)
-        self._begin({"kind": "hash", "state": "hashing", "name": name, "total": 0, "done": 0, "message": "reading the files to fingerprint them"})
-        stop = self._stop
+        tid, stop = self._begin({"kind": "hash", "state": "hashing", "name": name, "total": 0, "done": 0, "message": "reading the files to fingerprint them"})
 
         def work():
             try:
                 if verify_only:
-                    r = dataversions.verify(name, version, progress=lambda n: self._set(done=n), stop=stop)
-                    self._set(state="done", result=r, message=f"{name} v{r['version']}: {r['status']}", finished=time.time())
+                    r = dataversions.verify(name, version, progress=lambda n: self._set(tid, done=n), stop=stop)
+                    self._set(tid, state="done", result=r, message=f"{name} v{r['version']}: {r['status']}", finished=time.time())
                 else:
                     root = dataversions._folder(path)
                     total = sum(f.stat().st_size for f in dataversions._files(root))
-                    self._set(total=total)
-                    v = dataversions.add(name, str(root), note, source, progress=lambda n: self._set(done=n), stop=stop)
-                    self._set(state="done", result={"name": name, "version": v["version"], "new": v["new"]}, finished=time.time(),
+                    self._set(tid, total=total)
+                    v = dataversions.add(name, str(root), note, source, progress=lambda n: self._set(tid, done=n), stop=stop)
+                    self._set(tid, state="done", result={"name": name, "version": v["version"], "new": v["new"]}, finished=time.time(),
                               message=f"{name} v{v['version']} " + ("registered" if v["new"] else "was already registered (same content)"))
             except dataversions.DataError as e:
-                self._set(state="cancelled" if str(e) == "stopped" else "failed", message=str(e), finished=time.time())
+                self._set(tid, state="cancelled" if str(e) == "stopped" else "failed", message=str(e), finished=time.time())
             except Exception as e:
-                self._set(state="failed", message=_clean(str(e))[:400], finished=time.time())
+                self._set(tid, state="failed", message=_clean(str(e))[:400], finished=time.time())
 
         threading.Thread(target=work, daemon=True).start()
-        return self.status()
+        return self._get(tid)
 
     # -- downloads
     def start_download(self, kind, repo, revision, target, confirm_large: bool = False, name: str = "",
@@ -395,7 +427,7 @@ class Manager:
         except diskguard.DiskError as e:
             raise DownloadError(str(e))
         dest.mkdir(parents=True, exist_ok=True)
-        self._begin({"kind": "download", "state": "running", "repo": info["repo"], "revision": info["revision"], "what": info["kind"], "target": str(dest),
+        tid, stop = self._begin({"kind": "download", "state": "running", "repo": info["repo"], "revision": info["revision"], "what": info["kind"], "target": str(dest),
                      "total": info["bytes"], "done": _tree_bytes(dest), "message": "starting"})
         env = dict(self._env)
         tok = token(self._env)
@@ -406,19 +438,20 @@ class Manager:
         via = info.get("via")
         if via is None and info_fn is None:
             via = route(self._env)
-        self._set(via=via)
+        self._set(tid, via=via)
         cmd = _remote(via, args, self._env, tty=True, python=self._python) if via else [self._python, "-m", "bhaskera.downloads", *args]
         try:
-            self._proc = self._popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            proc = self._popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         except OSError as e:
-            self._set(state="failed", message=f"could not start the download: {e}", finished=time.time())
-            return self.status()
-        stop = self._stop
-        threading.Thread(target=self._watch, args=(dest, info, name), kwargs={"stop": stop}, daemon=True).start()
-        return self.status()
+            self._set(tid, state="failed", message=f"could not start the download: {e}", finished=time.time())
+            return self._get(tid)
+        with self._lock:
+            self._procs[tid] = proc
+        threading.Thread(target=self._watch, args=(tid, proc, dest, info, name), kwargs={"stop": stop}, daemon=True).start()
+        return self._get(tid)
 
-    def _watch(self, dest: Path, info: dict, name: str, stop: threading.Event) -> None:
-        proc, tail = self._proc, collections.deque(maxlen=12)
+    def _watch(self, tid: str, proc, dest: Path, info: dict, name: str, stop: threading.Event) -> None:
+        tail = collections.deque(maxlen=12)
 
         def read():
             for line in proc.stdout:
@@ -428,47 +461,48 @@ class Manager:
         reader.start()
         while proc.poll() is None:
             t0 = time.monotonic()
-            self._set(done=_tree_bytes(dest), message="downloading" + (f" on {self.status().get('via')}" if self.status().get("via") else ""))
+            self._set(tid, done=_tree_bytes(dest), message="downloading" + (f" on {self._get(tid).get('via')}" if self._get(tid).get("via") else ""))
             time.sleep(max(2.0, 4 * (time.monotonic() - t0)))          # a folder of very many files is counted less often
         reader.join(timeout=2)
         if stop.is_set():
-            self._set(state="cancelled", message="cancelled; start the same download again to continue from where it stopped", finished=time.time(), done=_tree_bytes(dest))
+            self._set(tid, state="cancelled", message="cancelled; start the same download again to continue from where it stopped", finished=time.time(), done=_tree_bytes(dest))
             return
         if proc.returncode != 0:
-            self._set(state="failed", message=_clean(" ".join(list(tail)[-3:]))[:400] or f"the download stopped (exit code {proc.returncode})", finished=time.time())
+            self._set(tid, state="failed", message=_clean(" ".join(list(tail)[-3:]))[:400] or f"the download stopped (exit code {proc.returncode})", finished=time.time())
             return
         rec = {"kind": info["kind"], "repo": info["repo"], "revision": info["revision"], "path": str(dest), "bytes": _tree_bytes(dest), "date": int(time.time())}
         try:
             if info["kind"] == "model" and not (dest / "config.json").is_file():
-                self._set(state="failed", message="the download finished but the folder has no config.json: it is not a Hugging Face model folder", finished=time.time())
+                self._set(tid, state="failed", message="the download finished but the folder has no config.json: it is not a Hugging Face model folder", finished=time.time())
                 return
             _remember(rec)
             if info["kind"] == "dataset":
                 ds = re.sub(r"[^A-Za-z0-9._-]+", "-", name or info["repo"].split("/")[-1]).strip("-.")[:64] or "dataset"
-                self._set(state="hashing", message="downloaded; fingerprinting the files", total=rec["bytes"], done=0)
+                self._set(tid, state="hashing", message="downloaded; fingerprinting the files", total=rec["bytes"], done=0)
                 v = dataversions.add(ds, str(dest), f"Downloaded from Hugging Face: {info['repo']} ({info['revision']})",
                                      {"type": "huggingface", "repo": info["repo"], "revision": info["revision"], "sha": info.get("sha", "")},
-                                     progress=lambda n: self._set(done=n), stop=stop)
-                self._set(state="done", finished=time.time(), result={"path": str(dest), "dataset": ds, "version": v["version"]},
+                                     progress=lambda n: self._set(tid, done=n), stop=stop)
+                self._set(tid, state="done", finished=time.time(), result={"path": str(dest), "dataset": ds, "version": v["version"]},
                           message=f"downloaded to {dest} and registered as {ds} v{v['version']}")
             else:
-                self._set(state="done", finished=time.time(), result={"path": str(dest)}, message=f"downloaded to {dest}")
+                self._set(tid, state="done", finished=time.time(), result={"path": str(dest)}, message=f"downloaded to {dest}")
         except Exception as e:
-            self._set(state="failed", message=_clean(str(e))[:400], finished=time.time())
+            self._set(tid, state="failed", message=_clean(str(e))[:400], finished=time.time())
 
-    def cancel(self) -> dict:
+    def cancel(self, task_id: Optional[str] = None) -> dict:
+        """Cancel one task by its id, or every running task when no id is given. Returns the task (or the newest one)."""
         with self._lock:
-            running = bool(self._task and self._task["state"] in ("running", "hashing"))
-            proc = self._proc
-        if not running:
-            return self.status()
-        self._stop.set()
-        if proc is not None and proc.poll() is None:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except OSError:
-                pass
-        return self.status()
+            ids = [task_id] if task_id else [k for k, t in self._tasks.items() if self._live(t)]
+            todo = [(k, self._stops.get(k), self._procs.get(k)) for k in ids if k in self._tasks and self._live(self._tasks[k])]
+        for k, stop, proc in todo:
+            if stop:
+                stop.set()
+            if proc is not None and proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except OSError:
+                    pass
+        return self._get(task_id) if task_id else self.status()
 
 
 # ---------------------------------------------------------------- the process that downloads

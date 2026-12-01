@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import getpass
 import os
+import json
 import re
 import subprocess
 import sys
@@ -358,11 +359,11 @@ class Launcher:
                 return {"ok": True, "preview": downloads.preview(form.get("what"), form.get("repo"), form.get("revision"), self._env)}
             if action == "start":
                 return {"ok": True, "task": self.downloads.start_download(form.get("what"), form.get("repo"), form.get("revision"), form.get("target"),
-                                                                         confirm_large=form.get("confirm_large") is True, name=form.get("name") or "")}
+                                                                         confirm_large=form.get("confirm_large") is True, name=form.get("name") or ""), "tasks": self.downloads.tasks()}
             if action == "cancel":
-                return {"ok": True, "task": self.downloads.cancel()}
+                return {"ok": True, "task": self.downloads.cancel(form.get("id") or None), "tasks": self.downloads.tasks()}
             if action == "status":
-                return {"ok": True, "task": self.downloads.status()}
+                return {"ok": True, "task": self.downloads.status(), "tasks": self.downloads.tasks()}
         except (downloads.DownloadError, dataversions.DataError) as e:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for downloads")
@@ -767,6 +768,9 @@ class Launcher:
             if not isinstance(model, str) or not model.strip() or len(model) > 500 or any(c in model for c in "\n\r\0"):
                 raise LaunchError("give a model folder or a model name such as Qwen3-14B")
             args = [sys.executable, "-m", "bhaskera.launcher.recommend", model.strip()]
+            as_data = form.get("json") is True                       # the recipe form wants the answer as data, to fill in its choices
+            if as_data:
+                args.append("--json")
             tokens = str(form.get("tokens") or "").replace(",", "").strip()
             if tokens:
                 if not re.fullmatch(r"[1-9]\d{0,13}", tokens):
@@ -776,6 +780,11 @@ class Launcher:
                 done = self._run(args, cwd=str(self.kit), env=self._env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
             except (OSError, subprocess.SubprocessError) as e:
                 raise LaunchError(f"could not run recommend: {e}")
+            if as_data and done.returncode == 0:
+                try:
+                    return {"ok": True, "job": None, "dry": True, "data": json.loads(done.stdout), "output": ""}
+                except ValueError:
+                    pass
             return {"ok": done.returncode == 0, "job": None, "dry": True, "output": ((done.stdout or "") + (done.stderr or "")).strip()[-6000:]}
         if tool == "export":
             run = self._run_id(form.get("run"))

@@ -124,3 +124,15 @@ def test_a_start_answers_at_once_and_the_result_follows(kit):
         time.sleep(0.01)
     assert r["done"] and r["ok"] and r["job"] == "777"
     assert L.pending("nope")["done"] and not L.pending("nope")["ok"]
+
+
+def test_recommend_as_data_for_the_recipe_form(kit):
+    """The recipe form asks for the answer as data, to fill in its method and tuning."""
+    class Json(Fake):
+        def __call__(self, argv, **kw):
+            self.calls.append((argv, kw))
+            return subprocess.CompletedProcess(argv, 0, '{"method": "lora", "quantization": "qlora", "strategy": "ddp", "nodes": 1, "reasons": ["fits"]}', "")
+
+    fake = Json()
+    out = make(kit, fake).launch({"kind": "tool", "tool": "recommend", "action": "start", "model": "Qwen3-14B", "json": True})
+    assert out["ok"] and out["data"]["strategy"] == "ddp" and "--json" in fake.calls[0][0]
