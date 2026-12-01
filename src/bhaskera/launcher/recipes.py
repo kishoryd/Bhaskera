@@ -577,7 +577,12 @@ def tokenize_recipe(form: dict, workdir: Path) -> tuple[str, str]:
         raise RecipeError("the name is letters, digits, - and _, starting with a letter")
     model = model_folder(form.get("model"))
     fmt = form.get("format") or "chatml"
-    if fmt not in FORMATS:
+    multi = form.get("model_kind") == "multimodal"
+    if multi:
+        from bhaskera.data import mm_formats
+        if fmt not in mm_formats.FORMATS:
+            raise RecipeError("the data format of a multimodal model is one of " + ", ".join(mm_formats.FORMATS))
+    elif fmt not in FORMATS:
         raise RecipeError("the data format is one of chatml, alpaca, sharegpt, prompt_completion, dolly, qa, scored_response, tool_calling, reasoning")
 
     def raw(value, what, required):
@@ -591,17 +596,18 @@ def tokenize_recipe(form: dict, workdir: Path) -> tuple[str, str]:
         return str(p.resolve())
 
     train, val = raw(form.get("train_path"), "the training data file", True), raw(form.get("val_path"), "the validation data file", False)
-    multi = form.get("model_kind") == "multimodal"
     seq_len = _num(form.get("seq_len"), "sequence length", 128, 262144, default=1280 if multi else 4096)
     data: dict[str, Any] = {"name": "local", "format": fmt, "train_path": train, **({"val_path": val} if val else {}), "seq_len": seq_len,
                             "cache_dir": str((workdir / "cache").resolve()), "num_workers": 8, "tokenize_batch_size": 32,
                             "tokenize_compression": "snappy"}
     if multi:
-        raw_mods = form.get("modalities") or ["image"]
+        raw_mods = ["image"] if form.get("modalities") is None else form.get("modalities")      # an empty list is an error below, not a silent "image"
         mods = [m for m in MODALITIES if m in (raw_mods if isinstance(raw_mods, list) else [raw_mods])]
         if not mods:
             raise RecipeError("choose what the data holds: image, video and audio (any of them)")
         data["modalities"] = ["text"] + mods
+        if "image" in mods:
+            data["image_max_pixels"] = 1048576     # the sample configs' budget: at most 1024 visual tokens an image, so rows fit seq_len
         root = raw(form.get("media_root"), "the media folder", False)
         if root:
             data["media_root"] = root

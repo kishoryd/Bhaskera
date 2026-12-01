@@ -1,0 +1,242 @@
+"""Serve a model through vLLM: many people at once, faster answers (continuous batching), the same chat API and dashboard window.
+
+    ./submit.sh serve --run <run id> --engine vllm                    # the base model with its LoRA adapter
+    ./submit.sh serve --model <merged folder> --engine vllm            # a model exported with `bhaskera.launcher.export merge`
+    python -m bhaskera.launcher.serve --run <run id> --engine vllm --tensor-parallel 2      # directly, on a GPU node
+
+``serve.py`` starts this when ``--engine vllm`` is given. vLLM runs as its own OpenAI-style server on a private port of the node; this
+module puts the ExaAI chat server in front of it, so the dashboard's chat window, the "tuned / base / both" choice, the peer checks and
+the answer limits work exactly as with the default engine:
+
+* with an adapter, vLLM serves the base model and the adapter as two names (``base`` and ``tuned``) and ``use_adapter`` picks one;
+* answers stream; several requests run at the same time (the default engine answers one at a time);
+* text only: images, video and audio need the default engine (``--engine transformers``).
+
+vLLM is not part of the ExaAI environment (it brings its own PyTorch). ``slurm/install-vllm.sh`` installs it next to it; this module
+looks for it in ``$BHASKERA_VLLM_PYTHON``, ``$BHASKERA_VLLM_HOME/bin/python`` or ``$BHASKERA_HOME/vllm/bin/python`` and says how to install
+it when it is missing.
+"""
+from __future__ import annotations
+
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Callable, Iterator, Optional
+
+BASE_NAME = "base"
+TUNED_NAME = "tuned"
+
+
+class VllmError(Exception):
+    """A problem the user can fix, in words."""
+
+
+def vllm_python(env: Optional[dict] = None) -> Optional[str]:
+    """The Python of the vLLM environment, or None when there is none."""
+    env = os.environ if env is None else env
+    candidates = [env.get("BHASKERA_VLLM_PYTHON"),
+                  f"{env['BHASKERA_VLLM_HOME']}/bin/python" if env.get("BHASKERA_VLLM_HOME") else None,
+                  f"{env['BHASKERA_HOME']}/vllm/bin/python" if env.get("BHASKERA_HOME") else None]
+    for c in candidates:
+        if c and os.access(c, os.X_OK):
+            return c
+    return None
+
+
+def available(env: Optional[dict] = None) -> bool:
+    return vllm_python(env) is not None
+
+
+def install_hint() -> str:
+    return ("vLLM is not installed for ExaAI. On a login node with internet run slurm/install-vllm.sh (it creates $BHASKERA_HOME/vllm, "
+            "or set BHASKERA_VLLM_HOME), or point BHASKERA_VLLM_PYTHON at a Python that has vllm. Without it, use --engine transformers.")
+
+
+def adapter_rank(adapter: str) -> int:
+    try:
+        return int(json.loads((Path(adapter) / "adapter_config.json").read_text()).get("r") or 16)
+    except (OSError, ValueError):
+        return 16
+
+
+def adapter_mismatch(model: str, adapter: Optional[str]) -> Optional[str]:
+    """A sentence when the LoRA adapter was not trained for this model (its input width differs from the model's hidden size), else None. vLLM does not check
+    this (it answers with a garbled adapter) and SGLang crashes its whole server on the first tuned request, so it is checked before anything is started."""
+    if not adapter:
+        return None
+    try:
+        import struct
+        cfg = json.loads((Path(model) / "config.json").read_text())
+        hidden = int((cfg.get("text_config") or cfg).get("hidden_size") or 0)
+        with open(Path(adapter) / "adapter_model.safetensors", "rb") as f:
+            header = json.loads(f.read(struct.unpack("<Q", f.read(8))[0]))
+    except (OSError, ValueError, KeyError, struct.error):
+        return None                                   # not a layout this check knows: let the engine decide
+    for name, meta in header.items():
+        if "lora_A" in name and any(k in name for k in ("q_proj", "k_proj", "v_proj", "gate_proj", "up_proj")) and hidden and meta["shape"][1] != hidden:
+            return (f"the adapter {Path(adapter).name} does not fit the model {Path(model.rstrip('/')).name}: it was trained for a model of width {meta['shape'][1]} "
+                    f"({name}), this one is {hidden} wide. Use the adapter that was trained on this base model.")
+    return None
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def build_command(python: str, model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, max_model_len: int = 0,
+                  dtype: str = "bfloat16", gpu_memory: float = 0.90, trust_remote_code: bool = False, extra: Optional[list] = None,
+                  pipeline_parallel: int = 1) -> list[str]:
+    """The vLLM server command: the base model under the name ``base`` and, with an adapter, the adapter as ``tuned``."""
+    if tensor_parallel < 1:
+        raise VllmError("--tensor-parallel must be at least 1")
+    cmd = [python, "-m", "vllm.entrypoints.openai.api_server", "--model", model, "--served-model-name", BASE_NAME,
+           "--host", "127.0.0.1", "--port", str(port), "--dtype", dtype, "--tensor-parallel-size", str(tensor_parallel),
+           "--gpu-memory-utilization", str(gpu_memory)]
+    if pipeline_parallel > 1:                      # several nodes: pipeline stages across nodes, over the Ray cluster the job started
+        cmd += ["--pipeline-parallel-size", str(pipeline_parallel), "--distributed-executor-backend", "ray"]
+    if max_model_len:
+        cmd += ["--max-model-len", str(max_model_len)]
+    if adapter:
+        cmd += ["--enable-lora", "--lora-modules", f"{TUNED_NAME}={adapter}", "--max-lora-rank", str(max(8, adapter_rank(adapter)))]
+    if trust_remote_code:
+        cmd.append("--trust-remote-code")
+    return cmd + list(extra or [])
+
+
+class VllmHost:
+    """The part of ``ModelHost`` the chat server needs, answered by a vLLM server: ``generate(req)`` yields the pieces of one answer."""
+
+    def __init__(self, backend: str, has_adapter: bool, opener: Callable = urllib.request.urlopen, timeout: float = 600, tuned_model: str = TUNED_NAME):
+        self.backend, self.has_adapter, self._open, self.timeout = backend.rstrip("/"), has_adapter, opener, timeout
+        self.tuned_model = tuned_model                 # the model name that asks for the tuned answer (vLLM: tuned; SGLang: base:tuned)
+        self.media: list[str] = []
+
+    def body(self, req: dict) -> dict:
+        tuned = bool(req["use_adapter"]) and self.has_adapter
+        body = {"model": self.tuned_model if tuned else BASE_NAME, "messages": [{"role": m["role"], "content": m["content"] if isinstance(m["content"], str) else
+                                                                           " ".join(p["text"] for p in m["content"] if p["type"] == "text")} for m in req["messages"]],
+                "max_tokens": req["max_tokens"], "temperature": req["temperature"], "top_p": req["top_p"], "stream": True}
+        if "thinking" in req:
+            body["chat_template_kwargs"] = {"enable_thinking": bool(req["thinking"])}
+        return body
+
+    def generate(self, req: dict) -> Iterator[str]:
+        data = json.dumps(self.body(req)).encode()
+        http_req = urllib.request.Request(self.backend + "/v1/chat/completions", data=data, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with self._open(http_req, timeout=self.timeout) as r:
+                for raw in r:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        return
+                    try:
+                        chunk = json.loads(payload)
+                    except ValueError:
+                        continue
+                    if chunk.get("error"):
+                        raise RuntimeError(str(chunk["error"])[:300])
+                    piece = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
+                    if piece:
+                        yield piece
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = json.loads(e.read()).get("message", "")
+            except Exception:
+                pass
+            raise RuntimeError(f"vLLM answered {e.code}: {detail or e.reason}"[:300])
+        except (urllib.error.URLError, OSError) as e:
+            raise RuntimeError(f"cannot reach vLLM: {getattr(e, 'reason', e)}")
+
+
+def wait_ready(backend: str, proc, timeout: float = 1800, sleep: Callable = time.sleep, clock: Callable = time.monotonic,
+               opener: Callable = urllib.request.urlopen) -> None:
+    """Wait until vLLM answers /health (loading a big model takes minutes). Raises VllmError if it exits first or never comes up."""
+    end = clock() + timeout
+    while clock() < end:
+        if proc.poll() is not None:
+            raise VllmError(f"vLLM stopped while loading (exit code {proc.returncode}); see its messages above")
+        try:
+            with opener(backend.rstrip("/") + "/health", timeout=5) as r:
+                if r.status == 200:
+                    return
+        except (urllib.error.URLError, OSError):
+            pass
+        sleep(3)
+    raise VllmError(f"vLLM did not become ready within {int(timeout)} s")
+
+
+def compiler_env(python: str, env: Optional[dict] = None, system_headers: Optional[bool] = None) -> dict:
+    """The environment for the vLLM process. vLLM compiles small Triton kernels with gcc, which needs the C library's headers; some clusters
+    have none on the compute nodes. ``install-vllm.sh`` keeps a copy of a login node's ``/usr/include`` in ``<vLLM folder>/c-include``: it is put on
+    ``CPATH`` when this node has no ``/usr/include/stdlib.h`` of its own."""
+    out = dict(os.environ if env is None else env)
+    headers = Path(python).parent.parent / "c-include"          # not resolve(): a venv's python is a link to the base interpreter
+    have = Path("/usr/include/stdlib.h").exists() if system_headers is None else system_headers
+    if headers.is_dir() and not have:
+        out["CPATH"] = str(headers) + (":" + out["CPATH"] if out.get("CPATH") else "")
+    return out
+
+
+def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, pipeline_parallel: int = 1, max_model_len: int = 0, dtype: str = "bfloat16",
+        gpu_memory: float = 0.90, trust_remote_code: bool = False, cap: int = 4096, label: Optional[str] = None,
+        env: Optional[dict] = None, spawn: Callable = subprocess.Popen) -> int:
+    from . import serve as serve_mod
+    python = vllm_python(env)
+    if not python:
+        print(f"error: {install_hint()}")
+        return 1
+    backend_port = free_port()
+    import shlex
+    source = os.environ if env is None else env
+    cmd = build_command(python, model, adapter, backend_port, tensor_parallel=tensor_parallel, pipeline_parallel=pipeline_parallel, max_model_len=max_model_len, dtype=dtype,
+                        gpu_memory=gpu_memory, trust_remote_code=trust_remote_code, extra=shlex.split(source.get("BHASKERA_VLLM_ARGS", "")))
+    print("starting vLLM: " + " ".join(cmd), flush=True)
+    proc = spawn(cmd, env=compiler_env(python, env), start_new_session=True)       # its own process group: it and its worker processes stop together
+
+    def stop_vllm() -> None:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            proc.terminate()
+        try:
+            proc.wait(timeout=30)
+        except Exception:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                proc.kill()
+
+    def on_term(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, on_term)                                         # a stopped chat server stops vLLM too, and frees the GPU
+    try:
+        wait_ready(f"http://127.0.0.1:{backend_port}", proc)
+    except (VllmError, KeyboardInterrupt) as e:
+        stop_vllm()
+        print(f"error: {e}" if isinstance(e, VllmError) else "stopped while vLLM was loading")
+        return 1
+    host = VllmHost(f"http://127.0.0.1:{backend_port}", bool(adapter))
+    info = {"model": os.path.basename(model.rstrip("/")), "adapter": serve_mod.adapter_label(adapter), "host": socket.gethostname(),
+            "modalities": ["text"], "engine": "vllm", "nodes": pipeline_parallel}
+    srv = serve_mod.serve(host, info, port, cap)
+    print(f"=== serving on {socket.gethostname()}:{port} (vLLM) ===", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_vllm()
+    return 0

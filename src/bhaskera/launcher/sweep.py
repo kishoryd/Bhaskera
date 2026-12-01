@@ -36,7 +36,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 
@@ -160,68 +160,85 @@ def _load(spec_path: Path) -> tuple[dict, dict]:
     return spec, yaml.safe_load(recipe_path.read_text()) or {}
 
 
-def cmd_plan(spec_path: Path, submit: bool) -> int:
-    spec, recipe = _load(spec_path)
-    try:
-        plans = plan_trials(spec, recipe)
-    except ValueError as e:
-        print(f"error: {e}")
-        return 1
+def prepare(spec: dict, recipe: dict, out_dir: Path) -> tuple[list[dict], list[Path]]:
+    """Plan the trials, refuse options that do nothing, write one recipe per trial. Raises ValueError with the reason."""
+    plans = plan_trials(spec, recipe)
     problems = check_options(plans)
     if problems:
-        print("error: the sweep would change options that do nothing:")
-        for text in problems:
-            print(f"  {text}")
-        return 1
-    out_dir = spec_path.parent / "sweeps" / str(spec["name"])
-    paths = write_trials(plans, out_dir)
-    print(f"{len(plans)} trials of {spec['recipe']} written to {out_dir}\n")
-    print(table(plans))
-    if not submit:
-        print(f"\nQueue them with: python -m bhaskera.launcher.sweep submit {spec_path}")
-        return 0
+        raise ValueError("the sweep would change options that do nothing:\n  " + "\n  ".join(problems))
+    return plans, write_trials(plans, out_dir)
+
+
+def submit_pending(spec: dict, out_dir: Path, paths_: list[Path], plans: list[dict], cwd: Path, env: Optional[dict] = None,
+                   say=print, runner=None, submit_cmd: Optional[list] = None) -> dict:
+    """Queue the trials not queued before, as many as the partition's job limit allows (a later call continues with the rest).
+    Returns {'queued': [(trial, line)], 'failed': [trial], 'waiting': n, 'error': text or ''}; ``say`` receives progress lines."""
+    runner = runner or subprocess.run
     nodes, hours = int(spec.get("nodes", 8)), spec.get("hours")
-    # Slurm lets one user have only so many jobs submitted in a partition (the QoS limit). Queue what fits and
-    # remember it, so that running `submit` again later continues with the rest.
     done_file = out_dir / "submitted.json"
     done: dict = json.loads(done_file.read_text()) if done_file.exists() else {}
-    todo = [(p, pl) for p, pl in zip(paths, plans) if pl["name"] not in done]
+    todo = [(p, pl) for p, pl in zip(paths_, plans) if pl["name"] not in done]
     from . import qos
+    left = None
     try:
         partition, _ = qos.partition_for(nodes)
         limits = qos.limits_for(partition)
         running, submitted = qos.user_jobs(partition)
         left = qos.room(limits, running, submitted)
-        print("\n" + qos.summary(partition, limits, running, submitted))
+        say("\n" + qos.summary(partition, limits, running, submitted))
     except qos.NoPartitionTable:
-        left = None                                # no partition table for this cluster: queue everything
+        # Without a profile, submit.sh sends each trial to the cluster's default partition (a CPU one on some sites) and nothing checks the job
+        # limits, so a sweep would fill the queue blindly: refuse, and say how to name the partition.
+        return {"queued": [], "failed": [], "waiting": len(todo),
+                "error": "no cluster profile, so the sweep cannot tell which partition its trials go to or how many jobs it may queue: "
+                         "set BHASKERA_CLUSTER_PROFILE to your site's profile (the kit's clusters/ folder has one), or BHASKERA_PARTITION to a GPU partition"}
     except ValueError as e:
-        print(f"error: {e}")
-        return 1
+        return {"queued": [], "failed": [], "waiting": len(todo), "error": str(e)}
     if left is not None and left < len(todo):
-        print(f"room for {left} more job(s) in {partition}; the other {len(todo) - left} wait until some finish.")
+        say(f"room for {left} more job(s) in {partition}; the other {len(todo) - left} wait until some finish.")
         todo_now, todo_later = todo[:left], todo[left:]
     else:
         todo_now, todo_later = todo, []
-    print(f"\nsubmitting {len(todo_now)} of {len(plans)} trials on {nodes} nodes each ({len(done)} were queued before) ...")
-    failed = 0
+    say(f"\nsubmitting {len(todo_now)} of {len(plans)} trials on {nodes} nodes each ({len(done)} were queued before) ...")
+    queued, failed = [], []
     for path, plan in todo_now:
-        cmd = ["./submit.sh", str(path), str(nodes)] + ([str(hours)] if hours else [])
-        res = subprocess.run(cmd, cwd=spec_path.parent, capture_output=True, text=True)
+        cmd = list(submit_cmd or ["./submit.sh"]) + [str(path), str(nodes)] + ([str(hours)] if hours else [])
+        res = runner(cmd, cwd=cwd, capture_output=True, text=True, **({"env": env} if env is not None else {}))
         line = next((l for l in res.stdout.splitlines() if l.startswith("submitted job")), "")
         if res.returncode != 0 or not line:
-            failed += 1
-            print(f"  {plan['name']}: NOT submitted\n    " + (res.stdout + res.stderr).strip().replace("\n", "\n    ")[-400:])
+            failed.append(plan["name"])
+            say(f"  {plan['name']}: NOT submitted\n    " + (res.stdout + res.stderr).strip().replace("\n", "\n    ")[-400:])
         else:
             done[plan["name"]] = line
             done_file.write_text(json.dumps(done, indent=1))
-            print(f"  {plan['name']}: {line}")
-    if todo_later:
-        print(f"\n{len(todo_later)} trial(s) not queued yet. When some of your jobs finish, run again:"
+            queued.append((plan["name"], line))
+            say(f"  {plan['name']}: {line}")
+    return {"queued": queued, "failed": failed, "waiting": len(todo_later), "error": ""}
+
+
+def cmd_plan(spec_path: Path, submit: bool) -> int:
+    spec, recipe = _load(spec_path)
+    out_dir = spec_path.parent / "sweeps" / str(spec["name"])
+    try:
+        plans, paths = prepare(spec, recipe, out_dir)
+    except ValueError as e:
+        print(f"error: {e}")
+        return 1
+    print(f"{len(plans)} trials of {spec['recipe']} written to {out_dir}\n")
+    print(table(plans))
+    if not submit:
+        print(f"\nQueue them with: python -m bhaskera.launcher.sweep submit {spec_path}")
+        return 0
+    result = submit_pending(spec, out_dir, paths, plans, spec_path.parent)
+    if result["error"]:
+        print(f"error: {result['error']}")
+        return 1
+    if result["waiting"]:
+        print(f"\n{result['waiting']} trial(s) not queued yet. When some of your jobs finish, run again:"
               f"\n  python -m bhaskera.launcher.sweep submit {spec_path}")
     print(f"\nCompare them in MLflow (experiment bhaskera, tag group = {spec['name']}), or run:"
           f"\n  python -m bhaskera.launcher.sweep report {spec['name']}")
-    return 1 if failed else 0
+    return 1 if result["failed"] else 0
 
 
 def runs_in_group(uri: str, name: str) -> list[str]:

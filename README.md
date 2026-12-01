@@ -54,7 +54,7 @@ rows that are too long.
 `slurm/recipes/` has 24 recipes: the five benchmarked models (Qwen3-14B, Qwen3-30B-A3B, Llama 3.3 70B, Mistral Large 123B, Qwen3-235B-A22B) with every method that fits them (QLoRA, LoRA + DDP, Pipeline, HSDP, FSDP2), plus the BharatGen Param models and a tokenise recipe, each with
 its measured speed in the header. For a model that is not there, copy a starter from `configs/`: DDP, FSDP2, HSDP and pipeline for text models, and image, video
 and audio for multimodal ones, each with its tokenizer config. `configs/config.yaml` lists every option. A key
-that does nothing, like a typo, is reported with the closest real name.
+that does nothing, like a typo, is reported with the closest real name. Multimodal data can be chat messages, LLaVA-style conversations, captions, question/answer pairs, transcripts or OpenAI-style messages (`data.format`).
 
 ## Parallelism
 
@@ -64,6 +64,9 @@ Choose it per run in the YAML:
 - **DDP**: models that fit on one GPU, around 14B.
 - **Pipeline**: MoE models and very large dense models.
 - **FSDP and HSDP**: when nothing else fits. The weights cross the network every step, so it is slower.
+
+`./submit.sh recommend <model folder or name>` suggests the method, parallelism, nodes and recipe for a model from its size, the GPU memory and these benchmarks (`--tokens` and `--hours` add a time estimate).
+Two options for DDP: `training.distributed.expert_parallel: N` shares the experts of a mixture-of-experts model over groups of N GPUs, and `context_parallel: N` cuts a long sequence over N GPUs (ring attention). Both are checked against one process, but their speed on large models has not been measured. See Parallelism in the docs.
 
 With LoRA only the small adapter gradients travel between nodes, so DDP, QLoRA and Pipeline scale almost linearly. Qwen3-14B
 with QLoRA trains one epoch of 1.24B tokens in 49 minutes on 128 nodes at 34% MFU. More numbers are in the docs.
@@ -103,7 +106,16 @@ Before each job every node is checked, and a failed job ends with a plain explan
 ## Sweeps
 
 `python -m bhaskera.launcher.sweep plan|submit|report sweep.yaml` runs one recipe with many values (grid or random), queues the
-trials within your Slurm limits, and lists them best first.
+trials within your Slurm limits, and lists them best first. On the dashboard: Start menu, **Sweep**.
+
+## After training
+
+- `python -m bhaskera.launcher.export merge --run <run id> --out <folder>` writes a standard Hugging Face model folder (the adapter merged into the base model, one weight file at a time); `export full` does the same for a full fine-tuning checkpoint.
+- `./submit.sh serve --run <run id>` serves through Ray Serve (the default: one copy of the model per GPU, several answers at once, images, video and audio kept). `--engine vllm` or `--engine sglang` batch many users and long conversations (text only; install once with `install-vllm.sh` or `install-sglang.sh`), `--engine auto --context-len N` chooses from the model and the conversation length, and `--nodes N` serves across nodes (a model too big for one node needs vLLM or SGLang). `./submit.sh recommend <model> --serve` only advises.
+- `python -m bhaskera.launcher.judge run ...` has a stronger model judge the tuned against the base model (both orders, with a position-bias check); `python -m bhaskera.launcher.codetests run ... --allow-run-code` runs model-written programs against tests.
+- A job that stops because of a node fault puts itself back in the queue, away from that node, and continues from its last checkpoint (at most twice; `BHASKERA_AUTO_RESTART=0` turns it off).
+- `python -m bhaskera.launcher.data_tools clean|convert|inspect|split` works on every file type (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, `.gz`): it repairs text, drops unusable and duplicate rows and can mask e-mail addresses, phone numbers, card numbers, IPs and keys.
+- `python scripts/release.py check|prepare|bundle` checks a release is consistent (versions, CHANGELOG, clean tree, tag), cuts the CHANGELOG section, and builds the tarball with its checksum.
 
 ## Other clusters
 

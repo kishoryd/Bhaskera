@@ -189,7 +189,7 @@ def test_text_cannot_be_mixed_with_other_formats(loc, tmp_path):
 def test_a_folder_with_data_files_ignores_its_readme(loc, tmp_path):
     (tmp_path / "train.parquet").write_text("x")
     (tmp_path / "README.md").write_text("# a dataset card")
-    (tmp_path / "notes.txt").write_text("hello")
+    (tmp_path / "LICENSE.txt").write_text("MIT")
     assert [Path(f).name for f in loc._resolve_files(str(tmp_path))] == ["train.parquet"]
     only = tmp_path / "books"
     only.mkdir()

@@ -1,9 +1,17 @@
-"""Look at, clean and split a JSONL training file before it is tokenised.
+"""Look at, clean and split a training file before it is tokenised.
 
     python -m bhaskera.launcher.data_tools inspect train.jsonl --format chatml --seq-len 4096 [--tokenizer <model folder>]
+    python -m bhaskera.launcher.data_tools clean   raw.parquet clean.jsonl --format chatml --mask-pii --max-tokens 4096
     python -m bhaskera.launcher.data_tools dedupe  train.jsonl clean.jsonl --format chatml
     python -m bhaskera.launcher.data_tools filter  train.jsonl kept.jsonl --format chatml --tokenizer <folder> --min-tokens 8 --max-tokens 4096
     python -m bhaskera.launcher.data_tools split   clean.jsonl --val-fraction 0.02 --seed 0
+    python -m bhaskera.launcher.data_tools convert data.csv.gz data.jsonl
+
+Every tool reads every file type the trainer reads: JSONL, JSON, CSV, TSV, Parquet, Arrow, plain text (``--format text``),
+each also as ``.gz``, and a folder or glob of them (see ``rows_io``). Output is always JSONL, which the trainer reads too.
+``clean`` is the one-step version: it repairs the text (control characters, odd Unicode, stray spaces), drops rows that are
+unreadable, empty, without a reply, damaged (encoding errors) or outside the length limits, removes duplicates, and with
+``--mask-pii`` replaces e-mail addresses, phone numbers, card numbers, IP addresses and secret keys by placeholders.
 
 ``inspect`` reports the size and shape of the data and the problems that waste GPU time: rows that cannot be read,
 rows with nothing to learn from, exact duplicates, and rows longer than ``--seq-len`` (they are cut off). Lengths are
@@ -22,11 +30,23 @@ import sys
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+from bhaskera.launcher import rows_io
+
 APPROX_CHARS_PER_TOKEN = 4
 
 
-def read_rows(path: str | Path) -> Iterator[tuple[int, Optional[dict], str]]:
-    """(line number, row or None when the line is not a JSON object, the raw line) for every non-blank line."""
+def read_rows(path: str | Path, text_split: str = "paragraphs") -> Iterator[tuple[int, Optional[dict], str]]:
+    """(number, row or None when the record cannot be read, the row as a JSON line) for every record of any supported file type.
+
+    A plain ``.jsonl`` file keeps its line numbers (blank lines count); other types number their records."""
+    p = Path(path)
+    if p.is_file() and p.suffix.lower() in (".jsonl", ".ndjson") or (p.is_file() and rows_io.kind_of(p.name) == "" ):
+        yield from _read_jsonl(p)
+        return
+    yield from rows_io.iter_rows(path, text_split)
+
+
+def _read_jsonl(path: Path) -> Iterator[tuple[int, Optional[dict], str]]:
     with open(path, encoding="utf-8") as f:
         for number, line in enumerate(f, start=1):
             if not line.strip():
@@ -40,6 +60,8 @@ def read_rows(path: str | Path) -> Iterator[tuple[int, Optional[dict], str]]:
 
 def render(row: dict, fmt: str, tokenizer: Any = None) -> str:
     """The text the trainer would see for this row."""
+    if fmt == "text":
+        return str(row.get("text", ""))
     from bhaskera.data.formats import render_with_format
     return render_with_format(fmt, row, tokenizer, {})
 
@@ -57,6 +79,8 @@ def normalise(text: str) -> str:
 
 def has_answer(row: dict, fmt: str) -> bool:
     """Whether the row contains a reply to learn from (an assistant message, an output, a gpt turn)."""
+    if fmt == "text":
+        return bool(str(row.get("text", "")).strip())
     if fmt in ("chatml", "tool_calling") or (fmt == "reasoning" and row.get("messages") is not None):
         return any(isinstance(m, dict) and m.get("role") == "assistant" and
                    (str(m.get("content") or "").strip() or m.get("tool_calls") or m.get("reasoning_content"))
@@ -80,14 +104,14 @@ def _percentile(values: list[int], q: float) -> int:
     return ordered[min(len(ordered) - 1, int(q * len(ordered)))] if ordered else 0
 
 
-def inspect(path: str, fmt: str, tokenizer: Any = None, seq_len: int = 0, preview: int = 0) -> dict:
+def inspect(path: str, fmt: str, tokenizer: Any = None, seq_len: int = 0, preview: int = 0, text_split: str = "paragraphs") -> dict:
     """Facts about the file: counts, length statistics, problems, and a few rendered examples."""
     total = unreadable = empty = no_answer = duplicates = over = 0
     lengths: list[int] = []
     seen: set[str] = set()
     examples: list[str] = []
     bad_lines: list[int] = []
-    for number, row, _raw in read_rows(path):
+    for number, row, _raw in read_rows(path, text_split):
         total += 1
         if row is None:
             unreadable += 1
@@ -208,6 +232,199 @@ def split(src: str, train_out: str, val_out: str, val_fraction: float = 0.02, se
     return {"train": train, "validation": val}
 
 
+# ---- cleaning ---------------------------------------------------------------------------------------------------------
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\u200c\u200d\u2060\ufeff]")
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+_SECRET = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b")
+_IPV4 = re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\.?\d)")
+_CARD = re.compile(r"(?<![\w-])\d(?:[ -]?\d){12,18}(?![\w-])")
+_PHONE = re.compile(r"(?<![\w.])(?:\+\d{1,3}(?:[ -]?\(?\d{2,5}\)?){2,5}|\(\d{2,4}\)[ -]?\d{3,4}[ -]\d{3,4}|\d{3}[ -]\d{3}[ -]\d{4})(?!\w|\.\d)")
+
+
+def _luhn(digits: str) -> bool:
+    total, alt = 0, False
+    for ch in reversed(digits):
+        d = int(ch)
+        if alt:
+            d = d * 2 - 9 if d * 2 > 9 else d * 2
+        total += d
+        alt = not alt
+    return total % 10 == 0
+
+
+_BEARER = re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]{16,}=*")
+_KEYVAL = re.compile(r"(?i)\b(password|passwd|pwd|passphrase|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|secret[_-]?key)(\s*[:=]\s*)(\"[^\"\n]{1,200}\"|'[^'\n]{1,200}'|[^\s,;]{1,200})")
+_IPV6 = re.compile(r"(?<![\w:])(?:[0-9A-Fa-f]{1,4}:){1,7}(?::|(?::[0-9A-Fa-f]{1,4}){1,7}|[0-9A-Fa-f]{1,4})(?![\w:])")
+_AADHAAR = re.compile(r"(?<![\w-])[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?![\w-])")
+_SSN = re.compile(r"(?<![\w-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![\w-])")
+_MOBILE_IN = re.compile(r"(?<![\w+.])(?:\+91[ -]?|0)?[6-9]\d{4}[ -]?\d{5}(?![\w.]|\.\d)")
+_PHONE_DOTS = re.compile(r"(?<![\w.])\(?\d{3}\)?\.\d{3}\.\d{4}(?![\w.]|\.\d)")
+
+_VERHOEFF_D = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6], [3, 4, 0, 1, 2, 8, 9, 5, 6, 7],
+               [4, 0, 1, 2, 3, 9, 5, 6, 7, 8], [5, 9, 8, 7, 6, 0, 4, 3, 2, 1], [6, 5, 9, 8, 7, 1, 0, 4, 3, 2], [7, 6, 5, 9, 8, 2, 1, 0, 4, 3],
+               [8, 7, 6, 5, 9, 3, 2, 1, 0, 4], [9, 8, 7, 6, 5, 4, 3, 2, 1, 0]]
+_VERHOEFF_P = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 5, 7, 6, 2, 8, 3, 0, 9, 4], [5, 8, 0, 3, 7, 9, 6, 1, 4, 2], [8, 9, 1, 6, 0, 4, 3, 5, 2, 7],
+               [9, 4, 5, 3, 1, 2, 6, 8, 7, 0], [4, 2, 8, 6, 5, 7, 3, 9, 0, 1], [2, 7, 9, 3, 8, 0, 6, 4, 1, 5], [7, 0, 4, 6, 9, 1, 3, 2, 5, 8]]
+
+
+def _is_aadhaar(text: str) -> bool:
+    """Aadhaar numbers carry a Verhoeff check digit: random 12-digit numbers pass only 1 time in 10."""
+    digits = [int(c) for c in text if c.isdigit()]
+    if len(digits) != 12:
+        return False
+    c = 0
+    for i, d in enumerate(reversed(digits)):
+        c = _VERHOEFF_D[c][_VERHOEFF_P[i % 8][d]]
+    return c == 0
+
+
+def _is_ipv6(text: str) -> bool:
+    """Not a time (12:30:45) or a C++ scope (a::b): eight groups, or a '::' with at least three groups, with at least one hex letter or a 4-digit group."""
+    groups = [g for g in text.split(":") if g]
+    if not ("::" in text and len(groups) >= 2) and len(groups) != 8:
+        return False
+    return any(len(g) == 4 or any(ch in "abcdefABCDEF" for ch in g) for g in groups) or text in ("::1",)
+
+
+_CARD_PREFIX = re.compile(r"^(?:4|5[1-5]|2[2-7]|3[47]|35|6(?:011|5|4[4-9]))")      # Visa, Mastercard, Amex, JCB, Discover: not ISBNs (978/979) or order numbers
+
+
+def _is_card(s: str) -> bool:
+    digits = re.sub(r"\D", "", s)
+    return 13 <= len(digits) <= 19 and bool(_CARD_PREFIX.match(digits)) and _luhn(digits)
+
+
+def mask_pii(text: str, counts: Optional[dict] = None) -> str:
+    """Replace e-mail addresses, secret keys and tokens (also ``password=...``, ``Bearer ...``), card numbers (Luhn), Aadhaar numbers (Verhoeff), US social security
+    numbers, IPv4 and IPv6 addresses and phone numbers (international, US, and Indian mobiles) by placeholders. Patterns, not understanding: names and
+    street addresses are not found, and a version number such as 1.22.15.159 still looks like an IP address."""
+    def note(name: str) -> None:
+        if counts is not None:
+            counts[name] = counts.get(name, 0) + 1
+
+    def sub(pattern, label, text, check=None):
+        def repl(m):
+            if check and not check(m.group(0)):
+                return m.group(0)
+            note(label)
+            return f"[{label}]"
+        return pattern.sub(repl, text)
+
+    text = sub(_EMAIL, "EMAIL", text)
+    text = sub(_SECRET, "SECRET", text)
+
+    def keep_key(pattern, text, label):                  # "password: hunter2" -> "password: [SECRET]"; "Bearer abc..." -> "Bearer [SECRET]"
+        def repl(m):
+            note(label)
+            return m.group(1) + (m.group(2) if m.re is _KEYVAL else " ") + f"[{label}]"
+        return pattern.sub(repl, text)
+
+    text = keep_key(_BEARER, text, "SECRET")
+    text = keep_key(_KEYVAL, text, "SECRET")
+    text = sub(_CARD, "CARD", text, check=_is_card)
+    text = sub(_AADHAAR, "AADHAAR", text, check=_is_aadhaar)
+    text = sub(_SSN, "SSN", text)
+    text = sub(_IPV6, "IP", text, check=_is_ipv6)
+    text = sub(_IPV4, "IP", text)
+    text = sub(_PHONE, "PHONE", text)
+    text = sub(_PHONE_DOTS, "PHONE", text)
+    text = sub(_MOBILE_IN, "PHONE", text)
+    return text
+
+
+def clean_text(text: str) -> str:
+    """Unicode in its composed form, no control or zero-width characters, no spaces at the ends of lines, no runs of blank lines."""
+    import unicodedata
+    text = unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n"))
+    text = _CONTROL.sub("", text)
+    text = "\n".join(line.rstrip() for line in text.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _walk(value: Any, fn) -> Any:
+    """``fn`` applied to every string inside a row (keys are left alone)."""
+    if isinstance(value, str):
+        return fn(value)
+    if isinstance(value, list):
+        return [_walk(v, fn) for v in value]
+    if isinstance(value, dict):
+        return {k: _walk(v, fn) for k, v in value.items()}
+    return value
+
+
+def damaged(text: str, limit: float = 0.02) -> bool:
+    """More than ``limit`` of the characters are the Unicode replacement character: the text was decoded wrongly."""
+    return bool(text) and text.count("\ufffd") / len(text) > limit
+
+
+def clean(src: str, dst: str, fmt: str, tokenizer: Any = None, min_tokens: int = 0, max_tokens: int = 0, mask: bool = False,
+          require_answer: bool = True, dedupe_rows: bool = True, text_split: str = "paragraphs") -> dict:
+    """One pass over any file type: repair the text, drop what cannot be trained on, remove duplicates, optionally mask personal data.
+    The result is a JSONL file; the counts say what was dropped and why."""
+    counts = {"read": 0, "kept": 0, "unreadable": 0, "empty": 0, "no_answer": 0, "damaged": 0, "too_short": 0, "too_long": 0,
+              "duplicates": 0, "masked": {}}
+    seen: set[str] = set()
+    pii: dict = counts["masked"]
+    with open(dst, "w", encoding="utf-8") as out:
+        for _n, row, _raw in read_rows(src, text_split):
+            counts["read"] += 1
+            if row is None:
+                counts["unreadable"] += 1
+                continue
+            row = _walk(row, clean_text)
+            if mask:
+                row = _walk(row, lambda t: mask_pii(t, pii))
+            text = render(row, fmt, tokenizer)
+            if not text.strip():
+                counts["empty"] += 1
+                continue
+            if damaged(text):
+                counts["damaged"] += 1
+                continue
+            if require_answer and not has_answer(row, fmt):
+                counts["no_answer"] += 1
+                continue
+            n = token_count(text, tokenizer)
+            if min_tokens and n < min_tokens:
+                counts["too_short"] += 1
+                continue
+            if max_tokens and n > max_tokens:
+                counts["too_long"] += 1
+                continue
+            if dedupe_rows:
+                digest = hashlib.sha1(normalise(text).encode()).hexdigest()
+                if digest in seen:
+                    counts["duplicates"] += 1
+                    continue
+                seen.add(digest)
+            out.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+            counts["kept"] += 1
+    return counts
+
+
+def convert(src: str, dst: str, text_split: str = "paragraphs") -> dict:
+    """Any supported file type (or a folder of them) into one JSONL file."""
+    rows = bad = 0
+    with open(dst, "w", encoding="utf-8") as out:
+        for _n, row, _raw in read_rows(src, text_split):
+            if row is None:
+                bad += 1
+                continue
+            out.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+            rows += 1
+    return {"rows": rows, "unreadable": bad}
+
+
+def clean_report(c: dict) -> str:
+    dropped = [f"{c[k]:,} {label}" for k, label in (("unreadable", "unreadable"), ("empty", "empty"), ("damaged", "with encoding damage"),
+               ("no_answer", "without a reply"), ("too_short", "too short"), ("too_long", "too long"), ("duplicates", "duplicates")) if c[k]]
+    lines = [f"read {c['read']:,} rows, kept {c['kept']:,}" + (f"; dropped " + ", ".join(dropped) if dropped else "; nothing dropped")]
+    if c["masked"]:
+        lines.append("masked " + ", ".join(f"{n:,} {k.lower()}" for k, n in sorted(c["masked"].items())))
+    return "\n".join(lines)
+
+
 def _tokenizer(path: Optional[str]) -> Any:
     if not path:
         return None
@@ -216,20 +433,32 @@ def _tokenizer(path: Optional[str]) -> Any:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    p = argparse.ArgumentParser(prog="bhaskera-data", description="Inspect, clean and split a JSONL training file.")
+    p = argparse.ArgumentParser(prog="bhaskera-data", description="Inspect, clean, convert and split a training file of any type (JSONL, JSON, CSV, TSV, Parquet, Arrow, text; .gz too).")
     sub = p.add_subparsers(dest="action", required=True)
 
     def common(sp, out: bool = True):
         sp.add_argument("input")
         if out:
             sp.add_argument("output")
-        sp.add_argument("--format", default="chatml", help="chatml (default), alpaca, sharegpt, prompt_completion, dolly, qa, scored_response, tool_calling or reasoning")
+        sp.add_argument("--format", default="chatml", help="chatml (default), alpaca, sharegpt, prompt_completion, dolly, qa, scored_response, tool_calling, reasoning, or text (plain text)")
+        sp.add_argument("--text-split", default="paragraphs", choices=rows_io.TEXT_SPLITS, help="plain text files: one row per paragraph (default), line or file")
         sp.add_argument("--tokenizer", help="model folder: exact token counts")
 
     i = sub.add_parser("inspect")
     common(i, out=False)
     i.add_argument("--seq-len", type=int, default=0)
     i.add_argument("--preview", type=int, default=0, help="show this many rendered rows")
+    c = sub.add_parser("clean", help="repair, filter, deduplicate and optionally mask personal data in one pass")
+    common(c)
+    c.add_argument("--min-tokens", type=int, default=0)
+    c.add_argument("--max-tokens", type=int, default=0)
+    c.add_argument("--mask-pii", action="store_true", help="replace e-mail addresses, phone numbers, card numbers, IP addresses and secret keys")
+    c.add_argument("--keep-without-answer", action="store_true")
+    c.add_argument("--keep-duplicates", action="store_true")
+    cv = sub.add_parser("convert", help="any file type into one JSONL file")
+    cv.add_argument("input")
+    cv.add_argument("output")
+    cv.add_argument("--text-split", default="paragraphs", choices=rows_io.TEXT_SPLITS)
     common(sub.add_parser("dedupe"))
     f = sub.add_parser("filter")
     common(f)
@@ -244,8 +473,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("--val-out")
     args = p.parse_args(argv)
 
-    if args.action == "inspect":
-        print(report(inspect(args.input, args.format, _tokenizer(args.tokenizer), args.seq_len, args.preview)))
+    try:
+        return _run(args)
+    except rows_io.RowsError as e:
+        print(f"error: {e}")
+        return 1
+
+
+def _run(args) -> int:
+    if args.action == "clean":
+        r = clean(args.input, args.output, args.format, _tokenizer(args.tokenizer), args.min_tokens, args.max_tokens, args.mask_pii,
+                  not args.keep_without_answer, not args.keep_duplicates, args.text_split)
+        print(clean_report(r) + f" -> {args.output}")
+    elif args.action == "convert":
+        r = convert(args.input, args.output, args.text_split)
+        print(f"{r['rows']:,} rows" + (f" ({r['unreadable']:,} unreadable skipped)" if r["unreadable"] else "") + f" -> {args.output}")
+    elif args.action == "inspect":
+        print(report(inspect(args.input, args.format, _tokenizer(args.tokenizer), args.seq_len, args.preview, args.text_split)))
     elif args.action == "dedupe":
         r = dedupe(args.input, args.output, args.format)
         print(f"kept {r['kept']:,} rows; removed {r['removed_duplicates']:,} duplicates and {r['removed_unreadable']:,} unreadable lines -> {args.output}")

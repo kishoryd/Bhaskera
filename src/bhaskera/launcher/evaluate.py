@@ -472,6 +472,15 @@ def cmd_show(args) -> int:
     return 0
 
 
+def cmd_where(args) -> int:
+    """For job scripts: "<base model> <adapter or ->" of a run."""
+    from bhaskera import paths
+    store = args.store or paths.mlflow_store()
+    model, adapter = from_run(store, resolve_run(store, args.run))
+    print(model, adapter or "-")
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     paths.apply_cache_env()                      # benchmark data lives in the run folder, unless the user keeps it at home already
     p = argparse.ArgumentParser(prog="bhaskera-evaluate", description="Benchmark a tuned model against its base model.")
@@ -509,9 +518,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     rv.add_argument("--threshold", type=float, default=0.5, help="a score at or above this counts as right")
     sh = sub.add_parser("show")
     sh.add_argument("file")
+    wh = sub.add_parser("where", help="print the base model folder and the adapter folder of a run (- when it has no adapter)")
+    wh.add_argument("run", help="a run id or a registered name (name, name:3, name@alias)")
+    wh.add_argument("--store", help="MLflow store (default: the usual one)")
     args = p.parse_args(argv)
     try:
-        return {"run": cmd_run, "prepare": cmd_prepare, "show": cmd_show, "init-task": cmd_init_task, "review": cmd_review}[args.action](args)
+        return {"run": cmd_run, "prepare": cmd_prepare, "show": cmd_show, "init-task": cmd_init_task, "review": cmd_review, "where": cmd_where}[args.action](args)
     except EvalError as e:
         print(f"error: {e}")
         return 1

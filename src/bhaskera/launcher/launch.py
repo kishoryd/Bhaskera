@@ -33,11 +33,15 @@ SUBMITTED = re.compile(r"submitted job (\d+)")
 TEST_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 PLACEHOLDER = re.compile(r"<project>|<username>|REPLACE_")
-KINDS = ("train", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask")
+KINDS = ("train", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask", "sweep", "tool")
+TOOLS = ("recommend", "export", "clean", "judge")
+DATA_FORMATS = ("chatml", "alpaca", "sharegpt", "prompt_completion", "dolly", "qa", "scored_response", "tool_calling", "reasoning", "text")
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
 MAX_NODES, MAX_HOURS, MAX_LIMIT = 1024, 720, 100000
 STARTS_PER_HOUR = 12
 MIN_GAP_S = 2.0
 TIMEOUT_S = 180
+OPTIONS_TTL_S = 15.0
 
 
 def _methods() -> dict:
@@ -129,12 +133,24 @@ def _int(value, name: str, low: int, high: int, required: bool = True) -> Option
     return n
 
 
+def _vllm_ready(env) -> bool:
+    from . import serve_vllm
+    return serve_vllm.available(env)
+
+
+def _sglang_ready(env) -> bool:
+    from . import serve_sglang
+    return serve_sglang.available(env)
+
+
 class Launcher:
     def __init__(self, kit: Optional[Path], *, runs: Callable[[], list[dict]], env: Optional[dict] = None,
                  run: Callable[..., "subprocess.CompletedProcess"] = subprocess.run, clock: Callable[[], float] = time.time,
                  store: Optional[str] = None, describe: Optional[Callable[[str, str], dict]] = None,
-                 jobs: Optional[Callable[[], list[dict]]] = None):
+                 jobs: Optional[Callable[[], list[dict]]] = None, background: Optional[bool] = None):
         self.kit, self._store, self._describe, self._jobs = kit, store, describe, jobs
+        # Starts answer at once and submit.sh runs in a thread when the real submit.sh is used; a test's fake runner gets the result directly.
+        self._bg = (run is subprocess.run) if background is None else background
         self._runs, self._env, self._run, self._clock = runs, dict(os.environ if env is None else env), run, clock
         self._env.setdefault("SLURM_ACCOUNT", getpass.getuser())     # the Slurm account is the login name unless the user sets another
         self.downloads = downloads.Manager(self._env)
@@ -142,6 +158,8 @@ class Launcher:
         self._lock = threading.Lock()
         self._starts: list[float] = []
         self._last = 0.0
+        self._opts_cache: Optional[tuple] = None
+        self._pending: dict = {}                    # token -> None while submit.sh runs, then its result
 
     def disabled_reason(self) -> str:
         if self._env.get("BHASKERA_HUB_LAUNCH", "1") == "0":
@@ -154,6 +172,15 @@ class Launcher:
         return ""
 
     def options(self) -> dict:
+        """What the Start dialog offers. Kept for a few seconds (it scans model folders, caches and the registry), and refreshed after every start."""
+        now = time.monotonic()
+        if self._opts_cache and now - self._opts_cache[0] < OPTIONS_TTL_S:
+            return self._opts_cache[1]
+        value = self._options()
+        self._opts_cache = (now, value)
+        return value
+
+    def _options(self) -> dict:
         reason = self.disabled_reason()
         from . import cluster_profile
         prof = cluster_profile.current()
@@ -167,7 +194,7 @@ class Launcher:
                 "caches": self._caches(), "model_folders": self._model_folders(), "model_catalog": self._model_catalog(), "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
                 "starters": self._starters(), "schema": self._schema(), "own_tests": self._own_tests(),
                 "datasets": self._datasets(), "downloaded": downloads.records(),
-                "partitions": rules,
+                "partitions": rules, "starts_per_hour": STARTS_PER_HOUR, "vllm": _vllm_ready(self._env), "sglang": _sglang_ready(self._env),
                 "gpus_per_node": prof.gpus_per_node, "default_hours": 2, "max_nodes": MAX_NODES, "max_hours": MAX_HOURS}
 
     def _check_gpus(self, info: dict, nodes: int) -> None:
@@ -237,6 +264,74 @@ class Launcher:
         except subprocess.TimeoutExpired:
             return {"ok": False, "job": None, "dry": False, "output": "registering took too long; try again"}
         return {"ok": done.returncode == 0, "job": None, "dry": False, "output": ((done.stdout or "") + (done.stderr or "")).strip()[-2000:]}
+
+    def _sweep(self, form: dict, dry: bool) -> dict:
+        """A hyperparameter sweep: one recipe per combination of values, each queued as its own training job (see sweep.py).
+        Check first writes the trial recipes and lists them; Start also queues them, as many as the partition allows."""
+        import yaml
+        from . import sweep
+        recipe = self._recipe_path(form.get("recipe"))
+        nodes = _int(form.get("nodes"), "nodes", 1, MAX_NODES)
+        hours = _int(form.get("hours"), "hours", 1, MAX_HOURS, required=False)
+        name = form.get("name")
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,47}", name):
+            raise LaunchError("a sweep name is letters, digits, '.', '_' and '-' (at most 48), starting with a letter or digit")
+        mode = form.get("mode", "grid")
+        if mode not in ("grid", "random"):
+            raise LaunchError("the mode is grid or random")
+        trials = _int(form.get("trials"), "trials", 1, sweep.MAX_TRIALS, required=mode == "random") or 0
+        params = form.get("params")
+        if not isinstance(params, dict) or not 1 <= len(params) <= 6:
+            raise LaunchError("add between one and six options to vary")
+        for key, values in params.items():
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*", key):
+                raise LaunchError(f"'{key}' is not an option name (for example training.lr)")
+            if isinstance(values, list):
+                if not 1 <= len(values) <= 12 or not all(isinstance(v, (int, float, bool, str)) and len(str(v)) <= 80 for v in values):
+                    raise LaunchError(f"{key}: give between one and twelve values (numbers, true/false or short text)")
+            elif not (isinstance(values, dict) and len(values) == 1 and mode == "random"):
+                raise LaunchError(f"{key}: give a list of values (a range such as uniform, loguniform, int or choice only works in random mode)")
+        spec = {"name": name, "recipe": recipe.name, "nodes": nodes, "hours": hours, "mode": mode, "trials": trials, "seed": int(form.get("seed") or 0), "params": params}
+        try:
+            base = yaml.safe_load(recipe.read_text()) or {}
+            out_dir = self.kit / "sweeps" / name
+            plans, paths = sweep.prepare(spec, base, out_dir)
+        except (ValueError, yaml.YAMLError) as e:
+            raise LaunchError(str(e))
+        self._check_gpus(_describe(recipe), nodes)
+        self._check_data(recipe)
+        self._check_disk(recipe)
+        listing = f"{len(plans)} trials of {recipe.name}, {nodes} {'node' if nodes == 1 else 'nodes'} each:\n\n{sweep.table(plans)}"
+        if dry:
+            return {"ok": True, "job": None, "dry": True, "output": listing + f"\n\nNothing was submitted. Start queues all {len(plans)} jobs."}
+        if not self._lock.acquire(blocking=False):
+            raise LaunchError("another start is still running; wait for it to finish")
+        try:
+            now = self._clock()
+            self._starts = [t for t in self._starts if now - t < 3600]
+            room = STARTS_PER_HOUR - len(self._starts)
+            if len(plans) > room:
+                raise LaunchError(f"{len(plans)} trials, but only {room} more jobs may be started from this page this hour; use fewer trials, or run "
+                                  f"python -m bhaskera.launcher.sweep submit in the terminal")
+            self._guard(now)
+            self._last = now
+            env = {k: v for k, v in self._env.items() if k not in ("SKIP_QOS_CHECK", "SKIP_PREFLIGHT", "DRY_RUN")}
+            lines: list[str] = []
+            result = sweep.submit_pending(spec, out_dir, paths, plans, self.kit, env=env, say=lines.append, submit_cmd=["bash", str(self.kit / "submit.sh")],
+                                          runner=lambda cmd, **kw: self._run(cmd, timeout=TIMEOUT_S, stdin=subprocess.DEVNULL, **kw))
+            self._starts += [now] * len(result["queued"])
+            if self.after_change:
+                self.after_change()
+            text = listing + "\n" + "\n".join(lines)
+            if result["error"]:
+                return {"ok": False, "job": None, "dry": False, "output": (text + "\n" + result["error"])[-6000:]}
+            if result["waiting"]:
+                text += (f"\n\n{result['waiting']} trial(s) are waiting for room in the partition. Press Start again when some of your jobs finish: "
+                         "it continues with the rest.")
+            jobs = [re.search(r"\d+", line).group(0) for _t, line in result["queued"]]
+            return {"ok": bool(result["queued"]) and not result["failed"], "job": jobs[0] if jobs else None, "jobs": jobs, "dry": False, "output": text[-6000:]}
+        finally:
+            self._lock.release()
 
     def _datasets(self) -> list[dict]:
         try:
@@ -585,7 +680,8 @@ class Launcher:
             self._check_gpus(_describe(recipe), nodes)
             self._check_data(recipe)
             self._check_disk(recipe)
-            return [str(recipe), str(nodes)] + ([str(hours)] if hours else []), {}
+            extra = {"BHASKERA_AUTO_RESTART": "0"} if form.get("auto_restart") is False else {}     # on by default (train.sbatch)
+            return [str(recipe), str(nodes)] + ([str(hours)] if hours else []), extra
         if kind == "resume":
             run = form.get("run")
             if not isinstance(run, str) or run not in {r["run_id"] for r in self._stopped()}:
@@ -601,6 +697,39 @@ class Launcher:
         args = [kind, "--run", run]
         if form.get("four_bit") is True:
             args.append("--4bit")
+        if kind == "serve" and form.get("engine"):
+            engine = form.get("engine")
+            if engine not in ("ray", "vllm", "sglang", "auto", "transformers"):
+                raise LaunchError("the chat engine is ray, vllm, sglang, auto or transformers")
+            if engine in ("vllm", "sglang") and form.get("four_bit") is True:
+                raise LaunchError("4-bit loading is for the Ray Serve and plain engines; vLLM and SGLang serve the model in its own precision")
+            if engine == "vllm":
+                from . import serve_vllm
+                if not serve_vllm.available(self._env):
+                    raise LaunchError(serve_vllm.install_hint())
+            if engine == "sglang":
+                from . import serve_sglang
+                if not serve_sglang.available(self._env):
+                    raise LaunchError(serve_sglang.install_hint())
+            args += ["--engine", engine]
+            nodes = _int(form.get("nodes"), "nodes", 1, 64, required=False)
+            if nodes and nodes > 1:
+                args += ["--nodes", str(nodes)]
+            copies = _int(form.get("replicas"), "copies", 1, 256, required=False)
+            if copies and engine == "ray":
+                args += ["--replicas", str(copies)]
+            gpus = _int(form.get("tensor_parallel"), "GPUs", 1, 64, required=False)
+            if gpus and gpus > 1:
+                args += ["--tensor-parallel", str(gpus)]
+            if engine == "auto":
+                ctx = _int(form.get("context_len"), "conversation length", 128, 4_000_000, required=False)
+                if ctx:
+                    args += ["--context-len", str(ctx)]
+                users = _int(form.get("users"), "users", 1, 100000, required=False)
+                if users:
+                    args += ["--users", str(users)]
+                if form.get("shared_prefix") is True:
+                    args.append("--shared-prefix")
         if kind == "eval":
             if form.get("samples") is True:
                 args.append("--save-samples")
@@ -621,6 +750,139 @@ class Launcher:
         if kind == "eval" and self._tasks_dir():
             extra["BHASKERA_TASKS_DIR"] = str(self._tasks_dir())
         return args, extra
+
+    # ---- tools: recommend (answered here), export and clean (CPU jobs), judge and code tests (a GPU job) ----------------------------
+
+    def _path_arg(self, value, what: str, folder: bool = False) -> str:
+        """An existing file (or folder) path typed by the user, refused when it is odd: the job runs it as an argument, never as code."""
+        if not isinstance(value, str) or not value.strip() or len(value) > 1000 or any(c in value for c in "\n\r\0"):
+            raise LaunchError(f"give the path of the {what}")
+        p = Path(os.path.expanduser(value.strip()))
+        if folder and not p.is_dir():
+            raise LaunchError(f"{value} is not a folder")
+        if not folder and not p.exists():
+            raise LaunchError(f"{value} does not exist")
+        return str(p.resolve())
+
+    def _tool(self, form: dict, dry: bool) -> dict:
+        tool = form.get("tool")
+        if tool not in TOOLS:
+            raise LaunchError("choose a tool: " + ", ".join(TOOLS))
+        if tool == "recommend":
+            model = form.get("model")
+            if not isinstance(model, str) or not model.strip() or len(model) > 500 or any(c in model for c in "\n\r\0"):
+                raise LaunchError("give a model folder or a model name such as Qwen3-14B")
+            args = [sys.executable, "-m", "bhaskera.launcher.recommend", model.strip()]
+            tokens = str(form.get("tokens") or "").replace(",", "").strip()
+            if tokens:
+                if not re.fullmatch(r"[1-9]\d{0,13}", tokens):
+                    raise LaunchError("the tokens of training data are a whole number")
+                args += ["--tokens", tokens]
+            try:
+                done = self._run(args, cwd=str(self.kit), env=self._env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError) as e:
+                raise LaunchError(f"could not run recommend: {e}")
+            return {"ok": done.returncode == 0, "job": None, "dry": True, "output": ((done.stdout or "") + (done.stderr or "")).strip()[-6000:]}
+        if tool == "export":
+            run = self._run_id(form.get("run"))
+            name = form.get("name") or f"merged-{run[:8]}"
+            if not isinstance(name, str) or not SAFE_NAME.match(name):
+                raise LaunchError("the folder name is letters, digits, _ . and -")
+            out = self.kit / "exports" / name
+            if out.exists():
+                raise LaunchError(f"{out} already exists: choose another name")
+            args = ["tool", "export", "merge", "--run", run, "--out", str(out)]
+        elif tool == "clean":
+            src = self._path_arg(form.get("input"), "data file or folder")
+            name = form.get("name") or "cleaned"
+            if not isinstance(name, str) or not SAFE_NAME.match(name):
+                raise LaunchError("the output name is letters, digits, _ . and -")
+            fmt = form.get("format") or "chatml"
+            if fmt not in DATA_FORMATS:
+                raise LaunchError("the data format is one of " + ", ".join(DATA_FORMATS))
+            out = self.kit / "data" / "clean" / (name if name.endswith(".jsonl") else name + ".jsonl")
+            args = ["tool", "data_tools", "clean", src, str(out), "--format", fmt] + (["--mask-pii"] if form.get("mask_pii") is True else [])
+        else:
+            run = self._run_id(form.get("run"))
+            mode = form.get("mode") or "pairwise"
+            if mode not in ("pairwise", "rubric", "code"):
+                raise LaunchError("the judge mode is pairwise, rubric or code")
+            args = ["judge", "--run", run, "--mode", mode]
+            if mode != "code":
+                args += ["--judge-model", self._path_arg(form.get("judge_model"), "judge model folder", folder=True)]
+            if form.get("file"):
+                args += ["--file", self._path_arg(form.get("file"), "questions file")]
+            limit = _int(form.get("limit"), "questions", 1, 100000, required=False)
+            if limit:
+                args += ["--limit", str(limit)]
+        extra = {"JUDGE_HOURS": str(_int(form.get("hours"), "hours", 1, MAX_HOURS, required=False) or 2)} if tool == "judge" else {}
+        if not dry and self._bg and form.get("wait") is not True:
+            self._guard(self._clock())
+            return self._in_background(lambda: self._submit(args, False, extra))
+        return self._submit(args, dry, extra)
+
+    def _submit(self, args: list, dry: bool, extra: Optional[dict] = None) -> dict:
+        """Run submit.sh with these arguments (a dry run for Check first), with the same limits as every other start."""
+        if not self._lock.acquire(blocking=False):
+            raise LaunchError("another start is still running; wait for it to finish")
+        try:
+            now = self._clock()
+            if not dry:
+                self._guard(now)
+                self._last = now
+            env = {k: v for k, v in self._env.items() if k not in ("SKIP_QOS_CHECK", "SKIP_PREFLIGHT", "DRY_RUN")}
+            env.update(extra or {})
+            if dry:
+                env["DRY_RUN"] = "1"
+            try:
+                done = self._run(["bash", str(self.kit / "submit.sh")] + args, cwd=str(self.kit), env=env, capture_output=True, text=True,
+                                 timeout=TIMEOUT_S, stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired:
+                return {"ok": False, "job": None, "dry": dry, "output": f"submit.sh did not finish within {TIMEOUT_S} s; check squeue before trying again."}
+            out = ((done.stdout or "") + (done.stderr or "")).strip()
+            found = SUBMITTED.search(out)
+            ok = done.returncode == 0 and (dry or bool(found))
+            if ok and not dry:
+                self._starts.append(now)
+            return {"ok": ok, "job": found.group(1) if found else None, "dry": dry, "output": out[-6000:]}
+        finally:
+            self._lock.release()
+
+    def _in_background(self, work: Callable[[], dict]) -> dict:
+        """Run ``work`` (it calls submit.sh) in a thread and answer at once: the page asks for the result with the token, so the dialog closes
+        right away instead of waiting for the login node's checks."""
+        import secrets
+        token = secrets.token_hex(8)
+        self._pending[token] = None
+
+        def run() -> None:
+            try:
+                result = work()
+            except LaunchError as e:
+                result = {"ok": False, "job": None, "dry": False, "output": str(e)}
+            except Exception as e:                       # never leave the page waiting forever
+                result = {"ok": False, "job": None, "dry": False, "output": f"the start failed: {e}"}
+            self._pending[token] = result
+            self._opts_cache = None
+            if self.after_change:
+                try:
+                    self.after_change()
+                except Exception:
+                    pass
+        threading.Thread(target=run, daemon=True, name=f"start-{token}").start()
+        return {"ok": True, "pending": token, "job": None, "dry": False, "output": "submitting"}
+
+    def pending(self, token: str) -> dict:
+        """The result of a start that was answered with a token: {'done': False} until submit.sh has finished."""
+        if not isinstance(token, str) or token not in self._pending:
+            return {"done": True, "ok": False, "output": "this start is not known (the page may have been reloaded)"}
+        result = self._pending[token]
+        if result is None:
+            return {"done": False}
+        if len(self._pending) > 200:                     # keep the table small
+            for k in [k for k, v in self._pending.items() if v is not None][:100]:
+                self._pending.pop(k, None)
+        return {"done": True, **result}
 
     def _guard(self, now: float) -> None:
         self._starts = [t for t in self._starts if now - t < 3600]
@@ -648,11 +910,18 @@ class Launcher:
             return self._tokenize(form, dry)
         if form.get("kind") == "evaltask":
             return self._evaltask(form, dry)
+        if form.get("kind") == "sweep":
+            return self._sweep(form, dry)
+        if form.get("kind") == "tool":
+            return self._tool(form, dry)
         args, extra = self.build(form)
         try:
             diskguard.floor(self.kit)                                  # logs and results need a little room, whatever the job is
         except diskguard.DiskError as e:
             raise LaunchError(str(e))
+        if not dry and self._bg and form.get("wait") is not True:
+            self._guard(self._clock())                                  # the limits are checked now, so a refusal shows in the dialog
+            return self._in_background(lambda: self._submit(args, False, extra))
         if not self._lock.acquire(blocking=False):
             raise LaunchError("another start is still running; wait for it to finish")
         try:

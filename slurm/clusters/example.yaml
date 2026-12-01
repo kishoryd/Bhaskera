@@ -3,11 +3,13 @@
 name: My Cluster          # shown on the ExaAI dashboard
 gpus_per_node: 8
 gpu_mem_gb: 80         # memory of one GPU in GB, for the "will it fit" check before a job is submitted
+peak_tflops: 312         # bf16 peak of one GPU (A100 312, H100 989), for the time estimates of `recommend`
 cpus_per_node: 64         # CPUs asked for on each node
 mem_per_node: 400G        # host memory asked for on each node
 net_interface: ib0        # network interface for NCCL and Ray (check with: ip -4 addr); "" = not checked
 # download_hosts: [login1, login2]   # machines with internet, for downloads when the machine running the page has none
 docs_url: https://example.org/bhaskera
+# cuda_home: /usr/local/cuda-12.8   # CUDA toolkit with nvcc, for SGLang (match the CUDA version of its PyTorch)
 partitions:               # smallest jobs first; max_hours is the partition's time limit
   - {max_nodes: 2,  name: debug, max_hours: 1}
   - {max_nodes: 32, name: gpu,   max_hours: 48}

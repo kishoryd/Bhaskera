@@ -30,6 +30,9 @@ Environment variables:
 | `BHASKERA_HUB_LAUNCH=0` | Turns starting jobs from the dashboard off |
 | `BHASKERA_WORKDIR`, `BHASKERA_RUNS`, `BHASKERA_KIT`, `BHASKERA_RECIPES` | Where the dashboard finds `submit.sh` and recipes: your run folder, else `~/bhaskera-runs` (made from the shared kit the first time; `BHASKERA_RUNS` changes where) |
 | `BHASKERA_STRICT_CONFIG=1` | A config key that does nothing becomes an error, not a warning |
+| `BHASKERA_AUTO_RESTART=0`, `BHASKERA_MAX_RESTARTS` | Turn the automatic restart after a node fault off; how many times in a row it may restart (default 2) |
+| `BHASKERA_VLLM_HOME`, `BHASKERA_VLLM_PYTHON`, `BHASKERA_VLLM_ARGS` | Where vLLM is installed (default `$BHASKERA_HOME/vllm`), the Python to use, and extra arguments for the vLLM server |
+| `BHASKERA_SGLANG_HOME`, `BHASKERA_SGLANG_PYTHON`, `BHASKERA_SGLANG_ARGS` | The same for SGLang (default `$BHASKERA_HOME/sglang`) |
 | `SKIP_PREFLIGHT=1`, `SKIP_QOS_CHECK=1` | Submit from the terminal even when a check fails. The dashboard never does this |
 
 ## What ExaAI does itself

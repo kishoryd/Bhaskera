@@ -177,6 +177,31 @@ def parse_request(body: dict, cap: int = MAX_NEW_TOKENS_CAP) -> dict:
             "thinking": bool(body.get("thinking", False))}
 
 
+END_OF_TURN = ("<|im_end|>", "<|eot_id|>", "<|end_of_turn|>", "<end_of_turn>", "<|end|>", "<|endoftext|>", "</s>", "<|eom_id|>")
+
+
+def stop_token_ids(tokenizer, generation_config=None) -> list[int]:
+    """Every token id that ends the assistant's turn: the generation config's and the tokenizer's end of text, plus the end-of-turn markers of
+    the common chat templates that this tokenizer has as single tokens. Some models (Qwen2.5-Omni's thinker) list only <|endoftext|>, so
+    generation ran on past <|im_end|> into a made-up next turn."""
+    ids: list[int] = []
+
+    def add(v):
+        for x in (v if isinstance(v, (list, tuple)) else [v]):
+            if isinstance(x, int) and x >= 0 and x not in ids:
+                ids.append(x)
+
+    add(getattr(generation_config, "eos_token_id", None))
+    add(getattr(tokenizer, "eos_token_id", None))
+    vocab = tokenizer.get_vocab() if hasattr(tokenizer, "get_vocab") else {}
+    unk = getattr(tokenizer, "unk_token_id", None)
+    for t in END_OF_TURN:
+        i = vocab.get(t)
+        if isinstance(i, int) and i != unk:
+            add(i)
+    return ids
+
+
 class ModelHost:
     """The base model with its adapter, loaded once, and the generation lock."""
 
@@ -216,6 +241,7 @@ class ModelHost:
         self.model.eval()
         self.lock = threading.Lock()
         self.device = next(self.model.parameters()).device
+        self.stop_ids = stop_token_ids(self.tokenizer, getattr(self.model, "generation_config", None))
 
     def _prompt_ids(self, messages: list[dict], thinking: bool):
         messages = [{"role": m["role"], "content": m["content"] if isinstance(m["content"], str) else
@@ -283,6 +309,8 @@ class ModelHost:
             gen = {"input_ids": ids, "attention_mask": torch.ones_like(ids)}
         gen.update({"max_new_tokens": req["max_tokens"], "streamer": streamer,
                     "do_sample": sampling, "pad_token_id": self.tokenizer.pad_token_id or self.tokenizer.eos_token_id})
+        if getattr(self, "stop_ids", None):
+            gen["eos_token_id"] = self.stop_ids                  # end of the turn, not only end of text (Qwen2.5-Omni ran on past <|im_end|>)
         if sampling:
             gen.update(temperature=req["temperature"], top_p=req["top_p"])
         use_adapter = req["use_adapter"] or not self.has_adapter
@@ -411,6 +439,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--4bit", action="store_true", dest="four_bit")
     p.add_argument("--max-new-tokens-cap", type=int, default=MAX_NEW_TOKENS_CAP, dest="cap")
     p.add_argument("--trust-remote-code", action="store_true", dest="trust")
+    p.add_argument("--engine", choices=("ray", "vllm", "sglang", "auto", "transformers"), default="ray",
+                   help="ray (default): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm or sglang: batching and paged attention, "
+                        "text only, and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); "
+                        "transformers: one plain copy, one answer at a time")
+    p.add_argument("--replicas", type=int, default=0, help="ray: copies of the model (default: one per GPU of the Ray cluster)")
+    p.add_argument("--tensor-parallel", type=int, default=0, dest="tp", help="vllm, sglang: GPUs a copy of the model is split over (default: all GPUs of a node for sglang, 1 for vllm)")
+    p.add_argument("--nodes", type=int, default=1, help="nodes of the job (the model is split over them with vllm or sglang; ray spreads copies over them)")
+    p.add_argument("--max-model-len", type=int, default=0, dest="max_len", help="vllm, sglang: longest conversation in tokens (default: the model's)")
+    p.add_argument("--context-len", type=int, default=4096, dest="context_len", help="auto: the longest conversation you need, in tokens")
+    p.add_argument("--users", type=int, default=1, help="auto: questions at the same time")
+    p.add_argument("--shared-prefix", action="store_true", dest="shared_prefix", help="auto: many requests start with the same long text")
     args = p.parse_args(argv)
     model, adapter = args.model, args.adapter
     if args.run:
@@ -424,7 +463,57 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not model:
         print("error: give --model <base model folder>, or --run <mlflow run id>")
         return 1
+    from . import serve_vllm
+    problem = serve_vllm.adapter_mismatch(model, adapter)
+    if problem:
+        print(f"error: {problem}")
+        return 1
     port = args.port or port_for_job(os.environ.get("SLURM_JOB_ID", 0))
+    engine, tp, nodes = args.engine, args.tp, args.nodes
+    if engine in ("vllm", "sglang"):
+        try:
+            from . import recommend
+            if Path(model).is_dir() and recommend.read_model(model).get("multimodal"):
+                print(f"error: this model takes images, video or audio, and {engine} serves text only here; use --engine ray (the default) or --engine auto")
+                return 1
+        except Exception:
+            pass                                          # a folder without a readable config: the engine will say what is wrong
+    if engine == "auto":
+        from . import serve_pick
+        choice = serve_pick.pick_for(model, adapter, args.context_len, args.users, args.shared_prefix)
+        print(serve_pick.render(choice, os.path.basename(model.rstrip("/"))), flush=True)
+        engine, tp, nodes = choice["engine"], choice["tensor_parallel"], max(nodes, choice["nodes"])
+    if engine in ("vllm", "sglang"):
+        from . import serve_pick
+        gpn = int(os.environ.get("SLURM_GPUS_ON_NODE", "1") or 1)
+        total = (tp or gpn) if engine == "vllm" else ((tp or gpn) * nodes if nodes > 1 else (tp or 1))
+        try:
+            from . import recommend
+            heads = recommend.read_model(model).get("heads", 0) if Path(model).is_dir() else 0
+        except Exception:
+            heads = 0
+        problem = serve_pick.split_problem(heads, total if (engine == "sglang" or nodes > 1 or tp) else 1, engine)
+        if problem:
+            print(f"error: {problem}")
+            return 1
+    if engine == "ray":
+        from . import serve_ray
+        return serve_ray.run(model, adapter, port, replicas=args.replicas, gpus_per_replica=float(tp or 1), dtype=args.dtype, four_bit=args.four_bit, trust_remote_code=args.trust, cap=args.cap)
+    if engine == "vllm":
+        if args.four_bit:
+            print("error: --4bit is for the default engine; vLLM serves the model in its own precision")
+            return 1
+        from . import serve_vllm
+        return serve_vllm.run(model, adapter, port, tensor_parallel=tp or int(os.environ.get("SLURM_GPUS_ON_NODE", "1") or 1) if nodes > 1 else (tp or 1),
+                              pipeline_parallel=nodes, max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap)
+    if engine == "sglang":
+        if args.four_bit:
+            print("error: --4bit is for the default engine; SGLang serves the model in its own precision")
+            return 1
+        from . import serve_sglang
+        per_node = tp or int(os.environ.get("SLURM_GPUS_ON_NODE", "1") or 1)
+        return serve_sglang.run(model, adapter, port, tensor_parallel=per_node * nodes if nodes > 1 else (tp or 1), nodes=nodes, max_model_len=args.max_len,
+                                dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap)
     print(f"loading {model}" + (f" with adapter {adapter}" if adapter else "") + " ...", flush=True)
     host = ModelHost(model, adapter, args.dtype, args.four_bit, args.trust)
     info = {"model": os.path.basename(model.rstrip("/")), "adapter": adapter_label(adapter),

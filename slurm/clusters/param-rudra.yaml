@@ -2,6 +2,7 @@
 name: PARAM Rudra
 gpus_per_node: 2
 gpu_mem_gb: 80
+peak_tflops: 312         # bf16 peak of one GPU (A100 312, H100 989), for the time estimates of `recommend`
 cpus_per_node: 48
 mem_per_node: 170G        # the GPU partitions give only 20 GB per node by default
 net_interface: ib0
@@ -11,3 +12,4 @@ partitions:               # a job of up to max_nodes nodes goes to the first par
   - {max_nodes: 25,  name: gpu-small,   max_hours: 24}
   - {max_nodes: 100, name: gpu-large,   max_hours: 12}
   - {max_nodes: 200, name: gpu-massive, max_hours: 6}
+cuda_home: /home/apps/hpc_sdk/Linux_x86_64/25.11/cuda/13.0   # nvcc 13.0 on every node: SGLang (torch cu130) compiles its kernels with it

@@ -1,0 +1,135 @@
+"""The Tools tab of the page: recommend (answered at once), export and clean (CPU jobs), judge and code tests (a GPU job), and the restart switch."""
+from __future__ import annotations
+
+import subprocess
+
+import pytest
+
+from bhaskera.launcher import launch, recipes
+
+RUN = "a" * 32
+GOOD = "model:\n  name: /m/Qwen3-14B\n  quantization: qlora\nlora:\n  enabled: true\ntraining:\n  distributed:\n    strategy: ddp\n"
+
+
+class Fake:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, argv, **kw):
+        self.calls.append((argv, kw))
+        if "bhaskera.launcher.recommend" in argv:
+            return subprocess.CompletedProcess(argv, 0, "method QLoRA + DDP\nnodes 8\n", "")
+        return subprocess.CompletedProcess(argv, 0, f"submitted job {500 + len(self.calls)}: x\n", "")
+
+
+@pytest.fixture
+def kit(tmp_path):
+    (tmp_path / "recipes").mkdir()
+    (tmp_path / "submit.sh").write_text("#!/bin/bash\n")
+    (tmp_path / "recipes" / "ok.yaml").write_text(GOOD)
+    return tmp_path
+
+
+def make(kit, fake):
+    runs = lambda: [{"run_id": RUN, "name": "r", "status": "FINISHED", "has_adapter": True}]
+    return launch.Launcher(kit, runs=runs, env={"BHASKERA_DIR": "/x", "SLURM_ACCOUNT": "a"}, run=fake, clock=lambda: 1000.0)
+
+
+def test_recommend_answers_at_once_and_submits_nothing(kit):
+    fake = Fake()
+    out = make(kit, fake).launch({"kind": "tool", "tool": "recommend", "action": "start", "model": "Qwen3-14B", "tokens": "1240000000"})
+    assert out["ok"] and "QLoRA" in out["output"] and out["job"] is None
+    argv = fake.calls[0][0]
+    assert argv[-3:] == ["Qwen3-14B", "--tokens", "1240000000"] and "submit.sh" not in " ".join(argv)
+
+
+def test_export_is_a_cpu_job_into_the_exports_folder(kit):
+    fake = Fake()
+    out = make(kit, fake).launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN, "name": "merged-r"})
+    argv = fake.calls[0][0]
+    assert out["ok"] and out["job"] == "501"
+    assert argv[2:7] == ["tool", "export", "merge", "--run", RUN] and argv[-1] == str(kit / "exports" / "merged-r")
+    with pytest.raises(launch.LaunchError):
+        make(kit, Fake()).launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN, "name": "../x"})
+
+
+def test_clean_checks_the_file_and_passes_the_options(kit, tmp_path):
+    data = tmp_path / "train.parquet"
+    data.write_text("x")
+    fake = Fake()
+    make(kit, fake).launch({"kind": "tool", "tool": "clean", "action": "check", "input": str(data), "format": "alpaca", "mask_pii": True, "name": "c1"})
+    argv, kw = fake.calls[0]
+    assert argv[2:5] == ["tool", "data_tools", "clean"] and "--mask-pii" in argv and argv[argv.index("--format") + 1] == "alpaca"
+    assert kw["env"]["DRY_RUN"] == "1"                                     # Check first submits nothing
+    with pytest.raises(launch.LaunchError, match="does not exist"):
+        make(kit, Fake()).launch({"kind": "tool", "tool": "clean", "action": "start", "input": str(tmp_path / "nope.jsonl")})
+
+
+def test_judge_needs_a_judge_folder_except_for_code_tests(kit, tmp_path):
+    judge = tmp_path / "Qwen3-14B"
+    judge.mkdir()
+    fake = Fake()
+    make(kit, fake).launch({"kind": "tool", "tool": "judge", "action": "start", "run": RUN, "mode": "pairwise", "judge_model": str(judge), "limit": "20"})
+    argv = fake.calls[0][0]
+    assert argv[2] == "judge" and argv[argv.index("--judge-model") + 1] == str(judge) and argv[argv.index("--limit") + 1] == "20"
+    with pytest.raises(launch.LaunchError):
+        make(kit, Fake()).launch({"kind": "tool", "tool": "judge", "action": "start", "run": RUN, "mode": "rubric"})
+    fake2 = Fake()
+    make(kit, fake2).launch({"kind": "tool", "tool": "judge", "action": "start", "run": RUN, "mode": "code"})
+    assert "--judge-model" not in fake2.calls[0][0]
+
+
+def test_unknown_tool_and_run_are_refused(kit):
+    with pytest.raises(launch.LaunchError):
+        make(kit, Fake()).launch({"kind": "tool", "tool": "rm", "action": "start"})
+    with pytest.raises(launch.LaunchError):
+        make(kit, Fake()).launch({"kind": "tool", "tool": "export", "action": "start", "run": "b" * 32})
+
+
+def test_training_can_switch_automatic_restart_off(kit, monkeypatch):
+    L = make(kit, Fake())
+    monkeypatch.setattr(L, "_check_data", lambda r: None)
+    monkeypatch.setattr(L, "_check_disk", lambda r: None)
+    _, extra = L.build({"kind": "train", "recipe": "ok.yaml", "nodes": 1, "auto_restart": False})
+    assert extra == {"BHASKERA_AUTO_RESTART": "0"}
+    _, extra = L.build({"kind": "train", "recipe": "ok.yaml", "nodes": 1})
+    assert extra == {}
+
+
+def test_parallelism_options_are_in_the_recipe_settings():
+    keys = recipes.fields()
+    assert "training.distributed.expert_parallel" in keys and "training.distributed.context_parallel" in keys
+    assert keys["training.distributed.expert_parallel"]["help"]
+
+
+def test_a_start_answers_at_once_and_the_result_follows(kit):
+    import time
+    gate = []
+
+    def slow(argv, **kw):
+        while not gate:
+            time.sleep(0.01)
+        return subprocess.CompletedProcess(argv, 0, "submitted job 777: x\n", "")
+
+    L = launch.Launcher(kit, runs=lambda: [{"run_id": RUN, "name": "r", "status": "FINISHED", "has_adapter": True}],
+                        env={"BHASKERA_DIR": "/x", "SLURM_ACCOUNT": "a"}, run=slow, clock=lambda: 1000.0, background=True)
+    t = time.time()
+    out = L.launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN})
+    assert time.time() - t < 1 and out["pending"] and L.pending(out["pending"]) == {"done": False}
+    gate.append(1)
+    for _ in range(200):
+        r = L.pending(out["pending"])
+        if r["done"]:
+            break
+        time.sleep(0.01)
+    assert r["done"] and r["ok"] and r["job"] == "777"
+    assert L.pending("nope")["done"] and not L.pending("nope")["ok"]
+
+
+def test_options_are_kept_for_a_few_seconds(kit, monkeypatch):
+    L = make(kit, Fake())
+    calls = []
+    monkeypatch.setattr(L, "_options", lambda: calls.append(1) or {"n": len(calls)})
+    assert L.options() == L.options() == {"n": 1}
+    L._opts_cache = None
+    assert L.options() == {"n": 2}

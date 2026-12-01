@@ -302,6 +302,10 @@ def _handler(hub: Hub):
                     return self._json({"enabled": False, "reason": "Starting jobs is not available here."})
                 return self._json({"error": "not available"}, 404)
             if self.command == "GET":
+                query = self.path.split("?", 1)[1] if "?" in self.path else ""
+                args = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+                if args.get("pending"):                       # the result of a start that was answered at once
+                    return self._json(hub.launcher.pending(args["pending"]))
                 return self._json(hub.launcher.options())
             if self.command != "POST":
                 return self._json({"error": "use POST"}, 405)

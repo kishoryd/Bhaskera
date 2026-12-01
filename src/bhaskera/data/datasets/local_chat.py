@@ -82,6 +82,16 @@ def _is_hf_disk(p: Path) -> bool:
     return (p / "dataset_info.json").is_file() or (p / "state.json").is_file() or (p / "dataset_dict.json").is_file()
 
 
+
+_DOC_NAMES = ("readme", "license", "licence", "notice", "changelog", "citation", "authors", "contributing")
+
+
+def _is_doc(path) -> bool:
+    """A dataset's documentation (README.md, LICENSE, a .md card), not data: skipped in a folder that also has data files."""
+    from pathlib import Path as _P
+    name = _P(str(path)).name.lower()
+    return name.endswith(".md") or name.split(".")[0] in _DOC_NAMES
+
 def _resolve_files(path: str) -> List[str]:
     """Expand ``path`` (file, directory, or glob) into a sorted list of files. A Hugging Face dataset folder is returned as itself."""
     p = Path(path)
@@ -97,7 +107,7 @@ def _resolve_files(path: str) -> List[str]:
             if f.is_file() and _kind(str(f)):
                 files.append(f)
         if any(_kind(str(f)) != "text" for f in files):        # a downloaded dataset folder has a README.md: it is not data
-            files = [f for f in files if _kind(str(f)) != "text"]
+            files = [f for f in files if not (_kind(str(f)) == "text" and _is_doc(f))]   # other .txt files stay, and mixing them is refused
         return [str(f) for f in files]
 
     # Treat as glob (e.g. "/data/shards/*.jsonl")
@@ -171,7 +181,34 @@ def _read_text(files: List[str], how: str) -> ray.data.Dataset:
     return ds
 
 
-def _read_files(files: List[str], text_split: str = "file") -> ray.data.Dataset:
+def _wrap_text_content(row: dict) -> dict:
+    """Chat rows for multimodal data: a message whose content is a string becomes a list with one text part, so one column holds one type."""
+    for col in _STRUCTURED:
+        msgs = row.get(col)
+        if isinstance(msgs, list):
+            for m in msgs:
+                if isinstance(m, dict) and isinstance(m.get("content"), str):
+                    m["content"] = [{"type": "text", "text": m["content"]}]
+    return row
+
+
+def _read_jsonl_python(lines: List[str]) -> ray.data.Dataset:
+    """JSON lines read with the json module (Arrow's reader fails on a column that is a string in one row and a list in another)."""
+    import json
+
+    def parse(batch: dict) -> dict:
+        rows = [_wrap_text_content(json.loads(t)) for t in batch["text"] if str(t).strip()]
+        return {"messages_json": [json.dumps(r) for r in rows]}
+
+    def expand(batch: dict) -> dict:
+        rows = [json.loads(t) for t in batch["messages_json"]]
+        cols = sorted({k for r in rows for k in r})
+        return {c: [r.get(c) for r in rows] for c in cols}
+
+    return ray.data.read_text(lines).map_batches(parse, batch_format="numpy").map_batches(expand, batch_format="pandas")
+
+
+def _read_files(files: List[str], text_split: str = "file", parts_content: bool = False) -> ray.data.Dataset:
     """Read the files with Ray Data, whatever their format: JSONL, JSON arrays, CSV, TSV, Parquet, Arrow, plain text, a saved Hugging Face dataset."""
     kinds = {f: _kind(f) for f in files}
     bad = [f for f, k in kinds.items() if not k]
@@ -200,7 +237,8 @@ def _read_files(files: List[str], text_split: str = "file") -> ray.data.Dataset:
             # files / 54GB it serialises badly; at a few dozen files it is fine.
             # Keep the *input* sized to what training actually consumes rather
             # than relying on read parallelism to absorb an oversized corpus.
-            parts.append(ray.data.read_json(lines, override_num_blocks=len(lines) if len(lines) > 1 else None))
+            parts.append(_read_jsonl_python(lines) if parts_content else
+                         ray.data.read_json(lines, override_num_blocks=len(lines) if len(lines) > 1 else None))
         if arrays:                                    # one array per file is read whole, so prefer one row per line for large data
             import pandas as pd
             for f in arrays:
@@ -281,7 +319,8 @@ def _build_raw(cfg, split: Optional[str] = None) -> ray.data.Dataset:
         f"-> {len(files)} file(s)"
     )
     opts = getattr(cfg.data, "format_options", None) or {}
-    return _read_files(files, str(opts.get("text_split", "file")))
+    multimodal = bool(set(getattr(cfg.data, "modalities", None) or []) - {"text"})
+    return _read_files(files, str(opts.get("text_split", "file")), parts_content=multimodal)
 
 
 @register("local")

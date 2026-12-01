@@ -164,6 +164,31 @@ def _build_empty_model(model_config, kwargs: dict, auto_cls=None):
     return model
 
 
+def _check_expert_parallel(cfg) -> None:
+    """Refuse what expert parallelism cannot do, before the model is loaded."""
+    d = cfg.training.distributed
+    if d.strategy.lower() != "ddp":
+        raise ValueError("expert_parallel works with strategy: ddp")
+    if str(getattr(cfg.model, "quantization", "none") or "none").lower() != "none":
+        raise ValueError("expert_parallel needs the experts in 16-bit: it cannot be combined with QLoRA")
+    if not cfg.lora.enabled or getattr(cfg.lora, "include_experts", False):
+        raise ValueError("expert_parallel keeps the experts frozen: it needs lora.enabled and lora.include_experts: false")
+    if int(getattr(d, "context_parallel", 1) or 1) > 1:
+        raise ValueError("expert_parallel and context_parallel cannot be used together yet")
+
+
+def _share_experts(model, cfg) -> None:
+    """Expert parallelism: keep this rank's slice of every MoE layer's frozen experts (see distributed/expert_parallel.py)."""
+    import torch.distributed as dist
+    from bhaskera.distributed.expert_parallel import apply_expert_parallel, make_ep_group
+    _check_expert_parallel(cfg)
+    d = cfg.training.distributed
+    ep = make_ep_group(d.expert_parallel)
+    n = apply_expert_parallel(model, ep, getattr(d.pipeline, "moe_experts", "auto"))
+    if (not dist.is_initialized()) or dist.get_rank() == 0:
+        logger.info(f"expert parallelism: experts of {n} MoE layers shared out over groups of {ep.size} GPUs")
+
+
 def build_model(
     cfg, device: torch.device, rank: int = 0
 ) -> Tuple[torch.nn.Module, ModelProfile]:
@@ -196,6 +221,8 @@ def build_model(
     that is what actually exhausts a node).
     """
     name = cfg.model.name
+    if int(getattr(cfg.training.distributed, "expert_parallel", 1) or 1) > 1:
+        _check_expert_parallel(cfg)
     trust_remote_code = getattr(cfg.model, "trust_remote_code", False)
     if trust_remote_code:
         from .compat import patch_transformers_for_remote_code
@@ -257,7 +284,8 @@ def build_model(
             model = auto_cls.from_pretrained(
                 name, config=build_config, **kwargs
             )
-        if device.type != "cpu" and "quantization_config" not in kwargs:
+        share_experts = int(getattr(cfg.training.distributed, "expert_parallel", 1) or 1) > 1
+        if device.type != "cpu" and "quantization_config" not in kwargs and not share_experts:
             model = model.to(device)
 
     # Multimodal MoE outputs can carry keys their output class does not declare (router_logits),
@@ -269,6 +297,12 @@ def build_model(
     profile = introspect_model(model)
     if raw_dtype != "auto":
         profile.model_dtype = _DTYPE_MAP.get(raw_dtype, torch.bfloat16)
+    if name not in _CUSTOM_REGISTRY and share_experts and not meta_build:
+        # Expert parallelism: the model is still on the CPU. Keep this rank's slice of every MoE layer's experts (the profile above was read from the
+        # full model), then move only that to the GPU.
+        _share_experts(model, cfg)
+        if device.type != "cpu":
+            model = model.to(device)
 
     param_count = sum(param_numel(p) for p in model.parameters())
     logger.info(

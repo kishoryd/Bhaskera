@@ -384,6 +384,26 @@ def _run_eval(
     n_batches  = 0
     correct = counted = 0
     has_logits = 1.0
+    cp_size_eval = int(getattr(train_cfg.distributed, "context_parallel", 1) or 1)
+    if cp_size_eval > 1:
+        # Context parallelism: the sequence is cut over a group of ranks, which take turns on each member's batch, so every member must run the same
+        # number of batches. Collect this rank's batches, agree on the smallest count in the group, and evaluate that many. Loss only (the logits are in pieces).
+        from bhaskera.distributed import context_parallel as cpx
+        cpg = cpx.make_cp_group(cp_size_eval)
+        cached = []
+        for batch in val_loader:
+            cached.append({"input_ids": batch["input_ids"], "labels": batch["labels"]})
+            if max_batches is not None and len(cached) >= max_batches:
+                break
+        count = torch.tensor([len(cached)], device=device, dtype=torch.int64)
+        dist.all_reduce(count, op=dist.ReduceOp.MIN, group=cpg.group)
+        autocast_cp = torch.autocast("cuda", dtype=autocast_dtype) if use_autocast else contextlib.nullcontext()
+        with autocast_cp:
+            for batch in cached[:int(count.item())]:
+                total_loss += cpx.eval_loss(model, batch, cpg, device)
+                n_batches += 1
+        has_logits = 0.0
+        val_loader = []
     with torch.no_grad():
         for batch in val_loader:
             if max_batches is not None and n_batches >= max_batches:
@@ -509,6 +529,13 @@ def _run_epoch(
     # Packed rows (data/packing.py) carry per-example position_ids.
     packed = bool(getattr(cfg.data, "runtime_packing", False))
 
+    cp = None                      # context parallelism: see distributed/context_parallel.py
+    cp_size = int(getattr(cfg.training.distributed, "context_parallel", 1) or 1)
+    if cp_size > 1:
+        from bhaskera.distributed import context_parallel as cpx
+        cpx.validate(cfg, profile)
+        cp = cpx.make_cp_group(cp_size)
+
     # ── Data loader ─────────────────────────────────────────────────
     # fix #16: use prefetch_batches from config
     # fix loop: drop_last=True prevents shape mismatches in the last batch
@@ -622,6 +649,20 @@ def _run_epoch(
                 pass
 
             is_last = (micro_step == grad_accum - 1)
+
+            if cp is not None:
+                # context parallelism: the group takes turns on each member's batch, the sequence cut over the group (distributed/context_parallel.py)
+                from bhaskera.distributed import context_parallel as cpx
+                for turn in range(cp.size):
+                    ids_t, lab_t = cpx.share_batch(batch, cp, turn, device)
+                    _set_grad_sync(model, enabled=is_last and turn == cp.size - 1)
+                    autocast_cp = torch.autocast("cuda", dtype=autocast_dtype) if use_autocast else contextlib.nullcontext()
+                    timer.compute_start()
+                    with autocast_cp, nvtx_range("forward_backward_cp"):
+                        part = cpx.forward_loss(model, ids_t, lab_t, cp, scale=1.0 / grad_accum)
+                    timer.compute_end()
+                    micro_losses.append(cpx.reduce_part(part, cp))
+                continue
 
             # Gradient-sync toggle:
             #   False  → suppress all-reduce on this micro-step

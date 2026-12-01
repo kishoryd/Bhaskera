@@ -255,6 +255,7 @@ dialog.small{width:min(640px,94vw);height:auto;max-height:86vh}
 .mi{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:transparent;border-radius:11px;padding:9px 10px;color:var(--text);transition:background .12s}
 .mi:hover,.mi:focus-visible{background:var(--surface-2);outline:0}
 .mi.off{opacity:.45;pointer-events:none}
+.mi.mi-two{flex-direction:column;align-items:stretch;gap:8px}.mi-two .mi-main{display:flex;align-items:flex-start;gap:14px;color:inherit;text-decoration:none}.mi-two .mi-sub{margin-left:46px;font-size:13px;color:var(--accent,#21507a);text-decoration:underline}.mi-two .mi-sub.off{color:var(--muted,#888);text-decoration:none}
 .mic{flex:none;width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
 .mic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .mt{display:flex;flex-direction:column;min-width:0}.mt b{font-size:14px;font-weight:600;line-height:1.25}.mt span{font-size:12.5px;color:var(--muted);line-height:1.35;overflow:hidden;text-overflow:ellipsis}
@@ -423,10 +424,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
   <div class="choices" id="startkind" role="tablist" aria-label="What to start">
     <button type="button" class="choice" data-k="recipe"><b>Create recipe</b><span>Describe a training run in a few choices, or write it yourself</span></button>
     <button type="button" class="choice" data-k="train"><b>Train</b><span>Fine-tune with one of your recipes</span></button>
+    <button type="button" class="choice" data-k="sweep"><b>Sweep</b><span>Try several values of a few options, one training job each, and compare the runs</span></button>
     <button type="button" class="choice" data-k="resume"><b>Resume</b><span>Continue a stopped run from its last checkpoint</span></button>
     <button type="button" class="choice" data-k="serve"><b>Chat</b><span>Talk to the tuned model, the base model, or both</span></button>
     <button type="button" class="choice" data-k="eval"><b>Benchmark</b><span>Test one or more models, with the standard tests or your own</span></button>
     <button type="button" class="choice" data-k="register"><b>Register</b><span>Keep a trained model under a name in the model registry</span></button>
+    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Recommend a setup, export a merged model, clean a data file, or have a stronger model judge yours</span></button>
   </div>
   <div class="startdesc" id="startdesc"></div>
   <div class="dlgbody">
@@ -861,7 +864,7 @@ function route(){
   Array.prototype.forEach.call(document.querySelectorAll(".view"),function(v){ v.hidden=v.getAttribute("data-view")!==r; });
   Array.prototype.forEach.call(document.querySelectorAll("#gnav .gi"),function(g){ g.classList.toggle("here",g.getAttribute("data-page")===r); });
   setTitle();
-  var sc=pendingScroll; pendingScroll=null, t=sc&&document.querySelector(sc);
+  var sc=pendingScroll, t; pendingScroll=null; t=sc&&document.querySelector(sc);
   if(t&&!t.hidden){ if(t.tagName==="DETAILS") t.open=true; t.scrollIntoView({block:"start"}); } else window.scrollTo(0,0);
 }
 function go(page,scroll){ pendingScroll=scroll||null; var h=page==="home"?"#/":"#/"+page; if((location.hash||"#/")===h) route(); else location.hash=h; }
@@ -892,6 +895,11 @@ var MI={
 };
 function mi(o){
   var inner='<span class="mic">'+MI[o.ic]+'</span><span class="mt"><b>'+esc(o.t)+'</b>'+(o.d?'<span>'+esc(o.d)+'</span>':"")+'</span>', cls="mi"+(o.cls?" "+o.cls:"")+(o.off?" off":"");
+  if(o.sub){   /* a card with a second link inside it (MLflow and its GPU charts) */
+    var main=o.href?'<a class="mi-main" href="'+esc(o.href)+'" target="_blank" rel="noopener">'+inner+'</a>':'<span class="mi-main">'+inner+'</span>';
+    var sub=o.sub.href?'<a class="mi-sub" href="'+esc(o.sub.href)+'" target="_blank" rel="noopener">'+esc(o.sub.t)+'</a>':'<span class="mi-sub off">'+esc(o.sub.t)+'</span>';
+    return '<div class="'+cls+' mi-two" role="menuitem">'+main+sub+'</div>';
+  }
   if(o.href) return '<a class="'+cls+'" role="menuitem" href="'+esc(o.href)+'"'+(o.href.charAt(0)==="#"?"":' target="_blank" rel="noopener"')+'>'+inner+'</a>';
   return '<button type="button" class="'+cls+'" role="menuitem" '+(o.attrs||"")+(o.off?" disabled":"")+'>'+inner+'</button>';
 }
@@ -908,6 +916,7 @@ function offer(){
   I.prep={ic:"data",t:"Prepare my data",d:"Turn your own files into training data",attrs:'data-open="recipe" data-mode="raw"'};
   I.custom={ic:"code",t:"Custom recipe",d:"Write or paste the whole recipe",attrs:'data-open="recipe" data-method="custom"'};
   I.train={ic:"play",t:"Train from a recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
+  I.sweep={ic:"list",t:"Sweep an option",d:"Try several learning rates or ranks, compare the runs",attrs:'data-open="sweep"'};
   I.resume={ic:"resume",t:"Resume a stopped run",d:"Continue from the last checkpoint",attrs:'data-open="resume"'};
   I.chat={ic:"chat",t:"Chat with a model",d:"Ask a trained model; attach pictures or audio",attrs:'data-open="serve"'};
   I.serving=jobs.filter(function(j){return j.kind==="serve"&&j.state==="RUNNING"}).map(function(j){ return {ic:"chat",t:"Chat server #"+j.id,d:"Running now: open the chat",attrs:'data-go="serve" data-scroll="#chat-live"'}; });
@@ -919,9 +928,13 @@ function offer(){
   I.bench={ic:"bench",t:"Benchmark models",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
   I.compare={ic:"compare",t:"Compare models",d:"Benchmarked models side by side",attrs:'data-go="evaluate" data-scroll="#cmpsec"'};
   I.register={ic:"save",t:"Save a model",d:"Keep a trained model under a name, with a note",attrs:'data-open="register"'};
-  I.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs and the model registry",href:MLFLOW,off:PROXY&&!pl.mlflow};
-  I.ray=PROXY?null:{ic:"nodes",t:"Ray Dashboard",d:run?"Workers, nodes and logs of job #"+run.id:"Opens when a training job is running",href:run?"http://job-"+run.id+".localhost:"+PORT+"/":"#",off:!run};
-  I.gpu=PROXY?null:{ic:"chip",t:"GPU charts",d:run?"GPU and node charts of job #"+run.id:"Opens when a training job is running",href:run?"http://grafana-"+run.id+".localhost:"+PORT+"/d/rayDefaultDashboard?orgId=1&from=now-1h&to=now&refresh=10s":"#",off:!run};
+  I.recommend={ic:"wrench",t:"Recommend a setup",d:"Method, GPUs and nodes for a model",attrs:'data-open="tools" data-tool="recommend"'};
+  I.export={ic:"box",t:"Export a merged model",d:"A Hugging Face folder with the adapter added in",attrs:'data-open="tools" data-tool="export"'};
+  I.clean={ic:"data",t:"Clean a data file",d:"Remove bad rows and duplicates, hide personal data",attrs:'data-open="tools" data-tool="clean"'};
+  I.judge={ic:"compare",t:"Judge a model",d:"A stronger model compares answers; or code tests",attrs:'data-open="tools" data-tool="judge"'};
+  I.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs, the model registry and the GPU charts",href:MLFLOW,off:PROXY&&!pl.mlflow,
+    sub:PROXY?null:{t:run?"GPU charts (Grafana) of job #"+run.id:"GPU charts (Grafana): open while a training job runs",href:run?"http://grafana-"+run.id+".localhost:"+PORT+"/":""}};
+  I.ray=PROXY?null:{ic:"nodes",t:"Ray Dashboard",d:run?"Workers, tasks, logs and nodes of job #"+run.id:"Opens when a training job is running",href:run?"http://job-"+run.id+".localhost:"+PORT+"/":"#",off:!run};
   I.jobs={ic:"list",t:"Jobs",d:"Running and queued, with live numbers",attrs:'data-go="home" data-scroll="#jobs"'};
   I.runs={ic:"chart",t:"Runs",d:"Every training run and its results",attrs:'data-go="train" data-scroll="#runsec"'};
   I.cluster={ic:"wrench",t:"Cluster limits and node health",d:"Your job slots and faulty nodes",attrs:'data-go="monitor" data-scroll="#morebox"'};
@@ -933,11 +946,11 @@ function offer(){
 function renderMenus(){
   var I=offer(), s=state||{}, ok=function(a){ return a.filter(Boolean); };
   var go=function(page,label){ return {ic:"play",t:"Open the "+label+" page",d:"",cls:"only-touch",attrs:'data-go="'+page+'"'}; };
-  $("#mn-train").innerHTML=mcol("Create a recipe",[go("train","Train"),I.text,I.image,I.prep,I.custom])+mcol("Run",[I.train,I.resume]);
+  $("#mn-train").innerHTML=mcol("Create a recipe",[go("train","Train"),I.text,I.image,I.prep,I.custom,I.recommend])+mcol("Run",[I.train,I.sweep,I.resume])+mcol("Data",[I.clean]);
   $("#mn-serve").innerHTML=mcol("Chat",[go("serve","Serve"),I.chat].concat(I.serving,[I.models]))+
     mcol("Saved models",I.saved.length?I.saved:'<div class="mnone">No model saved yet. Register a trained run to keep it here.</div>');
-  $("#mn-eval").innerHTML=mcol("",[go("evaluate","Evaluate"),I.bench,I.compare,I.register]);
-  $("#mn-monitor").innerHTML=mcol("Tools",[go("monitor","Monitor")].concat(ok([I.mlflow,I.ray,I.gpu])))+mcol("Look at",ok([I.jobs,I.runs,I.cluster,I.files,I.active]));
+  $("#mn-eval").innerHTML=mcol("",[go("evaluate","Evaluate"),I.bench,I.judge,I.compare,I.register,I.export]);
+  $("#mn-monitor").innerHTML=mcol("Tools",[go("monitor","Monitor")].concat(ok([I.mlflow,I.ray])))+mcol("Look at",ok([I.jobs,I.runs,I.cluster,I.files,I.active]));
   var base=/^https?:\/\//.test(s.docs_url||"")?s.docs_url:"";
   $("#mn-dl").innerHTML=mcol("From Hugging Face",[
       {ic:"box",t:"Download a model",d:"Into a folder you choose",attrs:'data-act="dl-model"'},
@@ -958,11 +971,11 @@ function renderMenus(){
   $("#mn-user").className="gp acct";
   $("#mn-user").innerHTML='<div class="mu"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+mcol("",[{ic:"help",t:"Words used on this page",d:"What a recipe, an adapter or a step is",attrs:'data-dialog="guide"'},
     {ic:"logout",t:"Log out",d:PROXY?"Sign out of the portal":"Stop this page; your jobs keep running",attrs:'data-act="logout"'}]);
-  $("#ag-home").innerHTML=cards([I.image,I.chat,I.bench,I.register]);
-  $("#ag-train").innerHTML=cards([I.text,I.image,I.prep,I.custom,I.train,I.resume]);
-  $("#ag-serve").innerHTML=cards([I.chat].concat(I.serving,[I.register]));
-  $("#ag-evaluate").innerHTML=cards([I.bench,I.register]);
-  $("#ag-monitor").innerHTML=cards(ok([I.mlflow,I.ray,I.gpu,I.files,I.active,I.jobs,I.runs]));
+  $("#ag-home").innerHTML=cards(ok([I.mlflow,I.ray,I.image,I.chat,I.bench,I.register]));
+  $("#ag-train").innerHTML=cards([I.text,I.image,I.prep,I.custom,I.recommend,I.train,I.sweep,I.resume,I.clean]);
+  $("#ag-serve").innerHTML=cards([I.chat].concat(I.serving,[I.register,I.export]));
+  $("#ag-evaluate").innerHTML=cards([I.bench,I.judge,I.register,I.export]);
+  $("#ag-monitor").innerHTML=cards(ok([I.mlflow,I.ray,I.files,I.active,I.jobs,I.runs]));
   // Home: who, and four numbers that lead to the pages
   $("#home-title").textContent=s.user?"Welcome, "+s.user:"Welcome";
   $("#home-sub").textContent="Train, chat with and test models, all in one place.";
@@ -1001,6 +1014,7 @@ document.addEventListener("click",function(e){
   if(act==="data-register"){ openData(); return; }
   if(kind){
     L.hours="";
+    if(it.getAttribute("data-tool")) L.tl.tool=it.getAttribute("data-tool");
     if(kind==="recipe"){
       var ck=it.getAttribute("data-ckind"), mode=it.getAttribute("data-mode"), meth=it.getAttribute("data-method");
       if(ck){ var cm=((L.opts&&L.opts.model_catalog)||[]).filter(function(m){return m.path===L.rc.model})[0]; L.rc.kind=ck; if(cm&&cm.kind!==ck){ L.rc.model=""; L.rc.modelOther=false; } }
@@ -1289,7 +1303,9 @@ $("#chat-close").addEventListener("click", function(){ if(chat.job) doCancel(cha
 
 /* ---- start a job ---- */
 var L = {opts:null, kind:"train", run:"", note:"", evalSel:[], own:{name:"",data:"",q:"question",a:"answer"}, shots:"", skipBase:false, rinfo:null, step:0, regname:"", alias:"",
-  rc:{name:"my-run",kind:"text",mods:["image"],model:"",method:"qlora",train:"",val:"",steps:"300",lr:"1e-4",rank:"16",batch:"",accum:"",every:"",ckpt:"on",keep:"",ckdir:"",tuning:"lora",evals:"",hsdp:"",stages:"",micro:"",yaml:"",copy:false,base:"",settings:{},open:{},raw:{train:"",val:"",format:"chatml",seq:"",media:""},modelOther:false,dataMode:"",trainOther:false,valOther:false,trainPath:"",valPath:""}, nodes:2, hours:"", tasks:{arc_easy:1,hellaswag:1}, quick:true, confirm:false, busy:false};
+  rc:{name:"my-run",kind:"text",mods:["image"],model:"",method:"qlora",train:"",val:"",steps:"300",lr:"1e-4",rank:"16",batch:"",accum:"",every:"",ckpt:"on",keep:"",ckdir:"",tuning:"lora",evals:"",hsdp:"",stages:"",micro:"",yaml:"",copy:false,base:"",settings:{},open:{},raw:{train:"",val:"",format:"chatml",seq:"",media:""},modelOther:false,dataMode:"",trainOther:false,valOther:false,trainPath:"",valPath:""}, nodes:2, hours:"", tasks:{arc_easy:1,hellaswag:1}, quick:true, confirm:false, busy:false,
+  sw:{name:"sweep-1",mode:"grid",trials:"6",rows:[{k:"training.lr",v:"5e-5, 1e-4, 2e-4"},{k:"lora.r",v:"8, 16"}]},
+  tl:{tool:"recommend",mode:"pairwise",format:"chatml",pii:true}, autoRestart:true};
 var COMMON_TASKS=["arc_easy","hellaswag","winogrande","mmlu","gsm8k","truthfulqa_mc2"];
 function api(path,opts){ return fetch(path,opts).then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); }); }
 function planFor(n){
@@ -1346,7 +1362,12 @@ function renderStart(){
       (blocked.length?'<div class="sub">'+blocked.length+' more '+(blocked.length>1?"need":"needs")+' editing first (they still have <code>&lt;project&gt;/&lt;username&gt;</code> placeholders): '+blocked.slice(0,3).map(function(r){return esc(recipeName(r.file))}).join(", ")+(blocked.length>3?", …":"")+'</div>':'')+'</div>'+
       '<div class="srow"><label class="lbl">Nodes</label><div class="chips">'+[1,2,4,8,16,32].filter(function(n){return n<=o.max_nodes}).map(function(n){return chip(n,L.nodes===n,'data-n="'+n+'"')}).join("")+
         '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+L.nodes+'"></div><div class="sub">A node is one machine'+(o.gpus_per_node?" with "+o.gpus_per_node+" GPUs":"")+'. More nodes train faster but may wait longer in the queue. One or two is plenty for a first run.</div></div>'+
-      '<div class="srow"><label class="lbl">Time limit</label>'+hoursRow(["",1,2,6,12,24],"")+'<div class="sub">The job is stopped when this runs out. Checkpoints are saved along the way, so a stopped run can be resumed.</div></div>';
+      '<div class="srow"><label class="lbl">Time limit</label>'+hoursRow(["",1,2,6,12,24],"")+'<div class="sub">The job is stopped when this runs out. Checkpoints are saved along the way, so a stopped run can be resumed.</div></div>'+
+      '<div class="srow"><label><input id="f-autorestart" type="checkbox"'+(L.autoRestart?" checked":"")+'> Restart automatically if a node fails</label><div class="sub">When a GPU, the network or a node fails, the job is put back in the queue away from that node and continues from its last checkpoint (at most twice). Out-of-memory and recipe mistakes are not restarted.</div></div>';
+  } else if(k==="sweep"){
+    h+=sweepForm(o);
+  } else if(k==="tools"){
+    h+=toolsForm(o);
   } else if(k==="resume"){
     h+='<div class="srow"><label class="lbl">Stopped run</label>'+stoppedList()+'</div><div id="f-resume"></div>';
   } else if(k==="register"){
@@ -1373,10 +1394,12 @@ function renderStart(){
         '<div class="sub">The test data must be downloaded once: <code>python -m bhaskera.launcher.evaluate prepare --tasks &lt;names&gt;</code></div></div>'+
       '<div class="srow"><label class="lbl">How much</label><div class="chips">'+chip("Quick check: 200 examples per test",L.quick,'data-q="1"')+chip("Full test",!L.quick,'data-q="0"')+'</div></div>';
     h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+
-       '<div class="srow"><details'+(k==="eval"?' open':'')+'><summary>More options</summary>'+(k==="eval"?'<label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label>':'')+'<label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label>'+(k==="eval"?'<label><input id="f-skipbase" type="checkbox"'+(L.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(L.shots)+'" placeholder="test default" style="width:110px"></label>':"")+'</details></div>';
+       '<div class="srow"><details'+(k==="eval"?' open':'')+'><summary>More options</summary>'+(k==="eval"?'<label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label>':'')+'<label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label>'+(k==="serve"?'<label>Chat engine <select id="f-engine"><option value="">Ray Serve (default): one copy of the model per GPU, several answers at once, images, video and audio</option><option value="auto">Choose for me, from the model and the conversation length</option><option value="vllm"'+(o.vllm?"":" disabled")+'>vLLM: fastest for text with many users or long conversations, and for a model too big for one node'+(o.vllm?"":" (not installed on this cluster yet)")+'</option><option value="sglang"'+(o.sglang?"":" disabled")+'>SGLang: like vLLM, reuses a long shared beginning'+(o.sglang?"":" (not installed on this cluster yet)")+'</option><option value="transformers">Plain: one copy, one answer at a time</option></select></label>'+
+    '<label>Nodes <input id="f-snodes" type="number" min="1" max="64" value="1" style="width:80px"> <span class="muted">more than one splits a big model over nodes (vLLM, SGLang) or spreads copies (Ray Serve)</span></label>'+
+    '<label>Longest conversation in tokens <input id="f-sctx" type="number" min="128" placeholder="4096" style="width:110px"> <span class="muted">used by Choose for me</span></label>':"")+(k==="eval"?'<label><input id="f-skipbase" type="checkbox"'+(L.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(L.shots)+'" placeholder="test default" style="width:110px"></label>':"")+'</details></div>';
   }
   $("#startfields").innerHTML=h; fillInfo(); showSum();
-  var none = k==="recipe" ? false : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : !(o.runs||[]).length;
+  var none = k==="recipe" ? false : k==="tools" ? ((L.tl.tool==="export"||L.tl.tool==="judge")&&!(o.runs||[]).length) : k==="sweep" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : !(o.runs||[]).length;
   $("#startcheck").disabled=$("#startgo").disabled=!o.enabled||L.busy||none;
   if(k==="resume") loadResume();
 }
@@ -1460,7 +1483,8 @@ function recipeForm(o){
          '<input id="f-rawtrain" type="text" value="'+esc(r.raw.train)+'" placeholder="training file: /path/to/train.jsonl" style="margin-top:8px">'+
          '<input id="f-rawval" type="text" value="'+esc(r.raw.val)+'" placeholder="validation file (optional)" style="margin-top:6px">'+
          (multi?'<input id="f-rawmedia" type="text" value="'+esc(r.raw.media)+'" placeholder="folder the media paths in the file are relative to (optional)" style="margin-top:6px">':"")+
-         '<div class="chips" style="margin-top:8px">'+["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"].map(function(f){return chip(f,r.raw.format===f,'data-fmt="'+f+'"')}).join("")+
+         '<div class="chips" style="margin-top:8px">'+(function(){ var fl=multi?["chatml","llava","caption","vqa","transcription","openai"]:["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"]; if(fl.indexOf(r.raw.format)<0) r.raw.format="chatml"; return fl; })().map(function(f){return chip(f,r.raw.format===f,'data-fmt="'+f+'"')}).join("")+
+         (multi?'<div class="sub" style="flex-basis:100%">'+({chatml:"messages whose content is a list of parts (image, video, audio, text)",llava:"image/video/audio column + conversations from human / gpt, with &lt;image&gt; markers",caption:"a media column and a caption",vqa:"a media column, a question and an answer",transcription:"an audio column and its transcript",openai:"OpenAI-style messages with image_url, video_url or audio_url parts"}[r.raw.format]||"")+'. Files can be JSONL, JSON, CSV, TSV, Parquet or Arrow.</div>':"")+
          '<label class="muted">Sequence length <input id="f-rawseq" type="number" min="128" value="'+esc(r.raw.seq)+'" placeholder="'+(multi?"1280":"4096")+'"></label>'+
          '<button class="btn small" id="f-rawgo" type="button">Prepare data</button></div></div>';
     }
@@ -1486,7 +1510,75 @@ function recipeForm(o){
   h+='<div class="sec">'+(custom?"Settings on top":"More")+'</div>'+det(r,"all","All settings ("+((o.schema||[]).reduce(function(n,g){return n+g.fields.length},0))+" options)",allSettings(o,r));
   return h;
 }
-function goLabel(k){ return k==="register"?"Register":k==="recipe"?"Create recipe":"Start"; }
+var SWEEP_OPTIONS=["training.lr","lora.r","lora.alpha","lora.dropout","training.batch_size","training.grad_accum_steps","training.max_steps","training.weight_decay","training.warmup_steps","data.seq_len"];
+function sweepValue(t){
+  t=t.trim(); var m=t.match(/^(uniform|loguniform|int)\s+(\S+)\s+(\S+)$/); if(m){ var o={}; o[m[1]]=[Number(m[2]),Number(m[3])]; return o; }
+  if(t==="true") return true; if(t==="false") return false;
+  if(/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(t)) return Number(t);
+  return t;
+}
+function sweepParams(){
+  var out={}, random=L.sw.mode==="random";
+  L.sw.rows.forEach(function(r){
+    var k=r.k.trim(), v=r.v.trim(); if(!k||!v) return;
+    if(random&&/^(uniform|loguniform|int)\s/.test(v)){ out[k]=sweepValue(v); return; }
+    out[k]=v.split(",").map(sweepValue).filter(function(x){return x!==""});
+  });
+  return out;
+}
+function sweepCount(){
+  var p=sweepParams(), keys=Object.keys(p); if(!keys.length) return 0;
+  if(L.sw.mode==="random") return parseInt(L.sw.trials,10)||0;
+  return keys.reduce(function(n,k){ return n*(Array.isArray(p[k])?p[k].length:1); },1);
+}
+function sweepForm(o){
+  var sw=L.sw, rs=(o.recipes||[]).filter(function(r){return r.ready});
+  if(rs.length&&!rs.some(function(r){return r.file===L.recipe})) L.recipe=rs[0].file;
+  var rows=sw.rows.map(function(r,i){
+    return '<div class="chips" style="margin-bottom:6px"><input type="text" data-swk="'+i+'" list="f-swopts" value="'+esc(r.k)+'" placeholder="training.lr" style="width:190px">'+
+      '<input type="text" data-swv="'+i+'" value="'+esc(r.v)+'" placeholder="5e-5, 1e-4, 2e-4" style="flex:1;min-width:180px"><button class="btn small" type="button" data-swdel="'+i+'">Remove</button></div>';
+  }).join("");
+  return '<div class="srow"><label class="lbl" for="f-recipe">Base recipe</label>'+(rs.length?
+      '<select id="f-recipe">'+rs.map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===L.recipe?" selected":"")+'>'+esc(recipeName(r.file))+'</option>'}).join("")+'</select><div class="sub">Every trial is this recipe with the values below changed.</div>':
+      '<div class="sub">No recipe is ready yet. Use <b>Create recipe</b> in the Start menu first.</div>')+'</div>'+
+    '<div class="srow"><label class="lbl" for="f-swname">Sweep name</label><input id="f-swname" type="text" value="'+esc(sw.name)+'" maxlength="48"><div class="sub">The trials are called <code>'+esc(sw.name||"name")+'-01</code>, <code>-02</code> … and share the tag group = the name, so MLflow shows them side by side.</div></div>'+
+    '<div class="srow"><label class="lbl">Options to try</label>'+rows+'<datalist id="f-swopts">'+SWEEP_OPTIONS.map(function(x){return '<option value="'+x+'">'}).join("")+'</datalist>'+
+      '<button class="btn small" type="button" id="f-swadd"'+(sw.rows.length>=6?" disabled":"")+'>Add an option</button>'+
+      '<div class="sub">The option as written in a recipe (for example <code>training.lr</code>, <code>lora.r</code>) and the values to try, separated by commas. A mistyped option is refused before anything is queued.</div></div>'+
+    '<div class="srow"><label class="lbl">Which combinations</label><div class="chips">'+chip("Every combination (grid)",sw.mode==="grid",'data-swmode="grid"')+chip("A random sample",sw.mode==="random",'data-swmode="random"')+
+      (sw.mode==="random"?'<input id="f-swtrials" type="number" min="1" max="64" value="'+esc(sw.trials)+'" style="width:80px"><span class="muted">trials</span>':'')+'</div>'+
+      '<div class="sub">'+(sw.mode==="grid"?"Grid tries every combination of the values: two options with 3 and 2 values make 6 trials.":"A random sample draws that many combinations. A value can also be a range: <code>loguniform 1e-5 1e-3</code>, <code>uniform 0 0.1</code> or <code>int 4 64</code>.")+'</div></div>'+
+    '<div class="srow"><label class="lbl">Nodes per trial</label><div class="chips">'+[1,2,4,8,16].filter(function(n){return n<=o.max_nodes}).map(function(n){return chip(n,L.nodes===n,'data-n="'+n+'"')}).join("")+
+      '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+L.nodes+'"></div><div class="sub">Each trial is its own job on this many nodes; they run when the queue has room.</div></div>'+
+    '<div class="srow"><label class="lbl">Time limit per trial</label>'+hoursRow(["",1,2,6,12,24],"")+'</div>';
+}
+function goLabel(k){ return k==="register"?"Register":k==="recipe"?"Create recipe":k==="sweep"?"Queue the trials":k==="tools"&&L.tl.tool==="recommend"?"Recommend":"Start"; }
+function toolsForm(o){
+  var t=L.tl, h='<div class="srow"><label class="lbl">Tool</label><div class="chips">'+
+    [["recommend","Recommend a setup"],["export","Export a merged model"],["clean","Clean a data file"],["judge","Judge or code-test a model"]].map(function(x){ return chip(x[1],t.tool===x[0],'data-tool="'+x[0]+'"'); }).join("")+'</div></div>';
+  if(t.tool==="recommend"){
+    h+='<div class="srow"><label class="lbl" for="f-tmodel">Model</label><input id="f-tmodel" type="text" list="f-tmodels" value="'+esc(t.model||"")+'" placeholder="a model folder, or a name such as Qwen3-14B">'+
+       '<datalist id="f-tmodels">'+(o.model_catalog||[]).map(function(m){ return '<option value="'+esc(m.path)+'">'+esc(m.name)+'</option>'; }).join("")+'</datalist>'+
+       '<div class="sub">Answers here, in a few seconds: the training method, how to split the model over GPUs, the nodes and a starting recipe, from the model size, the GPU memory and the benchmarks.</div></div>'+
+       '<div class="srow"><label class="lbl" for="f-ttokens">Tokens of training data (optional)</label><input id="f-ttokens" type="number" min="1" value="'+esc(t.tokens||"")+'" placeholder="for example 1240000000"><div class="sub">Adds an estimate of the training time.</div></div>';
+  } else if(t.tool==="export"){
+    h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>'+
+       '<div class="srow"><label class="lbl" for="f-tname">Folder name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="merged-my-model" maxlength="64"><div class="sub">Written to <code>exports/&lt;name&gt;</code> in your run folder: an ordinary Hugging Face model folder with the adapter added in, ready for vLLM or to share. Runs as a CPU job.</div></div>';
+  } else if(t.tool==="clean"){
+    h+='<div class="srow"><label class="lbl" for="f-tinput">Data file or folder</label><input id="f-tinput" type="text" value="'+esc(t.input||"")+'" placeholder="/scratch/<project>/<username>/data/train.parquet"><div class="sub">JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text, also .gz.</div></div>'+
+       '<div class="srow"><label class="lbl">Layout</label><div class="chips">'+["chatml","alpaca","sharegpt","prompt_completion","text"].map(function(f){ return chip(f,t.format===f,'data-tfmt="'+f+'"'); }).join("")+'</div></div>'+
+       '<div class="srow"><label class="lbl" for="f-tname">Output name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="cleaned" maxlength="64"><div class="sub">Written to <code>data/clean/&lt;name&gt;.jsonl</code>: unreadable rows, rows without an answer and duplicates removed, text repaired.</div></div>'+
+       '<div class="srow"><label><input id="f-tpii" type="checkbox"'+(t.pii?" checked":"")+'> Hide personal data: e-mails, phone numbers, card, Aadhaar and social security numbers, IP addresses, passwords and keys</label></div>';
+  } else {
+    h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>'+
+       '<div class="srow"><label class="lbl">What to do</label><div class="chips">'+chip("Compare with the base model",t.mode==="pairwise",'data-tmode="pairwise"')+chip("Score each answer 1-10",t.mode==="rubric",'data-tmode="rubric"')+chip("Run code tests",t.mode==="code",'data-tmode="code"')+'</div>'+
+       '<div class="sub">'+(t.mode==="code"?"Your model writes code for small tasks and the code is run against tests, in a locked-down sandbox.":"A stronger model reads the answers and decides. Both models run in one job on one node (two GPUs).")+'</div></div>'+
+       (t.mode!=="code"?'<div class="srow"><label class="lbl" for="f-tjudge">Judge model</label><select id="f-tjudge">'+(o.model_catalog||[]).filter(function(m){return m.kind!=="multimodal"}).map(function(m){ return '<option value="'+esc(m.path)+'"'+(m.path===t.judge?" selected":"")+'>'+esc(m.name+(m.size_gb?" · "+m.size_gb+" GB":""))+'</option>'; }).join("")+'</select><div class="sub">Pick a model clearly stronger than the one being tested.</div></div>':"")+
+       '<div class="srow"><label class="lbl" for="f-tfile">Questions (optional)</label><input id="f-tfile" type="text" value="'+esc(t.file||"")+'" placeholder="a JSONL file; empty: the sample that comes with ExaAI"></div>'+
+       '<div class="srow"><label class="lbl" for="f-tlimit">How many</label><input id="f-tlimit" type="number" min="1" value="'+esc(t.limit||"")+'" placeholder="all" style="width:110px"></div>';
+  }
+  return h;
+}
 function slug(t){ return String(t).toLowerCase().replace(/[^a-z0-9_.-]+/g,"-").replace(/^[^a-z0-9]+/,"").slice(0,64)||"model"; }
 function stoppedList(){
   var rs=L.opts.stopped||[];
@@ -1528,6 +1620,10 @@ function showSum(){
     var tc=(o.caches||[]).filter(function(c){return c.path===rc.train})[0], mname=(rc.model||"").split("/").filter(Boolean).pop()||"the model";
     el.textContent=rc.method==="custom"?"Saves the recipe exactly as you wrote it. Nothing runs until you start it under Train.":"Saves a recipe that teaches "+mname+(tc&&tc.rows!=null?" with "+Number(tc.rows).toLocaleString()+" examples":"")+" for "+rc.steps+" steps ("+lab+(rc.tuning==="full"?", all weights":"")+"). Nothing runs yet: start it afterwards under Train."; return;
   }
+  if(L.kind==="sweep"){
+    var nt=sweepCount(), sn=parseInt(val("f-nodes"),10)||L.nodes, cap=o.starts_per_hour||12; el.className="ssum"+(nt>cap?" warn":"");
+    el.textContent=nt+(nt===1?" trial":" trials")+" · "+sn+(sn===1?" node":" nodes")+" each"+(g?" · "+nt*sn*g+" GPUs if all run at once":"")+(nt>cap?" · the page starts at most "+cap+" jobs an hour: use fewer trials, or the terminal":""); return;
+  }
   if(L.kind==="register"){
     var rr=runInfo(L.run); el.className="ssum"; el.textContent=rr.name?"Registers the adapter of "+rr.name+" as a new version"+(L.alias?", and points "+L.alias+" at it":""):""; return;
   }
@@ -1564,10 +1660,18 @@ function formData(action){
       if(r.method==="hsdp"&&r.hsdp!=="") f.hsdp_shard_size=r.hsdp; if(r.method==="pipeline"){ if(r.stages) f.stages=r.stages; if(r.micro) f.microbatches=r.micro; }
     }
   }
+  else if(L.kind==="sweep"){ f.recipe=val("f-recipe"); f.name=L.sw.name; f.nodes=val("f-nodes"); f.hours=val("f-hours")||L.hours; f.mode=L.sw.mode; if(L.sw.mode==="random") f.trials=L.sw.trials; f.params=sweepParams(); }
   else if(L.kind==="register"){ f.run=val("f-run"); f.name=val("f-name"); f.alias=L.alias; f.note=L.note; }
   else if(L.kind==="resume"){ f.run=L.run; f.step=L.step||""; f.nodes=val("f-nodes"); f.hours=val("f-hours"); }
-  else if(L.kind==="train"){ f.recipe=val("f-recipe"); f.nodes=val("f-nodes"); f.hours=val("f-hours")||L.hours; }
-  else { f.run=val("f-run"); f.hours=val("f-hours")||L.hours||String(L.opts.default_hours||2); f.four_bit=$("#f-4bit").checked;
+  else if(L.kind==="train"){ f.recipe=val("f-recipe"); f.nodes=val("f-nodes"); f.hours=val("f-hours")||L.hours; if($("#f-autorestart")) f.auto_restart=$("#f-autorestart").checked; }
+  else if(L.kind==="tools"){
+    var t=L.tl; f.kind="tool"; f.tool=t.tool;
+    if(t.tool==="recommend"){ f.model=val("f-tmodel"); if(val("f-ttokens")) f.tokens=val("f-ttokens"); }
+    else if(t.tool==="export"){ f.run=val("f-run"); if(val("f-tname")) f.name=val("f-tname"); }
+    else if(t.tool==="clean"){ f.input=val("f-tinput"); f.format=t.format; f.mask_pii=$("#f-tpii").checked; if(val("f-tname")) f.name=val("f-tname"); }
+    else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
+  }
+  else { f.run=val("f-run"); f.hours=val("f-hours")||L.hours||String(L.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(L.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
     if(L.kind==="eval"){ f.tasks=tasksValue(); f.limit=L.quick?"200":""; f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); } }
   return f;
 }
@@ -1579,9 +1683,9 @@ function send(action){
   if(L.busy) return;
   if(L.kind==="eval"&&L.evalSel.length>1){ sendEvalMany(action); return; }
   var f=formData(action);
-  if(action==="start"&&(L.kind==="train"||L.kind==="resume")&&!L.confirm){
+  if(action==="start"&&(L.kind==="train"||L.kind==="resume"||L.kind==="sweep")&&!L.confirm){
     L.confirm=true; var g=L.opts.gpus_per_node, n=parseInt(f.nodes,10)||0;
-    $("#startgo").textContent="Yes, start on "+n+(n===1?" node":" nodes")+(g?" ("+n*g+" GPUs)":""); $("#startgo").classList.add("confirm");
+    $("#startgo").textContent=L.kind==="sweep"?"Yes, queue "+sweepCount()+" jobs of "+n+(n===1?" node":" nodes"):"Yes, start on "+n+(n===1?" node":" nodes")+(g?" ("+n*g+" GPUs)":""); $("#startgo").classList.add("confirm");
     setTimeout(function(){ if(L.confirm){ L.confirm=false; $("#startgo").textContent="Start"; $("#startgo").classList.remove("confirm"); } },6000);
     return;
   }
@@ -1589,22 +1693,44 @@ function send(action){
   L.busy=true; $("#startcheck").disabled=$("#startgo").disabled=true; showResult("", action==="check"?"Checking …":"Submitting …", "");
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(r){
     if(r.j.error){ showResult("bad","Not started",r.j.error); return; }
+    if(r.j.pending){ followStart(r.j.pending, L.kind==="train"?"Training":L.kind==="serve"?"Chat server":L.kind==="resume"?"Resumed run":L.kind==="tools"?({export:"Export",clean:"Cleaning",judge:"Judging"}[L.tl.tool]||"Tool"):"Benchmark"); $("#startbox").close(); return; }
     if(r.j.dry&&L.kind==="recipe"){ showResult("ok","This is the recipe that would be written. Nothing was saved yet.",r.j.output); return; }
     if(r.j.ok&&L.kind==="recipe"){
       L.recipe=r.j.recipe; toast("Saved the recipe "+r.j.recipe+". Next: choose how many nodes and press Start to train it.");
       L.kind="train"; L.step=0; api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(o){ L.opts=o.j; renderStart(); }); return;
     }
+    if(L.kind==="tools"&&L.tl.tool==="recommend"){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Recommended setup":"Could not recommend", r.j.output); return; }
     if(r.j.dry){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Everything checks out. Nothing was submitted.":"A check failed. Nothing was submitted.", r.j.output); return; }
+    if(L.kind==="sweep"&&!r.j.dry){
+      var js=r.j.jobs||[];
+      if(r.j.ok&&r.j.output.indexOf("waiting for room")<0){ toast("Sweep queued: "+js.length+" jobs (#"+js.join(", #")+"). The runs appear under Training runs; compare them there."); $("#startbox").close(); refresh(); return; }
+      showResult(r.j.ok?"ok":"bad", js.length?"Queued "+js.length+" of the trials":"Not submitted", r.j.output); refresh(); return;
+    }
     if(r.j.ok&&L.kind==="register"){
       toast(r.j.output.split("\n")[0]+". It is listed under Models."); $("#startbox").close(); loadModels(); return;
     }
     if(r.j.ok){
-      var what=L.kind==="train"?"Training":L.kind==="serve"?"Chat server":L.kind==="resume"?"Resumed run":"Benchmark";
+      var what=L.kind==="train"?"Training":L.kind==="serve"?"Chat server":L.kind==="resume"?"Resumed run":L.kind==="tools"?({export:"Export",clean:"Cleaning",judge:"Judging"}[L.tl.tool]||"Tool"):"Benchmark";
       toast(what+" submitted as job #"+r.j.job+(L.kind==="serve"?". The chat opens on this page when the model is loaded.":"."));
       $("#startbox").close(); refresh();
       setTimeout(function(){ var c=document.querySelector('[data-job-card="'+r.j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500);
     } else showResult("bad","Not submitted",r.j.output);
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ L.busy=false; if(L.opts) $("#startcheck").disabled=$("#startgo").disabled=!L.opts.enabled; });
+}
+/* A start is answered at once; submit.sh finishes in the background and this follows it, so the page never waits on the login node. */
+function followStart(token, what){
+  toast(what+": submitting …");
+  var tries=0;
+  var look=function(){
+    api("api/launch?pending="+encodeURIComponent(token),{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){
+      var j=r.j||{};
+      if(!j.done){ if(++tries<400) setTimeout(look, tries<20?1000:3000); return; }
+      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Chat server"?". The chat opens on this page when the model is loaded.":".")); refresh();
+        setTimeout(function(){ var c=document.querySelector('[data-job-card="'+j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500); }
+      else { openStart(L.kind); setTimeout(function(){ showResult("bad",what+" was not submitted",j.output||""); },300); }
+    }).catch(function(){ if(++tries<400) setTimeout(look,3000); });
+  };
+  setTimeout(look, 600);
 }
 function addOwnTest(){
   var o=L.own, f={kind:"evaltask",action:"start",name:o.name,data:o.data,question_field:o.q||"question",answer_field:o.a||"answer"};
@@ -1654,8 +1780,13 @@ function prepareData(){
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); });
 }
 function openStart(kind,run){
-  api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ L.opts=r.j; }).catch(function(){ L.opts={enabled:false,reason:"The page could not reach the hub.",recipes:[],runs:[],partitions:[]}; }).then(function(){
-    L.kind=kind||L.kind; if(run) L.run=run; renderStart(); if(!$("#startbox").open) $("#startbox").showModal();
+  L.kind=kind||L.kind; if(run) L.run=run;
+  var cached=L.opts||pathOpts;
+  if(cached){ L.opts=cached; renderStart(); if(!$("#startbox").open) $("#startbox").showModal(); }      /* open at once with what the page has */
+  api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ L.opts=r.j; pathOpts=r.j; }).catch(function(){ if(!cached) L.opts={enabled:false,reason:"The page could not reach the hub.",recipes:[],runs:[],partitions:[]}; }).then(function(){
+    var typing=document.activeElement&&$("#startbox").contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if(!cached||(!typing&&!L.busy)) renderStart();
+    if(!$("#startbox").open) $("#startbox").showModal();
   });
 }
 $("#startclose").addEventListener("click", function(){ $("#startbox").close(); });
@@ -1684,6 +1815,12 @@ $("#startfields").addEventListener("click", function(e){
   else if(b.id==="f-rawgo"){ prepareData(); }
   else if(b.hasAttribute("data-name")){ L.regname=b.getAttribute("data-name"); L.regnameFor=L.run; renderStart(); }
   else if(b.hasAttribute("data-step")){ L.step=parseInt(b.getAttribute("data-step"),10); showResume(); }
+  else if(b.hasAttribute("data-tool")){ L.tl.tool=b.getAttribute("data-tool"); renderStart(); }
+  else if(b.hasAttribute("data-tmode")){ L.tl.mode=b.getAttribute("data-tmode"); renderStart(); }
+  else if(b.hasAttribute("data-tfmt")){ L.tl.format=b.getAttribute("data-tfmt"); renderStart(); }
+  else if(b.hasAttribute("data-swmode")){ L.sw.mode=b.getAttribute("data-swmode"); renderStart(); }
+  else if(b.id==="f-swadd"){ L.sw.rows.push({k:"",v:""}); renderStart(); }
+  else if(b.hasAttribute("data-swdel")){ L.sw.rows.splice(parseInt(b.getAttribute("data-swdel"),10),1); if(!L.sw.rows.length) L.sw.rows.push({k:"",v:""}); renderStart(); }
   else if(b.hasAttribute("data-run")){
     var rid=b.getAttribute("data-run");
     if(L.kind==="eval"){ var at=L.evalSel.indexOf(rid); if(at>=0){ if(L.evalSel.length>1) L.evalSel.splice(at,1); } else L.evalSel.push(rid); L.run=L.evalSel[L.evalSel.length-1]; }
@@ -1700,6 +1837,10 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.id==="f-note"){ L.note=e.target.value; }
   else if(e.target.id==="f-alias"){ L.alias=e.target.value.trim(); showSum(); }
   else if(e.target.id==="f-name"){ L.regname=e.target.value.trim(); L.regnameFor=L.run; }
+  else if(e.target.id==="f-swname"){ L.sw.name=e.target.value.trim(); showSum(); }
+  else if(e.target.id==="f-swtrials"){ L.sw.trials=e.target.value.trim(); showSum(); }
+  else if(e.target.hasAttribute("data-swk")){ L.sw.rows[parseInt(e.target.getAttribute("data-swk"),10)].k=e.target.value; showSum(); }
+  else if(e.target.hasAttribute("data-swv")){ L.sw.rows[parseInt(e.target.getAttribute("data-swv"),10)].v=e.target.value; showSum(); }
   else if(e.target.id==="f-rname"){ L.rc.name=e.target.value.trim(); }
   else if(e.target.id==="f-rmodel"){ L.rc.model=e.target.value.trim(); }
   else if(e.target.id==="f-rmodelsel"){

@@ -18,6 +18,7 @@
 #SBATCH --exclusive
 #SBATCH --mem=170G                     # host RAM per node; the GPU partitions default to only 20 GB
 #SBATCH --output=logs/%x_%j.out
+#SBATCH --requeue                      # lets the job below put itself back in the queue after a node fault (see autorestart)
 
 set -uo pipefail
 CONFIG="${1:?usage: sbatch train.sbatch <config.yaml>}"
@@ -123,5 +124,30 @@ echo "=== training exit code: $RC ==="
 if [[ $RC -ne 0 ]]; then                       # say in plain words what went wrong, and on which node
     JOBLOG="$(scontrol show job "$SLURM_JOB_ID" 2>/dev/null | sed -n 's/.*StdOut=//p' | head -1)"
     [[ -n "$JOBLOG" ]] && python -m bhaskera.launcher.diagnose "$JOBLOG" ${NODEMAP:+--map "$NODEMAP"} || true
+    # A fault of a node (a GPU error, the network, a node failure) puts the job back in the queue: it starts again on other nodes and continues
+    # from its newest checkpoint. Other causes (memory, disk, the recipe) are not restarted. BHASKERA_AUTO_RESTART=0 turns this off.
+    if [[ -n "$JOBLOG" && "${BHASKERA_AUTO_RESTART:-1}" != "0" ]]; then
+        read -r _action _exclude <<< "$(python -m bhaskera.launcher.autorestart decide --log "$JOBLOG" --config "$CONFIG" --job "$SLURM_JOB_ID" \
+                                         ${NODEMAP:+--map "$NODEMAP"} || echo 'stop -')"
+        [[ "${_exclude:--}" == "-" ]] && _exclude=""
+        if [[ "${_action:-stop}" == "requeue" ]]; then
+            # Submit the job again with the same options, away from the faulty nodes (it continues from its newest checkpoint). If that is not
+            # possible, put this job back in the queue instead (Slurm then cannot be told to avoid the nodes).
+            if NEWJOB="$(python -m bhaskera.launcher.autorestart resubmit --job "$SLURM_JOB_ID" --exclude "${_exclude:--}" 2>&1)" && [[ "$NEWJOB" =~ ^[0-9]+$ ]]; then
+                echo "=== restarted as job $NEWJOB${_exclude:+, away from $_exclude}; it continues from its last checkpoint ==="
+            else
+                echo "=== could not resubmit ($NEWJOB); trying to put this job back in the queue ==="
+                trap '' TERM HUP
+                if scontrol requeue "$SLURM_JOB_ID" 2>/dev/null; then
+                    echo "=== job $SLURM_JOB_ID put back in the queue; it continues from its last checkpoint ==="
+                    sleep 30
+                else
+                    echo "=== could not requeue either; resume it with: ./submit.sh resume --run <run id> ==="
+                fi
+            fi
+        fi
+    elif [[ "${BHASKERA_AUTO_RESTART:-1}" == "0" ]]; then
+        echo "=== auto restart is off (BHASKERA_AUTO_RESTART=0): not restarted; resume it with: ./submit.sh resume --run <run id> ==="
+    fi
 fi
 exit $RC

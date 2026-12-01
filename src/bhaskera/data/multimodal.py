@@ -76,6 +76,8 @@ def media_options(cfg) -> dict:
         "audio_max_seconds": getattr(d, "audio_max_seconds", None),
         "loss_on": getattr(d, "loss_on", "assistant") or "assistant",
         "messages_field": (getattr(d, "format_options", None) or {}).get("messages_field", "messages"),
+        "format": getattr(d, "format", None) or "chatml",
+        "format_options": dict(getattr(d, "format_options", None) or {}),
     }
 
 
@@ -303,13 +305,25 @@ class MultimodalTokenizerActor:
         return {"input_ids": input_ids, "attention_mask": attn, "labels": labels,
                 "text": text, "media": json.dumps(media)}
 
+    def _messages_of(self, batch: dict) -> list:
+        """One list of chat messages per row, whatever layout data.format names (see mm_formats.py)."""
+        from bhaskera.data import mm_formats
+        fmt = (self.opts.get("format") or "chatml").lower()
+        if fmt == "chatml":
+            field = self.opts.get("messages_field", "messages")
+            if field not in batch:
+                raise KeyError(f"multimodal rows need a '{field}' column (data.format_options.messages_field); "
+                               f"got {sorted(batch)}")
+            return list(batch[field])
+        try:
+            return [mm_formats.row_to_messages(r, fmt, self.opts.get("format_options") or {}) for r in mm_formats.batch_rows(batch)]
+        except mm_formats.FormatError as e:
+            raise ValueError(f"data.format '{fmt}': {e}") from e
+
     def __call__(self, batch: dict) -> dict:
-        field = self.opts.get("messages_field", "messages")
-        if field not in batch:
-            raise KeyError(f"multimodal rows need a '{field}' column (data.format_options.messages_field); "
-                           f"got {sorted(batch)}")
-        rows = [r for r in (self._row(m) for m in batch[field]) if r is not None]
-        dropped = len(batch[field]) - len(rows)
+        all_messages = self._messages_of(batch)
+        rows = [r for r in (self._row(m) for m in all_messages) if r is not None]
+        dropped = len(all_messages) - len(rows)
         if dropped:
             self.dropped += dropped
             logger.warning(f"multimodal tokenizer: dropped {dropped} row(s) (longer than seq_len={self.seq_len} "

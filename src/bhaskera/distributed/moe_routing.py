@@ -115,6 +115,11 @@ def _stable_forward(self, hidden_states: torch.Tensor):
         weights = weights / weights.sum(dim=-1, keepdim=True)
     weights = weights.to(x.dtype)
 
+    if hasattr(self, "_bk_ep"):          # experts shared out over a group of GPUs (expert_parallel.py)
+        from bhaskera.distributed.expert_parallel import expert_forward_ep
+        out = expert_forward_ep(self, x, selected, weights)
+        return out.reshape(batch_size, seq_len, hidden_dim), router_logits
+
     if hasattr(self, "_bk_gate"):        # experts re-stored by moe_experts.stack_frozen_experts
         from bhaskera.distributed.moe_experts import expert_forward
         out = expert_forward(self, x, selected, weights)

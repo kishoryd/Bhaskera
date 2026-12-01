@@ -258,6 +258,12 @@ class DistributedConfig:
     fsdp: FSDPConfig = field(default_factory=FSDPConfig)
     ddp: DDPConfig = field(default_factory=DDPConfig)
     pipeline: PipelineConfig = field(default_factory=PipelineConfig)
+    # Expert parallelism (strategy: ddp, mixture-of-experts models, LoRA with frozen experts): the experts of every MoE layer are shared out over
+    # groups of this many GPUs, so each GPU holds 1/N of them. 1 = off. Must divide the GPUs of the job. See distributed/expert_parallel.py.
+    expert_parallel: int = 1
+    # Context parallelism (strategy: ddp): one sequence is cut into this many pieces over a group of GPUs, so sequences N times longer fit.
+    # 1 = off. Must divide the GPUs of the job. See distributed/context_parallel.py.
+    context_parallel: int = 1
 
 
 @dataclass
@@ -521,6 +527,8 @@ def _dict_to_config(raw: dict) -> Config:
             ),
             distributed=DistributedConfig(
                 strategy=str(dist_raw.get("strategy", "fsdp")),
+                expert_parallel=max(1, int(dist_raw.get("expert_parallel", 1) or 1)),
+                context_parallel=max(1, int(dist_raw.get("context_parallel", 1) or 1)),
                 fsdp=FSDPConfig(
                     sharding_strategy=fsdp_raw.get("sharding_strategy", "FULL_SHARD"),
                     transformer_layer_cls=list(fsdp_raw.get("transformer_layer_cls", [])),

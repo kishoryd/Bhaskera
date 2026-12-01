@@ -3,8 +3,13 @@
 #
 #   ./submit.sh <recipe.yaml> <nodes> [hours]      training (runs bhaskera-preflight first)
 #   ./submit.sh tokenize <tokenize.yaml>           tokenise data (gpu-debug, 1 node)
+#   ./submit.sh tool export merge --run <id> --out <folder>     merged Hugging Face folder (CPU job)
+#   ./submit.sh tool data_tools clean <in> <out.jsonl> [--mask-pii]   clean a data file (CPU job)
+#   ./submit.sh judge --run <id> --judge-model <folder> --mode pairwise|rubric|code   judge or code-test a model (1 GPU node)
 #   ./submit.sh resume --run <run id> [--step N] [--nodes N] [--hours H]
 #                                                  continue a run that stopped, from its last (or an earlier) checkpoint
+#   ./submit.sh recommend <model folder or name> [--tokens N --hours H] [--full]
+#                                                  advice: method, parallelism, nodes and the recipe to start from (submits nothing)
 #
 # Needs:  export BHASKERA_DIR=/scratch/<project>/<username>/ExaAI
 #         SLURM_ACCOUNT is optional: jobs are charged to your login name, which is your account here. To use another: export SLURM_ACCOUNT=<account>
@@ -47,6 +52,39 @@ fetch_names() {                       # sets FETCHED to the recipe the job shoul
     [[ $rc -eq 0 ]] || exit 1
 }
 
+if [[ "${1:-}" == "recommend" ]]; then
+    shift
+    source "$BHASKERA_DIR/bhaskera-activate.sh"
+    exec python -m bhaskera.launcher.recommend "$@"
+fi
+
+if [[ "${1:-}" == "tool" ]]; then
+    # A file tool as a CPU job (it may read and write large files):
+    #     ./submit.sh tool export merge --run <run id> --out <folder>
+    #     ./submit.sh tool data_tools clean <input> <output.jsonl> [--mask-pii]
+    # The job goes to the cluster's default partition, or to BHASKERA_CPU_PARTITION if you set it.
+    shift
+    TOOL="${1:-}"
+    if [[ "$TOOL" != "export" && "$TOOL" != "data_tools" ]]; then
+        echo "usage: ./submit.sh tool export merge --run <run id> --out <folder>"
+        echo "       ./submit.sh tool data_tools clean <input> <output.jsonl> [--mask-pii]"
+        exit 1
+    fi
+
+    PARTITION_OPTION=()
+    if [[ -n "${BHASKERA_CPU_PARTITION:-}" ]]; then
+        PARTITION_OPTION=(--partition="$BHASKERA_CPU_PARTITION")
+    fi
+
+    jid=$(sb -A "$SLURM_ACCOUNT" "${EXCL[@]}" "${PARTITION_OPTION[@]}" --comment="bhaskera-tool" tool.sbatch "$@")
+    if [[ "$jid" == dry ]]; then
+        exit 0
+    fi
+    echo "submitted job $jid: $TOOL (CPU)"
+    echo "follow it:  tail -f logs/bhaskera-tool_${jid}.out"
+    exit
+fi
+
 if [[ "${1:-}" == "tokenize" ]]; then
     cfg="${2:?usage: ./submit.sh tokenize <tokenize.yaml>}"
     fetch_names "$cfg"; cfg="$FETCHED"
@@ -66,23 +104,34 @@ if [[ "${1:-}" == "resume" ]]; then
     set -- "$r_recipe" "$r_nodes" "$r_hours"
 fi
 
-if [[ "${1:-}" == "eval" || "${1:-}" == "serve" ]]; then
+if [[ "${1:-}" == "eval" || "${1:-}" == "serve" || "${1:-}" == "judge" ]]; then
     what="$1"; shift
     [[ $# -gt 0 ]] || { echo "usage: ./submit.sh $what --run <mlflow run id> ..."; exit 1; }
     source "$BHASKERA_DIR/bhaskera-activate.sh"
-    # One node of the partition a one-node job goes to (cluster profile). EVAL_HOURS / SERVE_HOURS set the time limit (default 2 h).
-    read -r part max gpn cpn net mem <<< "$(python -m bhaskera.launcher.cluster_profile plan 1)"
-    if [[ "$what" == "eval" ]]; then hours="${EVAL_HOURS:-2}"; else hours="${SERVE_HOURS:-2}"; fi
+    # serve --engine auto: the engine (and, for a model that needs several nodes, --nodes) is chosen here, from the model and --context-len.
+    if [[ "$what" == "serve" ]] && printf '%s\n' "$@" | grep -qx -- '--engine=auto\|auto'; then
+        RESOLVED="$(python -m bhaskera.launcher.serve_pick resolve "$@")" || { echo "$RESOLVED"; exit 1; }
+        eval "set -- $RESOLVED"
+        echo "engine chosen: $(printf '%s ' "$@" | grep -o -- '--engine [a-z]*')"
+    fi
+    NODES=1
+    for ((i = 1; i <= $#; i++)); do if [[ "${!i}" == "--nodes" ]]; then j=$((i + 1)); NODES="${!j}"; fi; done
+    # The nodes of the job and the partition they go to (cluster profile). EVAL_HOURS / SERVE_HOURS set the time limit (default 2 h).
+    read -r part max gpn cpn net mem <<< "$(python -m bhaskera.launcher.cluster_profile plan "$NODES")"
+    if [[ "$what" == "eval" ]]; then hours="${EVAL_HOURS:-2}"; elif [[ "$what" == "judge" ]]; then hours="${JUDGE_HOURS:-2}"; else hours="${SERVE_HOURS:-2}"; fi
     [[ "$max" != "-" ]] && (( hours > ${max%.*} )) && hours=${max%.*}
-    EXTRA=()
+    EXTRA=(--nodes="$NODES")
     [[ "$part" != "-" ]] && EXTRA+=(--partition="$part")
     [[ "$gpn" != "-" ]]  && EXTRA+=(--gres="gpu:$gpn")
     [[ "$cpn" != "-" ]]  && EXTRA+=(--cpus-per-task="$cpn")
     [[ "$mem" != "-" ]]  && EXTRA+=(--mem="$mem")
-    python -m bhaskera.launcher.qos check 1 "$hours" || { echo "not submitted: see the note above"; exit 1; }
+    python -m bhaskera.launcher.qos check "$NODES" "$hours" || { echo "not submitted: see the note above"; exit 1; }
     jid=$(sb -A "$SLURM_ACCOUNT" "${EXCL[@]}" "${EXTRA[@]}" --comment="bhaskera-$what" --time="${hours}:00:00" "$what.sbatch" "$@")
     [[ "$jid" == dry ]] && exit 0
-    if [[ "$what" == "eval" ]]; then
+    if [[ "$what" == "judge" ]]; then
+        echo "submitted job $jid: judge / code tests, ${part:+$part, }${hours} h"
+        echo "follow it:  tail -f logs/bhaskera-judge_${jid}.out"
+    elif [[ "$what" == "eval" ]]; then
         echo "submitted job $jid: evaluation, ${part:+$part, }${hours} h"
         echo "follow it:  tail -f logs/bhaskera-eval_${jid}.out"
     else
