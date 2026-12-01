@@ -30,6 +30,11 @@ on PARAM Rudra GPU nodes (2 x A100 80 GB per node), 1 to 128+ nodes.
 
   Includes: torch 2.6.0+cu124, flash-attn 2.7.3, bitsandbytes, transformers 4.57, ray, peft.
 
+  New in 1.0.1: chat on Ray Serve, vLLM or SGLang (./submit.sh serve ... --engine auto picks one), automatic restart after a
+  node fault, expert parallelism for MoE models, export of a merged Hugging Face model, data cleaning, and judging a model
+  with a stronger one. The dashboard has a Tools tab for these. vLLM and SGLang are installed only if the maintainer asked
+  for them; without them the chat uses Ray Serve.
+
 Quick start (models, tokenised data and ready recipes are on shared storage; nothing to download):
 
   module load bhaskera/1.0.1

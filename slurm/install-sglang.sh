@@ -8,7 +8,7 @@
 # SGLANG_VERSION picks the release (default: the newest pip offers). Like install-vllm.sh it keeps a copy of this node's C headers for the
 # compute nodes, which have none and need gcc for the kernels SGLang compiles.
 set -euo pipefail
-DEST="${1:-${BHASKERA_SGLANG_HOME:-${BHASKERA_HOME:?load the module first (module load bhaskera/1.0.0) or give an install folder}/sglang}}"
+DEST="${1:-${BHASKERA_SGLANG_HOME:-${BHASKERA_HOME:?load the module first (module load bhaskera/1.0.1) or give an install folder}/sglang}}"
 PYTHON="${BHASKERA_PYTHON:-${BHASKERA_HOME:+$BHASKERA_HOME/venv/bin/python}}"
 PYTHON="${PYTHON:-python3}"
 if ! timeout 20 "$PYTHON" -c "import urllib.request as u; u.urlopen('https://pypi.org/simple/pip/', timeout=15)" 2>/dev/null; then
