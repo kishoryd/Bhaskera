@@ -47,7 +47,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
 
-from bhaskera.launcher import launch, ray_hub
+from bhaskera import downloads
+from bhaskera.launcher import launch, ports, ray_hub
 
 logger = logging.getLogger("bhaskera.dashboard")
 
@@ -139,6 +140,12 @@ def cmd_start(cfg: DashboardConfig, show_tunnel: bool = True) -> None:
     except OSError as e:
         _die(f"Cannot create MLflow store directory {cfg.store!r}: {e}")
 
+    if cfg.port == _DEFAULT_PORT:
+        # 5000 is the same for everyone, so the second user on a login node could not start. Use a port of your own, and keep it.
+        cfg.port, note = ports.claim("mlflow", 40000)
+        if note:
+            print(f"note: {note}.")
+
     cmd = [
         "mlflow", "ui",
         "--backend-store-uri", f"file://{store_path.resolve()}",
@@ -160,6 +167,7 @@ def cmd_start(cfg: DashboardConfig, show_tunnel: bool = True) -> None:
         start_new_session=True, 
     )
     _write_pid(proc.pid)
+    ports.remember("mlflow", cfg.port, proc.pid)
 
     time.sleep(1.5)
     if not _pid_alive(proc.pid):
@@ -229,6 +237,17 @@ def cmd_status(cfg: DashboardConfig) -> None:
 def cmd_tunnel(cfg: DashboardConfig) -> None:
     """Print the ssh -L tunnel command (and optionally open it)."""
     _print_tunnel(cfg, verbose=True)
+
+
+def login_hint(cfg: DashboardConfig) -> str:
+    """A warning when the address to log in with is only a guess (the name of the node we are on), which is what you get in a
+    shell that never loaded the module, for example inside screen or tmux. An empty string when the address is known."""
+    if cfg.login_node or os.environ.get("BHASKERA_LOGIN_HOST"):
+        return ""
+    return ("Note: this shell does not know the address you use to log in to the cluster, so the command above uses the name of this\n"
+            f"login node ({socket.gethostname()}), which a laptop usually cannot reach. Load the module in this shell first\n"
+            "(module load bhaskera), or give the address once, for example:  bhaskera-dashboard --login-node paramrudra.cdacb.in\n"
+            "It is remembered, so the command is the same in every shell afterwards.")
 
 
 def ssh_target(cfg: DashboardConfig) -> str:
@@ -310,8 +329,9 @@ def _slurm(cmd: list[str]) -> str:
 
 
 def hub_port() -> int:
-    """Login-node port of the hub: fixed for a user, different between users that share a login node."""
-    return 20000 + os.getuid() % 10000
+    """Login-node port of the hub: the same every time for one user, different between users that share a login node
+    (see ports.py for what happens when the port is taken)."""
+    return ports.current("hub", 20000)
 
 
 def mlflow_port(cfg: DashboardConfig) -> int:
@@ -319,7 +339,7 @@ def mlflow_port(cfg: DashboardConfig) -> int:
     so that users who share a login node do not collide."""
     if cfg.port and cfg.port != _DEFAULT_PORT:
         return cfg.port
-    return 40000 + os.getuid() % 10000
+    return ports.current("mlflow", 40000)
 
 
 def _active_job_ids() -> Optional[set[str]]:
@@ -395,7 +415,12 @@ def mlflow_page_state(port: int, fetch=None) -> Optional[bool]:
 
 def ensure_mlflow(cfg: DashboardConfig) -> None:
     """Start the MLflow UI on this login node unless it already runs. A failure only costs the MLflow page."""
-    cfg.port = mlflow_port(cfg)
+    if cfg.port and cfg.port != _DEFAULT_PORT:
+        pass                         # a port the user asked for
+    else:
+        cfg.port, note = ports.claim("mlflow", 40000)
+        if note:
+            print(f"note: {note}.")
     cfg.host = "127.0.0.1"          # never keep a saved non-loopback host
     closed = close_orphan_runs(cfg)
     if closed:
@@ -452,6 +477,38 @@ def head_node(node_list: str) -> str:
         first = inside.split(",")[0].split("-")[0].rstrip("]")
         return prefix + first
     return node_list.split(",")[0]
+
+
+def internet_node(env: Optional[dict] = None) -> str:
+    """A login node that has internet, to run the page on: one of ``download_hosts`` in the cluster profile. Which one depends on your user
+    id, so people spread over the nodes but each person always gets the same one. An empty string when the profile names none."""
+    hosts = downloads.download_hosts(env)
+    return hosts[os.getuid() % len(hosts)] if hosts else ""
+
+
+def hop_to_internet_node(args: list[str]) -> None:
+    """If this login node has no internet, continue on one that has (same command, same terminal). The page needs internet to download
+    models and datasets, and the address you log in with may hand out any login node. ``--stay`` turns this off."""
+    import shlex
+    if os.environ.get("BHASKERA_HOPPED") == "1" or "--stay" in args or downloads.internet_ok():
+        return
+    host, module = internet_node(), os.environ.get("BHASKERA_MODULE", "")
+    if not host or host == _this_node():
+        print(f"Note: {_this_node()} has no internet, so downloads from this page will not work from here.")
+        return
+    if not module:
+        print(f"Note: {_this_node()} has no internet. Start the page on {host} instead (ssh {host}), or load the module first so it can move there for you.")
+        return
+    try:
+        reachable = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", host, "true"], capture_output=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        reachable = False
+    if not reachable:
+        print(f"Note: {_this_node()} has no internet and {host} could not be reached from here, so downloads will not work. Continuing here.")
+        return
+    print(f"{_this_node()} has no internet. Moving to {host}, which has ('--stay' keeps you here).", flush=True)
+    remote = f"bash -lc 'module --ignore_cache load {module} && BHASKERA_HOPPED=1 bhaskera-dashboard {shlex.join(args)}'"
+    os.execvp("ssh", ["ssh", "-t", "-t", host, remote])
 
 
 def _remote_command() -> str:
@@ -511,12 +568,24 @@ def forward_command_serve(head: str, local_port: int, remote_port: int) -> list[
 
 
 def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_port: int = _LAPTOP_PORT, node: str = "") -> None:
+    if not node:
+        # Without a named node the laptop's command would land on whichever login node the address hands out: maybe one with no
+        # internet, or none of the ones where this page is. Pin one that has internet (this one when it has).
+        node = _this_node() if os.environ.get("BHASKERA_HOPPED") == "1" else (internet_node() or "")
+    if not info:
+        _, note = ports.claim("hub", 20000)       # a free port of your own, before the command below is printed
+        if note:
+            print(f"note: {note}.")
     print()
     print("From your laptop, this one command logs in and keeps everything open")
     print("(the command is always the same; it finds your jobs and their nodes by itself):")
     print()
     print(f"    {laptop_command(cfg, local_port, node)}")
     print()
+    hint = login_hint(cfg)
+    if hint:
+        print(hint)
+        print()
     print(f"Then open http://localhost:{local_port} in a browser: your running jobs, with their Ray Dashboards,")
     print("charts and MLflow, are linked from that page.")
     print()
@@ -528,6 +597,7 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
     hub = _make_hub(cfg, job, local_port, mlflow_port(cfg))
     try:
         server = ray_hub.serve(hub, hub_port())
+        ports.remember("hub", hub_port())
     except OSError as e:
         _die(f"cannot listen on the login-node port {hub_port()} ({e}); is another "
              "'bhaskera-dashboard ray' of yours running? Stop it first (Ctrl-C).")
@@ -714,6 +784,11 @@ def _build_parser() -> argparse.ArgumentParser:
              "(default: current hostname).",
     )
     p.add_argument(
+        "--stay",
+        action="store_true",
+        help="With 'ray': do not move to a login node with internet when this one has none.",
+    )
+    p.add_argument(
         "--node",
         default="",
         metavar="LOGIN_NODE",
@@ -787,7 +862,18 @@ def main() -> None:
     if not cfg.port:
         cfg.port  = _DEFAULT_PORT
 
-    if not args.no_save and args.action in ("start",):
+    # The module tells us how people log in (BHASKERA_LOGIN_HOST / _PORT). Keep it, so that a shell that never loaded the module
+    # (screen, tmux, a new session) prints the same tunnel command as one that did.
+    learned = False
+    if not cfg.login_node and os.environ.get("BHASKERA_LOGIN_HOST"):
+        cfg.login_node, learned = os.environ["BHASKERA_LOGIN_HOST"], True
+    if not cfg.login_port and os.environ.get("BHASKERA_LOGIN_PORT"):
+        try:
+            cfg.login_port, learned = int(os.environ["BHASKERA_LOGIN_PORT"]), True
+        except ValueError:
+            pass
+
+    if not args.no_save and (args.action in ("start",) or learned):
         cfg.save()
 
     if args.action == "start":
@@ -801,6 +887,8 @@ def main() -> None:
     elif args.action == "ssh-config":
         cmd_ssh_config(cfg, args.ray_port)
     elif args.action == "ray":
+        if not args.info:
+            hop_to_internet_node(sys.argv[1:])
         cmd_ray(cfg, args.job, args.info, args.ray_port, args.node)
     elif args.action == "portal":
         cmd_portal(cfg, args.bind, args.hub_port or hub_port())

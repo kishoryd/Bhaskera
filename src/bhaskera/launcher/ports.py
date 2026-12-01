@@ -1,0 +1,107 @@
+"""Ports on a login node that many people share.
+
+The dashboard needs two ports on the login node (one for its page, one for MLflow) and you reach them from your laptop with an ssh tunnel.
+Two things used to go wrong when several users were on the same login node:
+
+  * MLflow always used port 5000, so the second person got "port already in use".
+  * The other ports were worked out from the user id (20000 + uid % 10000). Two users whose ids differ by 10000 got the same port,
+    and a port that some other program already used was not noticed.
+
+Now every user gets a port of their own, and it stays the same from one run to the next, so the tunnel command you type does not change:
+
+  1. the port saved in ~/.bhaskera/ports.json, if it is free
+  2. else the port worked out from your user id, if it is free
+  3. else the next free port after it (the new port is saved and a note says so)
+
+A port counts as "yours" while the process that was started on it is still alive: then it is kept, and the caller tells you that the dashboard
+is already running instead of starting a second one on a different port.
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+from typing import Optional
+
+from bhaskera import paths
+
+SEARCH = 200                     # how many ports after the preferred one are tried
+
+
+def _file():
+    return paths.state_dir() / "ports.json"
+
+
+def _load() -> dict:
+    try:
+        data = json.loads(_file().read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(data: dict) -> None:
+    try:
+        _file().parent.mkdir(parents=True, exist_ok=True)
+        _file().write_text(json.dumps(data, indent=1))
+    except OSError:
+        pass                     # not being able to remember a port only costs a different command next time
+
+
+def is_free(port: int) -> bool:
+    """True when nothing on this machine is listening on the port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def preferred(base: int) -> int:
+    """The port worked out from the user id: the same for one user, usually different between users."""
+    return base + os.getuid() % 10000
+
+
+def _alive(entry: dict) -> bool:
+    """True when the process that was started on this port still runs on this machine."""
+    pid = entry.get("pid")
+    if not pid or entry.get("host") != socket.gethostname():
+        return False
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def current(name: str, base: int) -> int:
+    """The port this user is meant to use for ``name`` (no check whether it is free). Used to print the tunnel command."""
+    saved = _load().get(name) or {}
+    return int(saved.get("port") or preferred(base))
+
+
+def claim(name: str, base: int) -> tuple[int, str]:
+    """Pick the port to listen on. Returns (port, a note to show, or an empty string when nothing needs saying)."""
+    data = _load()
+    saved = data.get(name) or {}
+    want = int(saved.get("port") or preferred(base))
+    if saved and _alive(saved):
+        return want, ""                                   # your own dashboard still runs there
+    candidates = [want] + [p for p in range(preferred(base), preferred(base) + SEARCH) if p != want]
+    for port in candidates:
+        if port < 1024 or port > 65535:
+            continue
+        if is_free(port):
+            note = "" if port == want else f"port {want} on this login node is used by something else, so {port} is used instead"
+            data[name] = {"port": port, "pid": saved.get("pid") if port == want else None, "host": saved.get("host")}
+            _save(data)
+            return port, note
+    return want, ""                                       # nothing free in the range: the caller's own error message explains
+
+
+def remember(name: str, port: int, pid: Optional[int] = None) -> None:
+    """Keep the port (and the process listening on it) for the next run."""
+    data = _load()
+    data[name] = {"port": port, "pid": pid or os.getpid(), "host": socket.gethostname()}
+    _save(data)

@@ -124,12 +124,3 @@ def test_a_start_answers_at_once_and_the_result_follows(kit):
         time.sleep(0.01)
     assert r["done"] and r["ok"] and r["job"] == "777"
     assert L.pending("nope")["done"] and not L.pending("nope")["ok"]
-
-
-def test_options_are_kept_for_a_few_seconds(kit, monkeypatch):
-    L = make(kit, Fake())
-    calls = []
-    monkeypatch.setattr(L, "_options", lambda: calls.append(1) or {"n": len(calls)})
-    assert L.options() == L.options() == {"n": 1}
-    L._opts_cache = None
-    assert L.options() == {"n": 2}

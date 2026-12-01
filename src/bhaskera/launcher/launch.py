@@ -41,7 +41,6 @@ MAX_NODES, MAX_HOURS, MAX_LIMIT = 1024, 720, 100000
 STARTS_PER_HOUR = 12
 MIN_GAP_S = 2.0
 TIMEOUT_S = 180
-OPTIONS_TTL_S = 15.0
 
 
 def _methods() -> dict:
@@ -152,13 +151,17 @@ class Launcher:
         # Starts answer at once and submit.sh runs in a thread when the real submit.sh is used; a test's fake runner gets the result directly.
         self._bg = (run is subprocess.run) if background is None else background
         self._runs, self._env, self._run, self._clock = runs, dict(os.environ if env is None else env), run, clock
-        self._env.setdefault("SLURM_ACCOUNT", getpass.getuser())     # the Slurm account is the login name unless the user sets another
+        if not self._env.get("SLURM_ACCOUNT"):                        # ask Slurm which account this user has (it is not always the login name)
+            from . import account
+            try:
+                self._env["SLURM_ACCOUNT"] = account.resolve(self._env, getpass.getuser())[0]
+            except Exception:
+                self._env["SLURM_ACCOUNT"] = getpass.getuser()
         self.downloads = downloads.Manager(self._env)
         self.after_change: Optional[Callable[[], None]] = None        # called after something the page lists was changed
         self._lock = threading.Lock()
         self._starts: list[float] = []
         self._last = 0.0
-        self._opts_cache: Optional[tuple] = None
         self._pending: dict = {}                    # token -> None while submit.sh runs, then its result
 
     def disabled_reason(self) -> str:
@@ -172,15 +175,6 @@ class Launcher:
         return ""
 
     def options(self) -> dict:
-        """What the Start dialog offers. Kept for a few seconds (it scans model folders, caches and the registry), and refreshed after every start."""
-        now = time.monotonic()
-        if self._opts_cache and now - self._opts_cache[0] < OPTIONS_TTL_S:
-            return self._opts_cache[1]
-        value = self._options()
-        self._opts_cache = (now, value)
-        return value
-
-    def _options(self) -> dict:
         reason = self.disabled_reason()
         from . import cluster_profile
         prof = cluster_profile.current()
@@ -863,7 +857,6 @@ class Launcher:
             except Exception as e:                       # never leave the page waiting forever
                 result = {"ok": False, "job": None, "dry": False, "output": f"the start failed: {e}"}
             self._pending[token] = result
-            self._opts_cache = None
             if self.after_change:
                 try:
                     self.after_change()

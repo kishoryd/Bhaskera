@@ -14,7 +14,7 @@
 #SBATCH --nodes=1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=64G
-#SBATCH --time=04:00:00
+#SBATCH --time=01:00:00                # the default (CPU) partition allows at most one hour; submit.sh lets you ask for less
 #SBATCH --output=logs/%x_%j.out
 
 set -uo pipefail

@@ -12,7 +12,8 @@
 #                                                  advice: method, parallelism, nodes and the recipe to start from (submits nothing)
 #
 # Needs:  export BHASKERA_DIR=/scratch/<project>/<username>/ExaAI
-#         SLURM_ACCOUNT is optional: jobs are charged to your login name, which is your account here. To use another: export SLURM_ACCOUNT=<account>
+#         SLURM_ACCOUNT is optional. If you do not set it, your account is looked up in Slurm (your login name if it is an account,
+#         otherwise your default account). To use another one: export SLURM_ACCOUNT=<account>
 # Optional: export BHASKERA_EXCLUDE=cbgpuXXXX,...  keep jobs off faulty nodes (passed as sbatch --exclude)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -26,7 +27,12 @@ if [[ -z "${HF_HOME:-}" && -z "${HF_DATASETS_CACHE:-}" ]]; then
     if [[ -e "$PWD/.cache/huggingface" || ! -e "$HOME/.cache/huggingface" ]]; then export HF_HOME="$PWD/.cache/huggingface"; fi
 fi
 : "${BHASKERA_DIR:?export BHASKERA_DIR=/scratch/<project>/<username>/ExaAI}"
-SLURM_ACCOUNT="${SLURM_ACCOUNT:-$(id -un)}"; export SLURM_ACCOUNT
+# Which Slurm account to charge. Do not assume it is the login name: on some clusters it is a project name.
+if [[ -z "${SLURM_ACCOUNT:-}" ]]; then
+    SLURM_ACCOUNT="$(python -m bhaskera.launcher.account 2>/dev/null || true)"
+    SLURM_ACCOUNT="${SLURM_ACCOUNT:-$(id -un)}"       # Slurm could not be asked: the login name, as before
+fi
+export SLURM_ACCOUNT
 [[ -f "$BHASKERA_DIR/bhaskera-activate.sh" ]] || { echo "$BHASKERA_DIR/bhaskera-activate.sh is missing: run setup.sh there first (it writes this file for the installation)"; exit 1; }
 mkdir -p logs
 EXCL=()
@@ -40,7 +46,22 @@ fi
 
 # DRY_RUN=1 runs every check (partition limits, preflight) and stops before sbatch; the dashboard's "Check first" uses it.
 sb() {
-    if [[ "${DRY_RUN:-0}" == 1 ]]; then echo "dry run: every check passed; nothing was submitted" >&2; echo "dry"; else sbatch --parsable "$@"; fi
+    if [[ "${DRY_RUN:-0}" == 1 ]]; then
+        echo "dry run: every check passed; nothing was submitted" >&2
+        echo "dry"
+        return 0
+    fi
+    local output
+    if output=$(sbatch --parsable "$@" 2>&1); then
+        echo "$output"
+        return 0
+    fi
+    echo "$output" >&2
+    # A refused account is the most common first-job problem: say which accounts the user has.
+    if grep -qiE "invalid account|account.*(not found|invalid)|not a valid account" <<< "$output"; then
+        python -m bhaskera.launcher.account explain >&2 || true
+    fi
+    return 1
 }
 
 # A recipe may name a Hugging Face model or dataset (model.name: owner/name, data.train_path: hf://owner/name). They are downloaded here, on the

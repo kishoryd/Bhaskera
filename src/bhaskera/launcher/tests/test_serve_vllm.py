@@ -266,3 +266,30 @@ def test_generation_stops_at_the_end_of_the_turn_not_only_end_of_text():
 
     assert serve.stop_token_ids(Tok(), Gen()) == [151643, 151645]
     assert serve.stop_token_ids(Tok(), None) == [151643, 151645]
+
+
+def test_sglang_head_is_the_first_node_of_the_step_not_of_the_job(tmp_path, monkeypatch):
+    """srun may put a 2-node step on nodes 3 and 4 of a 5-node job: the workers must connect to the node that runs rank 0."""
+    from bhaskera.launcher import serve_sglang
+    py = tmp_path / "sg" / "bin" / "python"
+    (py.parent).mkdir(parents=True)
+    py.write_text("")
+    py.chmod(0o755)
+    asked = []
+
+    def fake_run(argv, **kw):
+        asked.append(argv[-1])
+        return type("R", (), {"stdout": argv[-1].split(",")[0] + "\n", "returncode": 0})()
+
+    started = []
+
+    class Proc:
+        pid = 1
+        def wait(self, timeout=None): return 0
+        def terminate(self): pass
+
+    monkeypatch.setattr(serve_sglang.subprocess, "run", fake_run)
+    env = {"BHASKERA_SGLANG_PYTHON": str(py), "SLURM_PROCID": "1", "SLURM_JOB_ID": "7", "SLURM_JOB_NODELIST": "n1,n2,n3,n4,n5", "SLURM_STEP_NODELIST": "n4,n5"}
+    serve_sglang.run("/m/Q", None, 8000, tensor_parallel=4, nodes=2, env=env, spawn=lambda cmd, **kw: started.append(cmd) or Proc())
+    assert asked == ["n4,n5"]                                              # the step's nodes, not the job's
+    assert any("n4:" in part for part in started[0])

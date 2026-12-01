@@ -109,7 +109,10 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     backend_port = free_port() if nodes == 1 else int(source.get("BHASKERA_SGLANG_PORT", "30000"))
     dist_addr = ""
     if nodes > 1:
-        first = (subprocess.run(["scontrol", "show", "hostnames", source.get("SLURM_JOB_NODELIST", "")], capture_output=True, text=True).stdout.split() or [socket.gethostname()])[0]
+        # The head is the first node of this srun step, not of the whole job: inside a bigger allocation srun may place the step on other
+        # nodes (some may still be busy), and the workers must connect to the node that really runs rank 0.
+        nodelist = source.get("SLURM_STEP_NODELIST") or source.get("SLURM_JOB_NODELIST", "")
+        first = (subprocess.run(["scontrol", "show", "hostnames", nodelist], capture_output=True, text=True).stdout.split() or [socket.gethostname()])[0]
         dist_addr = f"{first}:{int(source.get('BHASKERA_SGLANG_DIST_PORT', '5000')) + int(source.get('SLURM_JOB_ID', '0') or 0) % 1000}"
     cmd = build_command(python, model, adapter, backend_port, tensor_parallel=tensor_parallel, nodes=nodes, node_rank=rank, dist_addr=dist_addr,
                         max_model_len=max_model_len, dtype=dtype, trust_remote_code=trust_remote_code, extra=shlex.split(source.get("BHASKERA_SGLANG_ARGS", "")))

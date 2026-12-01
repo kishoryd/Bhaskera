@@ -7,7 +7,7 @@
 # The chat server finds it by itself at $BHASKERA_HOME/vllm (or BHASKERA_VLLM_HOME / BHASKERA_VLLM_PYTHON).
 # VLLM_VERSION picks the release: the default matches the PyTorch 2.6 / CUDA 12.4 stack of the training environment.
 set -euo pipefail
-DEST="${1:-${BHASKERA_VLLM_HOME:-${BHASKERA_HOME:?load the module first (module load bhaskera/1.0.1) or give an install folder}/vllm}}"
+DEST="${1:-${BHASKERA_VLLM_HOME:-${BHASKERA_HOME:?load the module first (module load bhaskera/1.0.2) or give an install folder}/vllm}}"
 VLLM_VERSION="${VLLM_VERSION:-0.8.5.post1}"
 PYTHON="${BHASKERA_PYTHON:-${BHASKERA_HOME:+$BHASKERA_HOME/venv/bin/python}}"
 PYTHON="${PYTHON:-python3}"

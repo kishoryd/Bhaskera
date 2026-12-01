@@ -140,7 +140,9 @@ def test_find_kit(kit, tmp_path_factory, monkeypatch):
 
 def test_the_slurm_account_is_the_login_name_unless_one_is_set(kit, monkeypatch):
     import getpass
+    from bhaskera.launcher import account
     monkeypatch.setattr(getpass, "getuser", lambda: "kishoryd")
+    monkeypatch.setattr(account, "_ask_slurm", lambda args, run=None: "")          # Slurm lists no account: the login name is used (test_account.py covers the rest)
     assert launch.Launcher(kit, runs=lambda: [], env={"BHASKERA_DIR": "/x"})._env["SLURM_ACCOUNT"] == "kishoryd"
     assert launch.Launcher(kit, runs=lambda: [], env={"BHASKERA_DIR": "/x", "SLURM_ACCOUNT": "proj"})._env["SLURM_ACCOUNT"] == "proj"
     assert launch.Launcher(kit, runs=lambda: [], env={"BHASKERA_DIR": "/x"}).options()["reason"] == ""
