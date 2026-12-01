@@ -518,20 +518,22 @@ def hop_to_internet_node(args: list[str]) -> None:
     os.execvp("ssh", ["ssh", "-t", "-t", host, remote])
 
 
-def _remote_command() -> str:
+def _remote_command(port: Optional[int] = None) -> str:
     """What the laptop runs on the login node: load the module, or call this tool by its full path when the
-    copy in use was installed by the user and there is no module."""
+    copy in use was installed by the user and there is no module. ``port`` is the page's port that the tunnel in the same command
+    forwards to: the page is started on exactly that port, so a command typed earlier can never point at a port nobody listens on."""
     module = os.environ.get("BHASKERA_MODULE", "")
+    extra = f" --hub-port {port}" if port else ""
     if module:
-        return f"bash -lc 'module load {module} && bhaskera-dashboard ray'"
+        return f"bash -lc 'module load {module} && bhaskera-dashboard ray{extra}'"
     tool = shutil.which("bhaskera-dashboard") or "bhaskera-dashboard"
-    return f"bash -lc '{tool} ray'"
+    return f"bash -lc '{tool} ray{extra}'"
 
 
 def laptop_command(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT, node: str = "") -> str:
     """The one command to run on a laptop: it logs in and runs this tool, which does the rest. With ``node`` (for example ``login01``),
     the page is started on that login node, whichever one the address would have handed out (see ``tunnel_command``)."""
-    return tunnel_command(cfg, local_port, hub_port(), node=node, remote=_remote_command())
+    return tunnel_command(cfg, local_port, hub_port(), node=node, remote=_remote_command(hub_port()))
 
 
 def ssh_config_block(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT) -> str:
@@ -545,7 +547,7 @@ def ssh_config_block(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT) -> st
     if opts:
         lines.append(f"    Port {opts[1]}")
     lines += [f"    LocalForward {local_port} localhost:{hub_port()}",
-              f"    RemoteCommand {_remote_command()}",
+              f"    RemoteCommand {_remote_command(hub_port())}",
               "    RequestTTY yes", "    ServerAliveInterval 30"]
     return "\n".join(lines)
 
@@ -574,11 +576,20 @@ def forward_command_serve(head: str, local_port: int, remote_port: int) -> list[
             "-L", f"{local_port}:localhost:{remote_port}", head]
 
 
-def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_port: int = _LAPTOP_PORT, node: str = "") -> None:
+def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_port: int = _LAPTOP_PORT, node: str = "",
+            wanted_port: Optional[int] = None) -> None:
     if not node:
         # Without a named node the laptop's command would land on whichever login node the address hands out: maybe one with no
         # internet, or none of the ones where this page is. Pin one that has internet (this one when it has).
         node = _this_node() if os.environ.get("BHASKERA_HOPPED") == "1" else (internet_node() or "")
+    stale = False
+    if wanted_port and not info:
+        # The tunnel in the command that was typed forwards to this port, so the page has to listen exactly there. An old page of yours
+        # that still holds it is stopped; if something else holds it, say so with the command that fits now instead of failing silently.
+        if ports.is_free(wanted_port) or ports.free_own_dashboard(wanted_port):
+            ports.pin("hub", wanted_port)
+        else:
+            stale = True
     if not info:
         _, note = ports.claim("hub", 20000)       # a free port of your own, before the command below is printed
         if note:
@@ -593,6 +604,9 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
     if hint:
         print(hint)
         print()
+    if stale:
+        _die(f"the port {wanted_port} of this login node, which the command you ran forwards to, is used by another program. "
+             "Press Ctrl-C there and run the command printed above instead; it fits the port that is free now.")
     print(f"Then open http://localhost:{local_port} in a browser: your running jobs, with their Ray Dashboards,")
     print("charts and MLflow, are linked from that page.")
     print()
@@ -810,7 +824,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--bind", default="127.0.0.1", metavar="ADDRESS",
                    help="'portal' only: the address to listen on (the portal's proxy must reach it). Default 127.0.0.1.")
-    p.add_argument("--hub-port", type=int, default=None, metavar="PORT", help="'portal' only: the port to listen on.")
+    p.add_argument("--hub-port", type=int, default=None, metavar="PORT", help="the port the page listens on ('ray': the one the tunnel command forwards to; set by that command).")
     p.add_argument(
         "--no-save",
         action="store_true",
@@ -896,7 +910,7 @@ def main() -> None:
     elif args.action == "ray":
         if not args.info:
             hop_to_internet_node(sys.argv[1:])
-        cmd_ray(cfg, args.job, args.info, args.ray_port, args.node)
+        cmd_ray(cfg, args.job, args.info, args.ray_port, args.node, args.hub_port)
     elif args.action == "portal":
         cmd_portal(cfg, args.bind, args.hub_port or hub_port())
 

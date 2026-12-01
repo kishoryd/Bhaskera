@@ -144,6 +144,13 @@ def claim(name: str, base: int) -> tuple[int, str]:
     return want, ""                                       # nothing free in the range: the caller's own error message explains
 
 
+def pin(name: str, port: int) -> None:
+    """Make ``port`` the port of ``name`` from now on (the one a tunnel command that was typed already forwards to)."""
+    data = _load()
+    data[name] = {"port": port, "pid": None, "host": None}
+    _save(data)
+
+
 def remember(name: str, port: int, pid: Optional[int] = None) -> None:
     """Keep the port (and the process listening on it) for the next run."""
     data = _load()

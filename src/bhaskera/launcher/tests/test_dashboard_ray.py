@@ -55,7 +55,7 @@ def test_laptop_command_is_fixed_and_contains_no_node(monkeypatch):
     monkeypatch.setenv("BHASKERA_MODULE", "bhaskera/1.1.0")
     cmd = dashboard.laptop_command(_cfg())
     assert cmd == ('ssh -p 4422 -L 8265:localhost:20029 dlapp@paramrudra.cdacb.in '
-                   '"bash -lc \'module load bhaskera/1.1.0 && bhaskera-dashboard ray\'"')
+                   '"bash -lc \'module load bhaskera/1.1.0 && bhaskera-dashboard ray --hub-port 20029\'"')
     assert "cbgpu" not in cmd
 
 
@@ -260,3 +260,31 @@ def test_a_recorded_mlflow_that_shows_no_page_is_replaced(monkeypatch, capsys):
     dashboard.ensure_mlflow(cfg)
     out = capsys.readouterr().out
     assert started == [45678] and cleared and "does not work" in out and "MLflow is running" not in out
+
+
+def test_the_page_listens_on_the_port_the_typed_command_forwards_to(monkeypatch, capsys, tmp_path):
+    """A tunnel command typed earlier names its port. The page must use exactly that port (stopping an old page of the user's that holds
+    it), so the browser never gets 'Connection refused' from a port that moved."""
+    monkeypatch.setattr(dashboard.os, "getuid", lambda: 80029)
+    monkeypatch.setattr(dashboard.ports.paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(dashboard, "ensure_mlflow", lambda cfg: None)
+    monkeypatch.setattr(dashboard, "_make_hub", lambda *a, **k: object())
+    monkeypatch.setattr(dashboard, "_watch", lambda *a, **k: None)
+    served = []
+    monkeypatch.setattr(dashboard.ray_hub, "serve", lambda hub, port: served.append(port) or type("S", (), {"shutdown": lambda self: None})())
+    freed = []
+    monkeypatch.setattr(dashboard.ports, "is_free", lambda port: False if port == 20030 and not freed else True)
+    monkeypatch.setattr(dashboard.ports, "free_own_dashboard", lambda port: freed.append(port) or True)
+    dashboard.cmd_ray(_cfg(), None, wanted_port=20030)
+    assert served == [20030] and freed == [20030]
+
+
+def test_a_port_held_by_someone_else_is_reported_with_the_command_that_fits(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(dashboard.os, "getuid", lambda: 80029)
+    monkeypatch.setattr(dashboard.ports.paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(dashboard.ports, "is_free", lambda port: port != 20030)
+    monkeypatch.setattr(dashboard.ports, "free_own_dashboard", lambda port: False)
+    with pytest.raises(SystemExit):
+        dashboard.cmd_ray(_cfg(), None, wanted_port=20030)
+    out = capsys.readouterr()
+    assert "--hub-port 20029" in out.out and "20030" in out.err and "Ctrl-C" in out.err
