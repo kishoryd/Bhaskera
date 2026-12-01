@@ -77,8 +77,9 @@ h2 .count{font:12px var(--mono);color:var(--muted)}
 .progress{margin:14px 0 4px}
 .progress .row{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:6px}
 .progress .row b{color:var(--text)}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:0;margin:16px 0;border-left:1px solid var(--border)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:0;margin:16px 0}
 .tile{padding:2px 14px;border-right:0;border-left:0}
+.tiles .tile:first-child{padding-left:0}
 .tiles .tile:not(:first-child){border-left:1px solid var(--border)}
 .tile .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
 .tile .v{font:500 20px/1.3 var(--mono);margin-top:1px}
@@ -596,7 +597,6 @@ function jobCard(j){
   if(j.kind==="serve"||j.kind==="eval") return serviceCard(j);
   var t=j.train||{}, running=(j.state==="RUNNING"||j.state==="COMPLETING");
   var base="http://job-"+j.id+".localhost:"+PORT+"/";
-  var charts="http://grafana-"+j.id+".localhost:"+PORT+"/d/rayDefaultDashboard?orgId=1&from=now-1h&to=now&refresh=10s";
   var h='<article class="card job" data-job-card="'+esc(j.id)+'"><div class="job-head">'+badge(j.state)+'<span class="job-name">'+esc(j.name)+'</span>'+
         '<span class="muted mono">#'+esc(j.id)+'</span><div class="meta"><span class="chip">'+esc(j.partition)+'</span>'+
         '<span class="chip">'+j.node_count+(j.node_count===1?" node":" nodes")+(GPN?' · '+(GPN*j.node_count)+' GPUs':'')+'</span>'+
@@ -627,7 +627,7 @@ function jobCard(j){
   }
   h+='<div class="actions">';
   if(running){
-    h+=link(j.linked?base:null,"Ray Dashboard","ray",true)+link(j.linked?charts:null,"GPU charts","chart")+
+    h+=link(j.linked?base:null,"Ray Dashboard","ray",true)+
        '<button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(j.name)+'">'+ICON.log+'Logs</button>';
   }
   h+=link(j.run?runUrl(j.run):(running?MLFLOW:null),j.run?"MLflow run":"MLflow","flask")+cancelBtn(j,"Cancel job")+'</div></article>';
