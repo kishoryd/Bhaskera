@@ -138,3 +138,31 @@ def test_it_stays_when_it_should(monkeypatch, why):
     monkeypatch.setattr(dashboard.os, "execvp", lambda f, argv: seen.append(argv))
     dashboard.hop_to_internet_node(["ray", "--stay"] if why == "stay" else ["ray"])
     assert seen == []
+
+
+def test_an_old_dashboard_of_the_same_user_is_stopped_to_keep_the_port(monkeypatch, tmp_path):
+    """A dashboard whose terminal was closed keeps its port. The next one used to take another port, and the tunnel command
+    typed before then pointed at a port nobody listened on."""
+    monkeypatch.setattr(ports.paths, "state_dir", lambda: tmp_path)
+    state = {"busy": True, "killed": []}
+    monkeypatch.setattr(ports, "is_free", lambda port: not state["busy"] if port == 20029 else True)
+    monkeypatch.setattr(ports, "_holder", lambda port: 4242)
+    monkeypatch.setattr(ports.os, "getuid", lambda: 80029)
+    monkeypatch.setattr(ports, "_owner", lambda pid: 80029)
+    monkeypatch.setattr(ports, "_cmdline", lambda pid: b"/x/bin/python\0/x/bin/bhaskera-dashboard\0ray\0")
+    monkeypatch.setattr(ports.os, "kill", lambda pid, sig: (state["killed"].append(pid), state.update(busy=False)))
+    port, note = ports.claim("hub", 20000)
+    assert port == 20029 and note == "" and state["killed"] == [4242]
+
+
+def test_another_users_process_is_never_stopped(monkeypatch, tmp_path):
+    monkeypatch.setattr(ports.paths, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(ports, "is_free", lambda port: port != 20029)
+    monkeypatch.setattr(ports, "_holder", lambda port: 4242)
+    monkeypatch.setattr(ports.os, "getuid", lambda: 80029)
+    monkeypatch.setattr(ports, "_owner", lambda pid: 12345)
+    monkeypatch.setattr(ports, "_cmdline", lambda pid: b"bhaskera-dashboard")
+    killed = []
+    monkeypatch.setattr(ports.os, "kill", lambda pid, sig: killed.append(pid))
+    port, note = ports.claim("hub", 20000)
+    assert port == 20030 and "used by something else" in note and killed == []

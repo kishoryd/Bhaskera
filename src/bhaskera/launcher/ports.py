@@ -58,6 +58,50 @@ def is_free(port: int) -> bool:
     return True
 
 
+def _holder(port: int) -> Optional[int]:
+    """The pid of this user's process that listens on the port, or None (not ours, nobody, or ss is not available)."""
+    import subprocess
+    try:
+        out = subprocess.run(["ss", "-ltnpH", f"sport = :{port}"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    import re
+    m = re.search(r"pid=(\d+)", out)
+    return int(m.group(1)) if m else None
+
+
+def _owner(pid: int) -> int:
+    return os.stat(f"/proc/{pid}").st_uid
+
+
+def _cmdline(pid: int) -> bytes:
+    with open(f"/proc/{pid}/cmdline", "rb") as f:
+        return f.read()
+
+
+def free_own_dashboard(port: int, wait: float = 6.0) -> bool:
+    """Free ``port`` when it is held by an old dashboard of this same user (one whose terminal was closed and that is still running).
+
+    Without this the new dashboard moved to another port, and the tunnel command typed before still pointed at the old one: the browser
+    got "channel open failed: Connection refused" for ever. Only a process of this user whose command line is bhaskera-dashboard is stopped."""
+    import time
+    pid = _holder(port)
+    if not pid or pid == os.getpid():
+        return is_free(port)
+    try:
+        if _owner(pid) != os.getuid() or b"bhaskera-dashboard" not in _cmdline(pid):
+            return False
+        os.kill(pid, 15)
+    except OSError:
+        return False
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if is_free(port):
+            return True
+        time.sleep(0.3)
+    return False
+
+
 def preferred(base: int) -> int:
     """The port worked out from the user id: the same for one user, usually different between users."""
     return base + os.getuid() % 10000
@@ -92,7 +136,7 @@ def claim(name: str, base: int) -> tuple[int, str]:
     for port in candidates:
         if port < 1024 or port > 65535:
             continue
-        if is_free(port):
+        if is_free(port) or (port == want and free_own_dashboard(port)):
             note = "" if port == want else f"port {want} on this login node is used by something else, so {port} is used instead"
             data[name] = {"port": port, "pid": saved.get("pid") if port == want else None, "host": saved.get("host")}
             _save(data)
