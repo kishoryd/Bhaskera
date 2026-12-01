@@ -118,7 +118,7 @@ def test_a_node_without_internet_moves_on_to_one_that_has_it(monkeypatch):
     monkeypatch.setattr(dashboard.downloads, "download_hosts", lambda env=None: HOSTS)
     monkeypatch.setattr(dashboard.downloads, "internet_ok", lambda *a, **k: False)
     monkeypatch.setattr(dashboard, "_this_node", lambda: "login04")
-    monkeypatch.setenv("BHASKERA_MODULE", "bhaskera/1.0.1")
+    monkeypatch.setenv("BHASKERA_MODULE", "bhaskera/1.0.0")
     monkeypatch.delenv("BHASKERA_HOPPED", raising=False)
     monkeypatch.setattr(dashboard.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 0})())
     seen = []
@@ -132,7 +132,7 @@ def test_it_stays_when_it_should(monkeypatch, why):
     monkeypatch.setattr(dashboard.downloads, "download_hosts", lambda env=None: HOSTS)
     monkeypatch.setattr(dashboard.downloads, "internet_ok", lambda *a, **k: why == "has_internet")
     monkeypatch.setattr(dashboard, "_this_node", lambda: "login04")
-    monkeypatch.setenv("BHASKERA_MODULE", "bhaskera/1.0.1")
+    monkeypatch.setenv("BHASKERA_MODULE", "bhaskera/1.0.0")
     monkeypatch.setenv("BHASKERA_HOPPED", "1" if why == "already_moved" else "0")
     seen = []
     monkeypatch.setattr(dashboard.os, "execvp", lambda f, argv: seen.append(argv))

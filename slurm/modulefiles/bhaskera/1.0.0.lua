@@ -30,6 +30,12 @@ on PARAM Rudra GPU nodes (2 x A100 80 GB per node), 1 to 128+ nodes.
 
   Includes: torch 2.6.0+cu124, flash-attn 2.7.3, bitsandbytes, transformers 4.57, ray, peft.
 
+  What it does: chat with a trained model on Ray Serve, vLLM or SGLang (./submit.sh serve ... --engine auto picks one), automatic
+  restart after a node fault, expert parallelism for mixture-of-experts models, export of a merged Hugging Face model, data cleaning,
+  and judging a model with a stronger one. The dashboard has a Tools tab for these. ExaAI finds your Slurm account for you (set
+  SLURM_ACCOUNT to choose another), and the dashboard tunnel command lands on a login node with internet. vLLM and SGLang are
+  installed only if the maintainer asked for them; without them the chat uses Ray Serve.
+
 Quick start (models, tokenised data and ready recipes are on shared storage; nothing to download):
 
   module load bhaskera/1.0.0
@@ -38,5 +44,5 @@ Quick start (models, tokenised data and ready recipes are on shared storage; not
   cp $BHASKERA_QUICKSTART/recipes/*.yaml recipes/
   ./submit.sh recipes/qwen3-14b-qlora.yaml 8 1        # recipe, nodes, hours
 
-User manual: https://cdacindia.github.io/ParamRudra-20PF-UserManual/bhaskera/
+User manual: https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/
 ]])

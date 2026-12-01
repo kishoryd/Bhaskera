@@ -232,3 +232,12 @@ def test_isolation_can_be_required(monkeypatch):
     monkeypatch.setenv("BHASKERA_CODETEST_ISOLATION", "required")
     with pytest.raises(ct.CodeTestError):
         ct.run_program("pass", isolate=False)
+
+
+def test_where_gives_the_real_run_id_even_for_a_registered_name(monkeypatch, capsys):
+    """judge.sbatch logs scores with --mlflow-run: MLflow accepts a run id, never 'name@alias' (found by running the job for real)."""
+    from bhaskera.launcher import evaluate
+    monkeypatch.setattr(evaluate, "resolve_run", lambda store, ref: "a" * 32)
+    monkeypatch.setattr(evaluate, "from_run", lambda store, run: ("/m/Base", "/a/adapter"))
+    assert evaluate.main(["where", "gate-model@champion", "--store", "/x"]) == 0
+    assert capsys.readouterr().out.split() == ["/m/Base", "/a/adapter", "a" * 32]

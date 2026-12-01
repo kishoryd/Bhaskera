@@ -86,8 +86,7 @@ if [[ $? -ne 0 || -z "$FOUND" ]]; then
     echo "Could not find run $RUN in MLflow."
     exit 1
 fi
-BASE_MODEL="${FOUND%% *}"
-ADAPTER="${FOUND#* }"
+read -r BASE_MODEL ADAPTER RUN_ID <<< "$FOUND"      # the run id is the real one even when you gave a registered name
 
 if [[ "$ADAPTER" == "-" ]]; then
     echo "Run $RUN has no saved adapter, so there is nothing to test."
@@ -186,15 +185,15 @@ fi
 if [[ "$MODE" == "pairwise" ]]; then
     python -m bhaskera.launcher.judge run --prompts "$QUESTIONS" "${LIMIT_OPTION[@]}" \
         --url "http://127.0.0.1:$ANSWER_PORT" --judge-url "http://127.0.0.1:$JUDGE_PORT" \
-        --out "$RESULTS/verdicts" --mlflow-run "$RUN"
+        --out "$RESULTS/verdicts" --mlflow-run "$RUN_ID"
 elif [[ "$MODE" == "rubric" ]]; then
     python -m bhaskera.launcher.judge run --prompts "$QUESTIONS" "${LIMIT_OPTION[@]}" --rubric \
         --url "http://127.0.0.1:$ANSWER_PORT" --judge-url "http://127.0.0.1:$JUDGE_PORT" \
-        --out "$RESULTS/verdicts" --mlflow-run "$RUN"
+        --out "$RESULTS/verdicts" --mlflow-run "$RUN_ID"
 else
     python -m bhaskera.launcher.codetests run --tasks "$QUESTIONS" "${LIMIT_OPTION[@]}" --allow-run-code \
         --url "http://127.0.0.1:$ANSWER_PORT" \
-        --out "$RESULTS/code" --mlflow-run "$RUN"
+        --out "$RESULTS/code" --mlflow-run "$RUN_ID"
 fi
 STATUS=$?
 

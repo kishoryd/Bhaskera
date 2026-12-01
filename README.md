@@ -12,7 +12,7 @@ It started on PARAM Rudra (2 × A100 80 GB per node) and has been run there on 8
 parameters. Nothing in the code is specific to that machine: partitions, GPUs per node and the network interface come from a
 small [cluster profile](#other-clusters), so it should run on yours.
 
-Version 1.0.2. Python 3.11, PyTorch 2.6, transformers 4.57. The full guide is at
+Version 1.0.0. Python 3.11, PyTorch 2.6, transformers 4.57. The full guide is at
 <https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/>; this page is the short version.
 
 ![ExaAI architecture](docs/architecture.svg)
@@ -148,7 +148,7 @@ uv pip install -r slurm/requirements-paramrudra.lock    # the package versions t
 export BHASKERA_DIR=$PWD
 ```
 
-For all users of a cluster, `slurm/install-bhaskera.sh` builds a shared install and `slurm/modulefiles/` has the Lmod modulefile; flash-attention and the other details are in the guide. On PARAM Rudra there is one shared version, `bhaskera/1.0.0`, and the maintainer keeps it up to date in place with `bash scripts/update_central.sh v1.0.2`: it checks that the release needs the same packages, keeps a backup with the commit to go back to, switches the code, job scripts and recipes, refreshes the modulefile, and checks that the module loads. The name users type never changes. A release that needs different packages is built as a separate version with `bash scripts/deploy_central.sh 1.0.3` (`WITH_ENGINES=1` also installs vLLM and SGLang).
+For all users of a cluster, `slurm/install-bhaskera.sh` builds a shared install and `slurm/modulefiles/` has the Lmod modulefile; flash-attention and the other details are in the guide. On PARAM Rudra there is one shared version, `bhaskera/1.0.0`, and the maintainer keeps it up to date in place with `bash scripts/update_central.sh` (the latest code on `main`, or give a branch or tag): it checks that the code needs the same packages, keeps a backup with the commit to go back to, switches the code, job scripts and recipes, refreshes the modulefile, and checks that the module loads. The name users type never changes. A change that needs different packages means building the environment again: run `slurm/install-bhaskera.sh` with `PREFIX=<a new folder>` (`WITH_ENGINES=1` also installs vLLM and SGLang) and point the modulefile's `root` at it.
 
 Adding a feature? [docs/new-feature-checklist.md](docs/new-feature-checklist.md) lists everything a feature has to reach (the install script, the dashboard, the release notes) and `test_integration.py` fails when something is missing.
 

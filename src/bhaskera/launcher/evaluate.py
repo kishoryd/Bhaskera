@@ -473,11 +473,13 @@ def cmd_show(args) -> int:
 
 
 def cmd_where(args) -> int:
-    """For job scripts: "<base model> <adapter or ->" of a run."""
+    """For job scripts: "<base model> <adapter or -> <run id>" of a run. The run id is there because a registered name such as
+    my-model@champion works for finding the model, but MLflow only accepts a real run id when scores are logged."""
     from bhaskera import paths
     store = args.store or paths.mlflow_store()
-    model, adapter = from_run(store, resolve_run(store, args.run))
-    print(model, adapter or "-")
+    run_id = resolve_run(store, args.run)
+    model, adapter = from_run(store, run_id)
+    print(model, adapter or "-", run_id)
     return 0
 
 
@@ -518,7 +520,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     rv.add_argument("--threshold", type=float, default=0.5, help="a score at or above this counts as right")
     sh = sub.add_parser("show")
     sh.add_argument("file")
-    wh = sub.add_parser("where", help="print the base model folder and the adapter folder of a run (- when it has no adapter)")
+    wh = sub.add_parser("where", help="print the base model folder, the adapter folder (- when there is none) and the run id of a run")
     wh.add_argument("run", help="a run id or a registered name (name, name:3, name@alias)")
     wh.add_argument("--store", help="MLflow store (default: the usual one)")
     args = p.parse_args(argv)

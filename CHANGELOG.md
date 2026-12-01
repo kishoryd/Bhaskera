@@ -5,13 +5,14 @@ All notable changes to Bhaskera are listed here. The format follows
 [Semantic Versioning](https://semver.org/): **MAJOR** for config or API changes that break existing
 runs, **MINOR** for new features that keep existing configs working, **PATCH** for fixes only.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-01
 
-- **One shared version.** On PARAM Rudra the shared install is a single version, `bhaskera/1.0.0`, and it now runs the 1.0.2 code. New releases reach it with `scripts/update_central.sh <tag>`, which switches the code, job scripts, recipes and modulefile in place and keeps a backup; the name users type does not change. `scripts/deploy_central.sh` still builds a separate version for a release that needs different packages.
+There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
-## [1.0.2] - 2026-12-01
+### The latest changes
+- **Fixed: judge and code-test jobs ended with exit code 1.** They wrote their report correctly, then crashed while saving the scores in MLflow, because `judge.sbatch` gave MLflow the registered name (`my-model@champion`) when it needs the run id. It now finds the run id first. Found by running the job for real on the cluster; the shared install ran both modes (pairwise judging with Qwen3-14B, and code tests) and the fixed job exits with 0.
 
-### What is new
+- **One shared version.** On PARAM Rudra the shared install is a single version, `bhaskera/1.0.0`, and it now runs the latest code. New releases reach it with `scripts/update_central.sh <tag>`, which switches the code, job scripts, recipes and modulefile in place and keeps a backup; the name users type does not change. `scripts/deploy_central.sh` still builds a separate version for a release that needs different packages.
 - **Slurm account lookup.** Some users got "invalid account" on their first job, because ExaAI took your login name as your Slurm account. It now asks Slurm: your login name if it is one of your accounts, otherwise your default account. You can still choose one with `export SLURM_ACCOUNT=<account>`, and when Slurm refuses a job for its account the message lists the accounts you have.
 - **Dashboard ports no longer collide.** Two people on the same login node could not both start MLflow (it always used port 5000), and two user ids 10,000 apart got the same port. Each user now gets a port of their own, and if it is busy the next free one is taken and remembered, so the tunnel command stays the same from run to run.
 - **The tunnel lands on a login node with internet.** The command printed for your laptop now goes to a login node that has internet (one of `download_hosts` in the cluster profile, chosen by your user id), instead of whichever node the login address hands out. If you start the dashboard on a node without internet, it moves you to one that has it; `--stay` turns that off.
@@ -21,11 +22,10 @@ runs, **MINOR** for new features that keep existing configs working, **PATCH** f
 - **Adding a feature is easier.** `docs/new-feature-checklist.md` lists everything a feature has to reach, `test_integration.py` fails when a feature is missing from the install script or the dashboard, and `scripts/deploy_central.sh <version>` builds a released version for everybody in one command.
 - **Docs.** The README, the launcher README and this file are brought up to date and rewritten in plainer language.
 
-## [1.0.1] - 2026-12-01
-
+### Chat engines, export, restart, parallelism, cleaning, judge, sweeps and the Tools tab
 This release adds chat on three engines, export, advice on a setup, automatic restart, two new kinds of parallelism, data cleaning, a judge for your models, sweeps and a Tools tab on the dashboard. Everything was run on PARAM Rudra before the release; `RELEASE_TESTING.md` says what was run for each feature and what is still open. The full test suite passed on an A100 node (766 tests).
 
-### New
+#### New
 - **Chat on Ray Serve, vLLM or SGLang, on one node or several.** `./submit.sh serve --run <run> --engine ray|vllm|sglang|auto`. Ray Serve is the default: one copy of the model per GPU, several answers at once, and images, video and audio still work. vLLM and SGLang are faster for many users or very long conversations and can split a model too big for one node over several nodes (text only; install them once with `install-vllm.sh` and `install-sglang.sh`). `--engine auto` picks one from the model size, the conversation length and the number of users. Measured on Qwen3-14B with 16 users asking at once: vLLM answered all of them in 2.4 seconds, Ray Serve in 47. Qwen2.5-72B ran on vLLM split over 2 nodes.
 - **Export to a Hugging Face folder.** `python -m bhaskera.launcher.export merge --run <run or name@alias> --out <folder>` adds the trained adapter into the base model, one weight file at a time, so it needs memory for one file and not the whole model. A 72B model took 7.5 minutes and about 2 GB. `export full` does the same for a full fine-tuning checkpoint.
 - **Advice on a setup.** `./submit.sh recommend <model>` suggests the method, parallelism, number of nodes and a recipe to start from, with an estimate of the training time when you give the amount of data.
@@ -41,7 +41,7 @@ This release adds chat on three engines, export, advice on a setup, automatic re
 - **The preflight check** now also refuses, on the login node, a combination that cannot work (expert or context parallelism with the wrong strategy or QLoRA, a Pipeline whose stages do not divide the GPUs), instead of the job failing after it waited in the queue.
 - **On the home page,** the GPU charts (Grafana) are inside the MLflow card, and the Ray Dashboard is its own card.
 
-### Fixed
+#### Fixed
 - Qwen2.5-Omni kept writing after the end of its answer and made up the user's next question. Chat now stops at every end-of-turn marker the tokenizer knows.
 - vLLM did not start across nodes: Ray's security token, the readiness check and the missing C headers on compute nodes are handled. Checked on 5 nodes.
 - SGLang needs C++ headers and a CUDA toolkit with `nvcc` on the compute nodes: the toolkit is named in the cluster profile (`cuda_home`). A node count that does not divide the model's attention heads is refused before the job starts.
@@ -53,19 +53,18 @@ This release adds chat on three engines, export, advice on a setup, automatic re
 - A data folder with a stray `.txt` next to structured files is refused the same way by training and by the cleaning tools; a README or LICENSE is ignored.
 - The full test suite hung in the expert-parallel test. PyTorch cannot fork a process that has already used autograd, so each worker is now a fresh process.
 
-### Changed
+#### Changed
 - The product is called ExaAI, powered by Bhaskera, with a new logo. Commands, the module name, environment variables and the Python package keep the name `bhaskera`.
 - Shipped recipes keep the adapter (`logging.mlflow_log_adapter: true`), so Chat, Benchmark and Register work for runs made from them. The starter configs are in the kit. Copying the kit into an existing folder now works.
 - Many more data formats for the tokenizer (`prompt_completion`, `dolly`, `qa`, `scored_response`, `tool_calling`, plain text) and for tokenising straight from Hugging Face names; downloads run on a login node with internet; datasets have names and versions; full fine-tuning is available in Create recipe; checkpoints can go to a folder you choose, with a disk-space check before anything large is written; the run table, the Downloads dialog, sign-in to Hugging Face, GPU energy per run, log out, and a calmer Home page. The details of each are in the guide.
 - Recipes for every model and method that fitted in the benchmark (21 recipes), and a cluster profile that knows the GPU memory.
 - Your files (MLflow runs, small settings, the benchmark data cache) now stay in your run folder.
 
-## [1.0.0] - 2026-11-23
-
+### The first build (2026-11-23)
 The first release. Bhaskera fine-tunes language models, and models that also read images, video and audio, on Slurm GPU
 clusters with Ray.
 
-### Training
+#### Training
 - LoRA, QLoRA (4-bit frozen base) and full fine-tuning, from one YAML file. Strategies: DDP, QLoRA + DDP, Pipeline (1F1B / GPipe),
   FSDP2 and HSDP. `target_modules: [auto]` finds the LoRA layers of any architecture; MoE models get frozen routers, a
   load-balancing loss and a router z-loss.
@@ -82,7 +81,7 @@ clusters with Ray.
 - A node check before every job and a plain-words failure summary after it; faulty nodes are remembered and avoided.
 - Hyperparameter sweeps (`python -m bhaskera.launcher.sweep`) and data tools (`inspect`, `dedupe`, `filter`, `split`).
 
-### Home page and results
+#### Home page and results
 - `bhaskera-dashboard ray`: one web page with your jobs (state, progress, live loss, MFU and GPU load per node), a log window, links to
   the Ray Dashboard, GPU charts and MLflow, and your recent runs.
 - Cancel a job, or close a chat server, from the page (two clicks; only your own Bhaskera jobs).
@@ -96,17 +95,17 @@ clusters with Ray.
   model and results as tags, and an alias such as `champion`; `register list` and `resolve` find it again, and `serve` and `eval` accept
   `name`, `name:3` or `name@alias` wherever a run id goes.
 
-### Clusters
+#### Clusters
 - Nothing is tied to one site: partitions, GPUs and CPUs per node, host memory and the network interface come from a cluster profile
   (`slurm/clusters/`). PARAM Rudra ships as one profile. Without a profile, `submit.sh` uses `$BHASKERA_PARTITION` and the hours you give.
 - Slurm QoS limits are read from the cluster and checked before submitting.
 - A shared install (`slurm/install-bhaskera.sh`, Lmod modulefile) and a quick-start kit of models, tokenised data and recipes.
 
-### Security
+#### Security
 - The home page and everything behind it are private to your user, the MLflow page and Ray Dashboard listen on the local machine only,
   and the Ray Dashboard is read-only through the home page. See [SECURITY.md](SECURITY.md).
 
-### Configs
+#### Configs
 - `configs/` has the option reference, one starter per parallelism for text and for multimodal, and a tokenizer config for each
   model type. Tested recipes for the supported models are in `slurm/recipes/`.
 

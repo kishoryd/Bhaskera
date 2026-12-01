@@ -26,12 +26,14 @@ with a message that says what is missing.
 - [ ] The full suite on a GPU node is green: `pytest src/bhaskera` (job script: see `RELEASE_TESTING.md`).
 - [ ] A row in `RELEASE_TESTING.md`: what ran, and what is still open.
 
-## 5. Release and central install
-- [ ] `CHANGELOG.md`: a line under `[Unreleased]` for the feature.
-- [ ] `slurm/modulefiles/bhaskera/<version>.lua`: the help text mentions what is new.
-- [ ] `python scripts/release.py prepare <version>`, commit, `python scripts/release.py check`.
-- [ ] Tag and push: `git tag -a v<version> -m "Release <version>" && git push origin main v<version>` (never move a tag that is already pushed: make a new version).
-- [ ] On PARAM Rudra there is one shared version, `bhaskera/1.0.0`. As the maintainer account, on a login node with internet: `bash scripts/update_central.sh v<version>` switches it to the new release in place (it refuses if the release needs different packages or if ExaAI jobs are running, and it keeps a backup). Only a release with different packages is built as a separate new version: `bash scripts/deploy_central.sh <version>`.
+## 5. Ship it
+There is one version number, 1.0.0, and one shared install on PARAM Rudra, `bhaskera/1.0.0`, which is updated in place. There are no per-feature version numbers and no new tags to make.
+
+- [ ] `CHANGELOG.md`: a line for the feature under *The latest changes*.
+- [ ] `slurm/modulefiles/bhaskera/1.0.0.lua`: the help text says what it can do now.
+- [ ] `python scripts/release.py check` has no errors (it needs a clean git tree, so commit first).
+- [ ] Push to `main`.
+- [ ] On PARAM Rudra, as the maintainer account, on a login node with internet: `bash scripts/update_central.sh` switches the shared install to the latest `main` (it refuses if the new code needs different packages or if ExaAI jobs are running, and it keeps a dated backup to go back to).
 - [ ] Try it as an ordinary user: `module load bhaskera`, then the feature from the dashboard.
 
 ## Habits that avoid the problems we hit
