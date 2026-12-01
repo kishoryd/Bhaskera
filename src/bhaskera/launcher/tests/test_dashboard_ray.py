@@ -129,7 +129,8 @@ def test_mlflow_tunnel_ends_on_the_node_the_page_runs_on(capsys, monkeypatch):
     cfg = _cfg(login_node="paramrudra.cdacb.in", user="dlapp", login_port=4422)
     cfg.port = 5055
     dashboard._print_tunnel(cfg)
-    assert 'ssh -p 4422 -t -t -L 5055:localhost:15055 dlapp@paramrudra.cdacb.in "ssh -t -t -L 15055:localhost:5055 login01"' in capsys.readouterr().out
+    hop5055 = dashboard._hop_port(5055)
+    assert f'ssh -p 4422 -t -t -L 5055:localhost:{hop5055} dlapp@paramrudra.cdacb.in "ssh -t -t -o ExitOnForwardFailure=yes -L {hop5055}:localhost:5055 login01"' in capsys.readouterr().out
     cfg.login_node, cfg.login_port = "login01", 0                       # the address already is this node: one hop
     dashboard._print_tunnel(cfg)
     assert "ssh -L 5055:localhost:5055 dlapp@login01" in capsys.readouterr().out
@@ -142,7 +143,8 @@ def test_ray_command_can_be_pinned_to_a_login_node(monkeypatch):
     plain = dashboard.laptop_command(cfg)
     assert plain.startswith(f"ssh -p 4422 -L 8265:localhost:{port} dlapp@paramrudra.cdacb.in ")
     pinned = dashboard.laptop_command(cfg, node="login01")
-    assert pinned.startswith(f"ssh -p 4422 -t -t -L 8265:localhost:18265 dlapp@paramrudra.cdacb.in \"ssh -t -t -L 18265:localhost:{port} login01 ")
+    hop8265 = dashboard._hop_port(8265)
+    assert pinned.startswith(f"ssh -p 4422 -t -t -L 8265:localhost:{hop8265} dlapp@paramrudra.cdacb.in \"ssh -t -t -o ExitOnForwardFailure=yes -L {hop8265}:localhost:{port} login01 ")
     assert "module load bhaskera/1.0.0 && bhaskera-dashboard ray" in pinned and "ssh -J" not in pinned
 
 
@@ -229,3 +231,14 @@ def test_a_working_mlflow_on_the_port_is_reused(monkeypatch, capsys):
     cfg.port = 5055
     dashboard.ensure_mlflow(cfg)
     assert started == [5055] and "does not work" not in capsys.readouterr().out
+
+
+def test_hop_port_differs_between_users(monkeypatch):
+    """Two users whose tunnels come in through the same login node must not share the middle port."""
+    seen = set()
+    for uid in (1001, 1002, 2001, 31337):
+        monkeypatch.setattr(dashboard.os, "getuid", lambda uid=uid: uid)
+        port = dashboard._hop_port(8265)
+        assert 40000 <= port <= 49999
+        seen.add(port)
+    assert len(seen) == 4

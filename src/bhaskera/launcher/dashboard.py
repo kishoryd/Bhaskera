@@ -270,8 +270,12 @@ def ssh_options(cfg: DashboardConfig) -> str:
 
 
 def _hop_port(port: int) -> int:
-    """The port used on the first login node when the tunnel goes on to a named node (any free port will do)."""
-    return port + 10000 if port <= 55000 else port - 10000
+    """The port used on the first login node when the tunnel goes on to a named node.
+
+    It used to be the laptop port plus 10000, the same number for everybody. Two people whose tunnels came in through the same login node
+    then fought over it: the second tunnel could not listen, and the browser got "channel open failed: Connection refused". Now the number
+    is worked out from the user id too, so every user has a port of their own (40000 to 49999)."""
+    return 40000 + (os.getuid() + port) % 10000
 
 
 def _this_node() -> str:
@@ -290,7 +294,7 @@ def tunnel_command(cfg: DashboardConfig, local_port: int, remote_port: int, node
         cmd = f"ssh {opts}-L {local_port}:localhost:{remote_port} {target}"
         return cmd + (f" \"{remote}\"" if remote else "")
     hop = _hop_port(local_port)
-    inner = f"ssh -t -t -L {hop}:localhost:{remote_port} {node}" + (f" \\\"{remote}\\\"" if remote else "")
+    inner = f"ssh -t -t -o ExitOnForwardFailure=yes -L {hop}:localhost:{remote_port} {node}" + (f" \\\"{remote}\\\"" if remote else "")
     return f"ssh {opts}-t -t -L {local_port}:localhost:{hop} {target} \"{inner}\""
 
 
