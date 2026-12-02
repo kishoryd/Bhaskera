@@ -231,6 +231,7 @@ def _picture_datasets(cfg, num_workers: int):
     per_gpu = len(rows) // max(1, num_workers)
     logger.info(f"{len(rows):,} training pictures in {len(names)} classes ({per_gpu:,} per GPU); "
                 f"steps loop over the pictures as often as needed")
+    rows = imgdata.shuffled(rows, int(cfg.training.seed))   # class-sorted data would give one-class batches and one-class GPUs
     datasets = {"train": ray.data.from_items(imgdata.with_ids(rows, names))}
     split = ["train"]
     if cfg.data.val_path:

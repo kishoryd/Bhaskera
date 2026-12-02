@@ -73,3 +73,13 @@ def test_pictures_open_as_rgb(tmp_path):
     Image.new("L", (4, 3), 128).save(p)
     im = imgdata.load_picture(str(p))
     assert im.mode == "RGB" and im.size == (4, 3)
+
+
+def test_class_sorted_rows_are_mixed_the_same_way_every_time():
+    rows = [{"image": f"{c}{i}", "label": c} for c in "abcd" for i in range(25)]
+    a, b = imgdata.shuffled(rows, 42), imgdata.shuffled(rows, 42)
+    assert a == b and sorted(map(str, a)) == sorted(map(str, rows))
+    first_batch = {r["label"] for r in a[:16]}
+    assert len(first_batch) >= 3, "a batch of a class-sorted file must hold several classes"
+    quarter = {r["label"] for r in a[:25]}
+    assert quarter == set("abcd"), "each GPU's block must see every class"

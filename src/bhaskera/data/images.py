@@ -88,6 +88,15 @@ def check_pictures(rows: list[dict], sample: int = 50) -> None:
         raise ImageDataError(f"{len(gone)} of the first {min(sample, len(rows))} pictures are missing, for example {gone[0]}")
 
 
+def shuffled(rows: list[dict], seed: int) -> list[dict]:
+    """The rows in a random order fixed by the seed. Folder layouts and most datasets list one class after another: unshuffled, every
+    batch would hold one class and every GPU (Ray splits the list into blocks) would see only some of the classes."""
+    import random
+    out = list(rows)
+    random.Random(seed).shuffle(out)
+    return out
+
+
 def with_ids(rows: list[dict], names: list[str]) -> list[dict]:
     index = {n: i for i, n in enumerate(names)}
     return [{"image": r["image"], "label": index[r["label"]]} for r in rows]
