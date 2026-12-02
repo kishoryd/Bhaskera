@@ -1,10 +1,12 @@
 #!/bin/bash
-# Submit an ExaAI job on PARAM Rudra with the right partition and time limit.
+# Submit an ExaAI job with the right partition and time limit (from the cluster profile).
 #
 #   ./submit.sh <recipe.yaml> <nodes> [hours]      training (runs bhaskera-preflight first)
-#   ./submit.sh tokenize <tokenize.yaml>           tokenise data (gpu-debug, 1 node)
+#   ./submit.sh tokenize <tokenize.yaml>           tokenise data (1 node)
 #   ./submit.sh tool export merge --run <id> --out <folder>     merged Hugging Face folder (CPU job)
 #   ./submit.sh tool data_tools clean <in> <out.jsonl> [--mask-pii]   clean a data file (CPU job)
+#   ./submit.sh serve --run <id> [--engine ray|vllm|sglang|auto] [--nodes N]   chat server for a trained model
+#   ./submit.sh eval --run <id> --tasks arc_easy,hellaswag [--limit N]    benchmark a trained model against its base
 #   ./submit.sh judge --run <id> --judge-model <folder> --mode pairwise|rubric|code   judge or code-test a model (1 GPU node)
 #   ./submit.sh resume --run <run id> [--step N] [--nodes N] [--hours H]
 #                                                  continue a run that stopped, from its last (or an earlier) checkpoint
@@ -14,7 +16,7 @@
 # Needs:  export BHASKERA_DIR=/scratch/<project>/<username>/ExaAI
 #         SLURM_ACCOUNT is optional. If you do not set it, your account is looked up in Slurm (your login name if it is an account,
 #         otherwise your default account). To use another one: export SLURM_ACCOUNT=<account>
-# Optional: export BHASKERA_EXCLUDE=cbgpuXXXX,...  keep jobs off faulty nodes (passed as sbatch --exclude)
+# Optional: export BHASKERA_EXCLUDE=node1,node2  keep jobs off faulty nodes (passed as sbatch --exclude)
 set -euo pipefail
 cd "$(dirname "$0")"
 # This folder is the user's run folder: everything the user creates stays in it (see src/bhaskera/paths.py). A copy a user already keeps in the

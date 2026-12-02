@@ -247,7 +247,7 @@ def login_hint(cfg: DashboardConfig) -> str:
         return ""
     return ("Note: this shell does not know the address you use to log in to the cluster, so the command above uses the name of this\n"
             f"login node ({socket.gethostname()}), which a laptop usually cannot reach. Load the module in this shell first\n"
-            "(module load bhaskera), or give the address once, for example:  bhaskera-dashboard --login-node paramrudra.cdacb.in\n"
+            "(module load bhaskera), or give the address once, for example:  bhaskera-dashboard --login-node login.cluster.example.org\n"
             "It is remembered, so the command is the same in every shell afterwards.")
 
 
@@ -270,15 +270,6 @@ def ssh_options(cfg: DashboardConfig) -> str:
     return f"-p {port} " if port else ""
 
 
-def _hop_port(port: int) -> int:
-    """The port used on the first login node when the tunnel goes on to a named node.
-
-    It used to be the laptop port plus 10000, the same number for everybody. Two people whose tunnels came in through the same login node
-    then fought over it: the second tunnel could not listen, and the browser got "channel open failed: Connection refused". Now the number
-    is worked out from the user id too, so every user has a port of their own (40000 to 49999)."""
-    return 40000 + (os.getuid() + port) % 10000
-
-
 def _this_node() -> str:
     return socket.gethostname().split(".")[0]
 
@@ -294,9 +285,11 @@ def tunnel_command(cfg: DashboardConfig, local_port: int, remote_port: int, node
     if not node or node == target.rpartition("@")[2].split(".")[0]:
         cmd = f"ssh {opts}-L {local_port}:localhost:{remote_port} {target}"
         return cmd + (f" \"{remote}\"" if remote else "")
-    hop = _hop_port(local_port)
-    inner = f"ssh -t -t -o ExitOnForwardFailure=yes -L {hop}:localhost:{remote_port} {node}" + (f" \\\"{remote}\\\"" if remote else "")
-    return f"ssh {opts}-t -t -L {local_port}:localhost:{hop} {target} \"{inner}\""
+    # The middle hop is a socket file in your home folder that only you can open (a port there could be opened by every user of that node).
+    hop = f"{os.path.expanduser('~')}/.bhaskera/sockets/hop-{remote_port}.sock"
+    inner = (f"mkdir -p -m 700 ~/.bhaskera/sockets && ssh -t -t -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -L {hop}:localhost:{remote_port} {node}"
+             + (f" \\\"{remote}\\\"" if remote else ""))
+    return f"ssh {opts}-t -t -L {local_port}:{hop} {target} \"{inner}\""
 
 
 def _print_tunnel(cfg: DashboardConfig, *, verbose: bool = False) -> None:
@@ -566,14 +559,14 @@ def cmd_ssh_config(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT) -> None
 
 def forward_command(head: str, ray_port: int, grafana_port: int) -> list[str]:
     """The ssh command, run on the login node, that links the login-node ports to the first node of the job."""
-    return ["ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "BatchMode=yes",
+    return ["ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "BatchMode=yes", "-o", "StreamLocalBindUnlink=yes",
             "-L", f"{ray_port}:localhost:{ray_hub.RAY_PORT}",
             "-L", f"{grafana_port}:localhost:{ray_hub.GRAFANA_PORT}", head]
 
 
 def forward_command_serve(head: str, local_port: int, remote_port: int) -> list[str]:
     """The ssh command, run on the login node, that links a login-node port to a chat server on the job's first node."""
-    return ["ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "BatchMode=yes",
+    return ["ssh", "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=30", "-o", "BatchMode=yes", "-o", "StreamLocalBindUnlink=yes",
             "-L", f"{local_port}:localhost:{remote_port}", head]
 
 
@@ -630,19 +623,64 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
 
 
 def _mlflow_for_hub(cfg: DashboardConfig, hub: "ray_hub.Hub") -> None:
-    """Start MLflow (or find the running one) and give its port to the page, which serves without it until then."""
+    """Start the page's own MLflow on a socket file only you can open, and give it to the page (which serves without it until then).
+    MLflow has no login: on a TCP port of a shared login node every user of that node could read your runs and models."""
     try:
-        ensure_mlflow(cfg)
-        hub.mlflow_port = mlflow_port(cfg)
+        started = start_private_mlflow(cfg)
+        if started is None:
+            raise RuntimeError("it did not answer")
+        proc, sock = started
+        import atexit
+        atexit.register(lambda: proc.poll() is None and proc.terminate())
+        hub.mlflow_port = sock
         print("MLflow is ready; the page links to it.", flush=True)
     except Exception as e:  # the page keeps working without MLflow
         print(f"MLflow could not be started ({e}); the page works without it.", flush=True)
 
 
+def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240) -> Optional[tuple]:
+    """MLflow's pages on a Unix socket in ~/.bhaskera/sockets (folder 0700). Returns (process, socket path), or None."""
+    exe = shutil.which("mlflow")
+    if not exe:
+        return None
+    store = Path(cfg.store)
+    store.mkdir(parents=True, exist_ok=True)
+    try:
+        close_orphan_runs(cfg)
+    except Exception:
+        pass
+    sock = os.path.join(ray_hub.private_socket_dir(), f"{_this_node()}-mlflow-{os.getpid()}.sock")
+    try:
+        os.unlink(sock)
+    except OSError:
+        pass
+    _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    log = open(_LOG_FILE.parent / "mlflow-page.log", "a")
+    env = {**os.environ, "MLFLOW_ALLOW_FILE_STORE": os.environ.get("MLFLOW_ALLOW_FILE_STORE", "true")}
+    proc = subprocess.Popen([exe, "ui", "--backend-store-uri", f"file://{store.resolve()}", "--uvicorn-opts", f"--uds {sock}"],
+                            stdout=log, stderr=log, env=env, start_new_session=True)
+    deadline = time.time() + wait_s
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            return None
+        try:
+            c = ray_hub.connection(sock, timeout=5)
+            c.request("GET", "/", headers={"Host": "localhost:5000"})
+            r = c.getresponse()
+            body = r.read(4000)
+            if r.status == 200 and b"Unable to display MLflow UI" not in body:
+                return proc, sock
+        except (OSError, Exception):
+            pass
+        time.sleep(1)
+    proc.terminate()
+    return None
+
+
 def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow: Optional[int]) -> "ray_hub.Hub":
     """The hub with its page and Start buttons wired to this user's runs."""
     hub = ray_hub.Hub(lambda: hub_jobs(my_jobs(), job), head_node, forward_command, laptop_port=local_port, serve_forward_cmd=forward_command_serve,
-                      mlflow_port=mlflow)
+                      mlflow_port=mlflow, sock_dir=ray_hub.private_socket_dir())
     from . import hub_state
     try:
         from importlib.metadata import version as _version

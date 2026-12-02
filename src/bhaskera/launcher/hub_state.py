@@ -287,7 +287,8 @@ def recent_runs(store: str | Path, limit: int = 40, now: Optional[float] = None)
 def fetch_serve_health(port: int, timeout: float = 3.0) -> Optional[dict]:
     """/health of a chat server (reached through the hub's ssh link), or None when it does not answer."""
     try:
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+        from .ray_hub import connection
+        conn = connection(port, timeout=timeout)
         conn.request("GET", "/health", headers={"Host": "localhost"})
         resp = conn.getresponse()
         return json.loads(resp.read()) if resp.status == 200 else None
@@ -298,7 +299,8 @@ def fetch_serve_health(port: int, timeout: float = 3.0) -> Optional[dict]:
 def fetch_ray_nodes(port: int, timeout: float = 3.0) -> list[dict]:
     """The nodes of a job with their GPU load, from the job's Ray Dashboard (reached through the hub's ssh link)."""
     try:
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+        from .ray_hub import connection
+        conn = connection(port, timeout=timeout)
         conn.request("GET", "/nodes?view=summary", headers={"Host": "localhost:8265"})
         resp = conn.getresponse()
         if resp.status != 200:

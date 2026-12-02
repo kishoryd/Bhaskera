@@ -1,11 +1,11 @@
 #!/bin/bash
-# ExaAI multi-node LoRA / QLoRA fine-tuning on PARAM Rudra (2 x A100 80 GB per node).
-# This is the launcher used for every benchmark run in the PARAM Rudra user manual.
+# ExaAI multi-node LoRA / QLoRA / full fine-tuning on a Slurm cluster (GPUs per node from the job).
+# This is the launcher used for every benchmark run in the user manual.
 #
 # Normally started by ./submit.sh, which picks the partition and time limit for you:
 #     ./submit.sh recipes/llama-3.3-70b-qlora.yaml 8 12
 # Direct use:
-#     sbatch -A <account> --nodes=8 --partition=gpu-small --time=12:00:00 train.sbatch <config.yaml>
+#     sbatch -A <account> --nodes=8 --partition=<gpu partition> --time=12:00:00 train.sbatch <config.yaml>
 #
 # Needs BHASKERA_DIR = your ExaAI clone (the folder with bhaskera-activate.sh),
 # exported in the shell you submit from (submit.sh checks this).

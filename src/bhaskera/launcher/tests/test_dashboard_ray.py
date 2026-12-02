@@ -129,8 +129,9 @@ def test_mlflow_tunnel_ends_on_the_node_the_page_runs_on(capsys, monkeypatch):
     cfg = _cfg(login_node="paramrudra.cdacb.in", user="dlapp", login_port=4422)
     cfg.port = 5055
     dashboard._print_tunnel(cfg)
-    hop5055 = dashboard._hop_port(5055)
-    assert f'ssh -p 4422 -t -t -L 5055:localhost:{hop5055} dlapp@paramrudra.cdacb.in "ssh -t -t -o ExitOnForwardFailure=yes -L {hop5055}:localhost:5055 login01"' in capsys.readouterr().out
+    hop = f"{dashboard.os.path.expanduser('~')}/.bhaskera/sockets/hop-5055.sock"
+    out = capsys.readouterr().out
+    assert f'ssh -p 4422 -t -t -L 5055:{hop} dlapp@paramrudra.cdacb.in "mkdir -p -m 700 ~/.bhaskera/sockets && ssh -t -t -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -L {hop}:localhost:5055 login01"' in out
     cfg.login_node, cfg.login_port = "login01", 0                       # the address already is this node: one hop
     dashboard._print_tunnel(cfg)
     assert "ssh -L 5055:localhost:5055 dlapp@login01" in capsys.readouterr().out
@@ -143,8 +144,8 @@ def test_ray_command_can_be_pinned_to_a_login_node(monkeypatch):
     plain = dashboard.laptop_command(cfg)
     assert plain.startswith(f"ssh -p 4422 -L 8265:localhost:{port} dlapp@paramrudra.cdacb.in ")
     pinned = dashboard.laptop_command(cfg, node="login01")
-    hop8265 = dashboard._hop_port(8265)
-    assert pinned.startswith(f"ssh -p 4422 -t -t -L 8265:localhost:{hop8265} dlapp@paramrudra.cdacb.in \"ssh -t -t -o ExitOnForwardFailure=yes -L {hop8265}:localhost:{port} login01 ")
+    hop = f"{dashboard.os.path.expanduser('~')}/.bhaskera/sockets/hop-{port}.sock"
+    assert pinned.startswith(f"ssh -p 4422 -t -t -L 8265:{hop} dlapp@paramrudra.cdacb.in \"mkdir -p -m 700 ~/.bhaskera/sockets && ssh -t -t -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -L {hop}:localhost:{port} login01 ")
     assert "module load bhaskera/1.0.0 && bhaskera-dashboard ray" in pinned and "ssh -J" not in pinned
 
 
@@ -233,15 +234,12 @@ def test_a_working_mlflow_on_the_port_is_reused(monkeypatch, capsys):
     assert started == [5055] and "does not work" not in capsys.readouterr().out
 
 
-def test_hop_port_differs_between_users(monkeypatch):
-    """Two users whose tunnels come in through the same login node must not share the middle port."""
-    seen = set()
-    for uid in (1001, 1002, 2001, 31337):
-        monkeypatch.setattr(dashboard.os, "getuid", lambda uid=uid: uid)
-        port = dashboard._hop_port(8265)
-        assert 40000 <= port <= 49999
-        seen.add(port)
-    assert len(seen) == 4
+def test_the_middle_hop_is_a_socket_only_you_can_open():
+    """A port on the first login node could be opened by every user of that node, and reached your page through your own tunnel;
+    a socket file in ~/.bhaskera/sockets (created 0600 by ssh, in a 0700 folder) only by you."""
+    cfg = _cfg(login_node="paramrudra.cdacb.in", user="dlapp", login_port=4422)
+    cmd = dashboard.tunnel_command(cfg, 8265, 20029, node="login01")
+    assert ".bhaskera/sockets/hop-20029.sock" in cmd and "-L 8265:/" in cmd and "localhost:4" not in cmd
 
 
 def test_a_recorded_mlflow_that_shows_no_page_is_replaced(monkeypatch, capsys):
@@ -303,9 +301,9 @@ def test_the_page_listens_before_mlflow_is_ready(monkeypatch, capsys, tmp_path):
     def slow_mlflow(cfg):
         gate.wait(5)
         order.append("mlflow")
-        cfg.port = 45000
+        return types.SimpleNamespace(poll=lambda: 0, terminate=lambda: None), "/home/u/.bhaskera/sockets/n-mlflow.sock"
 
-    monkeypatch.setattr(dashboard, "ensure_mlflow", slow_mlflow)
+    monkeypatch.setattr(dashboard, "start_private_mlflow", slow_mlflow)
     monkeypatch.setattr(dashboard, "_make_hub", lambda *a, **k: hub)
     monkeypatch.setattr(dashboard, "_watch", lambda *a, **k: None)
     monkeypatch.setattr(dashboard.ray_hub, "serve", lambda h, port: order.append("serve") or object())
@@ -316,4 +314,4 @@ def test_the_page_listens_before_mlflow_is_ready(monkeypatch, capsys, tmp_path):
         if hub.mlflow_port:
             break
         threading.Event().wait(0.01)
-    assert order == ["serve", "mlflow"] and hub.mlflow_port == 45000
+    assert order == ["serve", "mlflow"] and hub.mlflow_port == "/home/u/.bhaskera/sockets/n-mlflow.sock"     # a socket file only you can open

@@ -16,6 +16,7 @@ Jobs that start later are picked up by themselves, jobs that end are dropped.
 from __future__ import annotations
 
 import html
+import os
 import json
 import http.client
 import http.cookies
@@ -57,6 +58,36 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+class _UnixHTTPConnection(http.client.HTTPConnection):
+    """HTTP over a Unix socket file: the hub's links to job services are socket files only their owner can open."""
+
+    def __init__(self, path: str, timeout: float = 600):
+        super().__init__("localhost", timeout=timeout)
+        self._path = path
+
+    def connect(self) -> None:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(self.timeout)
+        s.connect(self._path)
+        self.sock = s
+
+
+def connection(target, timeout: float = 600) -> http.client.HTTPConnection:
+    """A connection to a link: a socket file (str) or a login-node port (int)."""
+    if isinstance(target, str):
+        return _UnixHTTPConnection(target, timeout)
+    return http.client.HTTPConnection("127.0.0.1", target, timeout=timeout)
+
+
+def private_socket_dir() -> str:
+    """~/.bhaskera/sockets, readable by its owner only. A TCP port on a shared login node can be opened by every user of that node;
+    a socket file in this folder only by its owner, so other users cannot reach your jobs' Ray Dashboard, chat servers or MLflow."""
+    d = os.path.join(os.path.expanduser("~"), ".bhaskera", "sockets")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    os.chmod(d, 0o700)
+    return d
+
+
 @dataclass
 class JobLink:
     job_id: str
@@ -79,12 +110,13 @@ class Hub:
                  mlflow_port: Optional[int] = None,
                  spawn: Callable[..., object] = subprocess.Popen, pick_port: Callable[[], int] = free_port,
                  peer_check: Callable[[tuple, tuple], bool] = hub_guard.same_user_peer,
-                 serve_forward_cmd: Optional[Callable[[str, int, int], list[str]]] = None):
+                 serve_forward_cmd: Optional[Callable[[str, int, int], list[str]]] = None, sock_dir: Optional[str] = None):
         self._list_jobs, self._head_of, self._forward_cmd = list_jobs, head_of, forward_cmd
         self.laptop_port, self.mlflow_port = laptop_port, mlflow_port
         self._spawn, self._pick_port = spawn, pick_port
         self.peer_check = peer_check
         self._serve_forward_cmd = serve_forward_cmd
+        self.sock_dir = sock_dir             # links as private socket files in this folder (None: login-node ports, as in tests)
         self._links: dict[str, JobLink] = {}
         self._lock = threading.Lock()
         self.stopping = threading.Event()      # set when the user logs out of the stand-alone page: the command that serves it then ends
@@ -116,18 +148,29 @@ class Hub:
                     if self._serve_forward_cmd is None:
                         continue
                     remote = port_for_job(job_id)
-                    local = self._pick_port()
+                    local = self._endpoint(job_id, "chat")
                     proc = self._spawn(self._serve_forward_cmd(head, local, remote))
                     link = JobLink(job_id, job["name"], head, job["nodes"], 0, 0, proc, "serve", local, remote)
                     self._links[job_id] = link
                     added.append(link)
                     continue
-                ray_port, grafana_port = self._pick_port(), self._pick_port()
+                ray_port, grafana_port = self._endpoint(job_id, "ray"), self._endpoint(job_id, "grafana")
                 proc = self._spawn(self._forward_cmd(head, ray_port, grafana_port))
                 link = JobLink(job_id, job["name"], head, job["nodes"], ray_port, grafana_port, proc)
                 self._links[job_id] = link
                 added.append(link)
         return added, removed
+
+    def _endpoint(self, job_id: str, what: str):
+        """Where a link listens on this login node: a socket file only you can open, or (without sock_dir) a free port."""
+        if not self.sock_dir:
+            return self._pick_port()
+        path = os.path.join(self.sock_dir, f"{socket.gethostname().split('.')[0]}-{job_id}-{what}.sock")
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return path
 
     def links(self) -> list[JobLink]:
         with self._lock:
@@ -146,13 +189,18 @@ class Hub:
     @staticmethod
     def _stop(link: JobLink) -> None:
         proc = link.proc
-        if proc is None or proc.poll() is not None:
-            return
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except Exception:
-            proc.kill()
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                proc.kill()
+        for end in (link.ray_port, link.grafana_port, link.serve_port):
+            if isinstance(end, str):
+                try:
+                    os.unlink(end)
+                except OSError:
+                    pass
 
     def index_html(self) -> str:
         if self.state_provider is not None:
@@ -218,8 +266,8 @@ def _handler(hub: Hub):
 
         def _upstream(self, kind: str, job_id: str) -> tuple[Optional[int], int, str]:
             """(login-node port, port the service believes it has, what to call it in messages)."""
-            if kind == "mlflow":
-                return hub.mlflow_port, hub.mlflow_port or 0, "MLflow"
+            if kind == "mlflow":                     # a socket file (the page's own MLflow) or a port; MLflow checks the Host it is given
+                return hub.mlflow_port, (5000 if isinstance(hub.mlflow_port, str) else hub.mlflow_port or 0), "MLflow"
             link = hub.link(job_id)
             if link is None:
                 return None, 0, f"Job {html.escape(job_id)}"
@@ -235,7 +283,7 @@ def _handler(hub: Hub):
             if back_link and self.command == "GET":
                 headers["Accept-Encoding"] = "identity"              # the page must arrive readable to be extended
             try:
-                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=600)
+                conn = connection(port, timeout=600)
                 conn.request(self.command, path, body, headers)
                 resp = conn.getresponse()
             except OSError:
