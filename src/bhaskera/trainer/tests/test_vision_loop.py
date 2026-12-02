@@ -86,3 +86,14 @@ def test_a_real_training_run_learns_two_colours(tmp_path):
     assert last["eval_accuracy"] == 1.0, last
     assert last["throughput/images_per_s"] > 0 and logged[-1][0] == 30
     assert (tmp_path / "out" / "final" / "classes.txt").read_text().split() == ["a", "b"]
+
+
+def test_parameters_a_classifier_never_uses_are_frozen(tmp_path):
+    """DINOv2's mask_token gets no gradient in classification; left trainable it stops DDP at the second step."""
+    from transformers import Dinov2Config, Dinov2ForImageClassification, BitImageProcessor
+    d = tmp_path / "dino"
+    Dinov2ForImageClassification(Dinov2Config(image_size=28, patch_size=14, hidden_size=32, num_hidden_layers=2, num_attention_heads=2,
+                                              intermediate_size=64)).save_pretrained(d)
+    m = vl.build_classifier(_cfg(str(d)), ["a", "b"])
+    frozen = [n for n, p in m.named_parameters() if not p.requires_grad]
+    assert any(n.endswith("mask_token") for n in frozen) and all(n.endswith("mask_token") for n in frozen)

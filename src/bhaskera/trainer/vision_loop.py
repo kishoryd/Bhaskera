@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 PEAK_FLOPS = 312e12          # A100 bf16; used only for the MFU figure
 LORA_TARGETS = ["query", "value", "q_proj", "v_proj", "qkv"]
+UNUSED_IN_CLASSIFICATION = ("mask_token",)
 
 
 def check_settings(cfg) -> list[str]:
@@ -66,6 +67,11 @@ def build_classifier(cfg, names: list[str]):
         head = [n for n in ("classifier", "head", "fc") if hasattr(model, n)]
         model = get_peft_model(model, LoraConfig(r=cfg.lora.r, lora_alpha=cfg.lora.alpha, lora_dropout=cfg.lora.dropout,
                                                  target_modules=targets, modules_to_save=head))
+    # Parameters a classifier never uses (DINOv2's mask_token is for masked-image pretraining) get no gradient, and DDP stops at the second
+    # step when a trained parameter has none: freeze them.
+    for n, p in model.named_parameters():
+        if n.rsplit(".", 1)[-1] in UNUSED_IN_CLASSIFICATION:
+            p.requires_grad_(False)
     if _activation_checkpointing(cfg) and hasattr(model, "gradient_checkpointing_enable"):
         try:
             model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
@@ -241,7 +247,6 @@ def train_vision(*, cfg, dataset, val_dataset, rank: int, local_rank: int, world
     accum = max(1, int(t.grad_accum))
     clip = float(t.max_grad_norm or 0)
     flops_per_token = (6 if trainable > 0.5 * total else 4) * total      # LoRA: no weight gradients for the frozen part
-    mem_total = torch.cuda.get_device_properties(device).total_memory / 2**30
     if startup_watchdog is not None:
         startup_watchdog.phase("first batch + first step")
     model.train()
@@ -280,12 +285,13 @@ def train_vision(*, cfg, dataset, val_dataset, rank: int, local_rank: int, world
         tps = ips * tpi
         mfu = 100.0 * flops_per_token * tps / (world_size * PEAK_FLOPS)
         mem = torch.cuda.max_memory_allocated(device) / 2**30
+        mem_res = torch.cuda.max_memory_reserved(device) / 2**30
         lr = scheduler.get_last_lr()[0]
         last = {"loss": loss_sum / seen, "train_accuracy": correct / seen, "throughput/images_per_s": ips, "throughput/tokens_per_s": tps,
                 "throughput/mfu": mfu, "perf/step_s": dt, "lr": lr, "memory/peak_gib": mem}
         if rank == 0:
             logger.info(f"[epoch {feed.epoch}][step {step}] loss={last['loss']:.4f} acc={last['train_accuracy']:.3f} img/s={ips:.0f} "
-                        f"tok/s={tps:.0f} MFU={mfu:.1f}% lr={lr:.2e} step_s={dt:.2f} mem={mem:.1f}/{mem_total:.1f}GiB")
+                        f"tok/s={tps:.0f} MFU={mfu:.1f}% lr={lr:.2e} step_s={dt:.2f} mem={mem:.1f}/{mem_res:.1f}GiB")      # peak allocated / peak reserved, as the text loop
         if tracker:
             tracker.log(last, step)
         eval_every = int(getattr(t, "eval_steps", 0) or 0)
