@@ -274,9 +274,17 @@ dialog.small{width:min(640px,94vw);height:auto;max-height:86vh}
 .av{width:26px;height:26px;border-radius:50%;display:inline-grid;place-items:center;background:var(--accent-soft);color:var(--accent-ink);font-size:12px;font-weight:700}
 .pill.status{flex:none;padding:5px 11px;border:1px solid var(--border);border-radius:999px;background:var(--surface)}
 section,details.more,#chat-live,#cmpsec,#modsec{scroll-margin-top:84px}
-@media (max-width:900px){
+/* the top bar holds the logo, seven menus, the account, the status and the theme button: wider than the page text, and tighter on
+   mid-size screens, so that it always fits the window without a sideways scroll */
+.top .wrap{max-width:1440px}
+@media (max-width:1320px){
+  .gb{padding:9px 9px}.gi.here>.gb::after{left:9px;right:9px}
+  .brand{margin-right:8px}.brand small{display:none}
+  #updated{display:none}.pill.status{padding:7px}
+}
+@media (max-width:1060px){
   .top .wrap{flex-wrap:wrap;height:auto;padding-top:8px;padding-bottom:8px;row-gap:4px}
-  .gnav{order:5;width:100%;overflow-x:auto}.gp{position:fixed;left:12px;right:12px;top:118px;flex-direction:column;max-height:70vh;overflow:auto}.gi.right>.gp{left:12px}
+  .gnav{order:5;width:100%;overflow-x:auto}.gp{position:fixed;left:12px;right:12px;top:118px;flex-direction:column;max-height:70vh;overflow:auto}.gi.right>.gp{left:12px;right:12px}
   #updated{display:none}
 }
 /* pages */
