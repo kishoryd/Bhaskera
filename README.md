@@ -13,7 +13,8 @@ parameters. Nothing in the code is specific to that machine: partitions, GPUs pe
 small [cluster profile](#other-clusters), so it should run on yours.
 
 Version 1.0.0. Python 3.11, PyTorch 2.6, transformers 4.57. The full guide is at
-<https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/>; this page is the short version.
+<https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/>; this page is the short version. **Every command, flag, recipe setting and environment variable** is listed in the
+[Command Reference](docs/cli.md).
 
 ![ExaAI architecture](docs/architecture.svg)
 
@@ -32,6 +33,31 @@ mkdir -p ~/bhaskera-runs && cp -r $BHASKERA_KIT/. ~/bhaskera-runs/ && cd ~/bhask
 partition, and submits. A first job runs only 10 steps, so you see whether everything works in a few minutes.
 
 To install your own copy, see [Install](#install) below.
+
+## Command reference
+
+ExaAI is used from the terminal; the dashboard runs the same commands. [docs/cli.md](docs/cli.md) lists every option of each:
+
+| Command | What it does |
+|---|---|
+| `./submit.sh <recipe> <nodes> [hours]` and its modes `tokenize`, `resume`, `serve`, `eval`, `judge`, `tool`, `recommend` | Submit any job with the right partition and time limit |
+| `bhaskera-tokenize` | Turn raw data into the tokenised cache a recipe trains on |
+| `bhaskera-data inspect\|clean\|convert\|dedupe\|filter\|split` | Check, clean, convert and mask personal data in data files |
+| `bhaskera-preflight` | Check a recipe before it is queued |
+| `bhaskera-train` | The training job's Ray program (run inside the Slurm job) |
+| `bhaskera-evaluate run\|prepare\|init-task\|review\|show\|where\|media` | Benchmark a tuned model against its base (text, pictures, video, audio) |
+| `bhaskera-sweep plan\|submit\|report` | Try several values of a few options and rank the runs |
+| `bhaskera-dashboard ray\|start\|stop\|status\|tunnel\|ssh-config\|portal` | The ExaAI page, MLflow and the laptop tunnel |
+| `bhaskera-nodes list\|exclude\|forget`, `bhaskera-diag`, `bhaskera-diagnose` | Faulty nodes, and what a failed job left behind |
+| `bhaskera-infer` | Generate text with a model and adapter on one GPU |
+| `python -m bhaskera.launcher.register add\|list\|resolve\|show` | Keep a trained model under a name, version and alias |
+| `python -m bhaskera.launcher.export merge\|adapter\|full` | Write a merged Hugging Face folder |
+| `python -m bhaskera.launcher.serve ...`, `serve_pick`, `recommend` | Chat servers (Ray Serve, vLLM, SGLang) and advice on a setup |
+| `python -m bhaskera.launcher.judge run`, `codetests run` | A stronger model judges the answers; code tests in a sandbox |
+| `python -m bhaskera.launcher.resume show\|plan`, `autorestart`, `nodecheck`, `fetch`, `python -m bhaskera.downloads` | Resume, restart after a node fault, node checks, downloads |
+
+The same page has the [recipe settings](docs/cli.md#recipe-settings) (all 162, with type, default and meaning) and the
+[environment variables](docs/cli.md#environment-variables).
 
 ## Your own model and data
 
@@ -119,12 +145,12 @@ Before each job every node is checked, and a failed job ends with a plain explan
 ## Sweeps
 
 `python -m bhaskera.launcher.sweep plan|submit|report sweep.yaml` runs one recipe with many values (grid or random), queues the
-trials within your Slurm limits, and lists them best first. On the dashboard: Start menu, **Sweep**.
+trials within your Slurm limits, and lists them best first. On the dashboard: **Train**, **Sweep an option**.
 
 ## After training
 
 - `python -m bhaskera.launcher.export merge --run <run id> --out <folder>` (or `./submit.sh tool export merge --run <run id> --out <folder>` as a job) writes a standard Hugging Face model folder (the adapter merged into the base model, one weight file at a time); `export full` does the same for a full fine-tuning checkpoint.
-- `./submit.sh serve --run <run id>` serves through Ray Serve (the default: one copy of the model per GPU, several answers at once, images, video and audio kept). `--engine vllm` or `--engine sglang` batch many users and long conversations (text only; install once with `install-vllm.sh` or `install-sglang.sh`), `--engine auto --context-len N` chooses from the model and the conversation length, and `--nodes N` serves across nodes (a model too big for one node needs vLLM or SGLang). `./submit.sh recommend <model> --serve` only advises.
+- `./submit.sh serve --run <run id>` serves through Ray Serve (the default: one copy of the model per GPU, several answers at once, images, video and audio kept). `--engine vllm` or `--engine sglang` batch many users and long conversations (vLLM also serves pictures, video and audio; SGLang text only; install once with `install-vllm.sh` or `install-sglang.sh`), `--engine auto --context-len N` chooses from the model and the conversation length, and `--nodes N` serves across nodes (a model too big for one node needs vLLM or SGLang). `./submit.sh recommend <model> --serve` only advises.
 - `./submit.sh judge --run <run id> --judge-model <folder> --mode pairwise|rubric|code` starts a stronger model as the judge next to yours, on one GPU node, and writes a report. In `pairwise` mode it compares your tuned answers with the base model's (both orders, with a position-bias check); `rubric` scores each answer from 1 to 10; `code` runs the programs your model writes against small tests, in a sandbox with no network and no access to your files. With 30 questions, differences smaller than about 10 points are noise: the base model judged against itself scores 48%, not 50%.
 - A job that stops because of a node fault puts itself back in the queue, away from that node, and continues from its last checkpoint (at most twice; `BHASKERA_AUTO_RESTART=0` turns it off).
 - `python -m bhaskera.launcher.data_tools clean|convert|inspect|split` works on every file type (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, `.gz`): it repairs text, drops unusable and duplicate rows and can mask e-mail addresses, phone numbers, card numbers, IPs and keys.
@@ -174,7 +200,7 @@ read-only through the dashboard. [SECURITY.md](SECURITY.md) says what is protect
 
 - MoE models are slow outside Pipeline and expert parallelism. The BharatGen MoE models run under FSDP only.
 - Context parallelism is experimental and slower than plain DDP; it is for sequences that do not fit otherwise.
-- vLLM and SGLang serve text only; a model that reads images, video or audio is served with Ray Serve.
+- SGLang serves text only; a model that reads images, video or audio is served with Ray Serve or vLLM (0.11 or newer for Qwen3-VL).
 - The code-test sandbox needs Linux user namespaces. Where a node does not allow them it falls back to a weaker, Python-level guard; `BHASKERA_CODETEST_ISOLATION=required` refuses to run code in that case.
 - DDP needs the whole model on each GPU. Qwen3-235B does not fit with QLoRA.
 

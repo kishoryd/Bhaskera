@@ -15,11 +15,11 @@ import yaml
 
 @dataclass
 class ModelConfig:
-    name: str = "tiiuae/falcon-7b"
-    dtype: str = "bfloat16"
-    attn_impl: Optional[str] = None
-    trust_remote_code: bool = False
-    use_liger_kernel: bool = True
+    name: str = "tiiuae/falcon-7b"    # Hugging Face model: a folder on disk, or a repo id that submit.sh downloads first
+    dtype: str = "bfloat16"    # weights' dtype: bfloat16 (default), float16 or float32
+    attn_impl: Optional[str] = None    # attention kernel: flash_attention_2, sdpa or eager (None: the model's default)
+    trust_remote_code: bool = False    # allow a model's own Python code from its folder (needed by some models)
+    use_liger_kernel: bool = True    # fused Liger kernels for RMSNorm, RoPE, SwiGLU and the loss (text models; needs a C compiler on the node)
     # "qlora": load the frozen base in 4-bit NF4 (bitsandbytes), DDP only.
     # See models/quantization.py.
     quantization: str = "none"
@@ -36,73 +36,73 @@ class ModelConfig:
 
 @dataclass
 class LoraConfig:
-    enabled: bool = False
-    r: int = 16
-    alpha: int = 32
-    dropout: float = 0.05
-    target_modules: list[str] = field(default_factory=lambda: ["auto"])
-    include_experts: bool = False
-    freeze_router: bool = True
-    modules_to_save: list[str] = field(default_factory=list)
+    enabled: bool = False    # train a LoRA adapter instead of every weight
+    r: int = 16    # adapter rank
+    alpha: int = 32    # adapter scale (the update is multiplied by alpha / r)
+    dropout: float = 0.05    # dropout on the adapter input
+    target_modules: list[str] = field(default_factory=lambda: ["auto"])    # layers that get adapters: [auto] (attention and MLP projections found from the model) or names such as q_proj, v_proj
+    include_experts: bool = False    # mixture-of-experts models: also put adapters on the expert layers
+    freeze_router: bool = True    # mixture-of-experts models: keep the router frozen
+    modules_to_save: list[str] = field(default_factory=list)    # layers trained in full next to the adapter (for example embed_tokens, lm_head)
     # Multimodal models: encoders that also get adapters, e.g. [vision] (default []: language model only).
     encoders: list[str] = field(default_factory=list)
 
 
 @dataclass
 class MoEConfig:
-    aux_loss_weight: float = 0.01
-    router_z_loss_weight: float = 0.001
-    freeze_router: bool = True
-    log_expert_utilization: bool = True
-    log_every_n_steps: int = 10
+    aux_loss_weight: float = 0.01    # weight of the load-balancing loss that keeps the experts evenly used
+    router_z_loss_weight: float = 0.001    # weight of the router z-loss (keeps router logits small)
+    freeze_router: bool = True    # keep the router frozen in full fine-tuning
+    log_expert_utilization: bool = True    # log how many tokens each expert receives
+    log_every_n_steps: int = 10    # steps between expert-use logs
 
 
 @dataclass
 class TurboQuantConfig:
-    enabled: bool = False
-    key_bits: int = 4
-    value_bits: int = 2
-    residual_window: int = 128
-    protected_layers: int = 2
+    enabled: bool = False    # compress the KV cache with TurboQuant
+    key_bits: int = 4    # bits per key value
+    value_bits: int = 2    # bits per value entry
+    residual_window: int = 128    # newest tokens kept uncompressed
+    protected_layers: int = 2    # first and last layers kept uncompressed
 
 
 @dataclass
 class SpeculativeConfig:
-    enabled: bool = False
-    draft_model_name: str = ""
-    num_draft_tokens: int = 5
+    enabled: bool = False    # speculative decoding with a small draft model
+    draft_model_name: str = ""    # folder of the draft model (same tokenizer as the main model)
+    num_draft_tokens: int = 5    # tokens the draft model proposes per step
 
 
 @dataclass
 class InferenceConfig:
-    max_new_tokens: int = 512
-    temperature: float = 1.0
-    top_p: float = 0.9
-    top_k: int = 50
-    do_sample: bool = True
-    batch_size: int = 1
-    kv_cache: str = "static"
-    device: str = "auto"
-    torch_compile: bool = False
+    max_new_tokens: int = 512    # longest answer, in tokens
+    temperature: float = 1.0    # sampling temperature (higher: more varied answers)
+    top_p: float = 0.9    # nucleus sampling: keep the smallest set of tokens whose probability adds up to this
+    top_k: int = 50    # sample only among the k likeliest tokens
+    do_sample: bool = True    # sample; false gives greedy answers
+    batch_size: int = 1    # prompts answered together
+    kv_cache: str = "static"    # static, turboquant (compressed, see inference.turboquant) or none
+    device: str = "auto"    # auto (a GPU when there is one), cuda or cpu
+    torch_compile: bool = False    # compile the model with torch.compile (slow start, faster answers)
     turboquant: TurboQuantConfig = field(default_factory=TurboQuantConfig)
     speculative: SpeculativeConfig = field(default_factory=SpeculativeConfig)
 
 
 @dataclass
 class DataConfig:
-    name: str = "ultrachat"
-    seq_len: int = 2048
-    num_workers: int = 4
+    name: str = "ultrachat"    # dataset: local (your files, see train_path), ultrachat, openassistant, or a Hugging Face dataset id
+    seq_len: int = 2048    # tokens per training row; longer rows are cut
+    num_workers: int = 4    # Ray CPU workers that tokenise the data
 
     # ── Phase 1: persistent-cache plumbing ─────────────────────────────────
-    tokenized_path: Optional[str] = None
-    cache_dir: Optional[str] = None
-    overwrite_cache: bool = False
-    tokenize_batch_size: int = 128
+    tokenized_path: Optional[str] = None    # a ready tokenised cache to train on (written by bhaskera-tokenize); skips tokenising
+    cache_dir: Optional[str] = None    # where tokenised caches are written (one folder per data + tokenizer + settings)
+    overwrite_cache: bool = False    # tokenise again even when a matching cache exists
+    tokenize_batch_size: int = 128    # rows tokenised per batch by each worker
     tokenize_compression: str = "snappy"     # snappy | zstd | none
-    prefetch_batches: int = 2
-    local_shuffle_buffer_multiplier: int = 10
-    pack_sequences: bool = False
+    prefetch_batches: int = 2    # training batches prepared ahead of the GPU
+    local_shuffle_buffer_multiplier: int = 10    # shuffle buffer per worker, in batches (batch_size x this, at least 1000 rows)
+    pack_sequences: bool = False    # the cache is already packed (fixed length, no padding): an all-ones attention mask is made when it has none
     # Runtime packing of a padded cache (data/packing.py): several examples per
     # seq_len row, boundaries via position_ids. Distinct from pack_sequences
     # above, which only synthesizes masks for caches that are already packed.
@@ -122,11 +122,11 @@ class DataConfig:
     # (media placeholders are never trained on).
     loss_on: str = "assistant"
     video_fps: Optional[float] = None     # frames sampled per second (processor default if None)
-    video_max_frames: Optional[int] = None
+    video_max_frames: Optional[int] = None    # most frames taken from one clip (processor default if None)
     video_max_pixels: Optional[int] = None    # pixel budget for a whole clip (frames x H x W)
     audio_max_seconds: Optional[float] = None # clips are cut to this length
     image_min_pixels: Optional[int] = None   # per-image resolution bounds (processor default if None)
-    image_max_pixels: Optional[int] = None
+    image_max_pixels: Optional[int] = None    # largest picture size in pixels; bigger pictures are scaled down (processor default if None)
     image_workers: int = 4                # threads loading media per GPU worker (all modalities)
     image_prefetch_batches: int = 2       # batches of pixels prepared ahead of the GPU
 
@@ -142,8 +142,8 @@ class DataConfig:
     # Local data sources (used by the "local" dataset and the tokenize CLI).
     # Each may be a single file, a directory, or a glob pattern.
     path: Optional[str] = None        # single-source shorthand (used as train)
-    train_path: Optional[str] = None
-    val_path: Optional[str] = None
+    train_path: Optional[str] = None    # training data: a file, a folder or a glob (hf://owner/dataset downloads one)
+    val_path: Optional[str] = None    # validation data, same forms as train_path; used for eval loss
     # Image classifiers (model.kind: image_classifier): the class names, in label-id order. Read from the training file by the
     # launcher when not given; listing them fixes the order (and so the label ids) across runs.
     class_names: list[str] = field(default_factory=list)
@@ -166,14 +166,14 @@ class DataConfig:
 
 @dataclass
 class FSDPConfig:
-    sharding_strategy: str = "FULL_SHARD"
-    transformer_layer_cls: list[str] = field(default_factory=list)
-    param_dtype: str = "bfloat16"
-    reduce_dtype: str = "bfloat16"
-    buffer_dtype: str = "bfloat16"
-    activation_checkpointing: bool = True
-    cpu_offload: bool = False
-    shard_experts_individually: bool = True
+    sharding_strategy: str = "FULL_SHARD"    # FULL_SHARD (weights split over every GPU) or HYBRID_SHARD (HSDP: split within a group, see hsdp_shard_size)
+    transformer_layer_cls: list[str] = field(default_factory=list)    # not used: the blocks to shard are found from the model
+    param_dtype: str = "bfloat16"    # dtype of the gathered weights in forward and backward
+    reduce_dtype: str = "bfloat16"    # dtype of the gradient reduce (auto: float32 for mixture-of-experts models, else param_dtype)
+    buffer_dtype: str = "bfloat16"    # dtype of the model outputs and buffers (auto: param_dtype)
+    activation_checkpointing: bool = True    # recompute each block's activations in backward instead of keeping them (less memory, about 30% more compute)
+    cpu_offload: bool = False    # keep the weight shards in CPU memory (much slower; for models that do not fit otherwise)
+    shard_experts_individually: bool = True    # mixture-of-experts models: each expert is its own shard unit
     # Multimodal models: every encoder block (vision, audio) is its own shard unit, so the
     # tower is gathered one block at a time instead of all at once with the root.
     shard_encoder_blocks: bool = True
@@ -191,7 +191,7 @@ class FSDPConfig:
     # often fail to overlap a layer's all-gather with the previous layer's
     # compute, leaving every layer blocked on its own gather.
     forward_prefetch: bool = False
-    backward_prefetch: bool = False
+    backward_prefetch: bool = False   # prefetch the previous layer's weights in backward (see forward_prefetch)
     # How many layers ahead each layer prefetches (1 = next layer only). Deeper
     # lets a slow all-gather start earlier, at the cost of more gathered layers
     # resident at once.
@@ -206,7 +206,7 @@ class FSDPConfig:
     # the world size. keep_gathered_layers=N keeps the last N layers whole
     # between forward and backward (no backward gather for them).
     reshard_after_forward_group: int = 0
-    keep_gathered_layers: int = 0
+    keep_gathered_layers: int = 0     # keep the last N layers gathered between forward and backward (0: off)
 
     # ── HSDP (sharding_strategy: "HYBRID_SHARD") ────────────────────────────
     # GPUs per shard group. Weights are sharded within a group and replicated
@@ -220,9 +220,9 @@ class FSDPConfig:
 
 @dataclass
 class DDPConfig:
-    find_unused_parameters: bool = False
-    gradient_as_bucket_view: bool = True
-    broadcast_buffers: bool = False
+    find_unused_parameters: bool = False    # allow parameters that get no gradient in a step (slower; needed by some models)
+    gradient_as_bucket_view: bool = True    # gradients share memory with DDP's buckets (saves one gradient copy)
+    broadcast_buffers: bool = False    # copy buffers from rank 0 to every GPU at each forward
 
     # ── DDP-parity additions ───────────────────────────────────────────────
     # Activation checkpointing under DDP. Identical mechanism to FSDP's AC
@@ -249,17 +249,17 @@ class PipelineConfig:
     stays there; only activations cross stages and only LoRA grads cross pipeline copies.
     A step runs `microbatches` micro-batches of training.batch_size sequences through
     each pipeline copy (grad_accum is not used). See distributed/pipeline.py."""
-    stages: int = 4
-    microbatches: int = 16
+    stages: int = 4    # GPUs per pipeline copy; the layers are split over them
+    microbatches: int = 16    # micro-batches per step per pipeline copy
     schedule: str = "1f1b"              # "1f1b" | "gpipe"
-    activation_checkpointing: bool = True
+    activation_checkpointing: bool = True    # recompute activations in backward (less memory)
     eval_micro_batches: int = 16        # per pipeline copy, per periodic eval (bounds eval time)
     moe_experts: str = "auto"           # frozen-expert compute: auto | loop | bmm | hf (HF's per-expert loop)
 
 
 @dataclass
 class DistributedConfig:
-    strategy: str = "fsdp"
+    strategy: str = "fsdp"    # how the GPUs share the work: ddp, fsdp (FSDP2; HSDP with fsdp.sharding_strategy: HYBRID_SHARD) or pipeline
     fsdp: FSDPConfig = field(default_factory=FSDPConfig)
     ddp: DDPConfig = field(default_factory=DDPConfig)
     pipeline: PipelineConfig = field(default_factory=PipelineConfig)
@@ -273,18 +273,18 @@ class DistributedConfig:
 
 @dataclass
 class TrainingConfig:
-    batch_size: int = 2
-    grad_accum: int = 4
-    lr: float = 2e-4
-    weight_decay: float = 0.01
-    max_steps: int = 1000
-    num_epochs: int = 1
-    warmup_steps: int = 100
-    max_grad_norm: float = 1.0
-    seed: int = 42
-    deterministic: bool = False
+    batch_size: int = 2    # rows per GPU per micro-step
+    grad_accum: int = 4    # micro-steps added up before each optimizer step
+    lr: float = 2e-4    # peak learning rate (AdamW)
+    weight_decay: float = 0.01    # AdamW weight decay
+    max_steps: int = 1000    # optimizer steps to train; the run stops here even inside an epoch
+    num_epochs: int = 1    # passes over the training data (max_steps stops it earlier)
+    warmup_steps: int = 100    # steps of linear learning-rate warmup
+    max_grad_norm: float = 1.0    # gradients are clipped to this norm
+    seed: int = 42    # random seed (data order, adapter init, dropout)
+    deterministic: bool = False    # deterministic CUDA kernels: repeatable runs, slower
     grad_clip: Optional[float] = 1.0          # Phase 1: used by no_sync loop
-    max_grad_skip_steps: int = 100
+    max_grad_skip_steps: int = 100    # steps in a row with a non-finite gradient (skipped) before the run stops with an error
     # Seconds a worker may take from start to its first completed
     # forward+backward (dist init, model load/wrap, first batch). On expiry the
     # worker dumps every thread's stack and exits (utils/watchdog.py), instead
@@ -305,8 +305,8 @@ class TrainingConfig:
 
 @dataclass
 class CheckpointConfig:
-    enabled: bool = True
-    save_dir: str = "./checkpoints"
+    enabled: bool = True    # save checkpoints
+    save_dir: str = "./checkpoints"    # checkpoint folder (the run's name is added as a sub-folder)
     save_interval: int = 1           # epochs between checkpoints (steps for the pipeline strategy)
     save_every_steps: int = 500      # also save every N steps, so a failed job loses at most that much (0: only at the end of an epoch)
     keep_last_n: int = 2             # keep the newest N checkpoints (0: all); raise it to be able to roll back further
@@ -318,10 +318,10 @@ class CheckpointConfig:
 class LoggingConfig:
     # str | list[str] | None — see _normalize_trackers in loggers/__init__
     tracker: Optional[Union[str, list]] = None
-    project: str = "bhaskera"
-    run_name: str = "run"
-    mlflow_tracking_uri: Optional[str] = None
-    log_gpu_every_n_steps: int = 10
+    project: str = "bhaskera"    # project name; the MLflow experiment unless mlflow_experiment is set
+    run_name: str = "run"    # the run's name in MLflow and on the page
+    mlflow_tracking_uri: Optional[str] = None    # MLflow store (default file://$HOME/mlflow-runs)
+    log_gpu_every_n_steps: int = 10    # steps between GPU readings in MLflow
     # Which curves MLflow gets: essential (default), detailed or full; see utils/loggers/mlflow_metrics.py.
     mlflow_metrics: str = "essential"
     mlflow_experiment: Optional[str] = None      # experiment name; default: project
@@ -335,10 +335,10 @@ class LoggingConfig:
     # Store the evaluation history and a summary with the run, and (mlflow_eval_samples > 0) that many
     # teacher-forced example predictions at each evaluation.
     mlflow_eval_report: bool = True
-    mlflow_eval_samples: int = 0
-    mlflow_register_model: Optional[str] = None
-    tags: list[str] = field(default_factory=list)
-    group: Optional[str] = None
+    mlflow_eval_samples: int = 0      # example predictions stored at each evaluation (0: none)
+    mlflow_register_model: Optional[str] = None    # register the exported adapter under this model name (needs mlflow_log_adapter)
+    tags: list[str] = field(default_factory=list)    # labels added to the run (sweeps add sweep:<name> and trial:<n>)
+    group: Optional[str] = None    # a label that groups runs (a sweep, a series of tries)
 
 
 # ── Monitoring sub-configs ────────────────────────────────────────────────
@@ -347,33 +347,33 @@ class LoggingConfig:
 @dataclass
 class MetricsConfig:
     """Per-step custom-metric toggles."""
-    enabled: bool = True
-    system_every_n_steps: int = 10
-    cuda_every_n_steps: int = 10
-    gpu: bool = True
-    cpu: bool = True
-    cuda_memory: bool = True
-    throughput: bool = True
-    peak_tflops_per_gpu: float = 312.0
-    throughput_window: int = 50
-    throughput_warmup: int = 5
+    enabled: bool = True    # log the per-step system and speed metrics
+    system_every_n_steps: int = 10    # steps between CPU and GPU readings
+    cuda_every_n_steps: int = 10    # steps between CUDA memory readings
+    gpu: bool = True    # log GPU use, memory, power and temperature
+    cpu: bool = True    # log CPU and host memory use
+    cuda_memory: bool = True    # log CUDA allocated and reserved memory
+    throughput: bool = True    # log tokens per second and MFU
+    peak_tflops_per_gpu: float = 312.0    # the GPU's peak bf16 TFLOPS, used for MFU (312 for A100)
+    throughput_window: int = 50    # steps averaged for the speed numbers
+    throughput_warmup: int = 5    # first steps left out of the speed numbers
     # Per-step data/compute/optimizer breakdown (trainer/step_timing.py) and,
     # every straggler_every_n_steps, a cross-rank all-gather naming the
     # slowest rank and host. 0 disables the straggler check.
     step_timing: bool = True
-    straggler_every_n_steps: int = 10
+    straggler_every_n_steps: int = 10    # steps between checks naming the slowest GPU and host (0: off)
     # GPU and host readings of every node, gathered to rank 0 (utils/node_stats.py); 0 disables it.
     # Per-node curves are logged only while the job has at most node_stats_per_node_max nodes.
     node_stats_every_n_steps: int = 10
-    node_stats_per_node_max: int = 16
+    node_stats_per_node_max: int = 16    # per-node curves only up to this many nodes
 
 @dataclass
 class MonitoringConfig:
     """Ray Dashboard + per-step metrics (MLflow handles experiment tracking)."""
-    dashboard:           bool          = True
+    dashboard:           bool          = True    # start the Ray Dashboard with the job
     dashboard_host:      str           = "127.0.0.1"   # the Ray Dashboard can submit jobs: not on all interfaces by default
-    dashboard_port:      int           = 8265
-    metrics_export_port: int           = 8080
+    dashboard_port:      int           = 8265    # Ray Dashboard port on the head node
+    metrics_export_port: int           = 8080    # port where Ray exports Prometheus metrics
     metrics:             MetricsConfig = field(default_factory=MetricsConfig)
 
 
