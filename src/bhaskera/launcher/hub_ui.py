@@ -76,9 +76,11 @@ h2 .count{font:12px var(--mono);color:var(--muted)}
 .bar.wait>i{width:30%;animation:slide 1.6s ease-in-out infinite;background:var(--muted)}@keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
 .btn.end{margin-left:auto}
 .bar.thin{height:4px} .bar.thin>i{background:var(--muted)} .bar.hot>i{background:var(--warn)}
-.progress{margin:14px 0 4px}
+.progress{margin:14px 0 16px}
 .progress .row{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:6px}
 .progress .row b{color:var(--text)}
+.progress .row.tl{margin:10px 0 5px;font-size:12px}
+.live-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:7px;vertical-align:1px;animation:pulse 1.4s ease-in-out infinite}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:0;margin:16px 0}
 .tile{padding:2px 14px;border-right:0;border-left:0}
 .tiles .tile:first-child{padding-left:0}
@@ -653,11 +655,14 @@ function jobCard(j){
     var pr=t.progress, label;
     if(pr!=null){ label='<b>'+Math.round(pr*100)+'%</b> · step '+t.step+' of '+t.max_steps+(t.eta_s!=null?' · about '+dur(t.eta_s)+' left':''); }
     else if(t.step!=null){ label='step <b>'+t.step+'</b>'; }
-    else { label='starting up – loading the model'; }
+    else if(j.kind==="other"){ label='not started from ExaAI, so it reports no training progress'; }   /* a job of yours from another tool */
+    else { label='<span class="live-dot"></span>starting up – loading the model'; }
     var used=j.limit_s ? Math.min(100,Math.round(100*j.elapsed_s/j.limit_s)) : null;
-    h+='<div class="progress"><div class="row"><span>'+label+'</span><span>'+dur(j.elapsed_s)+(j.limit_s?' of '+dur(j.limit_s):'')+'</span></div>'+
-       (pr!=null ? '<div class="bar"><i style="width:'+Math.round(100*pr)+'%"></i></div>' : '<div class="bar wait" title="Waiting for the first training step"><i></i></div>')+
-       (used!=null?'<div class="bar thin'+(used>=85?' hot':'')+'" style="margin-top:6px" title="Time limit used: '+used+'%"><i style="width:'+used+'%"></i></div>':"")+'</div>';
+    /* One bar per meaning, each with its own label: training progress (only once there is a step to count), then the time limit. */
+    h+='<div class="progress"><div class="row"><span>'+label+'</span><span>'+(pr==null&&t.step==null&&j.kind!=="other"?dur(j.elapsed_s)+' so far':'')+'</span></div>'+
+       (pr!=null ? '<div class="bar"><i style="width:'+Math.round(100*pr)+'%"></i></div>' : '')+
+       (j.limit_s?'<div class="row tl"><span>Time limit</span><span>'+dur(j.elapsed_s)+' of '+dur(j.limit_s)+'</span></div>'+
+         '<div class="bar thin'+(used>=85?' hot':'')+'" title="Time limit used: '+used+'%"><i style="width:'+used+'%"></i></div>':"")+'</div>';
     var tl=[];
     if(t.loss!=null) tl.push(tile("Loss",fx(t.loss,3)));
     if(t.eval_loss!=null) tl.push(tile("Eval loss",fx(t.eval_loss,3)));
@@ -669,6 +674,9 @@ function jobCard(j){
     if(er) tl.push(tile("GPU energy so far",kwh(er.energy_kwh)));
     if(tl.length) h+='<div class="tiles">'+tl.join("")+'</div>';
     h+=nodesHtml(j.nodes,j.id);
+  }
+  if(j.kind==="other"){                           /* not started from ExaAI: show it, but leave it to the tool that started it */
+    return h+'<div class="actions"><button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(j.name)+'">'+ICON.log+'Logs</button></div></article>';
   }
   if(!running){
     return h+'<div class="actions" style="margin-top:12px">'+cancelBtn(j,"Cancel job")+'</div></article>';
