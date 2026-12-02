@@ -42,6 +42,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -613,18 +614,29 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
     if info:
         return
 
-    ensure_mlflow(cfg)
-    print()
-    hub = _make_hub(cfg, job, local_port, mlflow_port(cfg))
+    # Listen first, then start MLflow: MLflow's checks can take minutes on a busy shared disk, and a browser tab that is already open
+    # would meanwhile get 'connection refused' through the tunnel. The page works at once; its MLflow link appears when MLflow is up.
+    hub = _make_hub(cfg, job, local_port, None)
     try:
         server = ray_hub.serve(hub, hub_port())
         ports.remember("hub", hub_port())
     except OSError as e:
         _die(f"cannot listen on the login-node port {hub_port()} ({e}); is another "
              "'bhaskera-dashboard ray' of yours running? Stop it first (Ctrl-C).")
+    threading.Thread(target=_mlflow_for_hub, args=(cfg, hub), daemon=True).start()
     print(f"Open http://localhost:{local_port} in your browser. Keep this window open; it closes with Ctrl-C.")
     print("Jobs that start later are added by themselves, and MLflow stays available after they end.\n", flush=True)
     _watch(hub, server)
+
+
+def _mlflow_for_hub(cfg: DashboardConfig, hub: "ray_hub.Hub") -> None:
+    """Start MLflow (or find the running one) and give its port to the page, which serves without it until then."""
+    try:
+        ensure_mlflow(cfg)
+        hub.mlflow_port = mlflow_port(cfg)
+        print("MLflow is ready; the page links to it.", flush=True)
+    except Exception as e:  # the page keeps working without MLflow
+        print(f"MLflow could not be started ({e}); the page works without it.", flush=True)
 
 
 def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow: Optional[int]) -> "ray_hub.Hub":

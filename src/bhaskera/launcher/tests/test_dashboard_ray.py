@@ -288,3 +288,32 @@ def test_a_port_held_by_someone_else_is_reported_with_the_command_that_fits(monk
         dashboard.cmd_ray(_cfg(), None, wanted_port=20030)
     out = capsys.readouterr()
     assert "--hub-port 20029" in out.out and "20030" in out.err and "Ctrl-C" in out.err
+
+
+def test_the_page_listens_before_mlflow_is_ready(monkeypatch, capsys, tmp_path):
+    """MLflow's start can take minutes on a busy shared disk. The page must listen first, so an open browser tab never gets
+    'Connection refused' meanwhile; the MLflow link is given to the page once MLflow answers."""
+    import threading
+    import types
+    monkeypatch.setattr(dashboard.os, "getuid", lambda: 80029)
+    monkeypatch.setattr(dashboard.ports.paths, "state_dir", lambda: tmp_path)
+    gate, order = threading.Event(), []
+    hub = types.SimpleNamespace(mlflow_port=None)
+
+    def slow_mlflow(cfg):
+        gate.wait(5)
+        order.append("mlflow")
+        cfg.port = 45000
+
+    monkeypatch.setattr(dashboard, "ensure_mlflow", slow_mlflow)
+    monkeypatch.setattr(dashboard, "_make_hub", lambda *a, **k: hub)
+    monkeypatch.setattr(dashboard, "_watch", lambda *a, **k: None)
+    monkeypatch.setattr(dashboard.ray_hub, "serve", lambda h, port: order.append("serve") or object())
+    dashboard.cmd_ray(_cfg(), None)
+    assert order == ["serve"] and hub.mlflow_port is None        # listening while MLflow is still starting
+    gate.set()
+    for _ in range(200):
+        if hub.mlflow_port:
+            break
+        threading.Event().wait(0.01)
+    assert order == ["serve", "mlflow"] and hub.mlflow_port == 45000
