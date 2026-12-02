@@ -335,7 +335,6 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
     <div class="gi" data-menu="eval" data-page="evaluate"><button type="button" class="gb" aria-haspopup="true" aria-expanded="false">Evaluate<svg viewBox="0 0 12 12"><path d="M2.5 4.5l3.5 3.5 3.5-3.5"/></svg></button><div class="gp" id="mn-eval" role="menu"></div></div>
     <div class="gi" data-menu="reg" data-page="registry"><button type="button" class="gb" aria-haspopup="true" aria-expanded="false">Registry<svg viewBox="0 0 12 12"><path d="M2.5 4.5l3.5 3.5 3.5-3.5"/></svg></button><div class="gp" id="mn-reg" role="menu"></div></div>
     <div class="gi" data-menu="monitor" data-page="monitor"><button type="button" class="gb" aria-haspopup="true" aria-expanded="false">Monitor<svg viewBox="0 0 12 12"><path d="M2.5 4.5l3.5 3.5 3.5-3.5"/></svg></button><div class="gp" id="mn-monitor" role="menu"></div></div>
-    <div class="gi right" data-menu="downloads"><button type="button" class="gb" aria-haspopup="true" aria-expanded="false">Downloads<svg viewBox="0 0 12 12"><path d="M2.5 4.5l3.5 3.5 3.5-3.5"/></svg></button><div class="gp" id="mn-dl" role="menu"></div></div>
     <div class="gi right" data-menu="docs"><button type="button" class="gb" aria-haspopup="true" aria-expanded="false">Docs<svg viewBox="0 0 12 12"><path d="M2.5 4.5l3.5 3.5 3.5-3.5"/></svg></button><div class="gp" id="mn-docs" role="menu"></div></div>
   </nav>
   <div class="spacer"></div>
@@ -1106,16 +1105,13 @@ function renderMenus(){
   $("#mn-serve").innerHTML=mcol("Chat",[go("serve","Serve"),I.chat].concat(I.serving,[I.models]))+
     mcol("Saved models",I.saved.length?I.saved:'<div class="mnone">No model saved yet. Register a trained run to keep it here.</div>');
   $("#mn-eval").innerHTML=mcol("",[go("evaluate","Evaluate"),I.bench,I.judge,I.compare]);
-  $("#mn-reg").innerHTML=mcol("Models",[go("registry","Registry"),I.models,I.register,I.export])+mcol("Data",[I.dataver,I.prep,I.dataadd,I.clean]);
+  var dlModel={ic:"box",t:"Download a model",d:"From Hugging Face into a folder you choose",attrs:'data-act="dl-model"'},
+      dlData={ic:"data",t:"Download a dataset",d:"From Hugging Face, kept as a dataset version",attrs:'data-act="dl-dataset"'},
+      hfAccess={ic:"save",t:"Hugging Face access",d:"Your key, for private and gated repositories",attrs:'data-act="dl-access"'};
+  /* one place for getting, saving and finding models and data (downloads included) */
+  $("#mn-reg").innerHTML=mcol("Models",[go("registry","Registry"),I.models,dlModel,I.register,I.export,hfAccess])+mcol("Data",[I.dataver,dlData,I.prep,I.dataadd,I.clean]);
   $("#mn-monitor").innerHTML=mcol("Tools",[go("monitor","Monitor")].concat(ok([I.mlflow,I.ray])))+mcol("Look at",ok([I.jobs,I.runs,I.cluster,I.files,I.active]));
   var base=/^https?:\/\//.test(s.docs_url||"")?s.docs_url:"";
-  $("#mn-dl").innerHTML=mcol("From Hugging Face",[
-      {ic:"box",t:"Download a model",d:"Into a folder you choose",attrs:'data-act="dl-model"'},
-      {ic:"data",t:"Download a dataset",d:"Registered as a dataset version",attrs:'data-act="dl-dataset"'},
-      {ic:"save",t:"Hugging Face access",d:"Sign in with your key for private and gated models",attrs:'data-act="dl-access"'}])+
-    mcol("Your data",[
-      {ic:"list",t:"Datasets and versions",d:"What each run trained on",attrs:'data-go="registry" data-scroll="#datasec"'},
-      {ic:"data",t:"Register data",d:"Give a folder a name and a version",attrs:'data-act="data-register"'}]);
   $("#mn-docs").innerHTML=mcol("Learn",[
       {ic:"book",t:"User manual",d:"Everything, with commands",href:base||"#",off:!base},
       {ic:"play",t:"Getting started",d:"From data to a model you can use",href:base?base+"workflow/":"#",off:!base},

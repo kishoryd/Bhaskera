@@ -101,7 +101,7 @@ Shared models and prepared data (`BHASKERA_MODELS`, `BHASKERA_DATA`) are read-on
 bhaskera-dashboard ray
 ```
 
-prints one SSH command for your laptop. Open <http://localhost:8265>. The menus at the top are **Train**, **Serve**, **Evaluate**, **Registry**, **Monitor**, **Downloads** and **Docs**, and everything below is also available from the terminal.
+prints one SSH command for your laptop. Open <http://localhost:8265>. The menus at the top are **Train**, **Serve**, **Evaluate**, **Registry**, **Monitor** and **Docs**, and everything below is also available from the terminal.
 
 The command always takes you to a login node that has internet (the page needs it to download models), and the ports it uses are your own. The command names the port the page listens on (`--hub-port`), so a command you typed earlier keeps working: an old dashboard of yours that still holds the port is stopped, and if another program holds it the dashboard says so and prints the command that fits. The page answers within seconds of starting; MLflow starts in the background and its link appears when it is ready. If you start the dashboard on a node without internet, it moves you to one that has it (`--stay` stops that).
 
@@ -109,7 +109,7 @@ The command always takes you to a login node that has internet (the page needs i
 - **Train:** *Create recipe* from a few choices (text or multimodal; QLoRA, DDP, FSDP2, HSDP, Pipeline, or your own YAML with every setting reachable). *Suggest a setup for this model* fills in the method from the measured benchmarks, and right after choosing what to train you can name the **adapter** (or the trained model): that name is its checkpoint folder and its run in MLflow (the recipe name when left empty). Then train, resume or cancel. *Prepare my data* and *Clean a data file* are under the data part. *Check first* runs every check and submits nothing. The help for each field is behind the small **i** beside its name.
 - **Serve and Evaluate:** chat with a trained model (tuned, base, or side by side; pictures and audio can be attached), **benchmark** one or several models with the standard tests or your own, **judge** a model with a stronger one or run code tests, and **compare** them. Each run's **Actions** menu holds Chat, Benchmark, Merge model and Remove.
 - **Registry:** saved models and data versions, with *Analyse* for each. Register a model under a name with a hand-off note (`name@alias` works wherever a run id does), or *Export* (merge) it as a normal Hugging Face folder as a small CPU job.
-- **Downloads:** models and datasets from Hugging Face into folders you choose, several at once, each with its own Cancel, with sign-in for private and gated repositories.
+- **Downloads** (in Registry): models and datasets from Hugging Face into folders you choose, several at once, each with its own Cancel, with sign-in for private and gated repositories.
 - **Data versions:** give a data folder a name, a number and a fingerprint, so every run records exactly what it trained on.
 
 To test a model on your own questions, `python -m bhaskera.launcher.evaluate init-task` turns a question/answer JSONL file into a test, and `evaluate review` shows what tuning fixed, what it broke and what is still wrong.
