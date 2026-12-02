@@ -10,6 +10,16 @@ runs, **MINOR** for new features that keep existing configs working, **PATCH** f
 There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
 ### The latest changes
+- **Privacy between users of a login node.** MLflow (which has no login), the forwarded Ray Dashboards of your jobs, your chat servers and the middle hop of the laptop tunnel listened on ports that every user of the login node could open. They are now socket files in `~/.bhaskera/sockets` (only you can open that folder); the page reaches them for you. Checked with two real users on one node.
+- **Image classifiers.** `model.kind: image_classifier` (or `vit`) fine-tunes ViT, DeiT, BEiT, DINOv2 and similar models on labelled pictures (a JSONL file or a folder per class), with DDP, FSDP2, HSDP and LoRA. ViT-Base reaches 89.6 % on Food-101 in 600 steps.
+- **`evaluate media`.** Scores a model that reads pictures, video or audio on held-out examples next to its base model: exact match, relaxed accuracy, ANLS, token F1 and word error rate, stored in MLflow.
+- **vLLM serves pictures, video and audio** (Qwen3-VL with vLLM 0.11, Qwen2.5-Omni); an answer the engine cuts off is now an error instead of an empty answer; `install-vllm.sh` adds the audio extras.
+- **Monitor lists every part of MLflow and of the job's Ray Dashboard** (experiments, registry, compare runs, loss curves, GPU and memory, run files; overview, jobs, nodes, workers, metrics, logs, serve, GPU charts), one entry each.
+- **Fixed: the tokenizer check crashed the page.** Reading the data in the page's request thread crashed it (a pyarrow fault); the largest token id now comes from the Parquet footer, without reading the data.
+- **Fixed: Prepare data from the page said it had failed** although its job was queued (it did not recognise sbatch's own message), so a second click queued it twice.
+- **Fixed: a cancelled run could not be resumed at once.** Its MLflow run still said RUNNING; a run whose job has left the queue now counts as stopped.
+- **Docs:** a Command Reference with every command and option, generated from the commands' own help.
+
 - **Fixed: judge and code-test jobs ended with exit code 1.** They wrote their report correctly, then crashed while saving the scores in MLflow, because `judge.sbatch` gave MLflow the registered name (`my-model@champion`) when it needs the run id. It now finds the run id first. Found by running the job for real on the cluster; the shared install ran both modes (pairwise judging with Qwen3-14B, and code tests) and the fixed job exits with 0.
 
 - **One shared version.** On PARAM Rudra the shared install is a single version, `bhaskera/1.0.0`, and it now runs the latest code. New releases reach it with `scripts/update_central.sh <tag>`, which switches the code, job scripts, recipes and modulefile in place and keeps a backup; the name users type does not change. `scripts/deploy_central.sh` still builds a separate version for a release that needs different packages.
