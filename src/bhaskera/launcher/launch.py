@@ -144,6 +144,15 @@ def _sglang_ready(env) -> bool:
     return serve_sglang.available(env)
 
 
+def _context_parallel(recipe: Path) -> int:
+    try:
+        import yaml
+        doc = yaml.safe_load(recipe.read_text()) or {}
+        return int((((doc.get("training") or {}).get("distributed") or {}).get("context_parallel")) or 1)
+    except Exception:
+        return 1
+
+
 class Launcher:
     def __init__(self, kit: Optional[Path], *, runs: Callable[[], list[dict]], env: Optional[dict] = None,
                  run: Callable[..., "subprocess.CompletedProcess"] = subprocess.run, clock: Callable[[], float] = time.time,
@@ -715,6 +724,8 @@ class Launcher:
             self._check_data(recipe)
             self._check_disk(recipe)
             extra = {"BHASKERA_AUTO_RESTART": "0"} if form.get("auto_restart") is False else {}     # on by default (train.sbatch)
+            if _context_parallel(recipe) > 1:
+                extra["BHASKERA_EXPERIMENTAL"] = "1"            # context parallelism is still marked experimental; choosing it in a recipe is the opt-in
             return [str(recipe), str(nodes)] + ([str(hours)] if hours else []), extra
         if kind == "resume":
             run = form.get("run")

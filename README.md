@@ -49,6 +49,11 @@ text (`.txt`), and `data.format` says what the columns mean: `chatml`, `alpaca`,
 Before tokenising, `python -m bhaskera.launcher.data_tools inspect|dedupe|filter|split` finds duplicates, empty answers and
 rows that are too long.
 
+Prepared data belongs to the tokenizer it was made with. Data made for one model family cannot train another (its token ids mean
+other words, and ids past the model's vocabulary crash the GPU on the first step), so creating the recipe, *Check first* and the
+start of training all refuse it and say which model the data was made for. Models of one family share a tokenizer, so data made
+for Qwen3-14B trains Qwen3-30B-A3B as well.
+
 ## Recipes and starter configs
 
 `slurm/recipes/` has 24 recipes: the five benchmarked models (Qwen3-14B, Qwen3-30B-A3B, Llama 3.3 70B, Mistral Large 123B, Qwen3-235B-A22B) with every method that fits them (QLoRA, LoRA + DDP, Pipeline, HSDP, FSDP2), plus the BharatGen Param models and a tokenise recipe, each with
@@ -96,16 +101,16 @@ Shared models and prepared data (`BHASKERA_MODELS`, `BHASKERA_DATA`) are read-on
 bhaskera-dashboard ray
 ```
 
-prints one SSH command for your laptop. Open <http://localhost:8265>. It has five pages (Home, Train, Serve, Evaluate, Monitor), and everything below is also available from the terminal.
+prints one SSH command for your laptop. Open <http://localhost:8265>. The menus at the top are **Train**, **Serve**, **Evaluate**, **Registry**, **Monitor**, **Downloads** and **Docs**, and everything below is also available from the terminal.
 
-The command always takes you to a login node that has internet (the page needs it to download models), and the ports it uses are your own: if a port is busy because someone else on the login node uses it, the next free one is taken and remembered, so the command you type stays the same. If you start the dashboard on a node without internet, it moves you to one that has it (`--stay` stops that). On the Home page, MLflow has the GPU charts (Grafana) inside it, and the Ray Dashboard is a separate card.
+The command always takes you to a login node that has internet (the page needs it to download models), and the ports it uses are your own. The command names the port the page listens on (`--hub-port`), so a command you typed earlier keeps working: an old dashboard of yours that still holds the port is stopped, and if another program holds it the dashboard says so and prints the command that fits. The page answers within seconds of starting; MLflow starts in the background and its link appears when it is ready. If you start the dashboard on a node without internet, it moves you to one that has it (`--stay` stops that).
 
-- **Jobs and runs:** live loss, MFU, GPU load and the **GPU energy** a run used, the logs, and links to MLflow and the Ray Dashboard. A job can be cancelled, and a chat server closed, with two clicks.
-- **New run:** make a recipe from a few choices (text or multimodal; QLoRA, DDP, FSDP2, HSDP, Pipeline, or your own YAML with every setting reachable), prepare raw data, then train, resume or cancel. *Check first* runs every check and submits nothing.
-- **Chat** with a trained model (tuned, base, or side by side; pictures and audio can be attached), **benchmark** one or several models with the standard tests or your own, **compare** them, and **register** a model under a name with a hand-off note (`name@alias` works wherever a run id does).
-- **Tools:** *Recommend a setup* for a model, *Export* a trained model as a normal Hugging Face folder, *Clean* a data file (and hide personal data), and *Judge* a model with a stronger one or run code tests. Export and clean run as small CPU jobs; judging runs on one GPU node.
-- **Downloads:** a model or dataset from Hugging Face into a folder you choose, with sign-in for private and gated repositories.
-- **Data:** give a data folder a name, a number and a fingerprint, so every run records exactly what it trained on.
+- **Jobs and runs:** live loss, MFU, GPU load and the **GPU energy** a run used, a labelled progress bar and time-limit bar, the logs, and links to MLflow and the Ray Dashboard. A job can be cancelled, and a chat server closed, with two clicks. Jobs of yours that ExaAI did not start are shown as such, with their logs only.
+- **Train:** *Create recipe* from a few choices (text or multimodal; QLoRA, DDP, FSDP2, HSDP, Pipeline, or your own YAML with every setting reachable). *Suggest a setup for this model* fills in the method from the measured benchmarks, and right after choosing what to train you can name the **adapter** (or the trained model): that name is its checkpoint folder and its run in MLflow (the recipe name when left empty). Then train, resume or cancel. *Prepare my data* and *Clean a data file* are under the data part. *Check first* runs every check and submits nothing. The help for each field is behind the small **i** beside its name.
+- **Serve and Evaluate:** chat with a trained model (tuned, base, or side by side; pictures and audio can be attached), **benchmark** one or several models with the standard tests or your own, **judge** a model with a stronger one or run code tests, and **compare** them. Each run's **Actions** menu holds Chat, Benchmark, Merge model and Remove.
+- **Registry:** saved models and data versions, with *Analyse* for each. Register a model under a name with a hand-off note (`name@alias` works wherever a run id does), or *Export* (merge) it as a normal Hugging Face folder as a small CPU job.
+- **Downloads:** models and datasets from Hugging Face into folders you choose, several at once, each with its own Cancel, with sign-in for private and gated repositories.
+- **Data versions:** give a data folder a name, a number and a fingerprint, so every run records exactly what it trained on.
 
 To test a model on your own questions, `python -m bhaskera.launcher.evaluate init-task` turns a question/answer JSONL file into a test, and `evaluate review` shows what tuning fixed, what it broke and what is still wrong.
 If a job stops half way, `./submit.sh resume --run <run id>` (or **Resume**) continues from the last checkpoint; `--step N` goes back to an earlier one. A checkpoint is saved every 500 steps by default (`checkpoint.save_every_steps`).
@@ -160,7 +165,8 @@ read-only through the dashboard. [SECURITY.md](SECURITY.md) says what is protect
 ## Problems people hit on the first day
 
 - **"Invalid account" or "account not found" when submitting.** ExaAI looks up your Slurm account (your login name if it is an account, otherwise your default one). If that is not the one you want, choose it: `export SLURM_ACCOUNT=<account>`. When Slurm refuses a job for its account, the message lists your accounts.
-- **"Port already in use" when starting the dashboard.** Ports are chosen per user now and move to a free one by themselves. If you still see it, an older `bhaskera-dashboard` of yours is probably running: stop it with Ctrl-C, or `bhaskera-dashboard stop` for the MLflow page.
+- **"channel 3: open failed: connect failed: Connection refused" in the tunnel window.** The browser asked before the page was listening, usually in the first seconds after a start: it stops by itself. If it goes on, the port in your command and the page's port differ: run `bhaskera-dashboard ray --info` and use the command it prints. `client_loop: send disconnect: Connection reset by peer` means the network dropped the SSH connection: run the same command again.
+- **A training job crashes at the first step with "device-side assert triggered".** The data was prepared with another model's tokenizer. Recipes made now are refused before they reach the queue; for an older recipe, prepare the data again for its model.
 - **The tunnel command looks different in `screen` or `tmux`.** A shell that never loaded the module does not know the cluster's login address. Run `module load bhaskera` in it, or give the address once (`bhaskera-dashboard --login-node <address>`); it is remembered.
 - **`module load bhaskera/<version>` says the module is unknown.** The system's module cache is a little behind. Try once with `module --ignore_cache load bhaskera/<version>`.
 

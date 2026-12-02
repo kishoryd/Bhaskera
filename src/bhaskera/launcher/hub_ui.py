@@ -434,7 +434,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
         <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th>Status</th><th></th></tr></thead>
         <tbody id="datarows"></tbody>
       </table></div>
-      <div class="tools" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><button class="btn small" id="data-add" type="button">Register data</button><button class="btn small" type="button" data-start="tools" data-tool="clean">Clean a data file</button><span id="data-prog" class="muted"></span></div>
+      <div class="tools" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><button class="btn small" id="data-prep" type="button">Prepare data</button><button class="btn small" id="data-add" type="button">Register data</button><button class="btn small" type="button" data-start="tools" data-tool="clean">Clean a data file</button><span id="data-prog" class="muted"></span></div>
     </div>
   </section>
   </div>
@@ -896,6 +896,7 @@ function renderDataDlg(){
 }
 function openData(name,path){ DV={name:name||"",path:path||"",note:"",msg:""}; renderDataDlg(); $("#databox").showModal(); }
 $("#data-add").addEventListener("click",function(){ openData(); });
+$("#data-prep").addEventListener("click",function(){ L.rc.prepOnly=true; L.rc.dataMode="raw"; openStart("recipe"); });
 $("#dataclose").addEventListener("click",function(){ $("#databox").close(); });
 $("#databody").addEventListener("input",function(e){ var id=e.target.id; if(id==="dv-name") DV.name=e.target.value; else if(id==="dv-path") DV.path=e.target.value; else if(id==="dv-note") DV.note=e.target.value; });
 $("#datago").addEventListener("click",function(){
@@ -1102,11 +1103,11 @@ function offer(){
 function renderMenus(){
   var I=offer(), s=state||{}, ok=function(a){ return a.filter(Boolean); };
   var go=function(page,label){ return {ic:"play",t:"Open the "+label+" page",d:"",cls:"only-touch",attrs:'data-go="'+page+'"'}; };
-  $("#mn-train").innerHTML=mcol("Create a recipe",[go("train","Train"),I.text,I.image,I.custom])+mcol("Run",[I.train,I.sweep,I.resume])+mcol("Prepare data",[I.prep]);
+  $("#mn-train").innerHTML=mcol("Create a recipe",[go("train","Train"),I.text,I.image,I.custom])+mcol("Run",[I.train,I.sweep,I.resume]);
   $("#mn-serve").innerHTML=mcol("Chat",[go("serve","Serve"),I.chat].concat(I.serving,[I.models]))+
     mcol("Saved models",I.saved.length?I.saved:'<div class="mnone">No model saved yet. Register a trained run to keep it here.</div>');
   $("#mn-eval").innerHTML=mcol("",[go("evaluate","Evaluate"),I.bench,I.judge,I.compare]);
-  $("#mn-reg").innerHTML=mcol("Models",[go("registry","Registry"),I.models,I.register,I.export])+mcol("Data",[I.dataver,I.dataadd,I.clean]);
+  $("#mn-reg").innerHTML=mcol("Models",[go("registry","Registry"),I.models,I.register,I.export])+mcol("Data",[I.dataver,I.prep,I.dataadd,I.clean]);
   $("#mn-monitor").innerHTML=mcol("Tools",[go("monitor","Monitor")].concat(ok([I.mlflow,I.ray])))+mcol("Look at",ok([I.jobs,I.runs,I.cluster,I.files,I.active]));
   var base=/^https?:\/\//.test(s.docs_url||"")?s.docs_url:"";
   $("#mn-dl").innerHTML=mcol("From Hugging Face",[
@@ -1129,7 +1130,7 @@ function renderMenus(){
   $("#mn-user").innerHTML='<div class="mu"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+mcol("",[
     {ic:"logout",t:"Log out",d:PROXY?"Sign out of the portal":"Stop this page; your jobs keep running",attrs:'data-act="logout"'}]);
   $("#ag-home").innerHTML=cards(ok([I.mlflow,I.ray,I.image,I.chat,I.bench,I.register]));
-  $("#ag-train").innerHTML=cards([I.text,I.image,I.custom,I.train,I.sweep,I.resume,I.prep]);
+  $("#ag-train").innerHTML=cards([I.text,I.image,I.custom,I.train,I.sweep,I.resume]);
   $("#ag-serve").innerHTML=cards([I.chat].concat(I.serving));
   $("#ag-evaluate").innerHTML=cards([I.bench,I.judge,I.compare]);
   $("#ag-monitor").innerHTML=cards(ok([I.mlflow,I.ray,I.files,I.active,I.jobs,I.runs]));
@@ -1176,7 +1177,7 @@ document.addEventListener("click",function(e){
       if(ck){ var cm=((L.opts&&L.opts.model_catalog)||[]).filter(function(m){return m.path===L.rc.model})[0]; L.rc.kind=ck; if(cm&&cm.kind!==ck){ L.rc.model=""; L.rc.modelOther=false; } }
       if(meth) L.rc.method=meth;
       else if(ck&&(L.rc.method==="custom"||(ck==="multimodal"&&L.rc.method==="qlora"))) L.rc.method=ck==="multimodal"?"fsdp":"qlora";
-      if(mode) L.rc.dataMode=mode; else if(ck) L.rc.dataMode="";
+      L.rc.prepOnly=mode==="raw"; if(mode) L.rc.dataMode=mode; else if(ck) L.rc.dataMode="";
     }
     openStart(kind, it.getAttribute("data-run")); return;
   }
@@ -1459,7 +1460,7 @@ $("#chat-close").addEventListener("click", function(){ if(chat.job) doCancel(cha
 
 /* ---- start a job ---- */
 var L = {opts:null, kind:"train", run:"", note:"", evalSel:[], own:{name:"",data:"",q:"question",a:"answer"}, shots:"", skipBase:false, rinfo:null, step:0, regname:"", alias:"",
-  rc:{name:"my-run",save:"",kind:"text",mods:["image"],model:"",method:"qlora",train:"",val:"",steps:"300",lr:"1e-4",rank:"16",batch:"",accum:"",every:"",ckpt:"on",keep:"",ckdir:"",tuning:"lora",evals:"",hsdp:"",stages:"",micro:"",yaml:"",copy:false,base:"",settings:{},open:{},raw:{train:"",val:"",format:"chatml",seq:"",media:""},modelOther:false,dataMode:"",trainOther:false,valOther:false,trainPath:"",valPath:""}, nodes:2, hours:"", tasks:{arc_easy:1,hellaswag:1}, quick:true, confirm:false, busy:false,
+  rc:{name:"my-run",save:"",ep:"",cp:"",kind:"text",mods:["image"],model:"",method:"qlora",train:"",val:"",steps:"300",lr:"1e-4",rank:"16",batch:"",accum:"",every:"",ckpt:"on",keep:"",ckdir:"",tuning:"lora",evals:"",hsdp:"",stages:"",micro:"",yaml:"",copy:false,base:"",settings:{},open:{},raw:{train:"",val:"",format:"chatml",seq:"",media:""},modelOther:false,dataMode:"",trainOther:false,valOther:false,trainPath:"",valPath:""}, nodes:2, hours:"", tasks:{arc_easy:1,hellaswag:1}, quick:true, confirm:false, busy:false,
   sw:{name:"sweep-1",mode:"grid",trials:"6",rows:[{k:"training.lr",v:"5e-5, 1e-4, 2e-4"},{k:"lora.r",v:"8, 16"}]},
   tl:{tool:"recommend",mode:"pairwise",format:"chatml",pii:true}, autoRestart:true};
 var COMMON_TASKS=["arc_easy","hellaswag","winogrande","mmlu","gsm8k","truthfulqa_mc2"];
@@ -1524,6 +1525,8 @@ function renderStart(){
   var ds=$("#startkind .choice[data-k="+k+"] span"); $("#startdesc").textContent=ds?ds.textContent:"";
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
   var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Recommend a setup",export:"Export a merged model",clean:"Clean a data file",judge:"Judge a model"}[L.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
+  if(k==="recipe"&&L.rc.prepOnly){ $("#starttitle").textContent="Prepare data"; $("#startdesc").textContent="Turn your own files into training data"; }
+  $("#startgo").hidden=$("#startcheck").hidden=(k==="recipe"&&!!L.rc.prepOnly);     /* its own Prepare data button does the work */
   var note=$("#startnote"); note.hidden=o.enabled; note.textContent=o.reason||"";
   $("#startout").hidden=true; $("#startgo").classList.remove("confirm"); $("#startgo").textContent=goLabel(k);
   if(k==="recipe"){
@@ -1580,7 +1583,17 @@ function renderStart(){
 }
 function setTuningLr(t){ var full=t==='full'; if(full&&['5e-5','1e-4','2e-4'].indexOf(L.rc.lr)>=0) L.rc.lr='1e-5'; if(!full&&['5e-6','1e-5','2e-5'].indexOf(L.rc.lr)>=0) L.rc.lr='1e-4'; }
 function cacheLabel(c){ return (c.data_version?c.data_version.name+" v"+c.data_version.version+(c.data_version.status==="changed"?" (changed) · ":" · "):"")+c.name+" · "+(c.model||"?")+" · sequence "+(c.seq_len||"?")+" · "+(c.rows!=null?Number(c.rows).toLocaleString()+" rows":""); }
-function cacheOptions(list,sel,none,other){
+function famOf(n){ return String(n||"").replace(/\/+$/,"").split("/").pop().split(/-\d/)[0].toLowerCase(); }
+function sameFamily(a,b){ return !a||!b||famOf(a)===famOf(b); }
+function cacheOptions(list,sel,none,other,model){
+  if(model){                                   /* data made for this model's family first; the rest apart, since a different tokenizer is refused */
+    var opt=function(c){ return '<option value="'+esc(c.path)+'"'+(!other&&c.path===sel?" selected":"")+'>'+esc(cacheLabel(c))+'</option>'; };
+    var fit=list.filter(function(c){return sameFamily(c.model,model)}), rest=list.filter(function(c){return !sameFamily(c.model,model)});
+    return (none?'<option value="">none (no evaluation during training)</option>':'')+
+      (fit.length?'<optgroup label="Prepared for this model\'s family">'+fit.map(opt).join("")+'</optgroup>':"")+
+      (rest.length?'<optgroup label="Prepared for other models">'+rest.map(opt).join("")+'</optgroup>':"")+
+      '<option value="__other"'+(other?" selected":"")+'>Another folder (type its path) …</option>';
+  }
   var group=function(items,label){ return items.length?'<optgroup label="'+label+'">'+items.map(function(c){ return '<option value="'+esc(c.path)+'"'+(!other&&c.path===sel?" selected":"")+'>'+esc(cacheLabel(c))+'</option>'; }).join("")+'</optgroup>':""; };
   var sh=list.filter(function(c){return c.shared}), mine=list.filter(function(c){return !c.shared});
   return (none?'<option value="">none (no evaluation during training)</option>':'')+(sh.length&&mine.length?group(sh,"Shared on this cluster")+group(mine,"Yours"):list.map(function(c){ return '<option value="'+esc(c.path)+'"'+(!other&&c.path===sel?" selected":"")+'>'+esc(cacheLabel(c))+'</option>'; }).join(""))+
@@ -1626,49 +1639,58 @@ function recipeForm(o){
   var cat=o.model_catalog||[];
   if(!r.model&&!r.modelOther&&cat.length){ var first=cat.filter(function(m){return m.kind===r.kind})[0]||cat[0]; r.model=first.path; r.kind=first.kind; }
   var mode=r.dataMode||(caches.length?"ready":"raw");
+  if(!r.trainOther&&!r.trainPicked){                   /* data made for this model's family first, unless the user chose otherwise */
+    var fitTr=tr.filter(function(c){return sameFamily(c.model,r.model)}), cur=caches.filter(function(c){return c.path===r.train})[0];
+    if(fitTr.length&&(!cur||!sameFamily(cur.model,r.model))) r.train=fitTr[0].path;
+  }
   var methods=Object.keys(o.methods||{}).filter(function(m){return methodOk(o,m,r.kind)});
   if(methods.indexOf(r.method)<0) r.method=methods[0]||"fsdp";
-  var multi=r.kind==="multimodal", custom=r.method==="custom";
-  var h='<div class="srow intro"><b>What is a recipe?</b> It is the saved list of choices for one training run: which model to teach, which examples to teach it with, and for how long. You make it once here, then <b>Train</b> runs it on the cluster. Unsure about a choice? Leave it as it is: the defaults suit a first run.</div><div class="sec">The model</div><div class="srow half"><label class="lbl" for="f-rname">Name of the recipe</label><input id="f-rname" type="text" value="'+esc(r.name)+'" maxlength="61"><div class="sub">A short name for this run. It is the file name: <code>recipes/'+esc(r.name||"name")+'.yaml</code>.</div></div>'+
-    '<div class="srow half"><label class="lbl">Kind of model</label><div class="chips">'+chip("Text",!multi,'data-kind="text"')+chip("Multimodal (images, video, audio)",multi,'data-kind="multimodal"')+'</div><div class="sub">Text models read and write words. Multimodal models also look at images, video or audio.</div></div>'+
+  var multi=r.kind==="multimodal", custom=!r.prepOnly&&r.method==="custom", prep=!!r.prepOnly;
+  if(prep) mode="raw"; else mode="ready";
+  var h=(prep?'<div class="srow"><label class="lbl" for="f-rpname">Name</label><input id="f-rpname" type="text" value="'+esc(r.pname||"")+'" maxlength="61" placeholder="my-data"></div><div class="sec">The model</div>':
+    '<div class="srow intro"><b>What is a recipe?</b> It is the saved list of choices for one training run: which model to teach, which examples to teach it with, and for how long. You make it once here, then <b>Train</b> runs it on the cluster. Unsure about a choice? Leave it as it is: the defaults suit a first run.</div><div class="sec">The model</div><div class="srow half"><label class="lbl" for="f-rname">Name of the recipe</label><input id="f-rname" type="text" value="'+esc(r.name)+'" maxlength="61"><div class="sub">A short name for this run. It is the file name: <code>recipes/'+esc(r.name||"name")+'.yaml</code>.</div></div>')+
+    '<div class="srow'+(prep?'':' half')+'"><label class="lbl">Kind of model</label><div class="chips">'+chip("Text",!multi,'data-kind="text"')+chip("Multimodal (images, video, audio)",multi,'data-kind="multimodal"')+'</div><div class="sub">Text models read and write words. Multimodal models also look at images, video or audio.</div></div>'+
     (multi?'<div class="srow"><label class="lbl">The data holds</label><div class="chips">'+["image","video","audio"].map(function(m){return chip(m,r.mods.indexOf(m)>=0,'data-mod="'+m+'"')}).join("")+'<span class="muted">besides text</span></div></div>':"")+
-    '<div class="srow"><label class="lbl">Method</label><div class="chips">'+methods.map(function(m){return chip(o.methods[m].label+(m===(multi?"fsdp":"qlora")?" · start here":""),r.method===m,'data-method="'+m+'"')}).join("")+'</div><div class="sub">'+esc((o.methods[r.method]||{}).about||"")+'</div><div class="sub">The method decides how the model is spread over the GPUs. If you are new, keep the one marked start here.</div></div>'+
+    (prep?"":'<div class="srow"><label class="lbl">Method</label><div class="chips">'+methods.map(function(m){return chip(o.methods[m].label+(m===(multi?"fsdp":"qlora")?" · start here":""),r.method===m,'data-method="'+m+'"')}).join("")+'</div><div class="sub">'+esc((o.methods[r.method]||{}).about||"")+'</div><div class="sub">The method decides how the model is spread over the GPUs. If you are new, keep the one marked start here.</div></div>'+
     (r.method==="custom"?"":'<div class="srow"><label class="lbl">What to train</label><div class="chips">'+chip("A small add-on (LoRA)",r.tuning!=="full",'data-tuning="lora"')+chip("The whole model (full fine-tune)",r.tuning==="full",'data-tuning="full"')+'</div>'+
       '<div class="sub">'+(r.tuning==="full"?"Trains every weight of the model. It can learn more, but it needs far more GPU memory (every weight, its gradient and the optimizer state) and disk for the checkpoints, so use FSDP2 or HSDP on several nodes. The result stays in the checkpoints: Chat, Benchmark and Register on this page need an adapter, so they are not offered for a full fine-tune yet. Needs a smaller learning rate, which is set for you.":
         "LoRA keeps the model as it is and trains a small add-on on top: far less memory and disk, and the usual choice. QLoRA does the same on a model squeezed to 4 bits.")+'</div></div>')+
     /* named right after choosing what is trained: an adapter or a whole model */
     '<div class="srow"><label class="lbl" for="f-rsave">'+(r.tuning==="full"?"Name of the trained model":"Name of the adapter")+'</label><input id="f-rsave" type="text" value="'+esc(r.save)+'" maxlength="61" placeholder="'+esc(r.name||"same as the recipe")+'" spellcheck="false" autocomplete="off">'+
-      '<div class="sub">What the trained '+(r.tuning==="full"?"model":"adapter")+' is saved and shown as: its checkpoint folder and its run in MLflow. Leave it empty to use the recipe name.</div></div>';
+      '<div class="sub">Used for the checkpoint folder and the MLflow run. Empty: the recipe name.</div></div>');
   if(custom){ h+='<div class="sec">The recipe</div>'+customForm(o,r); }
   else {
     var typed=r.modelOther||!cat.length||(r.model&&!cat.some(function(m){return m.path===r.model}));
-    h+='<div class="srow"><label class="lbl" for="f-rmodelsel">Base model</label>'+(cat.length?'<select id="f-rmodelsel">'+modelOptions(cat,r.model,typed)+'</select>':"")+
+    h+='<div class="srow"><label class="lbl" for="f-rmodelsel">'+(prep?"Model whose tokenizer to use":"Base model")+'</label>'+(cat.length?'<select id="f-rmodelsel">'+modelOptions(cat,r.model,typed)+'</select>':"")+
       (typed?'<input id="f-rmodel" type="text" value="'+esc(r.model)+'" placeholder="/path/to/'+(multi?"Qwen3-VL-8B-Instruct":"Qwen3-14B")+'"'+(cat.length?' style="margin-top:8px"':"")+'>':"")+
       '<div class="sub">The model you want to teach. Pick one shared on this cluster, or type the path of your own Hugging Face model folder. It has to be on disk already: the machines that run training have no internet.</div>'+
-      '<div style="margin-top:8px"><button class="btn small" type="button" data-reco="1"'+(r.reco&&r.reco.busy?" disabled":"")+'>'+(r.reco&&r.reco.busy?"Working it out …":"Suggest a setup for this model")+'</button></div>'+
+      (prep?"":'<div style="margin-top:8px"><button class="btn small" type="button" data-reco="1"'+(r.reco&&r.reco.busy?" disabled":"")+'>'+(r.reco&&r.reco.busy?"Working it out …":"Suggest a setup for this model")+'</button></div>')+
       (r.reco&&r.reco.err?'<div class="sub" style="color:var(--bad)">'+esc(r.reco.err)+'</div>':"")+
       (r.reco&&r.reco.data?'<div class="startnote" style="margin-top:8px"><b>Suggested and filled in below:</b> '+esc(r.reco.say)+' <span class="muted">'+esc(r.reco.data.reasons&&r.reco.data.reasons[0]||"")+'</span>'+(r.reco.data.nodes?'<div class="muted" style="margin-top:4px">Use about '+esc(r.reco.data.nodes)+(r.reco.data.nodes===1?" node":" nodes")+' when you train it.</div>':"")+'</div>':"")+
       ((cat.filter(function(m){return m.path===r.model&&m.custom_code})[0])?'<div class="sub"><b>This model comes with its own code</b> (the Param models do), so the recipe turns on <code>trust_remote_code</code>. Only use model folders you trust.</div>':"")+'</div>';
-    h+='<div class="sec">The data</div><div class="srow"><label class="lbl">Which data</label><div class="chips">'+chip("Data that is already prepared (tokenised)",mode==="ready",'data-dmode="ready"')+chip("My own files: prepare them here",mode==="raw",'data-dmode="raw"')+'</div>'+
-       '<div class="sub">The model reads numbers, not text. Prepared data is your examples converted to numbers once; a new set of files needs that step first.</div></div>';
+    h+='<div class="sec">'+(prep?"Your files":"The data")+'</div>';
     if(mode==="ready"){
       var trOther=r.trainOther||!tr.length, vaOther=r.valOther;
-      h+='<div class="srow half"><label class="lbl" for="f-rtrain">Training data</label>'+(tr.length?'<select id="f-rtrain">'+cacheOptions(tr,r.train,false,trOther)+'</select>':"")+
+      var trSel=caches.filter(function(c){return c.path===r.train})[0];
+      h+='<div class="srow half"><label class="lbl" for="f-rtrain">Training data</label>'+(tr.length?'<select id="f-rtrain">'+cacheOptions(tr,r.train,false,trOther,r.model)+'</select>':"")+
          (trOther?'<input id="f-rtrain-path" type="text" value="'+esc(r.trainPath)+'" placeholder="/path/to/the/tokenised/training/folder"'+(tr.length?' style="margin-top:8px"':"")+'>':"")+
-         '<div class="sub">The examples the model learns from, already turned into numbers.'+(tr.length?"":" None was found in the usual places: type the folder, or prepare your own files with the other choice above.")+'</div></div>'+
-         '<div class="srow half"><label class="lbl" for="f-rval">Validation data</label><select id="f-rval">'+cacheOptions(va,r.val,true,vaOther)+'</select>'+
+         (trSel&&!sameFamily(trSel.model,r.model)?'<div class="sub keep" style="color:var(--warn)">Made for '+esc(trSel.model)+'. It does not fit this model if the tokenizers differ.</div>':"")+
+         '<div class="sub">The examples the model learns from, already turned into numbers.'+(tr.length?"":" None was found in the usual places: type the folder, or prepare your files first.")+'</div></div>'+
+         '<div class="srow half"><label class="lbl" for="f-rval">Validation data</label><select id="f-rval">'+cacheOptions(va,r.val,true,vaOther,r.model)+'</select>'+
          (vaOther?'<input id="f-rval-path" type="text" value="'+esc(r.valPath)+'" placeholder="/path/to/the/tokenised/validation/folder" style="margin-top:8px">':"")+
-         '<div class="sub">Examples kept aside to check progress. The model never learns from them, so a better score here means it is really improving. Optional.</div></div>';
+         '<div class="sub">Examples kept aside to check progress. The model never learns from them, so a better score here means it is really improving. Optional.</div></div>'+
+         '<div class="srow"><button class="btn small" type="button" data-prepnew="1">Prepare new data</button></div>';
     } else {
-      h+='<div class="srow"><div class="sub">Give the JSONL files (one conversation per line'+(multi?", with the paths of the images, video or audio in each row":"")+'). A short CPU job converts them once. When it has finished, choose <b>Data that is already prepared</b> above: the result is listed there.</div>'+
+        h+='<div class="srow"><div class="sub keep">Give the files (one conversation per line'+(multi?", with the paths of the images, video or audio in each row":"")+'). JSONL, JSON, CSV, TSV, Parquet or Arrow.</div>'+
          '<input id="f-rawtrain" type="text" value="'+esc(r.raw.train)+'" placeholder="training file: /path/to/train.jsonl" style="margin-top:8px">'+
          '<input id="f-rawval" type="text" value="'+esc(r.raw.val)+'" placeholder="validation file (optional)" style="margin-top:6px">'+
          (multi?'<input id="f-rawmedia" type="text" value="'+esc(r.raw.media)+'" placeholder="folder the media paths in the file are relative to (optional)" style="margin-top:6px">':"")+
          '<div class="chips" style="margin-top:8px">'+(function(){ var fl=multi?["chatml","llava","caption","vqa","transcription","openai"]:["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"]; if(fl.indexOf(r.raw.format)<0) r.raw.format="chatml"; return fl; })().map(function(f){return chip(f,r.raw.format===f,'data-fmt="'+f+'"')}).join("")+
          (multi?'<div class="sub" style="flex-basis:100%">'+({chatml:"messages whose content is a list of parts (image, video, audio, text)",llava:"image/video/audio column + conversations from human / gpt, with &lt;image&gt; markers",caption:"a media column and a caption",vqa:"a media column, a question and an answer",transcription:"an audio column and its transcript",openai:"OpenAI-style messages with image_url, video_url or audio_url parts"}[r.raw.format]||"")+'. Files can be JSONL, JSON, CSV, TSV, Parquet or Arrow.</div>':"")+
          '<label class="muted">Sequence length <input id="f-rawseq" type="number" min="128" value="'+esc(r.raw.seq)+'" placeholder="'+(multi?"1280":"4096")+'"></label>'+
-         '<button class="btn small" id="f-rawgo" type="button">Prepare data</button></div></div>';
+         '<button class="btn small primary" id="f-rawgo" type="button">Prepare data</button></div></div>';
     }
+    if(prep) return h;
     h+='<div class="sec">The training</div><div class="srow"><label class="lbl">How long</label><div class="chips">'+["100","300","1000","3000"].map(function(s){return chip(s+" steps",r.steps===s,'data-steps="'+s+'"')}).join("")+
        '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-rsteps" type="number" min="1" value="'+(["100","300","1000","3000"].indexOf(r.steps)<0?esc(r.steps):"")+'" placeholder="steps"></div><div class="sub">One step teaches the model one batch of examples. 100 to 300 steps is a quick trial; use 1000 or more for a real run.</div></div>'+
        '<div class="srow half"><label class="lbl">Learning rate</label><div class="chips">'+(r.tuning==="full"?[["5e-6","5e-6"],["1e-5","1e-5 (usual)"],["2e-5","2e-5"]]:[["5e-5","5e-5"],["1e-4","1e-4 (usual)"],["2e-4","2e-4"]]).map(function(x){return chip(x[1],r.lr===x[0],'data-lr="'+x[0]+'"')}).join("")+'</div><div class="sub">How big each learning step is. The usual value suits most runs; try a lower one if the loss jumps around.</div></div>'+
@@ -1679,6 +1701,11 @@ function recipeForm(o){
          ((r.ckpt==="off"&&r.tuning!=="full")?"":'<div class="chips" style="margin-top:8px"><label class="muted" style="flex:1">Save them in <input id="f-rckdir" type="text" value="'+esc(r.ckdir)+'" placeholder="default: checkpoints/ in your run folder" spellcheck="false" autocomplete="off" style="width:100%"></label></div>')+
          '<div class="sub">'+((r.ckpt==="off"&&r.tuning!=="full")?"Nothing is saved while training, so a run that stops cannot be continued with Resume; it has to start again. Only the final adapter is kept.":
            "A checkpoint is the saved state of the run, so one that stops can continue from it with Resume. Older ones are deleted so that only the newest few stay. "+(r.tuning==="full"?"Each one holds every weight and the optimizer state, about five times the size of the model (an estimate: around 140 GB for a 14B model), so keep few and use a large disk.":"Each one holds only the trained add-on and its optimizer state (about 1 GB for a 14B model).")+" (0 keeps all.) Home folders fill up fast on a cluster: give a folder on a large disk (for example under /scratch) in Save them in. The recipe gets its own folder inside it, and Check first tells you whether there is room.")+'</div></div>'+
+       (r.method==="ddp"&&r.tuning!=="full"?'<div class="srow"><label class="lbl">Parallelism extras</label><div class="chips">'+
+         '<label class="muted">Expert parallelism: share the experts over <input id="f-rep" type="number" min="1" value="'+esc(r.ep)+'" placeholder="1" style="width:70px"> GPUs</label>'+
+         '<label class="muted">Context parallelism <span class="chip">experimental</span>: cut each sequence over <input id="f-rcp" type="number" min="1" value="'+esc(r.cp)+'" placeholder="1" style="width:70px"> GPUs</label></div>'+
+         '<div class="sub"><b>Expert parallelism</b> is for mixture-of-experts models (Qwen3-30B-A3B, for example): each GPU of a group holds part of the experts. Measured on Qwen3-30B-A3B on two A100s: 34.6 GB per GPU instead of 61.6 GB, steps about twice as fast, the same loss. '+
+         '<b>Context parallelism</b> is for very long sequences of dense text models that do not fit otherwise: it saves memory (Qwen3-14B at 8,192 tokens: 41 GB per GPU instead of 55 GB) but is slower. Use one of the two, not both; the number must divide the GPUs of the job. Leave 1 for neither.</div></div>':"")+
        det(r,"more","More options",'<div class="chips" style="margin-top:8px">'+
          '<label class="muted">Batch size <input id="f-rbatch" type="number" min="1" value="'+esc(r.batch)+'" placeholder="auto"></label>'+
          '<label class="muted">Gradient accumulation <input id="f-raccum" type="number" min="1" value="'+esc(r.accum)+'" placeholder="1"></label>'+
@@ -1795,6 +1822,8 @@ function fillInfo(){
 }
 function showSum(){
   var el=$("#startsum"); if(!el) return; var o=L.opts, g=o.gpus_per_node, bits=[], warn=false;
+  el.hidden=false;
+  if(L.kind==="recipe"&&L.rc.prepOnly){ el.textContent=""; el.hidden=true; return; }
   if(L.kind==="recipe"){
     var rc=L.rc; el.className="ssum"; var lab=(o.methods&&o.methods[rc.method]?o.methods[rc.method].label:"")+(rc.kind==="multimodal"?" · multimodal":"");
     var tc=(o.caches||[]).filter(function(c){return c.path===rc.train})[0], mname=(rc.model||"").split("/").filter(Boolean).pop()||"the model";
@@ -1832,7 +1861,7 @@ function formData(action){
   var f={action:action,kind:L.kind};
   if(L.kind==="recipe"){
     var r=L.rc; f.name=r.name; f.method=r.method; f.model_kind=r.kind; if(r.kind==="multimodal") f.modalities=r.mods;
-    f.settings=r.settings;
+    f.settings=r.settings; if(r.method==="ddp"&&r.tuning!=="full"){ if(r.ep&&r.ep!=="1") f.expert_parallel=r.ep; if(r.cp&&r.cp!=="1") f.context_parallel=r.cp; }
     if(r.method==="custom"){ f.yaml=r.yaml; f.copy=r.copy; }
     else {
       f.model=r.model; f.train_cache=r.trainOther?r.trainPath:r.train; f.val_cache=r.valOther?r.valPath:r.val; f.steps=r.steps; f.lr=r.lr; f.rank=r.rank; f.tuning=r.tuning;
@@ -1950,12 +1979,12 @@ function loadBase(){
   });
 }
 function prepareData(){
-  var r=L.rc, f={action:"start",kind:"tokenize",name:r.name,model:r.model,train_path:r.raw.train,val_path:r.raw.val,format:r.raw.format,seq_len:r.raw.seq,model_kind:r.kind};
+  var r=L.rc, f={action:"start",kind:"tokenize",name:(r.prepOnly&&r.pname)||r.name,model:r.model,train_path:r.raw.train,val_path:r.raw.val,format:r.raw.format,seq_len:r.raw.seq,model_kind:r.kind};
   if(r.kind==="multimodal"){ f.modalities=r.mods; f.media_root=r.raw.media; }
   showResult("","Submitting the tokenising job …","");
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(x){
     if(x.j.error){ showResult("bad","Not started",x.j.error); return; }
-    if(x.j.ok){ showResult("ok","Tokenising job #"+x.j.job+" submitted. It takes a few minutes; when it has finished, reopen this form and the data is listed above.",x.j.output); refresh(); }
+    if(x.j.ok){ showResult("ok","Job #"+x.j.job+" started. In a few minutes the data is listed under Training data in Create recipe.",x.j.output); refresh(); }
     else showResult("bad","Not submitted",x.j.output);
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); });
 }
@@ -2006,6 +2035,7 @@ $("#startfields").addEventListener("click", function(e){
   else if(b.hasAttribute("data-ckpt")){ L.rc.ckpt=b.getAttribute("data-ckpt"); renderStart(); }
   else if(b.hasAttribute("data-fmt")){ L.rc.raw.format=b.getAttribute("data-fmt"); renderStart(); }
   else if(b.id==="f-rawgo"){ prepareData(); }
+  else if(b.hasAttribute("data-prepnew")){ L.rc.prepOnly=true; renderStart(); }
   else if(b.hasAttribute("data-name")){ L.regname=b.getAttribute("data-name"); L.regnameFor=L.run; renderStart(); }
   else if(b.hasAttribute("data-step")){ L.step=parseInt(b.getAttribute("data-step"),10); showResume(); }
   else if(b.hasAttribute("data-tool")){ L.tl.tool=b.getAttribute("data-tool"); renderStart(); }
@@ -2036,13 +2066,14 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.hasAttribute("data-swv")){ L.sw.rows[parseInt(e.target.getAttribute("data-swv"),10)].v=e.target.value; showSum(); }
   else if(e.target.id==="f-rname"){ L.rc.name=e.target.value.trim(); }
   else if(e.target.id==="f-rsave"){ L.rc.save=e.target.value.trim(); }
+  else if(e.target.id==="f-rpname"){ L.rc.pname=e.target.value.trim(); }
   else if(e.target.id==="f-rmodel"){ L.rc.model=e.target.value.trim(); }
   else if(e.target.id==="f-rmodelsel"){
     var mv=e.target.value, mm=(L.opts.model_catalog||[]).filter(function(x){return x.path===mv})[0];
     if(mv==="__other"){ L.rc.modelOther=true; L.rc.model=""; } else { L.rc.modelOther=false; L.rc.model=mv; if(mm) L.rc.kind=mm.kind; }
     renderStart();
   }
-  else if(e.target.id==="f-rtrain"){ if(e.target.value==="__other"){ L.rc.trainOther=true; } else { L.rc.trainOther=false; L.rc.train=e.target.value; } renderStart(); }
+  else if(e.target.id==="f-rtrain"){ if(e.target.value==="__other"){ L.rc.trainOther=true; } else { L.rc.trainOther=false; L.rc.train=e.target.value; L.rc.trainPicked=true; } renderStart(); }
   else if(e.target.id==="f-rval"){ L.rcValTouched=true; if(e.target.value==="__other"){ L.rc.valOther=true; } else { L.rc.valOther=false; L.rc.val=e.target.value; } renderStart(); }
   else if(e.target.id==="f-rtrain-path"){ L.rc.trainPath=e.target.value.trim(); }
   else if(e.target.id==="f-rval-path"){ L.rc.valPath=e.target.value.trim(); }
@@ -2064,6 +2095,8 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.id==="f-shots"){ L.shots=e.target.value.trim(); }
   else if(e.target.id==="f-rawmedia"){ L.rc.raw.media=e.target.value.trim(); }
   else if(e.target.id==="f-rhsdp"){ L.rc.hsdp=e.target.value.trim(); }
+  else if(e.target.id==="f-rep"){ L.rc.ep=e.target.value.trim(); }
+  else if(e.target.id==="f-rcp"){ L.rc.cp=e.target.value.trim(); }
   else if(e.target.id==="f-rstages"){ L.rc.stages=e.target.value.trim(); }
   else if(e.target.id==="f-rmicro"){ L.rc.micro=e.target.value.trim(); }
   else if(e.target.id==="f-ryaml"){ L.rc.yaml=e.target.value; L.rc.copy=L.rc.copy&&!!L.rc.base; }

@@ -347,6 +347,23 @@ def build(form: dict, workdir: Path) -> dict:
     dist = recipe["training"]["distributed"]
     if method["strategy"] == "ddp":
         dist["ddp"] = {"activation_checkpointing": True}      # off by default under DDP: a 14B model at 4096 tokens then runs out of memory
+    ep = _num(form.get("expert_parallel"), "expert parallelism (GPUs per group)", 1, 4096, default=1)
+    cp = _num(form.get("context_parallel"), "context parallelism (GPUs per sequence)", 1, 4096, default=1)
+    if ep > 1 or cp > 1:
+        if key != "ddp" or full:
+            raise RecipeError("expert and context parallelism work with the DDP method and a LoRA add-on: choose DDP (not QLoRA, FSDP2, HSDP or Pipeline)")
+        if ep > 1 and cp > 1:
+            raise RecipeError("expert and context parallelism cannot be used together yet: choose one")
+        if cp > 1 and multi:
+            raise RecipeError("context parallelism is for text models for now")
+        if cp > 1 and seq_len % cp:
+            raise RecipeError(f"context parallelism over {cp} GPUs needs a sequence length that divides by {cp}; it is {seq_len}")
+    if ep > 1:
+        dist["expert_parallel"] = ep                # mixture-of-experts models: each GPU of a group holds 1/ep of the experts
+    if cp > 1:
+        dist["context_parallel"] = cp               # experimental: ring attention over SDPA, without packing; the job gets BHASKERA_EXPERIMENTAL=1
+        recipe["model"]["attn_impl"] = "sdpa"
+        recipe["data"]["runtime_packing"] = False
     if key == "fsdp":
         dist["fsdp"] = {"sharding_strategy": "FULL_SHARD", "activation_checkpointing": True}
     elif key == "hsdp":

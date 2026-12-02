@@ -388,3 +388,27 @@ def test_data_prepared_with_another_tokenizer_is_refused_when_the_recipe_is_made
     with um.patch.object(vocab, "max_token_id", lambda p: 256004 if p.endswith("local_train_aaaa") else None):
         with pytest.raises(recipes.RecipeError, match="256,004.*Qwen3-14B knows only 100"):
             recipes.build(form(model, cache), work)
+
+
+def test_expert_and_context_parallelism_from_the_form(world):
+    """Both are offered with DDP and a LoRA add-on; context parallelism also gets SDPA attention and no packing, which it needs."""
+    work, model, cache = world
+    r = recipes.build(form(model, cache, method="ddp", expert_parallel="2"), work)
+    assert r["training"]["distributed"]["expert_parallel"] == 2
+    r = recipes.build(form(model, cache, method="ddp", context_parallel="2"), work)
+    assert r["training"]["distributed"]["context_parallel"] == 2 and r["model"]["attn_impl"] == "sdpa" and r["data"]["runtime_packing"] is False
+    with pytest.raises(recipes.RecipeError, match="DDP method"):
+        recipes.build(form(model, cache, method="qlora", expert_parallel="2"), work)
+    with pytest.raises(recipes.RecipeError, match="together"):
+        recipes.build(form(model, cache, method="ddp", expert_parallel="2", context_parallel="2"), work)
+
+
+def test_a_context_parallel_recipe_starts_with_the_experimental_switch(world, monkeypatch):
+    work, model, cache = world
+    r = recipes.build(form(model, cache, method="ddp", context_parallel="2"), work)
+    (work / "recipes" / "cp.yaml").write_text(yaml.safe_dump(r))
+    L = launch.Launcher(work, runs=lambda: [], env={"BHASKERA_DIR": "/x", "SLURM_ACCOUNT": "a"}, run=lambda *a, **k: None)
+    for name in ("_check_data", "_check_disk", "_check_gpus"):
+        monkeypatch.setattr(L, name, lambda *a: None)
+    _, extra = L.build({"kind": "train", "recipe": "cp.yaml", "nodes": 1})
+    assert extra.get("BHASKERA_EXPERIMENTAL") == "1"
