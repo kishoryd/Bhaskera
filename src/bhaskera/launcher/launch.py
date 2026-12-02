@@ -695,8 +695,17 @@ class Launcher:
 
     def _stopped(self) -> list[dict]:
         """Runs that stopped half way (failed, killed, or no longer writing) and know their Slurm job."""
-        return [{"run_id": r["run_id"], "name": r["name"], "status": "STALLED" if r.get("stale") else r["status"]}
-                for r in self._runs() if r.get("job") and (r["status"] in ("FAILED", "KILLED") or r.get("stale"))]
+        # A job cancelled or killed by Slurm cannot tell MLflow: its run still says RUNNING. When its job is no longer in the queue it has
+        # stopped too, and can be resumed at once (not only after it has been silent long enough to count as stalled).
+        live = {str(j.get("id")) for j in self._jobs()} if self._jobs else None
+        out = []
+        for r in self._runs():
+            if not r.get("job"):
+                continue
+            gone = live is not None and r["status"] == "RUNNING" and str(r["job"]) not in live
+            if r["status"] in ("FAILED", "KILLED") or r.get("stale") or gone:
+                out.append({"run_id": r["run_id"], "name": r["name"], "status": "STALLED" if r.get("stale") else ("STOPPED" if gone else r["status"])})
+        return out
 
     def resume_info(self, run_id: str) -> dict:
         """What a stopped run left behind (recipe, nodes, time, checkpoints) and whether it can be resumed."""

@@ -271,3 +271,14 @@ def test_scancel_failing_is_reported(kit):
 def test_both_ways_submit_reports_a_job_are_recognised(line):
     """Prepare data once queued its job but the page called it a failure, because sbatch's own 'Submitted batch job N' was not read."""
     assert launch.SUBMITTED.search(line).group(1) == "4711"
+
+
+def test_a_cancelled_run_can_be_resumed_at_once(kit):
+    """scancel kills the job before it can tell MLflow, so its run still says RUNNING; once the job has left the queue it is stopped."""
+    runs = lambda: [{"run_id": "a" * 32, "name": "cancelled", "status": "RUNNING", "job": "61"},
+                    {"run_id": "b" * 32, "name": "still-running", "status": "RUNNING", "job": "62"}]
+    m = launch.Launcher(kit, runs=runs, env={"BHASKERA_DIR": "/x", "SLURM_ACCOUNT": "a"}, run=Fake(),
+                        jobs=lambda: [{"id": "62", "name": "still-running", "comment": "bhaskera"}])
+    assert [(r["name"], r["status"]) for r in m.options()["stopped"]] == [("cancelled", "STOPPED")]
+    no_slurm = launch.Launcher(kit, runs=runs, env={"BHASKERA_DIR": "/x", "SLURM_ACCOUNT": "a"}, run=Fake())
+    assert no_slurm.options()["stopped"] == [], "without the job list nothing is guessed"
