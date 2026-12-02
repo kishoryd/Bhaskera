@@ -36,7 +36,7 @@ INDEX_HTML = r"""<!doctype html>
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--sans)}
 a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;cursor:pointer}
-.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 24px}
 .top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--surface) 90%,transparent);-webkit-backdrop-filter:saturate(1.3) blur(12px);backdrop-filter:saturate(1.3) blur(12px);border-bottom:1px solid var(--border)}
 .top .wrap{display:flex;align-items:center;gap:8px;height:64px}
 .brand{display:flex;align-items:center;gap:11px;margin-right:22px;border-radius:10px;flex:none}
@@ -280,15 +280,14 @@ dialog.small{width:min(640px,94vw);height:auto;max-height:86vh}
 .gb.ub{padding:5px 10px 5px 6px;gap:8px;color:var(--text);font-weight:600}.gp.acct{min-width:260px}.mu{padding:10px 12px 8px;border-bottom:1px solid var(--border);margin:-2px -2px 6px}.mu b{display:block;font-size:14px}.mu span{font-size:12.5px;color:var(--muted)}
 .byepage{max-width:520px;margin:20vh auto 0;padding:0 24px;text-align:center}.byepage h1{margin:18px 0 8px;font:650 26px/1.2 var(--sans);letter-spacing:-.02em}.byepage p{color:var(--muted);line-height:1.6}.byepage code{display:inline-block;margin-top:6px}
 .av{width:26px;height:26px;border-radius:50%;display:inline-grid;place-items:center;background:var(--accent-soft);color:var(--accent-ink);font-size:12px;font-weight:700}
-.pill.status{flex:none;padding:5px 11px;border:1px solid var(--border);border-radius:999px;background:var(--surface)}
+.pill.status{flex:none;box-sizing:border-box;height:32px;display:inline-flex;align-items:center;gap:7px;padding:0 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface)}
 section,details.more,#chat-live,#cmpsec,#modsec{scroll-margin-top:84px}
-/* the top bar holds the logo, seven menus, the account, the status and the theme button: wider than the page text, and tighter on
+/* the top bar holds the logo, seven menus, the account, the status and the theme button: as wide as the page (edges line up), tighter on
    mid-size screens, so that it always fits the window without a sideways scroll */
-.top .wrap{max-width:1440px}
 @media (max-width:1320px){
   .gb{padding:9px 9px}.gi.here>.gb::after{left:9px;right:9px}
   .brand{margin-right:8px}.brand small{display:none}
-  #updated{display:none}.pill.status{padding:7px}
+  #updated{display:none}.pill.status{width:32px;padding:0;justify-content:center}
 }
 @media (max-width:1060px){
   .top .wrap{flex-wrap:wrap;height:auto;padding-top:8px;padding-bottom:8px;row-gap:4px}
@@ -1693,8 +1692,10 @@ function recipeForm(o){
     if(prep) return h;
     h+='<div class="sec">The training</div><div class="srow"><label class="lbl">How long</label><div class="chips">'+["100","300","1000","3000"].map(function(s){return chip(s+" steps",r.steps===s,'data-steps="'+s+'"')}).join("")+
        '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-rsteps" type="number" min="1" value="'+(["100","300","1000","3000"].indexOf(r.steps)<0?esc(r.steps):"")+'" placeholder="steps"></div><div class="sub">One step teaches the model one batch of examples. 100 to 300 steps is a quick trial; use 1000 or more for a real run.</div></div>'+
-       '<div class="srow half"><label class="lbl">Learning rate</label><div class="chips">'+(r.tuning==="full"?[["5e-6","5e-6"],["1e-5","1e-5 (usual)"],["2e-5","2e-5"]]:[["5e-5","5e-5"],["1e-4","1e-4 (usual)"],["2e-4","2e-4"]]).map(function(x){return chip(x[1],r.lr===x[0],'data-lr="'+x[0]+'"')}).join("")+'</div><div class="sub">How big each learning step is. The usual value suits most runs; try a lower one if the loss jumps around.</div></div>'+
-       (r.tuning==="full"?"":'<div class="srow half"><label class="lbl">LoRA rank</label><div class="chips">'+["8","16","32"].map(function(x){return chip(x,r.rank===x,'data-rank="'+x+'"')}).join("")+'</div><div class="sub">Instead of changing the whole model, LoRA trains a small add-on. A larger rank can learn more and uses a little more memory.</div></div>')+
+       '<div class="srow half"><label class="lbl">Learning rate</label><div class="chips">'+(r.tuning==="full"?[["5e-6","5e-6"],["1e-5","1e-5 (usual)"],["2e-5","2e-5"]]:[["5e-5","5e-5"],["1e-4","1e-4 (usual)"],["2e-4","2e-4"]]).map(function(x){return chip(x[1],r.lr===x[0],'data-lr="'+x[0]+'"')}).join("")+
+         '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-rlr" type="text" inputmode="decimal" value="'+((r.tuning==="full"?["5e-6","1e-5","2e-5"]:["5e-5","1e-4","2e-4"]).indexOf(r.lr)<0?esc(r.lr):"")+'" placeholder="e.g. 3e-5" style="width:100px" spellcheck="false" autocomplete="off"></div><div class="sub">How big each learning step is. The usual value suits most runs; try a lower one if the loss jumps around.</div></div>'+
+       (r.tuning==="full"?"":'<div class="srow half"><label class="lbl">LoRA rank</label><div class="chips">'+["8","16","32"].map(function(x){return chip(x,r.rank===x,'data-rank="'+x+'"')}).join("")+
+         '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-rrank" type="number" min="1" max="512" value="'+(["8","16","32"].indexOf(r.rank)<0?esc(r.rank):"")+'" placeholder="e.g. 64" style="width:96px"></div><div class="sub">Instead of changing the whole model, LoRA trains a small add-on. A larger rank can learn more and uses a little more memory.</div></div>')+
        '<div class="srow"><label class="lbl">Checkpoints</label><div class="chips">'+chip("Save them",r.ckpt!=="off"||r.tuning==="full",'data-ckpt="on"')+(r.tuning==="full"?"":chip("Do not save",r.ckpt==="off",'data-ckpt="off"'))+
          ((r.ckpt==="off"&&r.tuning!=="full")?"":'<span class="muted" style="margin:0 4px 0 8px"></span><label class="muted">every <input id="f-revery" type="number" min="1" value="'+esc(r.every)+'" placeholder="auto" style="width:90px"> steps</label>'+
            '<label class="muted">keep the newest <input id="f-rkeep" type="number" min="0" value="'+esc(r.keep)+'" placeholder="3" style="width:70px"></label>')+'</div>'+
@@ -2078,6 +2079,8 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.id==="f-rtrain-path"){ L.rc.trainPath=e.target.value.trim(); }
   else if(e.target.id==="f-rval-path"){ L.rc.valPath=e.target.value.trim(); }
   else if(e.target.id==="f-rsteps"){ if(e.target.value.trim()) L.rc.steps=e.target.value.trim(); }
+  else if(e.target.id==="f-rlr"){ if(e.target.value.trim()) L.rc.lr=e.target.value.trim(); }
+  else if(e.target.id==="f-rrank"){ if(e.target.value.trim()) L.rc.rank=e.target.value.trim(); }
   else if(e.target.id==="f-rbatch"){ L.rc.batch=e.target.value.trim(); }
   else if(e.target.id==="f-rkeep"){ L.rc.keep=e.target.value.trim(); }
   else if(e.target.id==="f-rckdir"){ L.rc.ckdir=e.target.value; }
