@@ -192,6 +192,49 @@ def cp_impl(local_len: int = 0) -> str:
     return "ring" if local_len >= 32 else "allgather"
 
 
+LOSS_CHUNK = 4096        # tokens of logits made at a time by the chunked loss
+
+
+def _output_layer(model):
+    """The model's output layer (lm_head) under DDP / PEFT wrappers, and the module that holds it, or (None, None)."""
+    m = getattr(model, "module", model)
+    if hasattr(m, "get_base_model"):
+        m = m.get_base_model()
+    head = m.get_output_embeddings() if hasattr(m, "get_output_embeddings") else None
+    if head is None or not hasattr(m, "lm_head") or m.lm_head is not head:
+        return None, None
+    return head, m
+
+
+def _model_loss(model, target: torch.Tensor, valid: torch.Tensor, **inputs) -> torch.Tensor:
+    """Summed next-token loss / valid of one forward pass, without making the logits of the whole piece at once.
+
+    A 32k-token piece of a 150k-word vocabulary is 18.5 GiB of fp32 logits, more than context parallelism saves. When the output layer is
+    frozen (LoRA, the usual case for long sequences), the model returns its hidden states (the output layer is swapped for an identity for the
+    call) and the loss is made LOSS_CHUNK tokens at a time, each chunk's logits rebuilt in the backward pass. A trained output layer keeps the
+    plain path, so that DDP still averages its gradient."""
+    head, holder = _output_layer(model)
+    if head is None or any(p.requires_grad for p in head.parameters()):
+        logits = model(**inputs).logits
+        return F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]), target.reshape(-1), ignore_index=-100, reduction="sum") / valid
+    from torch.utils.checkpoint import checkpoint
+    holder.lm_head = torch.nn.Identity()
+    try:
+        hidden = model(**inputs).logits
+    finally:
+        holder.lm_head = head
+    h = hidden.reshape(-1, hidden.shape[-1])
+    t = target.reshape(-1)
+
+    def piece(hc, tc):
+        return F.cross_entropy(head(hc).float(), tc, ignore_index=-100, reduction="sum")
+    total = None
+    for i in range(0, h.shape[0], LOSS_CHUNK):
+        part = checkpoint(piece, h[i:i + LOSS_CHUNK], t[i:i + LOSS_CHUNK], use_reentrant=False)
+        total = part if total is None else total + part
+    return total / valid
+
+
 def forward_loss(model, input_ids: torch.Tensor, labels: torch.Tensor, cp: CPGroup, scale: float = 1.0,
                  backward: bool = True) -> torch.Tensor:
     """Run one batch with its sequence cut over the group. Returns this rank's part of the loss (summed over the group it is the batch's
@@ -222,9 +265,7 @@ def forward_loss(model, input_ids: torch.Tensor, labels: torch.Tensor, cp: CPGro
     restore_mask = _no_mask()
     try:
         with context_parallel(cp.mesh, buffers=[ids, positions, target], buffer_seq_dims=[1, 1, 1]):
-            out = model(input_ids=ids, position_ids=positions, use_cache=False)
-            logits = out.logits
-            part = F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]), target.reshape(-1), ignore_index=-100, reduction="sum") / valid
+            part = _model_loss(model, target, valid, input_ids=ids, position_ids=positions, use_cache=False)
             loss = part * scale
             if backward:
                 loss.backward()
@@ -247,9 +288,7 @@ def _forward_loss_allgather(model, input_ids, target, valid, cp: CPGroup, scale:
     restore_mask = _no_mask()
     restore_attn = _use_allgather_attention(cp)
     try:
-        out = model(input_ids=ids, position_ids=positions, use_cache=False)
-        logits = out.logits
-        part = F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]), tgt.reshape(-1), ignore_index=-100, reduction="sum") / valid
+        part = _model_loss(model, tgt, valid, input_ids=ids, position_ids=positions, use_cache=False)
         if backward:
             (part * scale).backward()
     finally:
