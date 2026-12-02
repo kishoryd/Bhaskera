@@ -18,7 +18,7 @@ echo "creating $DEST with vLLM $VLLM_VERSION (several GB; a few minutes) ..."
 "$PYTHON" -m venv "$DEST"
 "$DEST/bin/pip" install --upgrade pip --quiet
 # vLLM 0.8.x needs transformers 4.x (transformers 5 removed an attribute its tokenizer cache uses)
-"$DEST/bin/pip" install --no-cache-dir "vllm==$VLLM_VERSION" "transformers>=4.51.1,<4.58"
+"$DEST/bin/pip" install --no-cache-dir "vllm[audio]==$VLLM_VERSION" "transformers>=4.51.1,<4.58"
 # vLLM compiles small Triton kernels with gcc, which needs the C headers; compute nodes of some clusters have none. Keep a copy of this node's.
 if [[ -f /usr/include/stdlib.h ]]; then
     rm -rf "$DEST/c-include" && cp -rL /usr/include "$DEST/c-include" 2>/dev/null || true

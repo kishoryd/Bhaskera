@@ -187,6 +187,8 @@ class VllmHost:
                     piece = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
                     if piece:
                         yield piece
+            # the stream ended without [DONE]: the engine failed part-way (its log says why); say so instead of returning an empty answer
+            raise RuntimeError("the engine stopped before finishing the answer; see the chat server's log")
         except urllib.error.HTTPError as e:
             detail = ""
             try:

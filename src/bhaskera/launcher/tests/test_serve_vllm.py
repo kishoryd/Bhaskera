@@ -314,3 +314,17 @@ def test_a_model_that_reads_files_gets_a_file_limit():
     i = cmd.index("--limit-mm-per-prompt")
     assert json.loads(cmd[i + 1]) == {"image": 4, "video": 1}
     assert "--limit-mm-per-prompt" not in serve_vllm.build_command("py", "/m", None, 9000)
+
+
+def test_an_answer_cut_off_by_the_engine_is_an_error_not_an_empty_answer():
+    import io
+    class _Cut(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    host = serve_vllm.VllmHost("http://x", has_adapter=False, opener=lambda req, timeout: _Cut(b'data: {"choices": [{"delta": {"content": "par"}}]}\n'))
+    req = {"messages": [{"role": "user", "content": "hi"}], "max_tokens": 8, "temperature": 0.0, "top_p": 1.0, "use_adapter": False}
+    gen = host.generate(req)
+    assert next(gen) == "par"
+    import pytest
+    with pytest.raises(RuntimeError, match="stopped before finishing"):
+        next(gen)
