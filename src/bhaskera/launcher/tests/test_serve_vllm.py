@@ -293,3 +293,24 @@ def test_sglang_head_is_the_first_node_of_the_step_not_of_the_job(tmp_path, monk
     serve_sglang.run("/m/Q", None, 8000, tensor_parallel=4, nodes=2, env=env, spawn=lambda cmd, **kw: started.append(cmd) or Proc())
     assert asked == ["n4,n5"]                                              # the step's nodes, not the job's
     assert any("n4:" in part for part in started[0])
+
+
+def test_pictures_video_and_audio_go_to_vllm_as_data_urls():
+    host = serve_vllm.VllmHost("http://x", has_adapter=True, media=["image", "video", "audio"])
+    req = {"messages": [{"role": "user", "content": [{"type": "image", "bytes": b"\x89PNG", "ext": ".png"},
+                                                     {"type": "audio", "bytes": b"RIFF", "ext": ".wav"},
+                                                     {"type": "text", "text": "what is this?"}]}],
+           "max_tokens": 8, "temperature": 0.0, "top_p": 1.0, "use_adapter": True}
+    parts = host.body(req)["messages"][0]["content"]
+    assert parts[0] == {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw=="}}
+    assert parts[1]["type"] == "audio_url" and parts[1]["audio_url"]["url"].startswith("data:audio/wav;base64,")
+    assert parts[2] == {"type": "text", "text": "what is this?"}
+    text_only = serve_vllm.VllmHost("http://x", has_adapter=False)
+    assert text_only.body(req)["messages"][0]["content"] == "what is this?"
+
+
+def test_a_model_that_reads_files_gets_a_file_limit():
+    cmd = serve_vllm.build_command("py", "/m", None, 9000, media=["image", "video"])
+    i = cmd.index("--limit-mm-per-prompt")
+    assert json.loads(cmd[i + 1]) == {"image": 4, "video": 1}
+    assert "--limit-mm-per-prompt" not in serve_vllm.build_command("py", "/m", None, 9000)

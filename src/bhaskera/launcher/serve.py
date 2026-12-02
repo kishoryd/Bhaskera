@@ -470,7 +470,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
     port = args.port or port_for_job(os.environ.get("SLURM_JOB_ID", 0))
     engine, tp, nodes = args.engine, args.tp, args.nodes
-    if engine in ("vllm", "sglang"):
+    if engine == "sglang":                                # vLLM reads pictures, video and audio (serve_vllm); SGLang is text only here
         try:
             from . import recommend
             if Path(model).is_dir() and recommend.read_model(model).get("multimodal"):

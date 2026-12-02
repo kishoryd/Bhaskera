@@ -22,7 +22,7 @@ def test_default_is_ray_for_a_model_that_fits_with_a_short_conversation_and_few_
 
 def test_multimodal_always_ray():
     r = serve_pick.pick(m(30, multimodal=True), 200_000, 100, have=ALL)
-    assert r["engine"] == "ray" and "only Ray Serve" in r["why"][0]
+    assert r["engine"] == "ray" and "Ray Serve is the default" in r["why"][0]
 
 
 def test_long_conversation_or_many_users_go_to_vllm_and_sglang_for_shared_prefixes():

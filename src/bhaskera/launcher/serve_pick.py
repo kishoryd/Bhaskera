@@ -70,7 +70,7 @@ def pick(model: dict, context_len: int = 4096, users: int = 1, gpus_per_node: in
            "kv_gb_one_conversation": round(kv_conv, 2), "fallback_from": None}
 
     if model.get("multimodal"):
-        why.append("the model takes images, video or audio, and only Ray Serve serves those here (vLLM and SGLang are text only)")
+        why.append("the model takes images, video or audio: Ray Serve is the default for those (vLLM reads them too with --engine vllm; SGLang is text only here)")
         out["tensor_parallel"] = _gpus_for(weights, kv_conv, per_gpu, gpus_per_node)
         return _finish(out, have, why)
 

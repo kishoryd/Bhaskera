@@ -10,7 +10,8 @@ the answer limits work exactly as with the default engine:
 
 * with an adapter, vLLM serves the base model and the adapter as two names (``base`` and ``tuned``) and ``use_adapter`` picks one;
 * answers stream; several requests run at the same time (the default engine answers one at a time);
-* text only: images, video and audio need the default engine (``--engine transformers``).
+* pictures, video and audio are passed to vLLM as data URLs (``image_url``, ``video_url``, ``audio_url``) for the models vLLM reads them with
+  (Qwen2.5-VL, Qwen3-VL, Qwen2.5-Omni and others); the server is told how many files a question may carry.
 
 vLLM is not part of the ExaAI environment (it brings its own PyTorch). ``slurm/install-vllm.sh`` installs it next to it; this module
 looks for it in ``$BHASKERA_VLLM_PYTHON``, ``$BHASKERA_VLLM_HOME/bin/python`` or ``$BHASKERA_HOME/vllm/bin/python`` and says how to install
@@ -86,6 +87,21 @@ def adapter_mismatch(model: str, adapter: Optional[str]) -> Optional[str]:
     return None
 
 
+_MIME = {"jpg": "jpeg", "jpeg": "jpeg", "png": "png", "gif": "gif", "webp": "webp", "bmp": "bmp", "mp4": "mp4", "webm": "webm", "avi": "x-msvideo",
+         "wav": "wav", "flac": "flac", "mp3": "mpeg", "ogg": "ogg"}
+
+
+def model_media(model: str, trust_remote_code: bool = False) -> list[str]:
+    """What files a model folder reads, from its config: image and video for a vision tower, audio for an audio tower."""
+    try:
+        from transformers import AutoConfig
+        from bhaskera.models.multimodal import config_modalities
+        have = config_modalities(AutoConfig.from_pretrained(model, trust_remote_code=trust_remote_code))
+    except Exception:
+        return []
+    return (["image", "video"] if "vision" in have else []) + (["audio"] if "audio" in have else [])
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -94,7 +110,7 @@ def free_port() -> int:
 
 def build_command(python: str, model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, max_model_len: int = 0,
                   dtype: str = "bfloat16", gpu_memory: float = 0.90, trust_remote_code: bool = False, extra: Optional[list] = None,
-                  pipeline_parallel: int = 1) -> list[str]:
+                  pipeline_parallel: int = 1, media: Optional[list] = None) -> list[str]:
     """The vLLM server command: the base model under the name ``base`` and, with an adapter, the adapter as ``tuned``."""
     if tensor_parallel < 1:
         raise VllmError("--tensor-parallel must be at least 1")
@@ -109,21 +125,42 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
         cmd += ["--enable-lora", "--lora-modules", f"{TUNED_NAME}={adapter}", "--max-lora-rank", str(max(8, adapter_rank(adapter)))]
     if trust_remote_code:
         cmd.append("--trust-remote-code")
+    if media:                                      # files per question: as the chat window allows (serve.MAX_MEDIA_ITEMS in all)
+        limits = {"image": 4, "video": 1, "audio": 1}
+        cmd += ["--limit-mm-per-prompt", json.dumps({k: limits[k] for k in media if k in limits})]
     return cmd + list(extra or [])
 
 
 class VllmHost:
     """The part of ``ModelHost`` the chat server needs, answered by a vLLM server: ``generate(req)`` yields the pieces of one answer."""
 
-    def __init__(self, backend: str, has_adapter: bool, opener: Callable = urllib.request.urlopen, timeout: float = 600, tuned_model: str = TUNED_NAME):
+    def __init__(self, backend: str, has_adapter: bool, opener: Callable = urllib.request.urlopen, timeout: float = 600, tuned_model: str = TUNED_NAME,
+                 media: Optional[list] = None):
         self.backend, self.has_adapter, self._open, self.timeout = backend.rstrip("/"), has_adapter, opener, timeout
         self.tuned_model = tuned_model                 # the model name that asks for the tuned answer (vLLM: tuned; SGLang: base:tuned)
-        self.media: list[str] = []
+        self.media: list[str] = list(media or [])     # image / video / audio: passed on as data URLs; empty: text only
+
+    def _content(self, content):
+        """A message's content for vLLM: text as it is; files as OpenAI-style parts with data URLs (text only when the model reads no files)."""
+        if isinstance(content, str):
+            return content
+        if not self.media:
+            return " ".join(p["text"] for p in content if p["type"] == "text")
+        import base64
+        out = []
+        for p in content:
+            if p["type"] == "text":
+                out.append({"type": "text", "text": p["text"]})
+                continue
+            ext = (p.get("ext") or "").lstrip(".").lower()
+            mime = f"{p['type']}/{_MIME.get(ext, ext or 'octet-stream')}"
+            url = f"data:{mime};base64," + base64.b64encode(p["bytes"]).decode()
+            out.append({"type": f"{p['type']}_url", f"{p['type']}_url": {"url": url}})
+        return out
 
     def body(self, req: dict) -> dict:
         tuned = bool(req["use_adapter"]) and self.has_adapter
-        body = {"model": self.tuned_model if tuned else BASE_NAME, "messages": [{"role": m["role"], "content": m["content"] if isinstance(m["content"], str) else
-                                                                           " ".join(p["text"] for p in m["content"] if p["type"] == "text")} for m in req["messages"]],
+        body = {"model": self.tuned_model if tuned else BASE_NAME, "messages": [{"role": m["role"], "content": self._content(m["content"])} for m in req["messages"]],
                 "max_tokens": req["max_tokens"], "temperature": req["temperature"], "top_p": req["top_p"], "stream": True}
         if "thinking" in req:
             body["chat_template_kwargs"] = {"enable_thinking": bool(req["thinking"])}
@@ -201,8 +238,9 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     backend_port = free_port()
     import shlex
     source = os.environ if env is None else env
+    media = model_media(model, trust_remote_code)
     cmd = build_command(python, model, adapter, backend_port, tensor_parallel=tensor_parallel, pipeline_parallel=pipeline_parallel, max_model_len=max_model_len, dtype=dtype,
-                        gpu_memory=gpu_memory, trust_remote_code=trust_remote_code, extra=shlex.split(source.get("BHASKERA_VLLM_ARGS", "")))
+                        gpu_memory=gpu_memory, trust_remote_code=trust_remote_code, extra=shlex.split(source.get("BHASKERA_VLLM_ARGS", "")), media=media)
     print("starting vLLM: " + " ".join(cmd), flush=True)
     proc = spawn(cmd, env=compiler_env(python, env), start_new_session=True)       # its own process group: it and its worker processes stop together
 
@@ -228,9 +266,9 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
         stop_vllm()
         print(f"error: {e}" if isinstance(e, VllmError) else "stopped while vLLM was loading")
         return 1
-    host = VllmHost(f"http://127.0.0.1:{backend_port}", bool(adapter))
+    host = VllmHost(f"http://127.0.0.1:{backend_port}", bool(adapter), media=media)
     info = {"model": os.path.basename(model.rstrip("/")), "adapter": serve_mod.adapter_label(adapter), "host": socket.gethostname(),
-            "modalities": ["text"], "engine": "vllm", "nodes": pipeline_parallel}
+            "modalities": ["text"] + media, "engine": "vllm", "nodes": pipeline_parallel}
     srv = serve_mod.serve(host, info, port, cap)
     print(f"=== serving on {socket.gethostname()}:{port} (vLLM) ===", flush=True)
     try:
