@@ -219,3 +219,13 @@ def test_one_power_reading_is_not_enough_for_an_energy_figure(tmp_path):
     f.write_text("1700000000000 2000 0\n")
     assert hs._energy_kwh(f) is None
     assert hs._energy_kwh(tmp_path / "missing") is None
+
+
+def test_every_part_of_mlflow_and_the_ray_dashboard_is_linked():
+    """The Monitor menu and page link MLflow and the Ray Dashboard section by section (MLflow 3, Ray 2 addresses)."""
+    from bhaskera.launcher.hub_ui import INDEX_HTML
+    for ray_page in ("overview", "jobs", "cluster", "actors", "metrics", "logs", "serve"):
+        assert f'["{ray_page}",' in INDEX_HTML, ray_page
+    for ml in ('"#/experiments"', '"#/models"', "#/compare-runs?runs=", '"model-metrics"', '"system-metrics"', '"artifacts"'):
+        assert ml in INDEX_HTML, ml
+    assert "grafanaUrl(" in INDEX_HTML and "jobDeepLinks" not in INDEX_HTML        # job cards stay short: the sections live under Monitor

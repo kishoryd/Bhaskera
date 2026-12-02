@@ -266,6 +266,8 @@ dialog.small{width:min(640px,94vw);height:auto;max-height:86vh}
 .gi.open>.gp{opacity:1;visibility:visible;transform:none;transition:opacity .15s,transform .15s,visibility 0s}
 .gi.right>.gp{left:auto;right:-8px}
 .mcol{display:flex;flex-direction:column;min-width:270px;flex:1}
+.agh{grid-column:1/-1;margin:14px 0 -4px;font-size:12px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.agh:first-child{margin-top:0}
 .mh{padding:8px 10px 4px;font-size:11px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .mi{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:transparent;border-radius:11px;padding:9px 10px;color:var(--text);transition:background .12s}
 .mi:hover,.mi:focus-visible{background:var(--surface-2);outline:0}
@@ -615,7 +617,18 @@ function bench(r){
   return '<span title="'+esc(title)+'" class="'+(avg>0.005?"badge b-ok":avg<-0.005?"badge b-bad":"badge b-mute")+'">'+keys.length+(keys.length===1?" task ":" tasks ")+(avg>=0?"+":"")+(100*avg).toFixed(1)+' pts</span>';
 }
 function runUrl(r){ return MLFLOW+"#/experiments/"+r.experiment_id+"/runs/"+r.run_id; }
-
+/* MLflow and the Ray Dashboard, linked page by page so every part of them is one click away (MLflow 3 and Ray 2 page addresses). */
+function mlRun(r,tab){ return runUrl(r)+(tab?"/"+tab:""); }                 /* tab: model-metrics, system-metrics, artifacts */
+function mlCompare(runs){
+  var ids=[], ex=[];
+  runs.forEach(function(r){ ids.push(r.run_id); if(ex.indexOf(r.experiment_id)<0) ex.push(r.experiment_id); });
+  return MLFLOW+"#/compare-runs?runs="+encodeURIComponent(JSON.stringify(ids))+"&experiments="+encodeURIComponent(JSON.stringify(ex));
+}
+function rayBase(id){ return "http://job-"+id+".localhost:"+PORT+"/"; }
+function grafanaUrl(id){ return "http://grafana-"+id+".localhost:"+PORT+"/"; }
+var RAY_PAGES=[["overview","Overview","Nodes, GPUs and recent work of the job"],["jobs","Jobs","The training driver and its progress"],
+  ["cluster","Nodes","Each node: GPU, CPU, memory and disk"],["actors","Workers","One per GPU, with its logs and stack"],
+  ["metrics","Metrics","Charts of GPU, memory and network over time"],["logs","Logs","Every log file of every node"],["serve","Serve","Chat servers started with Ray Serve"]];
 /* ---- jobs ---- */
 var openNodes={};
 function nodesHtml(nodes,id){
@@ -1090,6 +1103,19 @@ function offer(){
   I.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs, the model registry and the GPU charts",href:MLFLOW,off:PROXY&&!pl.mlflow,
     sub:PROXY?null:{t:run?"GPU charts (Grafana) of job #"+run.id:"GPU charts (Grafana): open while a training job runs",href:run?"http://grafana-"+run.id+".localhost:"+PORT+"/":""}};
   I.ray=PROXY?null:{ic:"nodes",t:"Ray Dashboard",d:run?"Workers, tasks, logs and nodes of job #"+run.id:"Opens when a training job is running",href:run?"http://job-"+run.id+".localhost:"+PORT+"/":"#",off:!run};
+  /* every part of MLflow and of the job's Ray Dashboard, one entry each */
+  var last=(s.runs||[]).filter(function(r){return r.run_id&&r.experiment_id});
+  I.mlpages=(PROXY&&!pl.mlflow)?[]:[
+    {ic:"chart",t:"Experiments and runs",d:"Every run with its settings and results",href:MLFLOW+"#/experiments"},
+    {ic:"box",t:"Model registry",d:"Registered models, versions and aliases",href:MLFLOW+"#/models"},
+    last.length>1?{ic:"compare",t:"Compare recent runs",d:"The last "+Math.min(5,last.length)+" runs side by side",href:mlCompare(last.slice(0,5))}:null,
+    last.length?{ic:"chart",t:"Loss curves",d:"Latest run: "+last[0].name,href:mlRun(last[0],"model-metrics")}:null,
+    last.length?{ic:"chip",t:"GPU and memory",d:"Latest run: system metrics while it trained",href:mlRun(last[0],"system-metrics")}:null,
+    last.length?{ic:"folder",t:"Run files",d:"Latest run: recipe, logs and saved adapter",href:mlRun(last[0],"artifacts")}:null].filter(Boolean);
+  I.raypages=PROXY?[]:RAY_PAGES.map(function(p){
+    return {ic:p[0]==="metrics"?"chart":p[0]==="logs"?"list":"nodes",t:p[1],d:run?p[2]:"Opens while a training job runs",href:run?rayBase(run.id)+"#/"+p[0]:"#",off:!run};
+  }).concat([{ic:"chip",t:"GPU charts",d:run?"Grafana panels of the job":"Opens while a training job runs",href:run?grafanaUrl(run.id):"#",off:!run}]);
+  I.rayTitle="Ray Dashboard"+(run?" · job #"+run.id:"");
   I.jobs={ic:"list",t:"Jobs",d:"Running and queued, with live numbers",attrs:'data-go="home" data-scroll="#jobs"'};
   I.runs={ic:"chart",t:"Runs",d:"Every training run and its results",attrs:'data-go="train" data-scroll="#runsec"'};
   I.cluster={ic:"wrench",t:"Cluster limits and node health",d:"Your job slots and faulty nodes",attrs:'data-go="monitor" data-scroll="#morebox"'};
@@ -1110,7 +1136,9 @@ function renderMenus(){
       hfAccess={ic:"save",t:"Hugging Face access",d:"Your key, for private and gated repositories",attrs:'data-act="dl-access"'};
   /* one place for getting, saving and finding models and data (downloads included) */
   $("#mn-reg").innerHTML=mcol("Models",[go("registry","Registry"),I.models,dlModel,I.register,I.export,hfAccess])+mcol("Data",[I.dataver,dlData,I.prep,I.dataadd,I.clean]);
-  $("#mn-monitor").innerHTML=mcol("Tools",[go("monitor","Monitor")].concat(ok([I.mlflow,I.ray])))+mcol("Look at",ok([I.jobs,I.runs,I.cluster,I.files,I.active]));
+  /* two columns at most, so the menu stays inside the window; Jobs and Runs are on Home and on the Monitor page */
+  $("#mn-monitor").innerHTML=(I.mlpages.length?mcol("MLflow",[go("monitor","Monitor")].concat(I.mlpages)):"")+
+    (I.raypages.length?mcol(I.rayTitle,I.raypages.concat([I.cluster])):mcol("Look at",ok([I.jobs,I.runs,I.cluster,I.files,I.active])));
   var base=/^https?:\/\//.test(s.docs_url||"")?s.docs_url:"";
   $("#mn-docs").innerHTML=mcol("Learn",[
       {ic:"book",t:"User manual",d:"Everything, with commands",href:base||"#",off:!base},
@@ -1128,7 +1156,9 @@ function renderMenus(){
   $("#ag-train").innerHTML=cards([I.text,I.image,I.custom,I.train,I.sweep,I.resume]);
   $("#ag-serve").innerHTML=cards([I.chat].concat(I.serving));
   $("#ag-evaluate").innerHTML=cards([I.bench,I.judge,I.compare]);
-  $("#ag-monitor").innerHTML=cards(ok([I.mlflow,I.ray,I.files,I.active,I.jobs,I.runs]));
+  var agh=function(t){ return '<div class="agh">'+esc(t)+'</div>'; };
+  $("#ag-monitor").innerHTML=(I.mlpages.length?agh("MLflow")+cards(I.mlpages):"")+(I.raypages.length?agh(I.rayTitle)+cards(I.raypages):"")+
+    agh("On this page")+cards(ok([I.files,I.active,I.jobs,I.runs]));
   // Home: who, and four numbers that lead to the pages
   $("#home-title").textContent=s.user?"Welcome, "+s.user:"Welcome";
   $("#home-sub").textContent="Train, chat with and test models, all in one place.";
