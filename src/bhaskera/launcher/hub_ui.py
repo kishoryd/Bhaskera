@@ -1525,7 +1525,7 @@ function renderStart(){
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
   var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Recommend a setup",export:"Export a merged model",clean:"Clean a data file",judge:"Judge a model"}[L.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
   if(k==="recipe"&&L.rc.prepOnly){ $("#starttitle").textContent="Prepare data"; $("#startdesc").textContent="Turn your own files into training data"; }
-  $("#startgo").hidden=$("#startcheck").hidden=(k==="recipe"&&!!L.rc.prepOnly);     /* its own Prepare data button does the work */
+  $("#startcheck").hidden=(k==="recipe"&&!!L.rc.prepOnly); $("#startgo").hidden=false;      /* Prepare data has no separate check */
   var note=$("#startnote"); note.hidden=o.enabled; note.textContent=o.reason||"";
   $("#startout").hidden=true; $("#startgo").classList.remove("confirm"); $("#startgo").textContent=goLabel(k);
   if(k==="recipe"){
@@ -1680,14 +1680,17 @@ function recipeForm(o){
          '<div class="sub">Examples kept aside to check progress. The model never learns from them, so a better score here means it is really improving. Optional.</div></div>'+
          '<div class="srow"><button class="btn small" type="button" data-prepnew="1">Prepare new data</button></div>';
     } else {
-        h+='<div class="srow"><div class="sub keep">Give the files (one conversation per line'+(multi?", with the paths of the images, video or audio in each row":"")+'). JSONL, JSON, CSV, TSV, Parquet or Arrow.</div>'+
-         '<input id="f-rawtrain" type="text" value="'+esc(r.raw.train)+'" placeholder="training file: /path/to/train.jsonl" style="margin-top:8px">'+
+        var fl=multi?["chatml","llava","caption","vqa","transcription","openai"]:["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"];
+      if(fl.indexOf(r.raw.format)<0) r.raw.format="chatml";
+      h+='<div class="srow"><label class="lbl" for="f-rawtrain">Files</label>'+
+         '<input id="f-rawtrain" type="text" value="'+esc(r.raw.train)+'" placeholder="training file: /path/to/train.jsonl">'+
          '<input id="f-rawval" type="text" value="'+esc(r.raw.val)+'" placeholder="validation file (optional)" style="margin-top:6px">'+
-         (multi?'<input id="f-rawmedia" type="text" value="'+esc(r.raw.media)+'" placeholder="folder the media paths in the file are relative to (optional)" style="margin-top:6px">':"")+
-         '<div class="chips" style="margin-top:8px">'+(function(){ var fl=multi?["chatml","llava","caption","vqa","transcription","openai"]:["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"]; if(fl.indexOf(r.raw.format)<0) r.raw.format="chatml"; return fl; })().map(function(f){return chip(f,r.raw.format===f,'data-fmt="'+f+'"')}).join("")+
-         (multi?'<div class="sub" style="flex-basis:100%">'+({chatml:"messages whose content is a list of parts (image, video, audio, text)",llava:"image/video/audio column + conversations from human / gpt, with &lt;image&gt; markers",caption:"a media column and a caption",vqa:"a media column, a question and an answer",transcription:"an audio column and its transcript",openai:"OpenAI-style messages with image_url, video_url or audio_url parts"}[r.raw.format]||"")+'. Files can be JSONL, JSON, CSV, TSV, Parquet or Arrow.</div>':"")+
-         '<label class="muted">Sequence length <input id="f-rawseq" type="number" min="128" value="'+esc(r.raw.seq)+'" placeholder="'+(multi?"1280":"4096")+'"></label>'+
-         '<button class="btn small primary" id="f-rawgo" type="button">Prepare data</button></div></div>';
+         (multi?'<input id="f-rawmedia" type="text" value="'+esc(r.raw.media)+'" placeholder="folder the media paths are relative to (optional)" style="margin-top:6px">':"")+
+         '<div class="sub">JSONL, JSON, CSV, TSV, Parquet or Arrow; one example per row'+(multi?", with the paths of its images, video or audio":"")+'.</div></div>'+
+         '<div class="srow"><label class="lbl">Format</label><div class="chips">'+fl.map(function(f){return chip(f,r.raw.format===f,'data-fmt="'+f+'"')}).join("")+'</div>'+
+         (multi?'<div class="sub">'+({chatml:"messages whose content is a list of parts (image, video, audio, text)",llava:"a media column and conversations from human / gpt, with &lt;image&gt; markers",caption:"a media column and a caption",vqa:"a media column, a question and an answer",transcription:"an audio column and its transcript",openai:"OpenAI-style messages with image_url, video_url or audio_url parts"}[r.raw.format]||"")+'.</div>':
+           '<div class="sub">How the columns of your file are laid out. chatml: a list of messages with roles.</div>')+'</div>'+
+         '<div class="srow half"><label class="lbl" for="f-rawseq">Sequence length</label><input id="f-rawseq" type="number" min="128" value="'+esc(r.raw.seq)+'" placeholder="'+(multi?"1280":"4096")+'"><div class="sub">The longest example kept, in tokens. Recipes that use this data train at the same length.</div></div>';
     }
     if(prep) return h;
     h+='<div class="sec">The training</div><div class="srow"><label class="lbl">How long</label><div class="chips">'+["100","300","1000","3000"].map(function(s){return chip(s+" steps",r.steps===s,'data-steps="'+s+'"')}).join("")+
@@ -1761,7 +1764,7 @@ function sweepForm(o){
       '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+L.nodes+'"></div><div class="sub">Each trial is its own job on this many nodes; they run when the queue has room.</div></div>'+
     '<div class="srow"><label class="lbl">Time limit per trial</label>'+hoursRow(["",1,2,6,12,24],"")+'</div>';
 }
-function goLabel(k){ return k==="register"?"Register":k==="recipe"?"Create recipe":k==="sweep"?"Queue the trials":k==="tools"&&L.tl.tool==="recommend"?"Recommend":"Start"; }
+function goLabel(k){ return k==="register"?"Register":k==="recipe"?(L.rc.prepOnly?"Prepare data":"Create recipe"):k==="sweep"?"Queue the trials":k==="tools"&&L.tl.tool==="recommend"?"Recommend":"Start"; }
 function toolsForm(o){
   var t=L.tl, h='';
   if(t.tool==="recommend"){
@@ -2122,7 +2125,7 @@ $("#startfields").addEventListener("toggle", function(e){
   var was=!!L.rc.open[k]; L.rc.open[k]=e.target.open; if(k==="all"&&e.target.open&&!was) renderStart();
 }, true);
 $("#startcheck").addEventListener("click", function(){ send("check"); });
-$("#startgo").addEventListener("click", function(){ send("start"); });
+$("#startgo").addEventListener("click", function(){ if(L.kind==="recipe"&&L.rc.prepOnly){ prepareData(); return; } send("start"); });
 
 refresh(); loadModels(); setInterval(loadModels, 30000); setInterval(refresh, 8000); setInterval(clock, 1000);
 })();
