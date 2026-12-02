@@ -49,8 +49,13 @@ def _save(data: dict) -> None:
 
 
 def is_free(port: int) -> bool:
-    """True when nothing on this machine is listening on the port."""
+    """True when nothing on this machine is listening on the port.
+
+    SO_REUSEADDR, as the page's own server uses: right after a page stops, the browser's recent connections linger in TIME_WAIT on its
+    port for about a minute. Without it they made the port look taken although nothing listened, and a restarted page moved away from
+    the port its tunnel command forwards to. A port that something really listens on is still refused."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", port))
         except OSError:

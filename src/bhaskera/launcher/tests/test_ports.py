@@ -166,3 +166,34 @@ def test_another_users_process_is_never_stopped(monkeypatch, tmp_path):
     monkeypatch.setattr(ports.os, "kill", lambda pid, sig: killed.append(pid))
     port, note = ports.claim("hub", 20000)
     assert port == 20030 and "used by something else" in note and killed == []
+
+
+def test_a_port_with_only_lingering_connections_counts_as_free():
+    """Right after a page stops, its closed connections stay in TIME_WAIT for about a minute. The port must still count as free (the
+    page's own server can bind it), or a restarted page moves away from the port its tunnel command forwards to."""
+    import socket
+    import time
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen()
+    port = srv.getsockname()[1]
+    client = socket.create_connection(("127.0.0.1", port))
+    conn, _ = srv.accept()
+    conn.close()                      # the server side closes first, as when a page stops with a browser tab open
+    time.sleep(0.1)
+    client.close()
+    srv.close()
+    assert ports.is_free(port)
+
+
+def test_a_port_that_something_listens_on_is_not_free():
+    import socket
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen()
+    try:
+        assert not ports.is_free(srv.getsockname()[1])
+    finally:
+        srv.close()
