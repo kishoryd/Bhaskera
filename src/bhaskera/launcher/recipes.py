@@ -250,11 +250,20 @@ def _choice(form: dict) -> tuple[str, dict, str, list[str]]:
     return key, method, kind, mods
 
 
+def _save_name(form: dict) -> str:
+    """The name of the trained model: its checkpoint folder and its MLflow run. The recipe name unless one is given."""
+    save = form.get("save_name") or form.get("name")
+    if not isinstance(save, str) or not NAME.match(save):
+        raise RecipeError("the name of the trained model is letters, digits, - and _, starting with a letter (at most 61 characters)")
+    return save
+
+
 def build(form: dict, workdir: Path) -> dict:
     """The recipe as a dict, from the form; raises RecipeError."""
     name = form.get("name")
     if not isinstance(name, str) or not NAME.match(name):
         raise RecipeError("the recipe name is letters, digits, - and _, starting with a letter (at most 61 characters)")
+    save_name = _save_name(form)
     key, method, kind, mods = _choice(form)
     tuning = form.get("tuning", "lora")
     if tuning not in ("lora", "full"):
@@ -278,6 +287,17 @@ def build(form: dict, workdir: Path) -> dict:
     seq_len = _num(form.get("seq_len"), "sequence length", 128, 262144, default=int(info["seq_len"] or (1280 if multi else 4096)))
     if info["seq_len"] and int(info["seq_len"]) != seq_len:
         raise RecipeError(f"the training data was tokenised with sequence length {info['seq_len']}, not {seq_len}: tokenise again, or use {info['seq_len']}")
+    from bhaskera import vocab
+    for p in (train, val):
+        if not p:
+            continue
+        try:
+            made_with = str(json.loads((Path(p) / "metadata.json").read_text()).get("model_name") or "")
+        except (OSError, ValueError):
+            made_with = ""
+        problem = vocab.data_problem(p, made_with, model) if made_with else None
+        if problem:
+            raise RecipeError(problem)
     steps = _num(form.get("steps"), "steps", 1, 10_000_000, default=300)
     lr = _num(form.get("lr"), "learning rate", 1e-7, 1.0, integer=False, default=1e-5 if full else 1e-4)
     rank = _num(form.get("rank"), "LoRA rank", 1, 512, default=16)
@@ -297,7 +317,7 @@ def build(form: dict, workdir: Path) -> dict:
             base = downloads.check_target(form.get("checkpoint_dir"))        # a full path the user can write to, never a system folder
         except downloads.DownloadError as e:
             raise RecipeError(str(e).replace("the folder to download into", "the folder for the checkpoints").replace("download", "save"))
-    save_dir = (base / name).resolve()
+    save_dir = (base / save_name).resolve()
     if ckpt_on:
         from .. import diskguard
         try:
@@ -321,7 +341,7 @@ def build(form: dict, workdir: Path) -> dict:
                      "seed": 42, "distributed": {"strategy": method["strategy"]}},
         "checkpoint": {"enabled": ckpt_on, "save_dir": str(save_dir), "save_interval": 1,
                        "save_every_steps": every, "keep_last_n": keep},
-        "logging": {"tracker": "mlflow", "project": "bhaskera", "run_name": name, "mlflow_log_adapter": not full, "mlflow_eval_samples": 5},
+        "logging": {"tracker": "mlflow", "project": "bhaskera", "run_name": save_name, "mlflow_log_adapter": not full, "mlflow_eval_samples": 5},
         "monitoring": {"dashboard_host": "127.0.0.1"},
     }
     dist = recipe["training"]["distributed"]
@@ -366,9 +386,12 @@ def custom(form: dict, workdir: Path) -> dict:
         if needle in values:
             raise RecipeError(f"the recipe still has a placeholder ({needle}): put a real value there")
     name = form["name"]
-    if form.get("copy"):
-        recipe.setdefault("logging", {})["run_name"] = name
-        recipe.setdefault("checkpoint", {})["save_dir"] = str((workdir / "checkpoints" / name).resolve())
+    if form.get("copy") or form.get("save_name"):         # a copy, or a name given for the trained model: its own run name and folder
+        save_name = _save_name(form)
+        recipe.setdefault("logging", {})["run_name"] = save_name
+        ck = recipe.setdefault("checkpoint", {})
+        parent = Path(ck["save_dir"]).parent if form.get("save_name") and ck.get("save_dir") and not form.get("copy") else workdir / "checkpoints"
+        ck["save_dir"] = str((parent / save_name).resolve())
     return finish(recipe, form, workdir)
 
 

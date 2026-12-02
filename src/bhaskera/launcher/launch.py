@@ -42,6 +42,7 @@ MAX_NODES, MAX_HOURS, MAX_LIMIT = 1024, 720, 100000
 STARTS_PER_HOUR = 12
 MIN_GAP_S = 2.0
 TIMEOUT_S = 180
+MODELS_TTL_S = 30                   # the registry list in the dialogs is refreshed in the background when older than this
 
 
 def _methods() -> dict:
@@ -164,6 +165,11 @@ class Launcher:
         self._starts: list[float] = []
         self._last = 0.0
         self._pending: dict = {}                    # token -> None while submit.sh runs, then its result
+        # The registry list needs MLflow (about 10 s to import on a busy login node, then about 1 s a call). The dialogs get the last
+        # list at once and it is refreshed in the background when older than MODELS_TTL_S, so opening a dialog never waits on MLflow.
+        self._models_cache: Optional[list[dict]] = None
+        self._models_at = 0.0
+        self._models_lock = threading.Lock()
 
     def disabled_reason(self) -> str:
         if self._env.get("BHASKERA_HUB_LAUNCH", "1") == "0":
@@ -224,6 +230,24 @@ class Launcher:
         return folder / name
 
     def _models(self) -> list[dict]:
+        """The registry list for the dialogs: the cached one at once (refreshed in the background when old), loaded only the first time."""
+        if self._models_cache is None:
+            return self.refresh_models()
+        if time.monotonic() - self._models_at > MODELS_TTL_S and self._models_lock.acquire(blocking=False):
+            def again():
+                try:
+                    self._models_cache, self._models_at = self._load_models(), time.monotonic()
+                finally:
+                    self._models_lock.release()
+            threading.Thread(target=again, daemon=True).start()
+        return self._models_cache
+
+    def refresh_models(self) -> list[dict]:
+        """Load the registry list now (at start-up in the background, and right after a model is registered)."""
+        self._models_cache, self._models_at = self._load_models(), time.monotonic()
+        return self._models_cache
+
+    def _load_models(self) -> list[dict]:
         """The models already in the registry (name, number of versions, aliases), to offer when registering another version."""
         try:
             from . import register
@@ -258,6 +282,8 @@ class Launcher:
                              stdin=subprocess.DEVNULL)
         except subprocess.TimeoutExpired:
             return {"ok": False, "job": None, "dry": False, "output": "registering took too long; try again"}
+        if done.returncode == 0:
+            self.refresh_models()                   # the next dialog shows the new version at once
         return {"ok": done.returncode == 0, "job": None, "dry": False, "output": ((done.stdout or "") + (done.stderr or "")).strip()[-2000:]}
 
     def _sweep(self, form: dict, dry: bool) -> dict:
@@ -431,11 +457,24 @@ class Launcher:
         """Refuse to train on data that changed after it was registered: say which version it was and what to do."""
         try:
             import yaml
-            data = (yaml.safe_load(recipe.read_text()) or {}).get("data") or {}
+            doc = yaml.safe_load(recipe.read_text()) or {}
+            data = doc.get("data") or {}
+            model = str((doc.get("model") or {}).get("name") or "")
         except Exception:
             return
+        from bhaskera import vocab
         for field in ("tokenized_path", "val_tokenized_path"):
             p = data.get(field)
+            # data prepared for a model with another vocabulary: refused before the queue, not found on the GPU after it
+            meta = Path(p) / "metadata.json" if isinstance(p, str) and "<" not in p else None
+            if meta is not None and model and meta.is_file():
+                try:
+                    made_with = str(json.loads(meta.read_text()).get("model_name") or "")
+                except (OSError, ValueError):
+                    made_with = ""
+                problem = vocab.data_problem(p, made_with, model) if made_with else None
+                if problem:
+                    raise LaunchError(problem)
             v = dataversions.for_path(p) if isinstance(p, str) and "<" not in p else None
             if v and v["status"] == "changed":
                 raise LaunchError(f"the data in {p} has changed since it was registered as {v['name']} v{v['version']}. Register it again to get a new version "

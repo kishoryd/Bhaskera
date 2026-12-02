@@ -310,6 +310,10 @@ def _validate_tokenized_cache(tokenized_path: str, cfg) -> None:
     if cached_model and wanted_model and (
         os.path.realpath(str(cached_model)) != os.path.realpath(str(wanted_model))
     ):
+        from bhaskera import vocab
+        problem = vocab.data_problem(tokenized_path, str(cached_model), str(wanted_model))
+        if problem:                                                    # stop here, not with a GPU assert on step 1
+            raise ValueError(problem)
         logger.warning(
             f"Tokenized cache {tokenized_path} was built with the tokenizer of "
             f"{cached_model!r}, but model.name is {wanted_model!r}. Fine if both share "

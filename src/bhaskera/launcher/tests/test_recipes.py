@@ -361,3 +361,30 @@ def test_full_fine_tuning_is_refused_where_it_cannot_work_and_cannot_have_checkp
         recipes.build(form(model, cache, method="fsdp", tuning="full", checkpoints=False, name="c"), work)
     with pytest.raises(recipes.RecipeError, match="choose what to train"):
         recipes.build(form(model, cache, tuning="everything", name="d"), work)
+
+
+def test_the_trained_model_gets_the_name_given_for_it(world):
+    """The name typed for the trained model is its checkpoint folder and its MLflow run; without one, the recipe name is used."""
+    work, model, cache = world
+    r = recipes.build(form(model, cache, save_name="support-bot-v1"), work)
+    assert r["logging"]["run_name"] == "support-bot-v1"
+    assert r["checkpoint"]["save_dir"] == str((work / "checkpoints" / "support-bot-v1").resolve())
+    r = recipes.build(form(model, cache), work)
+    assert r["logging"]["run_name"] == "my-run" and r["checkpoint"]["save_dir"].endswith("/my-run")
+    with pytest.raises(recipes.RecipeError, match="name of the trained model"):
+        recipes.build(form(model, cache, save_name="../evil"), work)
+
+
+def test_data_prepared_with_another_tokenizer_is_refused_when_the_recipe_is_made(world, tmp_path):
+    """Data whose token ids go past the model's vocabulary crashed the GPU on step 1: the recipe form refuses it, naming both models."""
+    work, model, cache = world
+    (model / "config.json").write_text(json.dumps({"vocab_size": 100}))
+    d = cache / "local_train_aaaa"
+    meta = json.loads((d / "metadata.json").read_text())
+    meta["model_name"] = str(tmp_path / "models" / "Param-1-2.9B-Instruct")          # that model's folder was deleted
+    (d / "metadata.json").write_text(json.dumps(meta))
+    from bhaskera import vocab
+    import unittest.mock as um
+    with um.patch.object(vocab, "max_token_id", lambda p: 256004 if p.endswith("local_train_aaaa") else None):
+        with pytest.raises(recipes.RecipeError, match="256,004.*Qwen3-14B knows only 100"):
+            recipes.build(form(model, cache), work)

@@ -1453,7 +1453,7 @@ $("#chat-close").addEventListener("click", function(){ if(chat.job) doCancel(cha
 
 /* ---- start a job ---- */
 var L = {opts:null, kind:"train", run:"", note:"", evalSel:[], own:{name:"",data:"",q:"question",a:"answer"}, shots:"", skipBase:false, rinfo:null, step:0, regname:"", alias:"",
-  rc:{name:"my-run",kind:"text",mods:["image"],model:"",method:"qlora",train:"",val:"",steps:"300",lr:"1e-4",rank:"16",batch:"",accum:"",every:"",ckpt:"on",keep:"",ckdir:"",tuning:"lora",evals:"",hsdp:"",stages:"",micro:"",yaml:"",copy:false,base:"",settings:{},open:{},raw:{train:"",val:"",format:"chatml",seq:"",media:""},modelOther:false,dataMode:"",trainOther:false,valOther:false,trainPath:"",valPath:""}, nodes:2, hours:"", tasks:{arc_easy:1,hellaswag:1}, quick:true, confirm:false, busy:false,
+  rc:{name:"my-run",save:"",kind:"text",mods:["image"],model:"",method:"qlora",train:"",val:"",steps:"300",lr:"1e-4",rank:"16",batch:"",accum:"",every:"",ckpt:"on",keep:"",ckdir:"",tuning:"lora",evals:"",hsdp:"",stages:"",micro:"",yaml:"",copy:false,base:"",settings:{},open:{},raw:{train:"",val:"",format:"chatml",seq:"",media:""},modelOther:false,dataMode:"",trainOther:false,valOther:false,trainPath:"",valPath:""}, nodes:2, hours:"", tasks:{arc_easy:1,hellaswag:1}, quick:true, confirm:false, busy:false,
   sw:{name:"sweep-1",mode:"grid",trials:"6",rows:[{k:"training.lr",v:"5e-5, 1e-4, 2e-4"},{k:"lora.r",v:"8, 16"}]},
   tl:{tool:"recommend",mode:"pairwise",format:"chatml",pii:true}, autoRestart:true};
 var COMMON_TASKS=["arc_easy","hellaswag","winogrande","mmlu","gsm8k","truthfulqa_mc2"];
@@ -1606,7 +1606,8 @@ function recipeForm(o){
   var methods=Object.keys(o.methods||{}).filter(function(m){return methodOk(o,m,r.kind)});
   if(methods.indexOf(r.method)<0) r.method=methods[0]||"fsdp";
   var multi=r.kind==="multimodal", custom=r.method==="custom";
-  var h='<div class="srow intro"><b>What is a recipe?</b> It is the saved list of choices for one training run: which model to teach, which examples to teach it with, and for how long. You make it once here, then <b>Train</b> runs it on the cluster. Unsure about a choice? Leave it as it is: the defaults suit a first run.</div><div class="sec">The model</div><div class="srow half"><label class="lbl" for="f-rname">Name of the recipe</label><input id="f-rname" type="text" value="'+esc(r.name)+'" maxlength="61"><div class="sub">A short name for this run. It is the file name (<code>recipes/'+esc(r.name||"name")+'.yaml</code>) and the name you will see in MLflow.</div></div>'+
+  var h='<div class="srow intro"><b>What is a recipe?</b> It is the saved list of choices for one training run: which model to teach, which examples to teach it with, and for how long. You make it once here, then <b>Train</b> runs it on the cluster. Unsure about a choice? Leave it as it is: the defaults suit a first run.</div><div class="sec">The model</div><div class="srow half"><label class="lbl" for="f-rname">Name of the recipe</label><input id="f-rname" type="text" value="'+esc(r.name)+'" maxlength="61"><div class="sub">A short name for this run. It is the file name: <code>recipes/'+esc(r.name||"name")+'.yaml</code>.</div></div>'+
+    '<div class="srow half"><label class="lbl" for="f-rsave">Name of the trained model</label><input id="f-rsave" type="text" value="'+esc(r.save)+'" maxlength="61" placeholder="'+esc(r.name||"same as the recipe")+'" spellcheck="false" autocomplete="off"><div class="sub">What the trained model is saved and shown as: its checkpoint folder and its run in MLflow. Leave it empty to use the recipe name.</div></div>'+
     '<div class="srow half"><label class="lbl">Kind of model</label><div class="chips">'+chip("Text",!multi,'data-kind="text"')+chip("Multimodal (images, video, audio)",multi,'data-kind="multimodal"')+'</div><div class="sub">Text models read and write words. Multimodal models also look at images, video or audio.</div></div>'+
     (multi?'<div class="srow"><label class="lbl">The data holds</label><div class="chips">'+["image","video","audio"].map(function(m){return chip(m,r.mods.indexOf(m)>=0,'data-mod="'+m+'"')}).join("")+'<span class="muted">besides text</span></div></div>':"")+
     '<div class="srow"><label class="lbl">Method</label><div class="chips">'+methods.map(function(m){return chip(o.methods[m].label+(m===(multi?"fsdp":"qlora")?" · start here":""),r.method===m,'data-method="'+m+'"')}).join("")+'</div><div class="sub">'+esc((o.methods[r.method]||{}).about||"")+'</div><div class="sub">The method decides how the model is spread over the GPUs. If you are new, keep the one marked start here.</div></div>'+
@@ -1810,7 +1811,7 @@ function formData(action){
     if(r.method==="custom"){ f.yaml=r.yaml; f.copy=r.copy; }
     else {
       f.model=r.model; f.train_cache=r.trainOther?r.trainPath:r.train; f.val_cache=r.valOther?r.valPath:r.val; f.steps=r.steps; f.lr=r.lr; f.rank=r.rank; f.tuning=r.tuning;
-      if(r.batch) f.batch_size=r.batch; if(r.accum) f.grad_accum=r.accum; if(r.every) f.save_every_steps=r.every; f.checkpoints=r.tuning==="full"?true:r.ckpt!=="off"; if(r.keep!=="") f.keep_last_n=r.keep; if(r.ckdir.trim()) f.checkpoint_dir=r.ckdir.trim(); if(r.evals!=="") f.eval_steps=r.evals;
+      if(r.batch) f.batch_size=r.batch; if(r.accum) f.grad_accum=r.accum; if(r.every) f.save_every_steps=r.every; f.checkpoints=r.tuning==="full"?true:r.ckpt!=="off"; if(r.keep!=="") f.keep_last_n=r.keep; if(r.ckdir.trim()) f.checkpoint_dir=r.ckdir.trim(); if((r.save||"").trim()) f.save_name=r.save.trim(); if(r.evals!=="") f.eval_steps=r.evals;
       if(r.method==="hsdp"&&r.hsdp!=="") f.hsdp_shard_size=r.hsdp; if(r.method==="pipeline"){ if(r.stages) f.stages=r.stages; if(r.micro) f.microbatches=r.micro; }
     }
   }
@@ -2009,6 +2010,7 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.hasAttribute("data-swk")){ L.sw.rows[parseInt(e.target.getAttribute("data-swk"),10)].k=e.target.value; showSum(); }
   else if(e.target.hasAttribute("data-swv")){ L.sw.rows[parseInt(e.target.getAttribute("data-swv"),10)].v=e.target.value; showSum(); }
   else if(e.target.id==="f-rname"){ L.rc.name=e.target.value.trim(); }
+  else if(e.target.id==="f-rsave"){ L.rc.save=e.target.value.trim(); }
   else if(e.target.id==="f-rmodel"){ L.rc.model=e.target.value.trim(); }
   else if(e.target.id==="f-rmodelsel"){
     var mv=e.target.value, mm=(L.opts.model_catalog||[]).filter(function(x){return x.path===mv})[0];

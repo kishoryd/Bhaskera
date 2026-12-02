@@ -655,7 +655,17 @@ def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow:
     hub.state_provider, hub.log_provider = builder.build, builder.log
     hub.launcher = launch.Launcher(launch.find_kit(), runs=lambda: hub_state.recent_runs(cfg.store), store=cfg.store, jobs=my_jobs)
     hub.launcher.after_change = lambda: builder.forget("runs")
+    # Load the registry list now, in the background: importing MLflow takes about 10 s on a busy login node, and the first dialog
+    # opened would otherwise wait for it.
+    threading.Thread(target=_quietly, args=(hub.launcher.refresh_models,), daemon=True).start()
     return hub
+
+
+def _quietly(fn) -> None:
+    try:
+        fn()
+    except Exception as e:  # a failure only leaves the list to be loaded when a dialog asks for it
+        logging.getLogger(__name__).debug("background load: %s", e)
 
 
 def _start_portal_mlflow(cfg: DashboardConfig, prefix: str) -> Optional[tuple]:

@@ -136,3 +136,32 @@ def test_recommend_as_data_for_the_recipe_form(kit):
     fake = Json()
     out = make(kit, fake).launch({"kind": "tool", "tool": "recommend", "action": "start", "model": "Qwen3-14B", "json": True})
     assert out["ok"] and out["data"]["strategy"] == "ddp" and "--json" in fake.calls[0][0]
+
+
+def test_the_registry_list_is_cached_so_dialogs_open_at_once(kit, monkeypatch):
+    """Listing the registry imports MLflow (seconds on a login node). After the first load the dialogs get the cached list at once,
+    it is refreshed in the background when old, and right after a model is registered."""
+    import threading
+    import time
+    L = make(kit, Fake())
+    calls = []
+    gate = threading.Event()
+
+    def load():
+        calls.append(1)
+        if len(calls) > 1:
+            gate.wait(5)
+        return [{"name": f"m{len(calls)}", "versions": 1}]
+
+    monkeypatch.setattr(L, "_load_models", load)
+    assert L._models()[0]["name"] == "m1" and len(calls) == 1
+    assert L._models()[0]["name"] == "m1" and len(calls) == 1             # fresh: no new load
+    L._models_at -= launch.MODELS_TTL_S + 1                                   # old: the cached list now, a new one in the background
+    t = time.time()
+    assert L._models()[0]["name"] == "m1" and time.time() - t < 0.5
+    gate.set()
+    for _ in range(200):
+        if L._models_cache[0]["name"] == "m2":
+            break
+        time.sleep(0.01)
+    assert L._models()[0]["name"] == "m2"
