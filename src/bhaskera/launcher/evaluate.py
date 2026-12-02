@@ -7,6 +7,7 @@
     python -m bhaskera.launcher.evaluate init-task --name my_test --data my.jsonl  # a test from your own question/answer file
     python -m bhaskera.launcher.evaluate run ... --tasks my_test --save-samples    # keep every example's answer
     python -m bhaskera.launcher.evaluate review lm_eval_results_samples            # what got fixed, broken, or stays wrong
+    python -m bhaskera.launcher.evaluate media --run <run> --data val.jsonl          # pictures, video or audio: held-out answers scored
 
 ``run`` evaluates the base model and the tuned model (base + adapter) on the same tasks, prints a table with the change and
 whether it is larger than the noise, saves ``results.json``, and, when a run is named, stores the numbers and the table
@@ -390,28 +391,29 @@ def from_run(store: str | Path, run_id: str) -> tuple[str, Optional[str]]:
 
 
 def log_to_mlflow(result: dict, store: str, run_id: Optional[str], experiment: str = "bhaskera-eval", name: str = "lm-eval",
-                  samples_dir: Optional[str] = None) -> str:
+                  samples_dir: Optional[str] = None, prefix: str = "lmeval") -> str:
     """Store metrics, the table and the full result with a run (an existing training run, or a new one). Returns the run id."""
     os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
     from mlflow.tracking import MlflowClient
     uri = store if "://" in store else f"file://{Path(store).resolve()}"
     client = MlflowClient(tracking_uri=uri, registry_uri=uri)
+    folder = "lm_eval" if prefix == "lmeval" else prefix        # text benchmarks keep their original artifact folder
     if run_id is None:
         exp = client.get_experiment_by_name(experiment)
         exp_id = exp.experiment_id if exp else client.create_experiment(experiment)
         run_id = client.create_run(exp_id, run_name=name).info.run_id
     for side in ("base", "tuned"):
         for task, r in (result.get(side) or {}).items():
-            client.log_metric(run_id, f"lmeval_{_clean(task)}_{_clean(r['metric'])}_{side}", r["value"])
+            client.log_metric(run_id, f"{prefix}_{_clean(task)}_{_clean(r['metric'])}_{side}", r["value"])
     for row in result.get("comparison", []):
-        client.log_metric(run_id, f"lmeval_{_clean(row['task'])}_{_clean(row['metric'])}_delta", row["delta"])
+        client.log_metric(run_id, f"{prefix}_{_clean(row['task'])}_{_clean(row['metric'])}_delta", row["delta"])
     if result.get("comparison"):
         rows = result["comparison"]
         client.log_table(run_id, data={k: [r[k] for r in rows] for k in ("task", "metric", "base", "tuned", "delta", "verdict")},
-                         artifact_file="lm_eval/comparison.json")
-    client.log_dict(run_id, result, "lm_eval/results.json")
+                         artifact_file=f"{folder}/comparison.json")
+    client.log_dict(run_id, result, f"{folder}/results.json")
     if samples_dir and Path(samples_dir).is_dir():
-        client.log_artifacts(run_id, str(samples_dir), "lm_eval/samples")
+        client.log_artifacts(run_id, str(samples_dir), f"{folder}/samples")
     return run_id
 
 
@@ -523,10 +525,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     wh = sub.add_parser("where", help="print the base model folder, the adapter folder (- when there is none) and the run id of a run")
     wh.add_argument("run", help="a run id or a registered name (name, name:3, name@alias)")
     wh.add_argument("--store", help="MLflow store (default: the usual one)")
+    from bhaskera.launcher import mm_eval
+    mm_eval.add_parser(sub, _store_default())
     args = p.parse_args(argv)
     try:
+        if args.action == "media":
+            return args.func(args)
         return {"run": cmd_run, "prepare": cmd_prepare, "show": cmd_show, "init-task": cmd_init_task, "review": cmd_review, "where": cmd_where}[args.action](args)
-    except EvalError as e:
+    except (EvalError, ValueError) as e:
         print(f"error: {e}")
         return 1
 
