@@ -212,6 +212,12 @@ dialog::backdrop{background:rgba(31,28,23,.5);backdrop-filter:blur(2px)}
 .srow select{width:100%}.srow input[type=number]{width:90px}.srow input[type=text]{width:100%}
 .srow select:focus,.srow input:focus{outline:0;border-color:var(--ink)}
 .srow .sub{font-size:12.5px;color:var(--muted);margin-top:5px}
+.tip{position:relative;display:inline-grid;place-items:center;width:15px;height:15px;margin-left:6px;border:1.5px solid currentColor;border-radius:50%;color:var(--muted);cursor:help;vertical-align:-2px;text-transform:none;letter-spacing:0;outline:none}
+.tip>b{font:italic 700 10px/1 Georgia,serif}
+.tip:hover,.tip:focus-visible{color:var(--accent)}
+.tipbox{display:none;position:absolute;left:-10px;top:calc(100% + 8px);width:min(360px,72vw);padding:10px 12px;border-radius:10px;background:var(--ink);color:var(--paper);font:400 12.5px/1.5 var(--sans);text-align:left;white-space:normal;z-index:80;box-shadow:var(--shadow-2)}
+.tipbox .tp{display:block}.tipbox .tp+.tp{margin-top:6px}.tipbox code{background:rgba(255,255,255,.14);color:inherit}.tipbox b{color:inherit}
+.tip:hover>.tipbox,.tip:focus>.tipbox{display:block}
 .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .chipb{border:1px solid var(--border);background:transparent;border-radius:var(--radius-sm);padding:4px 11px;font-size:13px}
 .chipb:hover{border-color:var(--ink)}
@@ -1494,6 +1500,23 @@ function hoursRow(opts,def){
   return '<div class="chips">'+opts.map(function(h){ return chip(h===""?"Longest allowed":h+" h", String(cur)===String(h), 'data-h="'+h+'"'); }).join("")+
     '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-hours" type="number" min="1" max="'+L.opts.max_hours+'" value="'+(inChips||cur===""?"":cur)+'" placeholder="hours"></div>';
 }
+/* The help under each field goes into a circled i beside its label, shown on hover or focus: the form stays short. Help that is
+   live state (an id), a warning, or that holds its own controls stays where it is, and rows without a control keep their text. */
+function tipify(root){
+  Array.prototype.forEach.call(root.querySelectorAll(".srow"), function(row){
+    var lbl=row.querySelector(":scope > label.lbl, :scope > .lbl"); if(!lbl||lbl.querySelector(".tip")) return;
+    if(!row.querySelector("input,select,textarea,.chips button")) return;
+    var subs=Array.prototype.filter.call(row.querySelectorAll(":scope > .sub"), function(x){
+      return !x.id&&!x.className.match(/warn|bad|keep/)&&x.textContent.trim()&&!x.querySelector("input,select,button,textarea,a"); });
+    if(!subs.length) return;
+    var tip=document.createElement("span"); tip.className="tip"; tip.tabIndex=0; tip.setAttribute("role","button"); tip.setAttribute("aria-label","What this means");
+    var box=document.createElement("span"); box.className="tipbox"; box.setAttribute("role","tooltip");
+    subs.forEach(function(x){ var p=document.createElement("span"); p.className="tp"; p.innerHTML=x.innerHTML; box.appendChild(p); x.remove(); });
+    tip.innerHTML='<b aria-hidden="true">i</b>'; tip.appendChild(box);
+    tip.addEventListener("click", function(e){ e.preventDefault(); e.stopPropagation(); });   /* a click on the i never ticks the label's control */
+    lbl.appendChild(tip);
+  });
+}
 function renderStart(){
   var o=L.opts, k=L.kind, h="";
   L.confirm=false;
@@ -1550,7 +1573,7 @@ function renderStart(){
     '<label>Nodes <input id="f-snodes" type="number" min="1" max="64" value="1" style="width:80px"> <span class="muted">more than one splits a big model over nodes (vLLM, SGLang) or spreads copies (Ray Serve)</span></label>'+
     '<label>Longest conversation in tokens <input id="f-sctx" type="number" min="128" placeholder="4096" style="width:110px"> <span class="muted">used by Choose for me</span></label>':"")+(k==="eval"?'<label><input id="f-skipbase" type="checkbox"'+(L.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(L.shots)+'" placeholder="test default" style="width:110px"></label>':"")+'</details></div>';
   }
-  $("#startfields").innerHTML=h; fillInfo(); showSum();
+  $("#startfields").innerHTML=h; tipify($("#startfields")); fillInfo(); showSum();
   var none = k==="recipe" ? false : k==="tools" ? ((L.tl.tool==="export"||L.tl.tool==="judge")&&!(o.runs||[]).length) : k==="sweep" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : !(o.runs||[]).length;
   $("#startcheck").disabled=$("#startgo").disabled=!o.enabled||L.busy||none;
   if(k==="resume") loadResume();
