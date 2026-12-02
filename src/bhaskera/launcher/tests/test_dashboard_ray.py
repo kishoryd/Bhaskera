@@ -13,6 +13,8 @@ def _no_site_settings(monkeypatch, tmp_path):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(dashboard, "_CONFIG_DIR", tmp_path / ".bhaskera")
     monkeypatch.setattr(dashboard, "_CONFIG_PATH", tmp_path / ".bhaskera" / "mlflow-ui.json")
+    monkeypatch.setattr(dashboard.ports.paths, "state_dir", lambda *a, **k: tmp_path)    # nor on the ports a real dashboard of yours remembers
+    monkeypatch.setattr(dashboard.ports, "is_free", lambda port: True)                   # nor on which ports are busy on this machine
 
 
 def _cfg(login_node="paramrudra.cdacb.in", user="dlapp", login_port=4422):

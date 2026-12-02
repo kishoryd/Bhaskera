@@ -125,12 +125,12 @@ def test_dashboard_recipe_for_images_sets_the_pixel_budget_and_refuses_no_modali
     assert "- image" in default
 
 
-def test_a_multimodal_model_is_refused_by_vllm_and_sglang(tmp_path, capsys):
+def test_a_multimodal_model_is_refused_by_sglang_only(tmp_path, capsys):
+    """vLLM reads pictures, video and audio (serve_vllm); SGLang is text only here and says so before starting."""
     from bhaskera.launcher import serve
     folder = tmp_path / "vl"
     folder.mkdir()
     (folder / "config.json").write_text(json.dumps({"architectures": ["Qwen3VLForConditionalGeneration"], "vision_config": {}}))
-    for engine in ("vllm", "sglang"):
-        assert serve.main(["--model", str(folder), "--engine", engine]) == 1
-        out = capsys.readouterr().out
-        assert "takes images, video or audio" in out and engine in out
+    assert serve.main(["--model", str(folder), "--engine", "sglang"]) == 1
+    out = capsys.readouterr().out
+    assert "takes images, video or audio" in out and "sglang" in out
