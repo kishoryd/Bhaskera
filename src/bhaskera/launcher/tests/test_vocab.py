@@ -38,3 +38,37 @@ def test_the_launcher_refuses_data_prepared_for_another_vocabulary(tmp_path):
         L._check_data(recipe)
     recipe.write_text(f"model:\n  name: {param}\ndata:\n  tokenized_path: {data}\n")
     L._check_data(recipe)                                                         # the model it was prepared for: fine
+
+
+def _parquet(path, rows, stats=True):
+    pa = pytest.importorskip("pyarrow")
+    pq = pytest.importorskip("pyarrow.parquet")
+    pq.write_table(pa.table({"input_ids": rows, "labels": rows}), str(path), write_statistics=stats)
+
+
+def test_largest_token_id_comes_from_the_file_footer(tmp_path, monkeypatch):
+    _parquet(tmp_path / "a.parquet", [[1, 5, 9], [2, 300]])
+    _parquet(tmp_path / "b.parquet", [[7, 256004]])
+    monkeypatch.setattr(vocab, "_scan_max", lambda f: pytest.fail("the data was decoded although the footer has the answer"))
+    assert vocab.max_token_id(str(tmp_path)) == 256004
+
+
+def test_largest_token_id_without_statistics_reads_the_column(tmp_path):
+    _parquet(tmp_path / "a.parquet", [[1, 5, 9], [2, 300]], stats=False)
+    assert vocab.max_token_id(str(tmp_path)) == 300
+
+
+def test_largest_token_id_in_a_server_thread(tmp_path):
+    """The page answers every request in its own thread; this read once crashed the whole page there."""
+    import threading
+    _parquet(tmp_path / "a.parquet", [[1, 2, 3], [4, 777]])
+    out = []
+    threads = [threading.Thread(target=lambda: out.append(vocab.max_token_id(str(tmp_path)))) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert out == [777] * 6
+
+
+def test_largest_token_id_of_an_unreadable_folder_is_unknown(tmp_path):
+    (tmp_path / "bad.parquet").write_bytes(b"not parquet")
+    assert vocab.max_token_id(str(tmp_path)) is None

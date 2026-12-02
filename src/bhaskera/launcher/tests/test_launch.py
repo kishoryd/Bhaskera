@@ -265,3 +265,9 @@ def test_cancel_without_a_job_list_is_refused(kit):
 def test_scancel_failing_is_reported(kit):
     out = make_with_jobs(kit, Fake(out="scancel: error: Invalid job id", code=1)).launch({"action": "start", "kind": "cancel", "job": "501"})
     assert not out["ok"] and "Invalid job id" in out["output"]
+
+
+@pytest.mark.parametrize("line", ["submitted job 4711: prepare data (CPU)", "skipping nodes that failed before: cbgpu0024\nSubmitted batch job 4711"])
+def test_both_ways_submit_reports_a_job_are_recognised(line):
+    """Prepare data once queued its job but the page called it a failure, because sbatch's own 'Submitted batch job N' was not read."""
+    assert launch.SUBMITTED.search(line).group(1) == "4711"

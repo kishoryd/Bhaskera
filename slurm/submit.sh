@@ -109,7 +109,10 @@ fi
 if [[ "${1:-}" == "tokenize" ]]; then
     cfg="${2:?usage: ./submit.sh tokenize <tokenize.yaml>}"
     fetch_names "$cfg"; cfg="$FETCHED"
-    sbatch -A "$SLURM_ACCOUNT" "${EXCL[@]}" tokenize.sbatch "$cfg"
+    out="$(sbatch -A "$SLURM_ACCOUNT" "${EXCL[@]}" tokenize.sbatch "$cfg")" || { echo "$out"; exit 1; }
+    echo "$out"
+    jid="$(grep -o '[0-9]\+$' <<<"$out" | tail -1)"
+    echo "submitted job $jid: prepare data (CPU)"
     exit
 fi
 

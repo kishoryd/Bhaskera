@@ -100,15 +100,40 @@ def vocab_size(model: str) -> Optional[int]:
     return None
 
 
+def _stat_max(f: Path) -> Optional[int]:
+    """The largest input_ids value of one Parquet file from the column statistics in its footer: nothing is decoded, so it is fast and cannot
+    crash on a large file. None when the file has no statistics."""
+    import pyarrow.parquet as pq
+    meta = pq.ParquetFile(str(f), memory_map=False).metadata
+    idx = next((i for i in range(meta.num_columns) if meta.row_group(0).column(i).path_in_schema.split(".")[0] == "input_ids"), None) if meta.num_row_groups else None
+    if idx is None:
+        return None
+    best = None
+    for g in range(meta.num_row_groups):
+        st = meta.row_group(g).column(idx).statistics
+        if st is None or not st.has_min_max:
+            return None
+        best = st.max if best is None else max(best, st.max)
+    return int(best) if best is not None else None
+
+
+def _scan_max(f: Path) -> Optional[int]:
+    """The same number by reading the column: used only when the file has no statistics. One thread, no memory map."""
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+    col = pq.read_table(str(f), columns=["input_ids"], use_threads=False, memory_map=False).column("input_ids")
+    m = pc.max(pc.list_flatten(col)).as_py()
+    return None if m is None else int(m)
+
+
 def max_token_id(data_path: str) -> Optional[int]:
     """The largest token id in a tokenised folder (its Parquet files), or None when it cannot be read here."""
     try:
-        import pyarrow.compute as pc
-        import pyarrow.parquet as pq
         best = None
         for f in sorted(Path(data_path).glob("*.parquet")):
-            col = pq.read_table(f, columns=["input_ids"]).column("input_ids")
-            m = pc.max(pc.list_flatten(col)).as_py()
+            m = _stat_max(f)
+            if m is None:
+                m = _scan_max(f)
             if m is not None:
                 best = m if best is None else max(best, m)
         return best

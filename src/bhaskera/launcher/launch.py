@@ -30,7 +30,7 @@ from .. import dataversions, diskguard, downloads, paths
 RUN_ID = re.compile(r"^[0-9a-f]{32}$")
 TASKS = re.compile(r"^[A-Za-z0-9_,\-]{1,200}$")
 RECIPE_FILE = re.compile(r"^[A-Za-z0-9_.\-]{1,100}\.ya?ml$")
-SUBMITTED = re.compile(r"submitted job (\d+)")
+SUBMITTED = re.compile(r"(?i)submitted (?:batch )?job (\d+)")             # submit.sh says "submitted job N"; a bare sbatch says "Submitted batch job N"
 TEST_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 PLACEHOLDER = re.compile(r"<project>|<username>|REPLACE_")

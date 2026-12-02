@@ -259,7 +259,9 @@ def test_shared_folders_come_from_the_environment_or_sit_next_to_the_install(tmp
     assert recipes.shared_folders({}, "models") == []
 
 
-def test_the_page_offers_shared_models_and_marks_shared_data(world, tmp_path):
+def test_the_page_offers_shared_models_and_marks_shared_data(world, tmp_path, monkeypatch):
+    from bhaskera import downloads
+    monkeypatch.setattr(downloads, "downloaded_models", lambda: [])        # what this machine's home folder holds must not change the answer
     work, model, cache = world
     shared = tmp_path / "apps" / "models"
     _model_dir(shared, "Shared-Model", {"architectures": ["LlamaForCausalLM"]})
