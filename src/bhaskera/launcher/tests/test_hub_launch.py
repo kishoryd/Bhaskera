@@ -115,3 +115,15 @@ def test_resume_route(server):
     assert c.getresponse().status == 400
     code, out = _post(srv, {"action": "start", "kind": "resume", "run": "e" * 32, "step": 50})
     assert code == 200 and out["ok"] and calls[-1][2:] == ["resume", "--run", "e" * 32, "--step", "50"]
+
+
+def test_path_boxes_get_suggestions(server, tmp_path):
+    srv, _hub, _ = server
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "train.jsonl").write_text("{}")
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+    c.request("GET", "/api/paths?kind=data&q=" + str(tmp_path / "data") + "/", headers={"Host": "localhost:8265"})
+    r = c.getresponse()
+    assert r.status == 200 and json.loads(r.read())["paths"] == [str(tmp_path / "data") + "/train.jsonl"]
+    c.request("GET", "/api/paths?kind=dir&q=", headers={"Host": "localhost:8265"})
+    assert str(tmp_path.resolve()) + "/" in json.loads(c.getresponse().read())["paths"]        # the run folder is a starting point

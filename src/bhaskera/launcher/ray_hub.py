@@ -437,6 +437,10 @@ def _handler(hub: Hub):
                     return self._logout()
                 if path == "/api/resume":
                     return self._resume(query)
+                if path == "/api/paths" and hub.launcher is not None:
+                    from urllib.parse import parse_qs
+                    args = parse_qs(query)
+                    return self._json({"paths": hub.launcher.path_hints((args.get("q") or [""])[0], (args.get("kind") or ["dir"])[0])})
                 if path in ("/api/chat", "/api/serve"):
                     return self._chat(path, query)
                 if path == "/api/log" and hub.log_provider is not None:

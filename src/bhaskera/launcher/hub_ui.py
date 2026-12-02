@@ -817,7 +817,7 @@ function renderDl(){
    '<div class="dlrow"><label>What</label><div class="chips">'+chip("Model",DL.what==="model",'data-dk="model"')+chip("Dataset",DL.what==="dataset",'data-dk="dataset"')+'</div></div>'+
    '<div class="dlrow"><label for="dl-repo">Repository</label><input id="dl-repo" type="text" value="'+esc(DL.repo)+'" placeholder="'+(DL.what==="model"?"Qwen/Qwen3-14B":"owner/dataset-name")+'" spellcheck="false" autocomplete="off"><div class="sub">The name as it appears on huggingface.co (owner/name). Only Hugging Face is contacted.</div></div>'+
    '<div class="dlrow"><label for="dl-rev">Revision (optional)</label><input id="dl-rev" type="text" value="'+esc(DL.rev)+'" placeholder="main" spellcheck="false" autocomplete="off"></div>'+
-   '<div class="dlrow"><label for="dl-target">Save in this folder</label><input id="dl-target" type="text" value="'+esc(DL.target)+'" placeholder="/scratch/<project>/<you>/models/Qwen3-14B" spellcheck="false" autocomplete="off"><div class="sub">A full path you can write to. It is made if it does not exist. Starting the same download again continues where it stopped.</div></div>'+
+   '<div class="dlrow"><label for="dl-target">Save in this folder</label><input id="dl-target" data-path="dir" type="text" value="'+esc(DL.target)+'" placeholder="/scratch/<project>/<you>/models/Qwen3-14B" spellcheck="false" autocomplete="off"><div class="sub">A full path you can write to. It is made if it does not exist. Starting the same download again continues where it stopped.</div></div>'+
    '<div style="display:flex;gap:10px;align-items:center"><button class="btn" id="dl-prev" type="button"'+(DL.busy||running?" disabled":"")+'>Check size</button>'+
    '<button class="btn primary" id="dl-go" type="button"'+(!pv||DL.busy||running||(pv.large&&!DL.confirm)?" disabled":"")+'>Download</button></div>';
   if(DL.msg) h+='<div style="margin-top:12px;color:var(--bad)">'+esc(DL.msg)+'</div>';
@@ -1502,6 +1502,20 @@ function hoursRow(opts,def){
 }
 /* The help under each field goes into a circled i beside its label, shown on hover or focus: the form stays short. Help that is
    live state (an id), a warning, or that holds its own controls stays where it is, and rows without a control keep their text. */
+/* Path boxes (data-path="dir|data|file") suggest folders and files: the usual starting folders when empty, then what is inside the
+   folder typed so far. One shared list, filled as you type, so a path is picked instead of copied from a terminal. */
+var pathTimer=null, pathAsked="";
+function pathHints(el){
+  var dl=$("#pathlist"); if(!dl){ dl=document.createElement("datalist"); dl.id="pathlist"; document.body.appendChild(dl); }
+  if(el.getAttribute("list")!=="pathlist") el.setAttribute("list","pathlist");
+  var q=el.value, kind=el.getAttribute("data-path")||"dir", key=kind+"|"+q; if(key===pathAsked) return; pathAsked=key;
+  fetch("api/paths?kind="+encodeURIComponent(kind)+"&q="+encodeURIComponent(q),{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
+    if(pathAsked!==key) return;
+    dl.innerHTML=(j.paths||[]).map(function(p){ return '<option value="'+esc(p)+'">'; }).join("");
+  }).catch(function(){});
+}
+document.addEventListener("focusin",function(e){ var el=e.target; if(el.matches&&el.matches("input[data-path]")){ pathAsked=""; pathHints(el); } });
+document.addEventListener("input",function(e){ var el=e.target; if(el.matches&&el.matches("input[data-path]")){ clearTimeout(pathTimer); pathTimer=setTimeout(function(){ pathHints(el); },180); } });
 function tipify(root){
   Array.prototype.forEach.call(root.querySelectorAll(".srow"), function(row){
     var lbl=row.querySelector(":scope > label.lbl, :scope > .lbl"); if(!lbl||lbl.querySelector(".tip")) return;
@@ -1565,7 +1579,7 @@ function renderStart(){
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+
         '<div style="margin-top:8px"><details data-own="1"><summary>Add a test of your own</summary><div style="margin-top:8px"><div class="sub">A JSONL file with one question and its right answer per line. It becomes a test you can tick above and use on any model.</div>'+
           '<input id="f-tname" type="text" value="'+esc(L.own.name)+'" placeholder="name of the test, for example my_support_questions" style="margin-top:8px">'+
-          '<input id="f-tdata" type="text" value="'+esc(L.own.data)+'" placeholder="/scratch/<project>/<username>/data/my_test.jsonl" style="margin-top:6px">'+
+          '<input id="f-tdata" data-path="data" type="text" value="'+esc(L.own.data)+'" placeholder="/scratch/<project>/<username>/data/my_test.jsonl" style="margin-top:6px">'+
           '<div class="chips" style="margin-top:8px"><label class="muted">Question field <input id="f-tq" type="text" value="'+esc(L.own.q)+'" style="width:110px"></label><label class="muted">Answer field <input id="f-ta" type="text" value="'+esc(L.own.a)+'" style="width:110px"></label>'+
           '<button class="btn small" id="f-tgo" type="button">Add the test</button></div></div></details></div>'+
         '<div class="sub">The test data must be downloaded once: <code>python -m bhaskera.launcher.evaluate prepare --tasks &lt;names&gt;</code></div></div>'+
@@ -1661,7 +1675,7 @@ function recipeForm(o){
   else {
     var typed=r.modelOther||!cat.length||(r.model&&!cat.some(function(m){return m.path===r.model}));
     h+='<div class="srow"><label class="lbl" for="f-rmodelsel">'+(prep?"Model whose tokenizer to use":"Base model")+'</label>'+(cat.length?'<select id="f-rmodelsel">'+modelOptions(cat,r.model,typed)+'</select>':"")+
-      (typed?'<input id="f-rmodel" type="text" value="'+esc(r.model)+'" placeholder="/path/to/'+(multi?"Qwen3-VL-8B-Instruct":"Qwen3-14B")+'"'+(cat.length?' style="margin-top:8px"':"")+'>':"")+
+      (typed?'<input id="f-rmodel" data-path="dir" type="text" value="'+esc(r.model)+'" placeholder="/path/to/'+(multi?"Qwen3-VL-8B-Instruct":"Qwen3-14B")+'"'+(cat.length?' style="margin-top:8px"':"")+'>':"")+
       '<div class="sub">The model you want to teach. Pick one shared on this cluster, or type the path of your own Hugging Face model folder. It has to be on disk already: the machines that run training have no internet.</div>'+
       (prep?"":'<div style="margin-top:8px"><button class="btn small" type="button" data-reco="1"'+(r.reco&&r.reco.busy?" disabled":"")+'>'+(r.reco&&r.reco.busy?"Working it out …":"Suggest a setup for this model")+'</button></div>')+
       (r.reco&&r.reco.err?'<div class="sub" style="color:var(--bad)">'+esc(r.reco.err)+'</div>':"")+
@@ -1672,20 +1686,20 @@ function recipeForm(o){
       var trOther=r.trainOther||!tr.length, vaOther=r.valOther;
       var trSel=caches.filter(function(c){return c.path===r.train})[0];
       h+='<div class="srow half"><label class="lbl" for="f-rtrain">Training data</label>'+(tr.length?'<select id="f-rtrain">'+cacheOptions(tr,r.train,false,trOther,r.model)+'</select>':"")+
-         (trOther?'<input id="f-rtrain-path" type="text" value="'+esc(r.trainPath)+'" placeholder="/path/to/the/tokenised/training/folder"'+(tr.length?' style="margin-top:8px"':"")+'>':"")+
+         (trOther?'<input id="f-rtrain-path" data-path="dir" type="text" value="'+esc(r.trainPath)+'" placeholder="/path/to/the/tokenised/training/folder"'+(tr.length?' style="margin-top:8px"':"")+'>':"")+
          (trSel&&!sameFamily(trSel.model,r.model)?'<div class="sub keep" style="color:var(--warn)">Made for '+esc(trSel.model)+'. It does not fit this model if the tokenizers differ.</div>':"")+
          '<div class="sub">The examples the model learns from, already turned into numbers.'+(tr.length?"":" None was found in the usual places: type the folder, or prepare your files first.")+'</div></div>'+
          '<div class="srow half"><label class="lbl" for="f-rval">Validation data</label><select id="f-rval">'+cacheOptions(va,r.val,true,vaOther,r.model)+'</select>'+
-         (vaOther?'<input id="f-rval-path" type="text" value="'+esc(r.valPath)+'" placeholder="/path/to/the/tokenised/validation/folder" style="margin-top:8px">':"")+
+         (vaOther?'<input id="f-rval-path" data-path="dir" type="text" value="'+esc(r.valPath)+'" placeholder="/path/to/the/tokenised/validation/folder" style="margin-top:8px">':"")+
          '<div class="sub">Examples kept aside to check progress. The model never learns from them, so a better score here means it is really improving. Optional.</div></div>'+
          '<div class="srow"><button class="btn small" type="button" data-prepnew="1">Prepare new data</button></div>';
     } else {
         var fl=multi?["chatml","llava","caption","vqa","transcription","openai"]:["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"];
       if(fl.indexOf(r.raw.format)<0) r.raw.format="chatml";
       h+='<div class="srow"><label class="lbl" for="f-rawtrain">Files</label>'+
-         '<input id="f-rawtrain" type="text" value="'+esc(r.raw.train)+'" placeholder="training file: /path/to/train.jsonl">'+
-         '<input id="f-rawval" type="text" value="'+esc(r.raw.val)+'" placeholder="validation file (optional)" style="margin-top:6px">'+
-         (multi?'<input id="f-rawmedia" type="text" value="'+esc(r.raw.media)+'" placeholder="folder the media paths are relative to (optional)" style="margin-top:6px">':"")+
+         '<input id="f-rawtrain" data-path="data" type="text" value="'+esc(r.raw.train)+'" placeholder="training file: /path/to/train.jsonl">'+
+         '<input id="f-rawval" data-path="data" type="text" value="'+esc(r.raw.val)+'" placeholder="validation file (optional)" style="margin-top:6px">'+
+         (multi?'<input id="f-rawmedia" data-path="dir" type="text" value="'+esc(r.raw.media)+'" placeholder="folder the media paths are relative to (optional)" style="margin-top:6px">':"")+
          '<div class="sub">JSONL, JSON, CSV, TSV, Parquet or Arrow; one example per row'+(multi?", with the paths of its images, video or audio":"")+'.</div></div>'+
          '<div class="srow"><label class="lbl">Format</label><div class="chips">'+fl.map(function(f){return chip(f,r.raw.format===f,'data-fmt="'+f+'"')}).join("")+'</div>'+
          (multi?'<div class="sub">'+({chatml:"messages whose content is a list of parts (image, video, audio, text)",llava:"a media column and conversations from human / gpt, with &lt;image&gt; markers",caption:"a media column and a caption",vqa:"a media column, a question and an answer",transcription:"an audio column and its transcript",openai:"OpenAI-style messages with image_url, video_url or audio_url parts"}[r.raw.format]||"")+'.</div>':
@@ -1702,7 +1716,7 @@ function recipeForm(o){
        '<div class="srow"><label class="lbl">Checkpoints</label><div class="chips">'+chip("Save them",r.ckpt!=="off"||r.tuning==="full",'data-ckpt="on"')+(r.tuning==="full"?"":chip("Do not save",r.ckpt==="off",'data-ckpt="off"'))+
          ((r.ckpt==="off"&&r.tuning!=="full")?"":'<span class="muted" style="margin:0 4px 0 8px"></span><label class="muted">every <input id="f-revery" type="number" min="1" value="'+esc(r.every)+'" placeholder="auto" style="width:90px"> steps</label>'+
            '<label class="muted">keep the newest <input id="f-rkeep" type="number" min="0" value="'+esc(r.keep)+'" placeholder="3" style="width:70px"></label>')+'</div>'+
-         ((r.ckpt==="off"&&r.tuning!=="full")?"":'<div class="chips" style="margin-top:8px"><label class="muted" style="flex:1">Save them in <input id="f-rckdir" type="text" value="'+esc(r.ckdir)+'" placeholder="default: checkpoints/ in your run folder" spellcheck="false" autocomplete="off" style="width:100%"></label></div>')+
+         ((r.ckpt==="off"&&r.tuning!=="full")?"":'<div class="chips" style="margin-top:8px"><label class="muted" style="flex:1">Save them in <input id="f-rckdir" data-path="dir" type="text" value="'+esc(r.ckdir)+'" placeholder="default: checkpoints/ in your run folder" spellcheck="false" autocomplete="off" style="width:100%"></label></div>')+
          '<div class="sub">'+((r.ckpt==="off"&&r.tuning!=="full")?"Nothing is saved while training, so a run that stops cannot be continued with Resume; it has to start again. Only the final adapter is kept.":
            "A checkpoint is the saved state of the run, so one that stops can continue from it with Resume. Older ones are deleted so that only the newest few stay. "+(r.tuning==="full"?"Each one holds every weight and the optimizer state, about five times the size of the model (an estimate: around 140 GB for a 14B model), so keep few and use a large disk.":"Each one holds only the trained add-on and its optimizer state (about 1 GB for a 14B model).")+" (0 keeps all.) Home folders fill up fast on a cluster: give a folder on a large disk (for example under /scratch) in Save them in. The recipe gets its own folder inside it, and Check first tells you whether there is room.")+'</div></div>'+
        (r.method==="ddp"&&r.tuning!=="full"?'<div class="srow"><label class="lbl">Parallelism extras</label><div class="chips">'+
@@ -1776,7 +1790,7 @@ function toolsForm(o){
     h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>'+
        '<div class="srow"><label class="lbl" for="f-tname">Folder name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="merged-my-model" maxlength="64"><div class="sub">Written to <code>exports/&lt;name&gt;</code> in your run folder: an ordinary Hugging Face model folder with the adapter added in, ready for vLLM or to share. Runs as a CPU job.</div></div>';
   } else if(t.tool==="clean"){
-    h+='<div class="srow"><label class="lbl" for="f-tinput">Data file or folder</label><input id="f-tinput" type="text" value="'+esc(t.input||"")+'" placeholder="/scratch/<project>/<username>/data/train.parquet"><div class="sub">JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text, also .gz.</div></div>'+
+    h+='<div class="srow"><label class="lbl" for="f-tinput">Data file or folder</label><input id="f-tinput" data-path="data" type="text" value="'+esc(t.input||"")+'" placeholder="/scratch/<project>/<username>/data/train.parquet"><div class="sub">JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text, also .gz.</div></div>'+
        '<div class="srow"><label class="lbl">Layout</label><div class="chips">'+["chatml","alpaca","sharegpt","prompt_completion","text"].map(function(f){ return chip(f,t.format===f,'data-tfmt="'+f+'"'); }).join("")+'</div></div>'+
        '<div class="srow"><label class="lbl" for="f-tname">Output name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="cleaned" maxlength="64"><div class="sub">Written to <code>data/clean/&lt;name&gt;.jsonl</code>: unreadable rows, rows without an answer and duplicates removed, text repaired.</div></div>'+
        '<div class="srow"><label><input id="f-tpii" type="checkbox"'+(t.pii?" checked":"")+'> Hide personal data: e-mails, phone numbers, card, Aadhaar and social security numbers, IP addresses, passwords and keys</label></div>';

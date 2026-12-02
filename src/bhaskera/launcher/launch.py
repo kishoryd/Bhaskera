@@ -251,6 +251,11 @@ class Launcher:
             threading.Thread(target=again, daemon=True).start()
         return self._models_cache
 
+    def path_hints(self, prefix: str, kind: str) -> list[str]:
+        """Completions for a path box on the page (see pathhint)."""
+        from . import pathhint
+        return pathhint.suggest(prefix, kind if kind in ("dir", "data", "file") else "dir", pathhint.starts(self.kit, self._env))
+
     def refresh_models(self) -> list[dict]:
         """Load the registry list now (at start-up in the background, and right after a model is registered)."""
         self._models_cache, self._models_at = self._load_models(), time.monotonic()
