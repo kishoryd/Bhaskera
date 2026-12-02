@@ -76,13 +76,13 @@ def is_multimodal_config(config) -> bool:
     return bool(config_modalities(config))
 
 
-_KIND_ALIASES = {"image_text": "multimodal"}
+_KIND_ALIASES = {"image_text": "multimodal", "vit": "image_classifier", "image_classification": "image_classifier"}
 
 
 def normalize_kind(kind: str) -> str:
     kind = _KIND_ALIASES.get((kind or "auto").lower(), (kind or "auto").lower())
-    if kind not in ("auto", "causal_lm", "multimodal"):
-        raise ValueError(f"model.kind must be auto, causal_lm or multimodal, got {kind!r}")
+    if kind not in ("auto", "causal_lm", "multimodal", "image_classifier"):
+        raise ValueError(f"model.kind must be auto, causal_lm, multimodal or image_classifier, got {kind!r}")
     return kind
 
 
@@ -279,6 +279,8 @@ def check_multimodal_settings(cfg) -> None:
     if unknown:
         raise ValueError(f"data.modalities has unknown entries {unknown}; allowed: {list(DATA_MODALITIES)}")
     kind = normalize_kind(getattr(cfg.model, "kind", "auto"))
+    if kind == "image_classifier":                 # checked by trainer/vision_loop.check_settings instead
+        return
     non_text = [m for m in modalities if m != "text"]
     if not non_text and kind != "multimodal":
         return

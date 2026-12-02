@@ -61,51 +61,11 @@ def main() -> None:
     num_workers = args.num_workers or _count_gpus()
     logger.info(f"Launching with {num_workers} GPU worker(s)")
 
-    # fix #10: pass world_size so build_ray_dataset can partition correctly
-    ray_dataset = build_ray_dataset(cfg, world_size=num_workers)
-    if getattr(cfg.data, "runtime_packing", False):
-        from bhaskera.data.packing import pack_dataset
-
-        ray_dataset = pack_dataset(ray_dataset, cfg)
-        logger.info(
-            f"runtime_packing on: train rows packed to seq_len={cfg.data.seq_len} "
-            f"within windows of {cfg.data.packing_window_rows} rows"
-        )
-
-    datasets = {"train": ray_dataset}
-    datasets_to_split = ["train"]
-    val_dataset = build_val_ray_dataset(cfg, world_size=num_workers)
-    if val_dataset is not None:
-        # Unlike train_dataset, val_dataset is re-read via iter_torch_batches()
-        # on every _run_eval() call (every eval_steps), not just once per
-        # epoch — without materializing, each eval re-triggers the full lazy
-        # read+repartition pipeline from disk, which can dominate wall-clock
-        # time under filesystem contention. Materialize once so eval calls
-        # read from the object store instead of re-hitting disk every time.
-        val_dataset = val_dataset.materialize()
-        datasets["val"] = val_dataset
-
-        # Splitting "val" equal(world_size) leaves every rank with an empty
-        # shard once world_size exceeds the val set's row count, which
-        # silently produces a bogus eval_loss=0.0 and a false convergence
-        # early-stop (this bit us on the GovReport LoRA configs: a 173-row
-        # val set under 64-128 workers). Only split when every rank is
-        # guaranteed at least one row; otherwise fall back to giving every
-        # worker the full, identical val set (redundant compute, but never
-        # empty). .count() is cheap here since the dataset is already
-        # materialized above.
-        val_rows = val_dataset.count()
-        if val_rows >= num_workers:
-            datasets_to_split.append("val")
-            logger.info(
-                f"val dataset has {val_rows} rows >= {num_workers} workers — "
-                "sharding val across ranks (1/world_size eval cost each)."
-            )
-        else:
-            logger.info(
-                f"val dataset has {val_rows} rows < {num_workers} workers — "
-                "giving every rank the full val set to avoid empty shards."
-            )
+    from bhaskera.models.multimodal import normalize_kind
+    if normalize_kind(cfg.model.kind) == "image_classifier":
+        datasets, datasets_to_split = _picture_datasets(cfg, num_workers)
+    else:
+        datasets, datasets_to_split = _token_datasets(cfg, num_workers)
 
     trainer = TorchTrainer(
         train_loop_per_worker=worker_fn,
@@ -203,6 +163,83 @@ def _count_gpus() -> int:
         )
     return n
 
+
+
+def _token_datasets(cfg, num_workers: int):
+    """The tokenised training (and validation) data as Ray datasets, and the names of those split across workers."""
+    # fix #10: pass world_size so build_ray_dataset can partition correctly
+    ray_dataset = build_ray_dataset(cfg, world_size=num_workers)
+    if getattr(cfg.data, "runtime_packing", False):
+        from bhaskera.data.packing import pack_dataset
+
+        ray_dataset = pack_dataset(ray_dataset, cfg)
+        logger.info(
+            f"runtime_packing on: train rows packed to seq_len={cfg.data.seq_len} "
+            f"within windows of {cfg.data.packing_window_rows} rows"
+        )
+
+    datasets = {"train": ray_dataset}
+    datasets_to_split = ["train"]
+    val_dataset = build_val_ray_dataset(cfg, world_size=num_workers)
+    if val_dataset is not None:
+        # Unlike train_dataset, val_dataset is re-read via iter_torch_batches()
+        # on every _run_eval() call (every eval_steps), not just once per
+        # epoch — without materializing, each eval re-triggers the full lazy
+        # read+repartition pipeline from disk, which can dominate wall-clock
+        # time under filesystem contention. Materialize once so eval calls
+        # read from the object store instead of re-hitting disk every time.
+        val_dataset = val_dataset.materialize()
+        datasets["val"] = val_dataset
+
+        # Splitting "val" equal(world_size) leaves every rank with an empty
+        # shard once world_size exceeds the val set's row count, which
+        # silently produces a bogus eval_loss=0.0 and a false convergence
+        # early-stop (this bit us on the GovReport LoRA configs: a 173-row
+        # val set under 64-128 workers). Only split when every rank is
+        # guaranteed at least one row; otherwise fall back to giving every
+        # worker the full, identical val set (redundant compute, but never
+        # empty). .count() is cheap here since the dataset is already
+        # materialized above.
+        val_rows = val_dataset.count()
+        if val_rows >= num_workers:
+            datasets_to_split.append("val")
+            logger.info(
+                f"val dataset has {val_rows} rows >= {num_workers} workers — "
+                "sharding val across ranks (1/world_size eval cost each)."
+            )
+        else:
+            logger.info(
+                f"val dataset has {val_rows} rows < {num_workers} workers — "
+                "giving every rank the full val set to avoid empty shards."
+            )
+    return datasets, datasets_to_split
+
+
+def _picture_datasets(cfg, num_workers: int):
+    """Labelled pictures (image classifiers): the rows are paths and label ids; each worker opens its own pictures."""
+    import ray
+    from bhaskera.data import images as imgdata
+    from bhaskera.trainer.vision_loop import check_settings
+    problems = check_settings(cfg)
+    if problems:
+        raise SystemExit("cannot train this image classifier: " + "; ".join(problems))
+    media = getattr(cfg.data, "media_root", None)
+    rows = imgdata.read_rows(cfg.data.train_path, media)
+    names = imgdata.class_names(rows, cfg.data.class_names)
+    imgdata.check_pictures(rows)
+    cfg.data.class_names = names                     # the workers build the classifier head from this list
+    per_gpu = len(rows) // max(1, num_workers)
+    logger.info(f"{len(rows):,} training pictures in {len(names)} classes ({per_gpu:,} per GPU); "
+                f"steps loop over the pictures as often as needed")
+    datasets = {"train": ray.data.from_items(imgdata.with_ids(rows, names))}
+    split = ["train"]
+    if cfg.data.val_path:
+        val = imgdata.read_rows(cfg.data.val_path, media)
+        imgdata.class_names(val, names)              # every validation label must be a training class
+        datasets["val"] = ray.data.from_items(imgdata.with_ids(val, names)).materialize()
+        if len(val) >= num_workers:
+            split.append("val")
+    return datasets, split
 
 if __name__ == "__main__":
     main()

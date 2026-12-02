@@ -82,6 +82,19 @@ def worker_fn(cfg_dict: dict) -> None:
         else None
     )
 
+    from bhaskera.models.multimodal import normalize_kind
+    if normalize_kind(cfg.model.kind) == "image_classifier":
+        # Labelled pictures: a loop of its own (trainer/vision_loop.py), with the same wrappers, logging and step line.
+        from bhaskera.trainer.vision_loop import train_vision
+        pictures_val = ray.train.get_dataset_shard("val") if getattr(cfg.data, "val_path", None) else None
+        tracker = build_logger(cfg, rank=rank, world_size=world_size)
+        with _close_tracker_on_failure(tracker):
+            train_vision(cfg=cfg, dataset=dataset, val_dataset=pictures_val, rank=rank, local_rank=local_rank,
+                         world_size=world_size, tracker=tracker, startup_watchdog=watchdog)
+            if tracker:
+                tracker.finish()
+        return
+
     strategy    = cfg.training.distributed.strategy.lower()
     if strategy == "pipeline":
         # Each GPU builds and keeps only its slice of the frozen model (distributed/pipeline.py).

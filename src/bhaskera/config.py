@@ -26,6 +26,8 @@ class ModelConfig:
     # "causal_lm" | "multimodal" | "auto". auto picks multimodal when the model config declares
     # an encoder (vision_config, audio_config: Qwen3-VL, Qwen2.5-Omni and similar).
     # "image_text" is accepted as an alias of multimodal. See models/multimodal.py.
+    # "image_classifier" (alias vit): a Hugging Face image classifier (ViT, DeiT, DINOv2...) trained on labelled
+    # pictures by trainer/vision_loop.py.
     kind: str = "auto"
     # Multimodal models: encoders kept frozen (no gradients, no optimizer state): a list of
     # vision / audio, or ["all"]. With LoRA an encoder is frozen anyway unless it is in lora.encoders.
@@ -142,6 +144,9 @@ class DataConfig:
     path: Optional[str] = None        # single-source shorthand (used as train)
     train_path: Optional[str] = None
     val_path: Optional[str] = None
+    # Image classifiers (model.kind: image_classifier): the class names, in label-id order. Read from the training file by the
+    # launcher when not given; listing them fixes the order (and so the label ids) across runs.
+    class_names: list[str] = field(default_factory=list)
 
     # Optional pre-tokenized validation set, populated by bhaskera-tokenize
     # when run with --split both. Loaded by the trainer alongside
@@ -482,6 +487,7 @@ def _dict_to_config(raw: dict) -> Config:
             path=data_raw.get("path"),
             train_path=data_raw.get("train_path"),
             val_path=data_raw.get("val_path"),
+            class_names=_as_str_list(data_raw.get("class_names", [])),
             val_tokenized_path=data_raw.get("val_tokenized_path"),
             column_map=dict(data_raw.get("column_map", {}) or {}),
         ),
