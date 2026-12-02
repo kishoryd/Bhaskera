@@ -100,11 +100,11 @@ bhaskera-data inspect [-h] [--format FORMAT] [--text-split {file,paragraphs,line
 
 | Option | Meaning |
 |---|---|
-| `input` |  |
+| `input` | data file, folder or pattern (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, .gz) |
 | `--format FORMAT` | chatml (default), alpaca, sharegpt, prompt_completion, dolly, qa, scored_response, tool_calling, reasoning, or text (plain text) |
 | `--text-split {file,paragraphs,lines}` | plain text files: one row per paragraph (default), line or file |
 | `--tokenizer TOKENIZER` | model folder: exact token counts |
-| `--seq-len SEQ_LEN` |  |
+| `--seq-len SEQ_LEN` | flag rows longer than this many tokens (0: do not check) |
 | `--preview PREVIEW` | show this many rendered rows |
 
 #### bhaskera-data clean
@@ -115,16 +115,16 @@ bhaskera-data clean [-h] [--format FORMAT] [--text-split {file,paragraphs,lines}
 
 | Option | Meaning |
 |---|---|
-| `input` |  |
-| `output` |  |
+| `input` | data file, folder or pattern (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, .gz) |
+| `output` | file to write (JSONL) |
 | `--format FORMAT` | chatml (default), alpaca, sharegpt, prompt_completion, dolly, qa, scored_response, tool_calling, reasoning, or text (plain text) |
 | `--text-split {file,paragraphs,lines}` | plain text files: one row per paragraph (default), line or file |
 | `--tokenizer TOKENIZER` | model folder: exact token counts |
-| `--min-tokens MIN_TOKENS` |  |
-| `--max-tokens MAX_TOKENS` |  |
+| `--min-tokens MIN_TOKENS` | drop rows shorter than this (0: no limit) |
+| `--max-tokens MAX_TOKENS` | drop rows longer than this (0: no limit) |
 | `--mask-pii` | replace e-mail addresses, phone numbers, card numbers, IP addresses and secret keys |
-| `--keep-without-answer` |  |
-| `--keep-duplicates` |  |
+| `--keep-without-answer` | keep rows that have no assistant reply |
+| `--keep-duplicates` | keep repeated rows |
 
 #### bhaskera-data convert
 
@@ -134,9 +134,9 @@ bhaskera-data convert [-h] [--text-split {file,paragraphs,lines}] input output
 
 | Option | Meaning |
 |---|---|
-| `input` |  |
-| `output` |  |
-| `--text-split {file,paragraphs,lines}` |  |
+| `input` | data file, folder or pattern (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, .gz) |
+| `output` | file to write (JSONL) |
+| `--text-split {file,paragraphs,lines}` | plain text files: one row per paragraph (default), line or file |
 
 #### bhaskera-data dedupe
 
@@ -146,8 +146,8 @@ bhaskera-data dedupe [-h] [--format FORMAT] [--text-split {file,paragraphs,lines
 
 | Option | Meaning |
 |---|---|
-| `input` |  |
-| `output` |  |
+| `input` | data file, folder or pattern (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, .gz) |
+| `output` | file to write (JSONL) |
 | `--format FORMAT` | chatml (default), alpaca, sharegpt, prompt_completion, dolly, qa, scored_response, tool_calling, reasoning, or text (plain text) |
 | `--text-split {file,paragraphs,lines}` | plain text files: one row per paragraph (default), line or file |
 | `--tokenizer TOKENIZER` | model folder: exact token counts |
@@ -160,14 +160,14 @@ bhaskera-data filter [-h] [--format FORMAT] [--text-split {file,paragraphs,lines
 
 | Option | Meaning |
 |---|---|
-| `input` |  |
-| `output` |  |
+| `input` | data file, folder or pattern (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, .gz) |
+| `output` | file to write (JSONL) |
 | `--format FORMAT` | chatml (default), alpaca, sharegpt, prompt_completion, dolly, qa, scored_response, tool_calling, reasoning, or text (plain text) |
 | `--text-split {file,paragraphs,lines}` | plain text files: one row per paragraph (default), line or file |
 | `--tokenizer TOKENIZER` | model folder: exact token counts |
-| `--min-tokens MIN_TOKENS` |  |
-| `--max-tokens MAX_TOKENS` |  |
-| `--keep-without-answer` |  |
+| `--min-tokens MIN_TOKENS` | drop rows shorter than this (0: no limit) |
+| `--max-tokens MAX_TOKENS` | drop rows longer than this (0: no limit) |
+| `--keep-without-answer` | keep rows that have no assistant reply |
 
 #### bhaskera-data split
 
@@ -177,11 +177,11 @@ bhaskera-data split [-h] [--val-fraction VAL_FRACTION] [--seed SEED] [--train-ou
 
 | Option | Meaning |
 |---|---|
-| `input` |  |
-| `--val-fraction VAL_FRACTION` |  |
-| `--seed SEED` |  |
-| `--train-out TRAIN_OUT` |  |
-| `--val-out VAL_OUT` |  |
+| `input` | data file, folder or pattern (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, .gz) |
+| `--val-fraction VAL_FRACTION` | share of rows for the validation file (default 0.02) |
+| `--seed SEED` | random seed for the split |
+| `--train-out TRAIN_OUT` | training file (default <input>.train.jsonl) |
+| `--val-out VAL_OUT` | validation file (default <input>.val.jsonl) |
 
 ### bhaskera-evaluate
 
@@ -206,16 +206,16 @@ bhaskera-evaluate run [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--ta
 | `--adapter ADAPTER` | adapter folder (adapter_config.json, adapter_model.safetensors) |
 | `--tasks TASKS` | comma-separated harness tasks (default arc_easy,hellaswag) |
 | `--limit LIMIT` | use only this many examples per task (quick check) |
-| `--num-fewshot NUM_FEWSHOT` |  |
-| `--batch-size BATCH_SIZE` |  |
-| `--dtype DTYPE` |  |
+| `--num-fewshot NUM_FEWSHOT` | worked examples shown before each question (default: each test's own) |
+| `--batch-size BATCH_SIZE` | questions per GPU batch (default auto) |
+| `--dtype DTYPE` | model precision (default bfloat16) |
 | `--4bit` | load the base model in 4 bit (as QLoRA trained it) |
-| `--device DEVICE` |  |
+| `--device DEVICE` | device, for example cuda:0 (default: the first GPU) |
 | `--skip-base` | evaluate only the tuned model |
 | `--tasks-dir TASKS_DIR` | folder with your own task definitions (default: ./tasks or $BHASKERA_TASKS_DIR) |
 | `--save-samples` | keep every example's prompt, answer and response, to review mistakes |
 | `--samples-dir SAMPLES_DIR` | where --save-samples writes (default: <out>_samples) |
-| `--out OUT` |  |
+| `--out OUT` | file for the results (default lm_eval_results.json) |
 | `--store STORE` | MLflow store (default ~/mlflow-runs) |
 | `--mlflow` | store the result in a new MLflow run when --run is not given |
 
@@ -227,8 +227,8 @@ bhaskera-evaluate prepare [-h] [--tasks TASKS] [--tasks-dir TASKS_DIR]
 
 | Option | Meaning |
 |---|---|
-| `--tasks TASKS` |  |
-| `--tasks-dir TASKS_DIR` |  |
+| `--tasks TASKS` | comma-separated tests to download |
+| `--tasks-dir TASKS_DIR` | folder of your own tests (default ./tasks) |
 
 #### bhaskera-evaluate init-task
 
@@ -238,10 +238,10 @@ bhaskera-evaluate init-task [-h] --name NAME --data DATA [--question-field QUEST
 
 | Option | Meaning |
 |---|---|
-| `--name NAME` |  |
+| `--name NAME` | name of the new test |
 | `--data DATA` | JSONL file, one example per line |
-| `--question-field QUESTION_FIELD` |  |
-| `--answer-field ANSWER_FIELD` |  |
+| `--question-field QUESTION_FIELD` | field that holds the question (default question) |
+| `--answer-field ANSWER_FIELD` | field that holds the answer (default answer) |
 | `--out OUT` | folder for the task definition (default ./tasks) |
 
 #### bhaskera-evaluate review
@@ -264,7 +264,7 @@ bhaskera-evaluate show [-h] file
 
 | Option | Meaning |
 |---|---|
-| `file` |  |
+| `file` | a results file written by run |
 
 #### bhaskera-evaluate where
 
@@ -293,10 +293,10 @@ bhaskera-evaluate media [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] --d
 | `--format-options FORMAT_OPTIONS` | JSON, as data.format_options in a recipe |
 | `--media-root MEDIA_ROOT` | folder for relative file paths (default: the data file's folder) |
 | `--limit LIMIT` | use only the first N examples |
-| `--max-tokens MAX_TOKENS` |  |
+| `--max-tokens MAX_TOKENS` | longest answer, in tokens (default 128) |
 | `--skip-base` | score only the tuned model |
-| `--out OUT` |  |
-| `--store STORE` |  |
+| `--out OUT` | file for the results (default media_eval_results.json) |
+| `--store STORE` | MLflow store (default: yours) |
 | `--mlflow` | store the result in a new MLflow run when --run is not given |
 
 ### bhaskera-sweep
@@ -317,7 +317,7 @@ bhaskera-sweep plan [-h] spec
 
 | Option | Meaning |
 |---|---|
-| `spec` |  |
+| `spec` | the sweep file (YAML) |
 
 #### bhaskera-sweep submit
 
@@ -327,7 +327,7 @@ bhaskera-sweep submit [-h] spec
 
 | Option | Meaning |
 |---|---|
-| `spec` |  |
+| `spec` | the sweep file (YAML) |
 
 #### bhaskera-sweep report
 
@@ -337,9 +337,9 @@ bhaskera-sweep report [-h] [--store STORE] [--top TOP] name
 
 | Option | Meaning |
 |---|---|
-| `name` |  |
+| `name` | the sweep's name |
 | `--store STORE` | MLflow store (default: ~/mlflow-runs) |
-| `--top TOP` |  |
+| `--top TOP` | how many runs to list (default 20) |
 
 ### bhaskera-dashboard
 
@@ -541,7 +541,7 @@ Preflight checks for an ExaAI training config
 
 | Option | Meaning |
 |---|---|
-| `--config CONFIG` |  |
+| `--config CONFIG` | the recipe to check |
 | `--num-gpus NUM_GPUS` | planned GPU count (default: show a table) |
 | `--gpu-mem-gb GPU_MEM_GB` | per-GPU memory in GB (default: gpu_mem_gb of the cluster profile, else 80) |
 
@@ -557,7 +557,7 @@ Nodes that ExaAI jobs found faulty.
 
 | Option | Meaning |
 |---|---|
-| `host` |  |
+| `host` | the node name, for exclude and forget |
 | `--extra EXTRA` | exclude: nodes to add to the output |
 
 #### bhaskera-nodes list
@@ -568,7 +568,7 @@ bhaskera-nodes [-h] [--extra EXTRA] [{list,exclude,forget}] [host]
 
 | Option | Meaning |
 |---|---|
-| `host` |  |
+| `host` | the node name, for exclude and forget |
 | `--extra EXTRA` | exclude: nodes to add to the output |
 
 #### bhaskera-nodes exclude
@@ -579,7 +579,7 @@ bhaskera-nodes [-h] [--extra EXTRA] [{list,exclude,forget}] [host]
 
 | Option | Meaning |
 |---|---|
-| `host` |  |
+| `host` | the node name, for exclude and forget |
 | `--extra EXTRA` | exclude: nodes to add to the output |
 
 #### bhaskera-nodes forget
@@ -590,7 +590,7 @@ bhaskera-nodes [-h] [--extra EXTRA] [{list,exclude,forget}] [host]
 
 | Option | Meaning |
 |---|---|
-| `host` |  |
+| `host` | the node name, for exclude and forget |
 | `--extra EXTRA` | exclude: nodes to add to the output |
 
 ### bhaskera-diag
@@ -603,7 +603,7 @@ diagnostics.py [-h] [--num-workers NUM_WORKERS]
 
 | Option | Meaning |
 |---|---|
-| `--num-workers NUM_WORKERS` |  |
+| `--num-workers NUM_WORKERS` | how many GPU workers to check (default: every GPU Ray sees) |
 
 ### bhaskera-diagnose
 
@@ -638,24 +638,24 @@ ExaAI LLM inference engine CLI
 | `--device DEVICE` | Device: auto \| cuda \| cpu \| mps (default: auto) |
 | `--prompt PROMPT` | Single prompt string (default: None) |
 | `--prompt-file FILE` | File with one prompt per line (default: None) |
-| `--max-new-tokens MAX_NEW_TOKENS` |  |
-| `--temperature TEMPERATURE` |  |
-| `--top-p TOP_P` |  |
-| `--top-k TOP_K` |  |
+| `--max-new-tokens MAX_NEW_TOKENS` | longest answer, in tokens (default: None) |
+| `--temperature TEMPERATURE` | sampling temperature (default: None) |
+| `--top-p TOP_P` | nucleus sampling threshold (default: None) |
+| `--top-k TOP_K` | sample among the k likeliest tokens (default: None) |
 | `--no-sample` | Greedy decoding (overrides do_sample=true in config) (default: False) |
-| `--kv-cache {static,turboquant,none}` |  |
-| `--key-bits KEY_BITS` |  |
-| `--value-bits VALUE_BITS` |  |
-| `--residual-window RESIDUAL_WINDOW` |  |
-| `--speculative` |  |
-| `--draft-model DRAFT_MODEL` |  |
-| `--num-draft-tokens NUM_DRAFT_TOKENS` |  |
+| `--kv-cache {static,turboquant,none}` | key/value cache: static, turboquant (compressed) or none (default: None) |
+| `--key-bits KEY_BITS` | TurboQuant: bits per key value (default: None) |
+| `--value-bits VALUE_BITS` | TurboQuant: bits per value entry (default: None) |
+| `--residual-window RESIDUAL_WINDOW` | TurboQuant: newest tokens kept uncompressed (default: None) |
+| `--speculative` | speculative decoding with a draft model (default: False) |
+| `--draft-model DRAFT_MODEL` | folder of the draft model (default: None) |
+| `--num-draft-tokens NUM_DRAFT_TOKENS` | tokens the draft model proposes per step (default: None) |
 | `--show-thinking` | Print <think> reasoning block (Param2 / thinking models) (default: False) |
 | `--system-prompt SYSTEM_PROMPT` | System prompt injected for chat-template models (default: You are a helpful assistant.) |
 | `--output-file FILE` | Write full raw output to file (one response per line) (default: None) |
 | `--return-full` | Include the prompt in the output (default: False) |
-| `--torch-compile` |  |
-| `--verbose, -v` |  |
+| `--torch-compile` | compile the model first (slow start, faster answers) (default: False) |
+| `--verbose, -v` | print more detail (default: False) |
 
 ### python -m bhaskera.launcher.register
 
@@ -676,8 +676,8 @@ bhaskera-register add [-h] [--store STORE] --run RUN --name NAME [--alias ALIAS]
 | Option | Meaning |
 |---|---|
 | `--store STORE` | MLflow store (default ~/mlflow-runs) |
-| `--run RUN` |  |
-| `--name NAME` |  |
+| `--run RUN` | MLflow run id of the trained run |
+| `--name NAME` | model name to register under |
 | `--alias ALIAS` | point this alias (for example champion) at the new version |
 | `--note NOTE` | a hand-off note kept with the version: what it is for, the data, known limits |
 
@@ -711,7 +711,7 @@ bhaskera-register show [-h] [--store STORE] ref
 | Option | Meaning |
 |---|---|
 | `ref` | name, name:version or name@alias |
-| `--store STORE` |  |
+| `--store STORE` | MLflow store (default ~/mlflow-runs) |
 
 ### python -m bhaskera.launcher.export
 
@@ -734,7 +734,7 @@ export.py merge [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] --out OUT [
 | `--run RUN` | an MLflow run id or a registry name (name, name:3, name@champion) |
 | `--model MODEL` | base model folder (with --adapter) |
 | `--adapter ADAPTER` | adapter folder (with --model) |
-| `--out OUT` |  |
+| `--out OUT` | folder to write |
 | `--store STORE` | MLflow store (default: the usual one) |
 | `--check` | afterwards compare answers of base + adapter and the merged folder (loads both: small models only) |
 
@@ -746,9 +746,9 @@ export.py adapter [-h] --checkpoint CHECKPOINT --config CONFIG --out OUT
 
 | Option | Meaning |
 |---|---|
-| `--checkpoint CHECKPOINT` |  |
-| `--config CONFIG` |  |
-| `--out OUT` |  |
+| `--checkpoint CHECKPOINT` | the run's checkpoint folder (checkpoint.save_dir) |
+| `--config CONFIG` | the recipe the run used |
+| `--out OUT` | folder to write |
 
 #### python -m bhaskera.launcher.export full
 
@@ -758,10 +758,10 @@ export.py full [-h] --checkpoint CHECKPOINT [--config CONFIG] [--model MODEL] --
 
 | Option | Meaning |
 |---|---|
-| `--checkpoint CHECKPOINT` |  |
+| `--checkpoint CHECKPOINT` | the run's checkpoint folder (checkpoint.save_dir) |
 | `--config CONFIG` | the training yaml (names the base model) |
 | `--model MODEL` | base model folder (instead of --config) |
-| `--out OUT` |  |
+| `--out OUT` | folder to write |
 
 ### python -m bhaskera.launcher.recommend
 
@@ -784,9 +784,9 @@ Recommend a way to fine-tune a model on this cluster.
 | `--hours HOURS` | the time you can wait: a node count is suggested |
 | `--nodes NODES` | the node count you plan: a time is estimated |
 | `--gpu-mem GPU_MEM` | memory of one GPU in GB (default: the cluster profile, else 80) |
-| `--gpus-per-node GPUS_PER_NODE` |  |
+| `--gpus-per-node GPUS_PER_NODE` | GPUs per node (default: from the cluster profile) |
 | `--peak-tflops PEAK_TFLOPS` | bf16 peak of one GPU (default: the cluster profile) |
-| `--json` |  |
+| `--json` | print the answer as JSON |
 | `--serve` | recommend how to serve the model (Ray Serve, vLLM or SGLang, GPUs and nodes) instead of how to train it |
 | `--context CONTEXT` | --serve: the longest conversation in tokens |
 | `--users USERS` | --serve: questions at the same time |
@@ -807,12 +807,12 @@ Chat with a fine-tuned model.
 | `--run RUN` | MLflow run id of the training run (finds the base model and the adapter) |
 | `--model MODEL` | base model folder |
 | `--adapter ADAPTER` | adapter folder |
-| `--store STORE` |  |
+| `--store STORE` | MLflow store that holds the run (default: yours) |
 | `--port PORT` | default: 8000 + (Slurm job id mod 1000) |
-| `--dtype DTYPE` |  |
-| `--4bit` |  |
-| `--max-new-tokens-cap CAP` |  |
-| `--trust-remote-code` |  |
+| `--dtype DTYPE` | model precision (default bfloat16) |
+| `--4bit` | load the base model in 4 bits (less memory, a little less accurate) |
+| `--max-new-tokens-cap CAP` | longest answer the server allows, in tokens |
+| `--trust-remote-code` | allow the model's own Python code |
 | `--engine {ray,vllm,sglang,auto,transformers}` | ray (default): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm or sglang: batching and paged attention, text only, and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); transformers: one plain copy, one answer at a time |
 | `--replicas REPLICAS` | ray: copies of the model (default: one per GPU of the Ray cluster) |
 | `--tensor-parallel TP` | vllm, sglang: GPUs a copy of the model is split over (default: all GPUs of a node for sglang, 1 for vllm) |
@@ -835,15 +835,15 @@ Recommend a serving engine (Ray Serve, vLLM, SGLang) for a model and a conversat
 | Option | Meaning |
 |---|---|
 | `model` | a model folder or name |
-| `--params PARAMS` |  |
-| `--moe` |  |
-| `--multimodal` |  |
+| `--params PARAMS` | model size in billions of parameters |
+| `--moe` | the model is a mixture of experts |
+| `--multimodal` | the model reads images, video or audio |
 | `--context CONTEXT` | the longest conversation in tokens (default 4096) |
 | `--users USERS` | questions at the same time |
 | `--shared-prefix` | many requests start with the same long text |
-| `--gpus-per-node GPUS_PER_NODE` |  |
-| `--gpu-mem GPU_MEM` |  |
-| `--json` |  |
+| `--gpus-per-node GPUS_PER_NODE` | GPUs per node (default: from the cluster profile) |
+| `--gpu-mem GPU_MEM` | memory of one GPU in GB (default: from the cluster profile) |
+| `--json` | print the answer as JSON |
 
 ### python -m bhaskera.launcher.judge
 
@@ -863,18 +863,18 @@ judge.py run [-h] --prompts PROMPTS [--url URL] [--tuned-url TUNED_URL] [--base-
 
 | Option | Meaning |
 |---|---|
-| `--prompts PROMPTS` |  |
+| `--prompts PROMPTS` | JSONL file of questions |
 | `--url URL` | ExaAI chat server of the tuned model (the base answer is the same server, adapter off) |
-| `--tuned-url TUNED_URL` |  |
-| `--base-url BASE_URL` |  |
+| `--tuned-url TUNED_URL` | chat server of the tuned model |
+| `--base-url BASE_URL` | chat server of the base model |
 | `--answers ANSWERS` | a file with prompt, base and tuned fields instead of servers |
-| `--judge-url JUDGE_URL` |  |
-| `--judge-model JUDGE_MODEL` |  |
+| `--judge-url JUDGE_URL` | chat server of the judge model |
+| `--judge-model JUDGE_MODEL` | the judge's model name, if its server needs one |
 | `--judge-key JUDGE_KEY` | API key for the judge endpoint, if it needs one |
 | `--rubric` | score each answer 1-10 instead of comparing |
 | `--limit LIMIT` | judge only the first N questions |
 | `--max-tokens MAX_TOKENS` | length of the answers asked for |
-| `--out OUT` |  |
+| `--out OUT` | folder for the report (default judged) |
 | `--mlflow-run MLFLOW_RUN` | log the result with this training run |
 
 ### python -m bhaskera.launcher.codetests
@@ -895,18 +895,18 @@ codetests.py run [-h] --tasks TASKS [--url URL] [--tuned-url TUNED_URL] [--base-
 
 | Option | Meaning |
 |---|---|
-| `--tasks TASKS` |  |
-| `--url URL` |  |
-| `--tuned-url TUNED_URL` |  |
-| `--base-url BASE_URL` |  |
+| `--tasks TASKS` | JSONL file of code tasks with their tests |
+| `--url URL` | chat server to test (one model) |
+| `--tuned-url TUNED_URL` | chat server of the tuned model |
+| `--base-url BASE_URL` | chat server of the base model |
 | `--answers ANSWERS` | a file with id, base and tuned fields instead of servers |
 | `--allow-run-code` | confirm that code written by a model may be run here |
 | `--timeout TIMEOUT` | seconds per program |
-| `--memory-mb MEMORY_MB` |  |
-| `--limit LIMIT` |  |
-| `--max-tokens MAX_TOKENS` |  |
-| `--out OUT` |  |
-| `--mlflow-run MLFLOW_RUN` |  |
+| `--memory-mb MEMORY_MB` | memory limit for each program, in MB (default 2048) |
+| `--limit LIMIT` | test only the first N tasks (0: all) |
+| `--max-tokens MAX_TOKENS` | longest answer the model may write (default 768) |
+| `--out OUT` | folder for the report (default codetests) |
+| `--mlflow-run MLFLOW_RUN` | MLflow run to store the scores with |
 
 ### python -m bhaskera.launcher.resume
 
@@ -927,7 +927,7 @@ bhaskera-resume show [-h] --run RUN [--store STORE]
 | Option | Meaning |
 |---|---|
 | `--run RUN` | MLflow run id |
-| `--store STORE` |  |
+| `--store STORE` | MLflow store (default: yours) |
 
 #### python -m bhaskera.launcher.resume plan
 
@@ -938,10 +938,10 @@ bhaskera-resume plan [-h] --run RUN [--store STORE] [--step STEP] [--nodes NODES
 | Option | Meaning |
 |---|---|
 | `--run RUN` | MLflow run id |
-| `--store STORE` |  |
+| `--store STORE` | MLflow store (default: yours) |
 | `--step STEP` | resume from this checkpoint instead of the latest |
-| `--nodes NODES` |  |
-| `--hours HOURS` |  |
+| `--nodes NODES` | nodes for the resumed job (0: as before) |
+| `--hours HOURS` | hours for the resumed job (0: as before) |
 | `--submit-dir SUBMIT_DIR` | the folder the job will be submitted from (submit.sh passes its own) |
 
 ### python -m bhaskera.launcher.autorestart
@@ -962,13 +962,13 @@ autorestart.py decide [-h] --log LOG [--config CONFIG] [--job JOB] [--restarts R
 
 | Option | Meaning |
 |---|---|
-| `--log LOG` |  |
-| `--config CONFIG` |  |
-| `--job JOB` |  |
-| `--restarts RESTARTS` |  |
-| `--max-restarts MAX_RESTARTS` |  |
+| `--log LOG` | the failed job's log file |
+| `--config CONFIG` | the recipe the job ran |
+| `--job JOB` | Slurm job id |
+| `--restarts RESTARTS` | restarts so far in this chain |
+| `--max-restarts MAX_RESTARTS` | most restarts in a row (default 2) |
 | `--map MAP` | JSON file {infiniband address: node}, written by the node check |
-| `--submit-dir SUBMIT_DIR` |  |
+| `--submit-dir SUBMIT_DIR` | folder the job was submitted from |
 
 #### python -m bhaskera.launcher.autorestart resubmit
 
@@ -978,9 +978,9 @@ autorestart.py resubmit [-h] --job JOB [--exclude EXCLUDE] [--restarts RESTARTS]
 
 | Option | Meaning |
 |---|---|
-| `--job JOB` |  |
-| `--exclude EXCLUDE` |  |
-| `--restarts RESTARTS` |  |
+| `--job JOB` | Slurm job id |
+| `--exclude EXCLUDE` | nodes to keep the new job off, comma separated |
+| `--restarts RESTARTS` | restarts so far in this chain |
 
 ### python -m bhaskera.launcher.nodecheck
 
@@ -992,7 +992,7 @@ bhaskera-nodecheck [-h] [--gpus GPUS] [--nodes NODES] [--save-map SAVE_MAP] [{ch
 
 | Option | Meaning |
 |---|---|
-| `--gpus GPUS` |  |
+| `--gpus GPUS` | GPUs each node should have (default 2) |
 | `--nodes NODES` | summarize: number of nodes that should have answered |
 | `--save-map SAVE_MAP` | summarize: write {infiniband address: host} to this file |
 
@@ -1004,7 +1004,7 @@ bhaskera-nodecheck [-h] [--gpus GPUS] [--nodes NODES] [--save-map SAVE_MAP] [{ch
 
 | Option | Meaning |
 |---|---|
-| `--gpus GPUS` |  |
+| `--gpus GPUS` | GPUs each node should have (default 2) |
 | `--nodes NODES` | summarize: number of nodes that should have answered |
 | `--save-map SAVE_MAP` | summarize: write {infiniband address: host} to this file |
 
@@ -1016,7 +1016,7 @@ bhaskera-nodecheck [-h] [--gpus GPUS] [--nodes NODES] [--save-map SAVE_MAP] [{ch
 
 | Option | Meaning |
 |---|---|
-| `--gpus GPUS` |  |
+| `--gpus GPUS` | GPUs each node should have (default 2) |
 | `--nodes NODES` | summarize: number of nodes that should have answered |
 | `--save-map SAVE_MAP` | summarize: write {infiniband address: host} to this file |
 
@@ -1048,10 +1048,10 @@ python -m bhaskera.downloads run [-h] --kind {model,dataset} --repo REPO [--revi
 
 | Option | Meaning |
 |---|---|
-| `--kind {model,dataset}` |  |
-| `--repo REPO` |  |
-| `--revision REVISION` |  |
-| `--target TARGET` |  |
+| `--kind {model,dataset}` | model or dataset |
+| `--repo REPO` | Hugging Face name, for example Qwen/Qwen3-14B |
+| `--revision REVISION` | branch, tag or commit (default main) |
+| `--target TARGET` | folder to download into |
 
 #### python -m bhaskera.downloads online
 
@@ -1067,9 +1067,9 @@ python -m bhaskera.downloads preview [-h] --kind {model,dataset} --repo REPO [--
 
 | Option | Meaning |
 |---|---|
-| `--kind {model,dataset}` |  |
-| `--repo REPO` |  |
-| `--revision REVISION` |  |
+| `--kind {model,dataset}` | model or dataset |
+| `--repo REPO` | Hugging Face name, for example Qwen/Qwen3-14B |
+| `--revision REVISION` | branch, tag or commit (default main) |
 
 #### python -m bhaskera.downloads get
 
@@ -1079,10 +1079,10 @@ python -m bhaskera.downloads get [-h] --kind {model,dataset} --repo REPO [--revi
 
 | Option | Meaning |
 |---|---|
-| `--kind {model,dataset}` |  |
-| `--repo REPO` |  |
-| `--revision REVISION` |  |
-| `--target TARGET` |  |
+| `--kind {model,dataset}` | model or dataset |
+| `--repo REPO` | Hugging Face name, for example Qwen/Qwen3-14B |
+| `--revision REVISION` | branch, tag or commit (default main) |
+| `--target TARGET` | folder to download into |
 
 ## Recipe settings
 

@@ -164,6 +164,8 @@ class MLflowLogger(BaseLogger):
             mlflow.set_experiment(experiment)
             run = mlflow.start_run(run_name=run_name)
             self._run_id = run.info.run_id
+            # The run id is what serve, eval, register and resume take: print it so a terminal user finds it in the job log.
+            print(f"=== MLflow run id: {self._run_id} (run name: {run_name}) ===", flush=True)
         except Exception as e:
             logger.warning(
                 f"MLflowLogger: start_run failed at {uri!r}: {e} — logger is a no-op."

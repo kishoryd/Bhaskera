@@ -194,11 +194,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     for name in ("show", "plan"):
         s = sub.add_parser(name)
         s.add_argument("--run", required=True, help="MLflow run id")
-        s.add_argument("--store", default=_store_default())
+        s.add_argument("--store", default=_store_default(), help="MLflow store (default: yours)")
     pl = sub.choices["plan"]
     pl.add_argument("--step", type=int, default=0, help="resume from this checkpoint instead of the latest")
-    pl.add_argument("--nodes", type=int, default=0)
-    pl.add_argument("--hours", type=int, default=0)
+    pl.add_argument("--nodes", type=int, default=0, help="nodes for the resumed job (0: as before)")
+    pl.add_argument("--hours", type=int, default=0, help="hours for the resumed job (0: as before)")
     pl.add_argument("--submit-dir", dest="submit_dir", help="the folder the job will be submitted from (submit.sh passes its own)")
     args = p.parse_args(argv)
     try:

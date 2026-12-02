@@ -139,7 +139,7 @@ def summarize(results: list[dict], expected_nodes: int = 0, remember: bool = Tru
 def main() -> None:
     p = argparse.ArgumentParser(prog="bhaskera-nodecheck")
     p.add_argument("action", nargs="?", default="check", choices=["check", "summarize"])
-    p.add_argument("--gpus", type=int, default=2)
+    p.add_argument("--gpus", type=int, default=2, help="GPUs each node should have (default 2)")
     p.add_argument("--nodes", type=int, default=0, help="summarize: number of nodes that should have answered")
     p.add_argument("--save-map", help="summarize: write {infiniband address: host} to this file")
     args = p.parse_args()

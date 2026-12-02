@@ -60,21 +60,21 @@ def _build_parser() -> argparse.ArgumentParser:
     inp.add_argument("--prompt-file", default=None, metavar="FILE",
                      help="File with one prompt per line")
 
-    p.add_argument("--max-new-tokens", type=int,   default=None)
-    p.add_argument("--temperature",    type=float, default=None)
-    p.add_argument("--top-p",          type=float, default=None)
-    p.add_argument("--top-k",          type=int,   default=None)
+    p.add_argument("--max-new-tokens", type=int,   default=None, help="longest answer, in tokens")
+    p.add_argument("--temperature",    type=float, default=None, help="sampling temperature")
+    p.add_argument("--top-p",          type=float, default=None, help="nucleus sampling threshold")
+    p.add_argument("--top-k",          type=int,   default=None, help="sample among the k likeliest tokens")
     p.add_argument("--no-sample",      action="store_true",
                    help="Greedy decoding (overrides do_sample=true in config)")
 
-    p.add_argument("--kv-cache", default=None, choices=["static", "turboquant", "none"])
-    p.add_argument("--key-bits",          type=int, default=None)
-    p.add_argument("--value-bits",        type=int, default=None)
-    p.add_argument("--residual-window",   type=int, default=None)
+    p.add_argument("--kv-cache", default=None, choices=["static", "turboquant", "none"], help="key/value cache: static, turboquant (compressed) or none")
+    p.add_argument("--key-bits",          type=int, default=None, help="TurboQuant: bits per key value")
+    p.add_argument("--value-bits",        type=int, default=None, help="TurboQuant: bits per value entry")
+    p.add_argument("--residual-window",   type=int, default=None, help="TurboQuant: newest tokens kept uncompressed")
 
-    p.add_argument("--speculative",    action="store_true")
-    p.add_argument("--draft-model",    default=None)
-    p.add_argument("--num-draft-tokens", type=int, default=None)
+    p.add_argument("--speculative",    action="store_true", help="speculative decoding with a draft model")
+    p.add_argument("--draft-model",    default=None, help="folder of the draft model")
+    p.add_argument("--num-draft-tokens", type=int, default=None, help="tokens the draft model proposes per step")
 
     p.add_argument("--show-thinking",  action="store_true",
                    help="Print <think> reasoning block (Param2 / thinking models)")
@@ -85,8 +85,8 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="Write full raw output to file (one response per line)")
     p.add_argument("--return-full",    action="store_true",
                    help="Include the prompt in the output")
-    p.add_argument("--torch-compile",  action="store_true")
-    p.add_argument("--verbose", "-v",  action="store_true")
+    p.add_argument("--torch-compile",  action="store_true", help="compile the model first (slow start, faster answers)")
+    p.add_argument("--verbose", "-v",  action="store_true", help="print more detail")
 
     return p
 

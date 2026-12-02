@@ -433,12 +433,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--run", help="MLflow run id of the training run (finds the base model and the adapter)")
     p.add_argument("--model", help="base model folder")
     p.add_argument("--adapter", help="adapter folder")
-    p.add_argument("--store", default=paths.mlflow_store())
+    p.add_argument("--store", default=paths.mlflow_store(), help="MLflow store that holds the run (default: yours)")
     p.add_argument("--port", type=int, help="default: 8000 + (Slurm job id mod 1000)")
-    p.add_argument("--dtype", default="bfloat16")
-    p.add_argument("--4bit", action="store_true", dest="four_bit")
-    p.add_argument("--max-new-tokens-cap", type=int, default=MAX_NEW_TOKENS_CAP, dest="cap")
-    p.add_argument("--trust-remote-code", action="store_true", dest="trust")
+    p.add_argument("--dtype", default="bfloat16", help="model precision (default bfloat16)")
+    p.add_argument("--4bit", action="store_true", dest="four_bit", help="load the base model in 4 bits (less memory, a little less accurate)")
+    p.add_argument("--max-new-tokens-cap", type=int, default=MAX_NEW_TOKENS_CAP, dest="cap", help="longest answer the server allows, in tokens")
+    p.add_argument("--trust-remote-code", action="store_true", dest="trust", help="allow the model's own Python code")
     p.add_argument("--engine", choices=("ray", "vllm", "sglang", "auto", "transformers"), default="ray",
                    help="ray (default): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm or sglang: batching and paged attention, "
                         "text only, and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); "

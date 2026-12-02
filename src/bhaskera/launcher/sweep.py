@@ -292,11 +292,11 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="bhaskera-sweep", description="Hyperparameter sweeps.")
     sub = p.add_subparsers(dest="action", required=True)
     for action in ("plan", "submit"):
-        sub.add_parser(action).add_argument("spec")
+        sub.add_parser(action).add_argument("spec", help="the sweep file (YAML)")
     r = sub.add_parser("report")
-    r.add_argument("name")
+    r.add_argument("name", help="the sweep's name")
     r.add_argument("--store", help="MLflow store (default: ~/mlflow-runs)")
-    r.add_argument("--top", type=int, default=20)
+    r.add_argument("--top", type=int, default=20, help="how many runs to list (default 20)")
     args = p.parse_args(argv)
     if args.action == "report":
         return cmd_report(args.name, args.store, args.top)

@@ -10,6 +10,8 @@ runs, **MINOR** for new features that keep existing configs working, **PATCH** f
 There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
 ### The latest changes
+- **Every option has a help line.** 121 command options had no description in `--help`; each has one now, and every recipe setting has a one-line description (shown in the dashboard's All settings box). The Command Reference (`docs/cli.md`, and on the docs site) lists all of them, with every recipe setting and environment variable.
+- **The training log prints the MLflow run id** (`=== MLflow run id: ... ===`), so chat, benchmark, register and resume can be used from the terminal without opening MLflow.
 - **Privacy between users of a login node.** MLflow (which has no login), the forwarded Ray Dashboards of your jobs, your chat servers and the middle hop of the laptop tunnel listened on ports that every user of the login node could open. They are now socket files in `~/.bhaskera/sockets` (only you can open that folder); the page reaches them for you. Checked with two real users on one node.
 - **Image classifiers.** `model.kind: image_classifier` (or `vit`) fine-tunes ViT, DeiT, BEiT, DINOv2 and similar models on labelled pictures (a JSONL file or a folder per class), with DDP, FSDP2, HSDP and LoRA. ViT-Base reaches 89.6 % on Food-101 in 600 steps.
 - **`evaluate media`.** Scores a model that reads pictures, video or audio on held-out examples next to its base model: exact match, relaxed accuracy, ANLS, token F1 and word error rate, stored in MLflow.

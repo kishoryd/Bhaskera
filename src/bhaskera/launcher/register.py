@@ -185,13 +185,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         s = sub.add_parser(name)
         s.add_argument("--store", default=_store_default(), help="MLflow store (default ~/mlflow-runs)")
     a = sub.choices["add"]
-    a.add_argument("--run", required=True)
-    a.add_argument("--name", required=True)
+    a.add_argument("--run", required=True, help="MLflow run id of the trained run")
+    a.add_argument("--name", required=True, help="model name to register under")
     a.add_argument("--alias", help="point this alias (for example champion) at the new version")
     a.add_argument("--note", default="", help="a hand-off note kept with the version: what it is for, the data, known limits")
     sh = sub.add_parser("show", help="print the hand-off note of a version")
     sh.add_argument("ref", help="name, name:version or name@alias")
-    sh.add_argument("--store", default=_store_default())
+    sh.add_argument("--store", default=_store_default(), help="MLflow store (default ~/mlflow-runs)")
     sub.choices["resolve"].add_argument("ref", help="name, name:version or name@alias")
     args = p.parse_args(argv)
     try:

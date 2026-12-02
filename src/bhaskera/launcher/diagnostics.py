@@ -56,7 +56,7 @@ def _diag_worker(_config):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--num-workers", type=int, default=None)
+    p.add_argument("--num-workers", type=int, default=None, help="how many GPU workers to check (default: every GPU Ray sees)")
     args = p.parse_args()
 
     import ray
