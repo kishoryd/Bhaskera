@@ -10,6 +10,10 @@ runs, **MINOR** for new features that keep existing configs working, **PATCH** f
 There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
 ### The latest changes
+- **Serve and Benchmark take a shared base model.** Both forms ask whether to use a model you trained or a shared base model (the cluster's
+  shared models and your downloads); a new user, with nothing trained yet, starts on the shared list. A benchmark of a base model is kept as its
+  own MLflow run. **The Registry menu is shorter**: Saved models, Download a model and Export under Models; Datasets, Download a dataset and Clean
+  under Data. Save a model is a button on the Registry page, Tokenization is in Train, and Hugging Face access is in your account menu.
 - **Prepare data is now called Tokenization** on the page. **Path suggestions open in the page's own list** under the box (arrow keys, Enter,
   Escape), instead of the browser's popup, which on some systems opened dark, full height and beside the dialog.
 - **Allocation ring on the home page.** Your account's allocation as a ring, used and free, with the hours left. It reads Slurm's own limit

@@ -305,3 +305,16 @@ def test_the_page_gets_the_form_options_at_once_and_a_change_clears_them(kit, mo
         pass
     L.options_fast()
     assert len(builds) == 3                                          # anything the page posts makes the next call build afresh
+
+
+def test_serve_and_benchmark_a_shared_base_model(kit, monkeypatch):
+    m = make(kit)
+    monkeypatch.setattr(m, "_model_catalog", lambda: [{"path": "/apps/models/Qwen3-8B", "name": "Qwen3-8B", "kind": "text"}])
+    assert m.build({"kind": "serve", "model": "/apps/models/Qwen3-8B"})[0][:3] == ["serve", "--model", "/apps/models/Qwen3-8B"]
+    args = m.build({"kind": "eval", "model": "/apps/models/Qwen3-8B", "tasks": "arc_easy", "skip_base": True})[0]
+    assert args[:4] == ["eval", "--model", "/apps/models/Qwen3-8B", "--mlflow"] and "--skip-base" not in args
+    for bad in ("/etc/passwd", "../x", 7):
+        with pytest.raises(launch.LaunchError):
+            m.build({"kind": "serve", "model": bad})
+    with pytest.raises(launch.LaunchError):
+        m.build({"kind": "serve", "model": "/apps/models/Qwen3-8B", "checkpoint": 200})

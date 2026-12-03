@@ -439,7 +439,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
     <div class="phead"><h1>Model and data registry</h1><p>The models you saved and the data versions every run trained on. Open Analyse on a row to see how a model was made and how a dataset was used.</p></div>
     <div class="sumrow" id="regsum"></div>
   <section id="modsec">
-    <h2>Models <span class="count" id="modcount">0</span></h2>
+    <div class="h2row"><h2>Models <span class="count" id="modcount">0</span></h2><button class="btn small" type="button" data-open="register">Save a model</button></div>
     <div class="card tablebox"><div class="scroll"><table>
       <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th class="num">Eval loss</th><th></th></tr></thead>
       <tbody id="models"></tbody>
@@ -1145,8 +1145,8 @@ function offer(){
     var base=(x.v.base_model||"").split("/").filter(Boolean).pop()||"", al=(x.v.aliases||[]).join(", ");
     return {ic:"box",t:x.m+":"+x.v.version,d:[base,al].filter(Boolean).join(" · ")||"saved model",attrs:'data-open="serve" data-run="'+esc(x.v.run_id)+'"'};
   });
-  I.models={ic:"list",t:"Saved models",d:"Versions, aliases and notes; analyse how each was made",attrs:'data-go="registry" data-scroll="#modsec"'};
-  I.dataver={ic:"data",t:"Data versions",d:"What each dataset holds and which runs used it",attrs:'data-go="registry" data-scroll="#datasec"'};
+  I.models={ic:"list",t:"Saved models",d:"Versions, aliases and notes; save a trained run here",attrs:'data-go="registry" data-scroll="#modsec"'};
+  I.dataver={ic:"data",t:"Datasets",d:"Every dataset and version, which runs used it; register a folder",attrs:'data-go="registry" data-scroll="#datasec"'};
   I.dataadd={ic:"save",t:"Register data",d:"Give a folder a name and a version",attrs:'data-act="data-register"'};
   I.bench={ic:"bench",t:"Benchmark models",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
   I.compare={ic:"compare",t:"Compare models",d:"Benchmarked models side by side",attrs:'data-go="evaluate" data-scroll="#cmpsec"'};
@@ -1187,10 +1187,9 @@ function renderMenus(){
     mcol("Saved models",I.saved.length?I.saved:'<div class="mnone">No model saved yet. Register a trained run to keep it here.</div>');
   $("#mn-eval").innerHTML=mcol("",[go("evaluate","Evaluate"),I.bench,I.judge,I.compare]);
   var dlModel={ic:"box",t:"Download a model",d:"From Hugging Face into a folder you choose",attrs:'data-act="dl-model"'},
-      dlData={ic:"data",t:"Download a dataset",d:"From Hugging Face, kept as a dataset version",attrs:'data-act="dl-dataset"'},
-      hfAccess={ic:"save",t:"Hugging Face access",d:"Your key, for private and gated repositories",attrs:'data-act="dl-access"'};
+      dlData={ic:"data",t:"Download a dataset",d:"From Hugging Face, kept as a dataset version",attrs:'data-act="dl-dataset"'};
   /* one place for getting, saving and finding models and data (downloads included) */
-  $("#mn-reg").innerHTML=mcol("Models",[go("registry","Registry"),I.models,dlModel,I.register,I.export,hfAccess])+mcol("Data",[I.dataver,dlData,I.prep,I.dataadd,I.clean]);
+  $("#mn-reg").innerHTML=mcol("Models",[go("registry","Registry"),I.models,dlModel,I.export])+mcol("Data",[I.dataver,dlData,I.clean]);
   /* two columns at most, so the menu stays inside the window; Jobs and Runs are on Home and on the Monitor page */
   $("#mn-monitor").innerHTML=(I.mlpages.length?mcol("MLflow",[go("monitor","Monitor")].concat(I.mlpages)):"")+
     (I.raypages.length?mcol(I.rayTitle,I.raypages.concat([I.cluster])):mcol("Look at",ok([I.jobs,I.runs,I.cluster,I.files,I.active])));
@@ -1206,6 +1205,7 @@ function renderMenus(){
       {ic:"code",t:"Source code",d:"The project on GitHub",href:DOCS_SOURCE}]);
   $("#mn-user").className="gp acct";
   $("#mn-user").innerHTML='<div class="mu"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+mcol("",[
+    {ic:"save",t:"Hugging Face access",d:"Your key, for private and gated repositories",attrs:'data-act="dl-access"'},
     {ic:"logout",t:"Log out",d:PROXY?"Sign out of the portal":"Stop this page; your jobs keep running",attrs:'data-act="logout"'}]);
   $("#ag-home").innerHTML=cards(ok([I.mlflow,I.ray,I.image,I.chat,I.bench,I.register]));
   $("#ag-train").innerHTML=cards([I.prep,I.text,I.image,I.custom,I.train,I.sweep,I.resume]);
@@ -1243,7 +1243,7 @@ document.addEventListener("click",function(e){ if(!e.target.closest(".gnav")) cl
 document.addEventListener("keydown",function(e){ if(e.key==="Escape") closeMenus(); });
 $("#brand").addEventListener("click",function(e){ e.preventDefault(); closeMenus(); go("home"); });
 document.addEventListener("click",function(e){
-  var it=e.target.closest(".mi,.sumtile"); if(!it||it.classList.contains("off")) return;
+  var it=e.target.closest(".mi,.sumtile,.h2row [data-open]"); if(!it||it.classList.contains("off")) return;
   closeMenus();
   var kind=it.getAttribute("data-open"), gp=it.getAttribute("data-go"), sc=it.getAttribute("data-scroll"), dg=it.getAttribute("data-dialog"), act=it.getAttribute("data-act");
   if(act==="logout"){ askLogout(); return; }
@@ -1692,6 +1692,8 @@ function tipify(root){
     lbl.appendChild(tip);
   });
 }
+document.addEventListener("click",function(e){ var c=e.target.closest&&e.target.closest("[data-src]"); if(!c||!c.closest("#startbox")) return; L.src=c.getAttribute("data-src"); renderStart(); });
+document.addEventListener("change",function(e){ if(e.target&&e.target.id==="f-basemodel") L.baseModel=e.target.value; });
 function renderStart(){
   var o=L.opts, k=L.kind, h="";
   L.confirm=false;
@@ -1734,8 +1736,18 @@ function renderStart(){
        '<div class="srow"><label class="lbl" for="f-note">Hand-off note (optional)</label><textarea id="f-note" rows="4" maxlength="2000" style="width:100%" placeholder="What is this model for? Which data was it trained on? Anything the next person should know, such as limits or things it gets wrong.">'+esc(L.note)+'</textarea>'+
        '<div class="sub">Kept with the version in the registry, together with the base model, settings and scores that are filled in for you, so whoever picks it up knows what it is and how to use it.</div></div>';
   } else {
-    h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>';
-    if(k==="serve") h+=ckptRow();
+    var hasRuns=(L.opts.runs||[]).length>0, cat=(o.model_catalog||[]).filter(function(m){ return k!=="eval"||m.kind!=="multimodal"; });
+    var base=L.src==="base"||(!hasRuns&&L.src!=="run");
+    h+='<div class="srow"><label class="lbl">Model</label><div class="chips">'+chip("A model I trained",!base,'data-src="run"')+chip("A shared base model",base,'data-src="base"')+'</div></div>';
+    if(base){
+      if(!cat.length) h+='<div class="srow"><div class="sub">No shared models were found. Download one from Registry, Downloads, or ask your administrator where the shared models are (BHASKERA_MODELS).</div></div>';
+      else { if(!L.baseModel||!cat.some(function(m){return m.path===L.baseModel})) L.baseModel=cat[0].path;
+        h+='<div class="srow"><label class="lbl" for="f-basemodel">Base model</label><select id="f-basemodel">'+cat.map(function(m){ return '<option value="'+esc(m.path)+'"'+(m.path===L.baseModel?" selected":"")+'>'+esc(m.name+" · "+(m.kind||"text")+(m.size_gb?" · "+m.size_gb+" GB":""))+'</option>'; }).join("")+'</select>'+
+           '<div class="sub">The models shared on this cluster and the ones you downloaded, used as they are, with no adapter.'+(k==="eval"?' The result is kept as its own run in MLflow.':'')+'</div></div>'; }
+    } else {
+    h+='<div class="srow"><label class="lbl">Trained model</label>'+(hasRuns?runList():'<div class="sub">You have not trained a model yet. Pick <b>A shared base model</b> above to '+(k==="eval"?'benchmark':'chat with')+' one of the models on this cluster.</div>')+'</div>';
+    if(k==="serve"&&hasRuns) h+=ckptRow();
+    }
     if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.map(function(t){return chip(t,!!L.tasks[t],'data-t="'+t+'"')}).join("")+'</div>'+
         (o.own_tests&&o.own_tests.length?'<div class="sub" style="margin-top:8px">Your own tests:</div><div class="chips" style="margin-top:4px">'+o.own_tests.map(function(t){return chip(t,!!L.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>':"")+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+
@@ -2060,7 +2072,7 @@ function formData(action){
     else if(t.tool==="clean"){ f.input=val("f-tinput"); f.format=t.format; f.mask_pii=$("#f-tpii").checked; if(val("f-tname")) f.name=val("f-tname"); }
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
-  else { f.run=val("f-run"); f.hours=val("f-hours")||L.hours||String(L.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(L.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(L.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
+  else { if($("#f-basemodel")) f.model=val("f-basemodel"); else f.run=val("f-run"); f.hours=val("f-hours")||L.hours||String(L.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(L.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(L.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
     if(L.kind==="eval"){ f.tasks=tasksValue(); f.limit=L.quick?"200":""; f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); } }
   return f;
 }
@@ -2073,7 +2085,7 @@ function busyToast(text){ var t0=Date.now(), show=function(){ var s=Math.round((
   show(); var iv=setInterval(show,1000); toast.tick=iv; return function(){ clearInterval(iv); }; }
 function send(action){
   if(L.busy) return;
-  if(L.kind==="eval"&&L.evalSel.length>1){ sendEvalMany(action); return; }
+  if(L.kind==="eval"&&L.evalSel.length>1&&!$("#f-basemodel")){ sendEvalMany(action); return; }
   var f=formData(action);
   if(action==="start"&&(L.kind==="train"||L.kind==="resume"||L.kind==="sweep")&&!L.confirm){
     L.confirm=true; var g=L.opts.gpus_per_node, n=parseInt(f.nodes,10)||0;

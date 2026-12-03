@@ -787,9 +787,17 @@ class Launcher:
                 if v:
                     args += [flag, str(v)]
             return args, {}
-        run = self._run_id(form.get("run"))
         hours = _int(form.get("hours"), "hours", 1, MAX_HOURS, required=False) or 2
-        args = [kind, "--run", run]
+        if form.get("model") and kind in ("serve", "eval"):           # a shared or downloaded base model, used as it is
+            model = form.get("model")
+            if not isinstance(model, str) or model not in {m["path"] for m in self._model_catalog()}:
+                raise LaunchError("pick a base model from the list")
+            args = [kind, "--model", model] + (["--mlflow"] if kind == "eval" else [])
+            if form.get("checkpoint") not in (None, "", "final", 0):
+                raise LaunchError("a base model has no saved checkpoints: choose a model you trained to serve one of its steps")
+        else:
+            run = self._run_id(form.get("run"))
+            args = [kind, "--run", run]
         if form.get("four_bit") is True:
             args.append("--4bit")
         if kind == "serve" and form.get("checkpoint") not in (None, "", "final", 0):
@@ -848,7 +856,7 @@ class Launcher:
             shots = _int(form.get("num_fewshot"), "examples shown in each question", 0, 50, required=False)
             if shots is not None:
                 args += ["--num-fewshot", str(shots)]
-            if form.get("skip_base") is True:
+            if form.get("skip_base") is True and not form.get("model"):     # a base model alone is the only thing to evaluate
                 args.append("--skip-base")
         extra = {"EVAL_HOURS" if kind == "eval" else "SERVE_HOURS": str(hours)}
         if kind == "eval" and self._tasks_dir():
