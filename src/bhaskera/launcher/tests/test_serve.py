@@ -173,3 +173,32 @@ def test_bad_requests_and_strangers_are_refused(host):
         assert _call(refused, "GET", "/health")[0] == 403 and _call(refused, "POST", "/v1/chat/completions", GREEDY)[0] == 403
     finally:
         refused.shutdown()
+
+
+def test_health_reports_metrics_and_replica_states():
+    import threading
+
+    class Copies(_Words):
+        def replicas(self):
+            return {"RUNNING": 3, "STARTING": 1}
+    srv = serve.serve(Copies(["a", "b", "c"]), {"model": "m"}, 0, peer_check=lambda c, s: True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        m = json.loads(_call(srv, "GET", "/health")[1])["metrics"]
+        assert m["requests"] == 0 and m["avg_latency_s"] is None and m["tokens_per_s"] is None
+        _call(srv, "POST", "/v1/chat/completions", {**GREEDY, "stream": True})
+        _call(srv, "POST", "/v1/chat/completions", GREEDY)
+        h = json.loads(_call(srv, "GET", "/health")[1])
+        m = h["metrics"]
+        assert m["requests"] == 2 and m["tokens"] == 6 and m["errors"] == 0 and m["in_flight"] == 0
+        assert m["avg_latency_s"] is not None and m["avg_first_token_s"] is not None
+        assert h["replicas_state"] == {"RUNNING": 3, "STARTING": 1}
+    finally:
+        srv.shutdown()
+    failing = serve.serve(_Words(["a", "b"], fail_after=1), {"model": "m"}, 0, peer_check=lambda c, s: True)
+    threading.Thread(target=failing.serve_forever, daemon=True).start()
+    try:
+        _call(failing, "POST", "/v1/chat/completions", GREEDY)
+        assert json.loads(_call(failing, "GET", "/health")[1])["metrics"]["errors"] == 1
+    finally:
+        failing.shutdown()

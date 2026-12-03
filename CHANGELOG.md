@@ -10,6 +10,10 @@ runs, **MINOR** for new features that keep existing configs working, **PATCH** f
 There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
 ### The latest changes
+
+- **Live numbers on a chat server's card.** While a model is served, its card shows the requests answered and in progress, the time to the first
+  token, the average response time, tokens per second and errors, counted by the chat server since it started. With Ray Serve it also shows how
+  many copies of the model are running, starting or failed. The numbers come with the server's health check, so they work with every engine.
 - **The Ray Dashboard is opened from a job's card only.** The Monitor menu and page no longer list its sections (Overview, Jobs, Nodes, Workers,
   Metrics, Logs, Serve, GPU charts), which only worked while a job ran; the Ray Dashboard card on the home page is gone too.
 - **Ready-made recipes you can train at once.** Train from a recipe also lists the shipped recipes whose model is among the shared models and

@@ -669,11 +669,26 @@ function serviceCard(j){
   if(!running) return h+'<div class="actions" style="margin-top:12px">'+cancelBtn(j,"Cancel job")+'</div></article>';
   var used=j.limit_s?Math.min(100,Math.round(100*j.elapsed_s/j.limit_s)):null;
   h+='<div class="progress"><div class="row"><span>'+(serve?(s.ready?'<b>Ready</b> · '+esc(s.model||"")+(s.adapter?' + adapter '+esc(s.adapter):''):'loading the model (a few minutes)'):'running the benchmarks')+'</span><span>'+dur(j.elapsed_s)+(j.limit_s?' of '+dur(j.limit_s):'')+'</span></div>'+
-     (used!=null?'<div class="bar thin'+(used>=85?" hot":"")+'"><i style="width:'+used+'%"></i></div>':"")+'</div><div class="actions">'+
+     (used!=null?'<div class="bar thin'+(used>=85?" hot":"")+'"><i style="width:'+used+'%"></i></div>':"")+'</div>'+(serve&&s.ready?serveMetrics(s):"")+'<div class="actions">'+
      (serve&&s.ready?'<a class="btn primary" href="#chat">'+ICON.flask+'Open the chat</a>':"")+
      '<button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(j.name)+'">'+ICON.log+'Logs</button>'+
      cancelBtn(j,serve?"Close server":"Cancel job")+'</div></article>';
   return h;
+}
+function serveMetrics(s){                         /* live numbers from the server: requests, answer time, speed, model copies */
+  var m=s.metrics; if(!m) return "";
+  var sec=function(v){ return v==null?"–":(v<10?v.toFixed(1):Math.round(v))+" s"; };
+  var tiles=[tile("Requests",esc(m.requests)+(m.in_flight?' <small>· '+esc(m.in_flight)+' in progress</small>':'')),
+             tile("Time to first token",sec(m.avg_first_token_s)), tile("Average response time",sec(m.avg_latency_s)),
+             tile("Throughput",m.tokens_per_s==null?"–":esc(m.tokens_per_s)+' <small>tokens/s</small>'),
+             tile("Errors",'<span'+(m.errors?' style="color:var(--danger,#c0392b)"':'')+'>'+esc(m.errors)+'</span>')];
+  var r=s.replicas_state;
+  if(r&&Object.keys(r).length){
+    var tot=0; Object.keys(r).forEach(function(k){ tot+=r[k]; });
+    var bad=Object.keys(r).filter(function(k){ return k!=="RUNNING"; }).map(function(k){ return r[k]+" "+k.toLowerCase(); }).join(", ");
+    tiles.push(tile("Replicas",esc((r.RUNNING||0)+" / "+tot)+' <small>running'+(bad?' · '+esc(bad):'')+'</small>'));
+  } else if(s.replicas) tiles.push(tile("Replicas",esc(s.replicas)));
+  return '<div class="tiles" title="Since the server started; refreshed every few seconds">'+tiles.join("")+'</div>';
 }
 function when(ts){                                /* clock time, with the day when it is not today */
   var d=new Date(ts), now=new Date(), t=d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});

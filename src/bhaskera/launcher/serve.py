@@ -340,8 +340,48 @@ def _chunk(content: str, finish: Optional[str] = None) -> bytes:
     return ("data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n").encode()
 
 
-def make_handler(host, info: dict, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub_guard.same_user_peer):
-    """Request handler. ``host`` needs ``generate(req)`` yielding text pieces (see ModelHost); ``info`` is shown by /health."""
+class Stats:
+    """What the job card shows about a running server: requests, how long answers take, tokens per second, errors."""
+
+    def __init__(self, clock=time.monotonic):
+        self._clock, self._lock = clock, threading.Lock()
+        self.started = clock()
+        self.requests = self.in_flight = self.errors = self.tokens = 0
+        self.busy_s = self.first_s = 0.0
+        self.firsts = 0
+
+    def begin(self) -> float:
+        with self._lock:
+            self.in_flight += 1
+        return self._clock()
+
+    def first_token(self, t0: float) -> None:
+        with self._lock:
+            self.first_s += self._clock() - t0
+            self.firsts += 1
+
+    def end(self, t0: float, tokens: int, ok: bool) -> None:
+        with self._lock:
+            self.in_flight -= 1
+            self.requests += 1
+            self.errors += 0 if ok else 1
+            self.tokens += tokens
+            self.busy_s += self._clock() - t0
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            done = self.requests or 0
+            return {"requests": done, "in_flight": self.in_flight, "errors": self.errors, "tokens": self.tokens,
+                    "uptime_s": round(self._clock() - self.started, 1),
+                    "avg_latency_s": round(self.busy_s / done, 2) if done else None,
+                    "avg_first_token_s": round(self.first_s / self.firsts, 2) if self.firsts else None,
+                    "tokens_per_s": round(self.tokens / self.busy_s, 1) if self.busy_s > 0 else None}
+
+
+def make_handler(host, info: dict, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub_guard.same_user_peer, stats: Optional[Stats] = None):
+    """Request handler. ``host`` needs ``generate(req)`` yielding text pieces (see ModelHost); ``info`` is shown by /health.
+    /health also carries ``metrics`` (see Stats) and, when ``host`` has ``replicas()``, the state of each model copy."""
+    stats = stats or Stats()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "bhaskera-serve"
@@ -371,7 +411,13 @@ def make_handler(host, info: dict, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub
             if not self._allowed():
                 return
             if self.path == "/health":
-                return self._json(200, {"status": "ready", **info})
+                out = {"status": "ready", **info, "metrics": stats.snapshot()}
+                if hasattr(host, "replicas"):
+                    try:
+                        out["replicas_state"] = host.replicas()
+                    except Exception:
+                        pass
+                return self._json(200, out)
             if self.path == "/v1/models":
                 return self._json(200, {"object": "list", "data": [{"id": info.get("model", "model"), "object": "model"}]})
             self._json(404, {"error": "not found"})
@@ -393,31 +439,43 @@ def make_handler(host, info: dict, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub
             if missing:
                 return self._json(400, {"error": f"this model cannot read {', '.join(missing)} files"
                                                  + (f" (it reads: {', '.join(sorted(accepted - {'text'}))})" if len(accepted) > 1 else " (it reads text only)")})
-            started, tokens = time.monotonic(), 0
-            if req["stream"]:
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
+            started, tokens, ok = stats.begin(), 0, False
+            try:
+                if req["stream"]:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    try:
+                        for piece in host.generate(req):
+                            if not tokens:
+                                stats.first_token(started)
+                            tokens += 1
+                            self.wfile.write(_chunk(piece))
+                            self.wfile.flush()
+                        self.wfile.write(_chunk("", "stop") + b"data: [DONE]\n\n")
+                        ok = True
+                    except (BrokenPipeError, ConnectionResetError):
+                        ok = True                                     # the caller closed the page
+                    except Exception as e:
+                        self.wfile.write(("data: " + json.dumps({"error": str(e)}) + "\n\n").encode())
+                    return
+                pieces = []
                 try:
                     for piece in host.generate(req):
+                        if not tokens:
+                            stats.first_token(started)
                         tokens += 1
-                        self.wfile.write(_chunk(piece))
-                        self.wfile.flush()
-                    self.wfile.write(_chunk("", "stop") + b"data: [DONE]\n\n")
-                except (BrokenPipeError, ConnectionResetError):
-                    return                                            # the caller closed the page
+                        pieces.append(piece)
                 except Exception as e:
-                    self.wfile.write(("data: " + json.dumps({"error": str(e)}) + "\n\n").encode())
-                return
-            try:
-                text = "".join(host.generate(req))
-            except Exception as e:
-                return self._json(500, {"error": str(e)})
-            self._json(200, {"object": "chat.completion", "model": info.get("model"),
-                             "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
-                             "bhaskera": {"adapter": req["use_adapter"] and bool(info.get("adapter")),
-                                          "seconds": round(time.monotonic() - started, 2)}})
+                    return self._json(500, {"error": str(e)})
+                ok = True
+                self._json(200, {"object": "chat.completion", "model": info.get("model"),
+                                 "choices": [{"index": 0, "message": {"role": "assistant", "content": "".join(pieces)}, "finish_reason": "stop"}],
+                                 "bhaskera": {"adapter": req["use_adapter"] and bool(info.get("adapter")),
+                                              "seconds": round(time.monotonic() - started, 2)}})
+            finally:
+                stats.end(started, tokens, ok)
 
     return Handler
 

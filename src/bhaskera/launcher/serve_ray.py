@@ -69,6 +69,17 @@ class RayHost:
         for piece in stream:
             yield piece
 
+    def replicas(self) -> dict:
+        """How many model copies are in each state, from Ray Serve: {"RUNNING": 4, "STARTING": 1}."""
+        from ray import serve
+        app = serve.status().applications.get("exaai-chat")
+        out: dict = {}
+        for dep in (app.deployments.values() if app else []):
+            for state, n in (dep.replica_states or {}).items():
+                key = getattr(state, "value", str(state))
+                out[key] = out.get(key, 0) + n
+        return out
+
 
 def run(model: str, adapter: Optional[str], port: int, *, replicas: int = 0, gpus_per_replica: float = 1.0, dtype: str = "bfloat16",
         four_bit: bool = False, trust_remote_code: bool = False, cap: int = 4096) -> int:
