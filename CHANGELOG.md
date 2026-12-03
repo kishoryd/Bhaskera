@@ -10,6 +10,9 @@ runs, **MINOR** for new features that keep existing configs working, **PATCH** f
 There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
 ### The latest changes
+- **Allocation ring on the home page.** Your account's allocation as a ring, used and free, with the hours left. It reads Slurm's own limit
+  (`sshare`: `GrpTRESMins` against `GrpTRESRaw`, GPU hours first), or a site command set as `credits_command` in the cluster profile. Without a
+  limit it shows the hours used. `python -m bhaskera.launcher.credits` prints the same numbers.
 - **Estimated time under every job.** A running training job shows when it should finish, how long is left and the total; a waiting job shows
   Slurm's start estimate and its time limit; a job that has not logged a step yet shows when its time limit ends. A finish estimate past the time
   limit says so. **A GPU button in the top bar** lists, per partition, the GPUs and nodes free now, busy and down (from `sinfo`, new `GET /api/gpus`). **The log window shows where the log is stored on the cluster** (and the error log, when separate), with a Copy path button.

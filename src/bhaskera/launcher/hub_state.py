@@ -437,6 +437,13 @@ class StateBuilder:
             detail["nodes"] = self._cached(f"nodes:{job['id']}", self.ttl, lambda: self._ray_nodes(link.ray_port))
         return detail
 
+    def _credits(self) -> Optional[dict]:
+        try:
+            from . import credits
+            return credits.current()
+        except Exception:                                # the ring is a nice-to-have: never let it break the page
+            return None
+
     def build(self) -> dict:
         jobs = self._cached("squeue", 4.0, self._list_jobs)
         links = {l.job_id: l for l in self.hub.links()}
@@ -475,6 +482,7 @@ class StateBuilder:
             "disk": self._cached("disk", 30.0, lambda: diskguard.run_folder_status(paths.run_folder())),
             "bad_nodes": [{"host": h, "since": t, "reason": why} for h, (t, why) in sorted(bad.items())],
             "partitions": self._cached("partitions", 30.0, lambda: self._partitions(known)),
+            "credits": self._cached("credits", 300.0, self._credits),
             "totals": {"running": len(running), "queued": sum(1 for j in out_jobs if j["state"] == "PENDING"),
                        "nodes": sum(j["node_count"] for j in running),
                        "gpus": per_node * sum(j["node_count"] for j in running) if per_node else None,

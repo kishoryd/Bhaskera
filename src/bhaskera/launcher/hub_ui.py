@@ -313,6 +313,7 @@ section,details.more,#chat-live,#cmpsec,#modsec{scroll-margin-top:84px}
 .mi.acard{align-items:flex-start;gap:14px;padding:16px;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-1);transition:border-color .14s,box-shadow .14s,transform .14s}
 .mi.acard:hover,.mi.acard:focus-visible{border-color:var(--border-strong);box-shadow:var(--shadow-2);transform:translateY(-1px);background:var(--surface)}
 .mi.acard .mt span{white-space:normal}.mi.acard .mt b{font-size:15px}
+.sumtile .ring{display:flex;align-items:center;gap:12px}.sumtile .ring svg{flex:none}.sumtile .ring small{display:block;line-height:1.35}
 .sumrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:20px 0 4px}
 .sumtile{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid var(--border);border-radius:14px;background:var(--surface);padding:14px 16px;box-shadow:var(--shadow-1);transition:border-color .14s,transform .14s}
 .sumtile:hover{border-color:var(--border-strong);transform:translateY(-1px)}
@@ -697,6 +698,18 @@ function etaLine(j){                              /* one line under the job's na
   }
   if(lim) return '<div class="eta">Ends by <b>'+when(now+(lim-el)*1000)+'</b> at the latest (time limit)'+(j.kind==="train"?'; a finish estimate appears once steps are logged':'')+'</div>';
   return "";
+}
+function num(v){ return v>=10000?Math.round(v/1000)+"k":v>=100?String(Math.round(v)):String(Math.round(v*10)/10); }
+function creditTile(c){                           /* the allocation as a ring: used (filled) and free, from Slurm or the site's command */
+  if(!c||c.error||c.used==null) return "";
+  var title='Account '+c.account+(c.source==="slurm"?' (Slurm limit; refreshed every 5 min)':' (refreshed every 5 min)');
+  if(!c.total) return '<div class="sumtile" title="'+esc(title)+'"><span class="k">Used · '+esc(c.account)+'</span><span class="v">'+num(c.used)+' <small>'+esc(c.unit)+', no limit set</small></span></div>';
+  var f=Math.min(1,c.used/c.total), R=22, C=2*Math.PI*R, hot=f>=0.9?"var(--danger,#c0392b)":f>=0.75?"#d08a1d":"var(--accent,#1F4E79)";
+  var ring='<svg width="58" height="58" viewBox="0 0 58 58" role="img" aria-label="'+Math.round(100*f)+'% used"><circle cx="29" cy="29" r="'+R+'" fill="none" stroke="var(--border)" stroke-width="7"/>'+
+    '<circle cx="29" cy="29" r="'+R+'" fill="none" stroke="'+hot+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="'+(C*f).toFixed(1)+' '+C.toFixed(1)+'" transform="rotate(-90 29 29)"/>'+
+    '<text x="29" y="30" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">'+Math.round(100*(1-f))+'%</text><text x="29" y="41" text-anchor="middle" font-size="8" fill="currentColor" opacity=".7">free</text></svg>';
+  return '<div class="sumtile" title="'+esc(title)+'"><span class="k">Allocation · '+esc(c.account)+'</span><span class="v ring">'+ring+
+    '<span><b>'+num(c.free)+'</b> <small style="display:inline">free</small><small>'+num(c.used)+' used of '+num(c.total)+' '+esc(c.unit)+'</small></span></span></div>';
 }
 function jobCard(j){
   if(j.kind==="serve"||j.kind==="eval") return serviceCard(j);
@@ -1209,7 +1222,7 @@ function renderMenus(){
   var tile=function(k,v,attrs){ return '<button type="button" class="sumtile" '+attrs+'><span class="k">'+esc(k)+'</span><span class="v">'+v+'</span></button>'; };
   $("#sumrow").innerHTML=tile("Running now",running+(queued?' <small>· '+queued+' queued</small>':""),'data-go="home" data-scroll="#jobs"')+tile("Training runs",runs.length,'data-go="train" data-scroll="#runsec"')+
     tile("Saved models",(regModels||[]).length,'data-go="registry" data-scroll="#modsec"')+tile("Benchmarked",benched,'data-go="evaluate"')+
-    (energyTotal!=null?tile("GPU energy used",kwh(energyTotal),'data-go="train" data-scroll="#runsec"'):"");
+    (energyTotal!=null?tile("GPU energy used",kwh(energyTotal),'data-go="train" data-scroll="#runsec"'):"")+creditTile(s.credits);
 }
 var menuOpen=null, menuOpenT=null, menuCloseT=null, TOUCH=window.matchMedia&&window.matchMedia("(hover: none) and (pointer: coarse)").matches;
 function setMenu(el,on){ el.classList.toggle("open",on); var b=el.querySelector(".gb"); if(b) b.setAttribute("aria-expanded",on?"true":"false"); }
