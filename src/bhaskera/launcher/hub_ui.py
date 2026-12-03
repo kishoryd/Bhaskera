@@ -1791,6 +1791,16 @@ function renderStart(){
 function setTuningLr(t){ var full=t==='full'; if(full&&['5e-5','1e-4','2e-4'].indexOf(launchForm.rc.lr)>=0) launchForm.rc.lr='1e-5'; if(!full&&['5e-6','1e-5','2e-5'].indexOf(launchForm.rc.lr)>=0) launchForm.rc.lr='1e-4'; }
 function cacheLabel(c){ return (c.data_version?c.data_version.name+" v"+c.data_version.version+(c.data_version.status==="changed"?" (changed) · ":" · "):"")+c.name+" · "+(c.model||"?")+" · sequence "+(c.seq_len||"?")+" · "+(c.rows!=null?Number(c.rows).toLocaleString()+" rows":""); }
 function modelFamily(n){ return String(n||"").replace(/\/+$/,"").split("/").pop().split(/-\d/)[0].toLowerCase(); }
+function pairedVal(r,va,caches){                  /* the validation data that belongs with the chosen training data: its _val twin, else data
+                                                     of the same model family and length; none rather than data made for another model */
+  var tc=caches.filter(function(c){return c.path===r.train})[0], cand=va.filter(function(c){return c.path!==r.train});
+  if(!tc&&!r.model) return (cand[0]||{}).path||"";
+  var twin=r.train&&/_train\/?$/.test(r.train)?r.train.replace(/_train(\/?)$/,"_val$1"):"";
+  var hit=cand.filter(function(c){return twin&&c.path===twin})[0];
+  var fam=function(c){ return sameFamily(c.model,(tc&&tc.model)||r.model); };
+  hit=hit||cand.filter(function(c){return fam(c)&&tc&&c.seq_len&&c.seq_len===tc.seq_len})[0]||cand.filter(fam)[0];
+  return hit?hit.path:"";
+}
 function sameFamily(a,b){ return !a||!b||modelFamily(a)===modelFamily(b); }
 function cacheOptions(list,sel,none,other,model){
   if(model){                                   /* data made for this model's family first; the rest apart, since a different tokenizer is refused */
@@ -1850,6 +1860,7 @@ function recipeForm(o){
     var fitTr=tr.filter(function(c){return sameFamily(c.model,r.model)}), cur=caches.filter(function(c){return c.path===r.train})[0];
     if(fitTr.length&&(!cur||!sameFamily(cur.model,r.model))) r.train=fitTr[0].path;
   }
+  if(!r.valOther&&launchForm.rcValTouched!==true) r.val=pairedVal(r,va,caches);   /* validation follows the training data, unless the user chose it */
   var methods=Object.keys(o.methods||{}).filter(function(m){return methodOk(o,m,r.kind)});
   if(methods.indexOf(r.method)<0) r.method=methods[0]||"fsdp";
   var multi=r.kind==="multimodal", custom=!r.prepOnly&&r.method==="custom", prep=!!r.prepOnly;

@@ -11,6 +11,10 @@ There is one version number, 1.0.0, and the shared install on PARAM Rudra is upd
 
 ### The latest changes
 
+- **Validation data follows the training data in Create recipe.** Picking a model changed the training data to that model's but left the
+  validation data on the first one in the list, often made for another model. It now takes the `_val` twin of the training data, else
+  data of the same model family and length, and none rather than another model's; a validation set you pick yourself is kept.
+
 - **Liger kernels work on compute nodes without C headers.** Triton compiles a small C module with gcc when a GPU kernel first runs, and
   PARAM Rudra's compute-node image has no `/usr/include`, so every job with `use_liger_kernel: true` (the dashboard's default) stopped
   with `stdlib.h: No such file or directory`. The install now keeps a copy of the login node's C headers (`slurm/install-c-headers.sh`,
