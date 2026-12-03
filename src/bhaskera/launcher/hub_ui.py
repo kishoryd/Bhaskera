@@ -1135,7 +1135,6 @@ function offer(){
   I.text={ic:"text",t:"Text model",d:"Fine-tune a language model",attrs:'data-open="recipe" data-ckind="text"'};
   I.image={ic:"image",t:"Multimodal model",d:"Teach a model to read pictures, clips or speech",attrs:'data-open="recipe" data-ckind="multimodal"'};
   I.prep={ic:"data",t:"Tokenization",d:"Tokenize your own files once; every recipe can then use them",attrs:'data-open="recipe" data-mode="raw"'};
-  I.custom={ic:"code",t:"Custom recipe",d:"Write or paste the whole recipe",attrs:'data-open="recipe" data-method="custom"'};
   I.train={ic:"play",t:"Train from a recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
   I.sweep={ic:"list",t:"Sweep an option",d:"Try several learning rates or ranks, compare the runs",attrs:'data-open="sweep"'};
   I.resume={ic:"resume",t:"Resume a stopped run",d:"Continue from the last checkpoint",attrs:'data-open="resume"'};
@@ -1182,7 +1181,7 @@ function offer(){
 function renderMenus(){
   var I=offer(), s=state||{}, ok=function(a){ return a.filter(Boolean); };
   var go=function(page,label){ return {ic:"play",t:"Open the "+label+" page",d:"",cls:"only-touch",attrs:'data-go="'+page+'"'}; };
-  $("#mn-train").innerHTML=mcol("Create a recipe",[go("train","Train"),I.prep,I.text,I.image,I.custom])+mcol("Run",[I.train,I.sweep,I.resume]);
+  $("#mn-train").innerHTML=mcol("Create a recipe",[go("train","Train"),I.prep,I.text,I.image])+mcol("Run",[I.train,I.sweep,I.resume]);
   $("#mn-serve").innerHTML=mcol("Chat",[go("serve","Serve"),I.chat].concat(I.serving,[I.models]))+
     mcol("Saved models",I.saved.length?I.saved:'<div class="mnone">No model saved yet. Register a trained run to keep it here.</div>');
   $("#mn-eval").innerHTML=mcol("",[go("evaluate","Evaluate"),I.bench,I.judge,I.compare]);
@@ -1208,7 +1207,7 @@ function renderMenus(){
     {ic:"save",t:"Hugging Face access",d:"Your key, for private and gated repositories",attrs:'data-act="dl-access"'},
     {ic:"logout",t:"Log out",d:PROXY?"Sign out of the portal":"Stop this page; your jobs keep running",attrs:'data-act="logout"'}]);
   $("#ag-home").innerHTML=cards(ok([I.mlflow,I.ray,I.image,I.chat,I.bench,I.register]));
-  $("#ag-train").innerHTML=cards([I.prep,I.text,I.image,I.custom,I.train,I.sweep,I.resume]);
+  $("#ag-train").innerHTML=cards([I.prep,I.text,I.image,I.train,I.sweep,I.resume]);
   $("#ag-serve").innerHTML=cards([I.chat].concat(I.serving));
   $("#ag-evaluate").innerHTML=cards([I.bench,I.judge,I.compare]);
   var agh=function(t){ return '<div class="agh">'+esc(t)+'</div>'; };
