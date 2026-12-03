@@ -151,6 +151,7 @@ def test_logs_are_only_for_the_users_own_jobs(tmp_path, use_profile):
     b, _ = _builder(tmp_path)
     out = b.log("7", 5)
     assert out["job"] == "7" and len(out["lines"]) == 10 and "[step 142]" in " ".join(out["lines"])      # at least 10 lines, newest last
+    assert out["path"].endswith(".out")                                       # the window shows where the log is kept
     assert b.log("../etc/passwd")["error"] == "bad job id" and b.log("")["error"] == "bad job id"
     assert b.log("99")["error"] == "no log for this job"
     other, _ = _builder(tmp_path, user="alice", files={"7": {"user": "mallory", "stdout": str(tmp_path / "demo_7.out")}})

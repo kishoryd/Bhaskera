@@ -160,6 +160,7 @@ dialog[open]{display:flex}
 dialog::backdrop{background:rgba(31,28,23,.5);backdrop-filter:blur(2px)}
 .dlg-head{display:flex;align-items:center;gap:10px;padding:12px 22px;border-bottom:1px solid var(--border)}
 .dlg-head b{font:500 18px var(--serif)}
+.logpath{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 22px;border-bottom:1px solid var(--border);font-size:12.5px}.logpath code{font:12px var(--mono);word-break:break-all;flex:1;min-width:0}
 #logtext{margin:0;padding:14px 18px;background:#14120d;color:#d9d2c0;font:12px/1.55 var(--mono);height:62vh;overflow:auto;white-space:pre-wrap;word-break:break-word}
 .skeleton{height:90px;background:var(--surface-2)}
 /* chat */
@@ -522,6 +523,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
   <div class="dlg-head"><b id="logtitle">Log</b><span class="muted" id="logmeta"></span><span class="spacer" style="flex:1"></span>
     <label class="muted" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="follow" checked> follow</label>
     <button class="btn" id="copylog">Copy</button><button class="btn" id="closelog">Close</button></div>
+  <div class="logpath" id="logpath" hidden><span class="muted">Stored on the cluster at</span> <code id="logfile"></code><button class="btn" id="copypath" title="Copy the path">Copy path</button></div>
   <pre id="logtext">loading…</pre>
 </dialog>
 
@@ -1361,6 +1363,12 @@ $("#filter").addEventListener("click", function(e){
 });
 
 /* ---- log window ---- */
+document.addEventListener("click",function(e){
+  if(!e.target.closest("#copypath")) return;
+  var t=$("#logfile").textContent.split("  (errors:")[0];
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){ e.target.textContent="Copied"; setTimeout(function(){ e.target.textContent="Copy path"; },1500); })
+    .catch(function(){ var r=document.createRange(); r.selectNodeContents($("#logfile")); var sel=getSelection(); sel.removeAllRanges(); sel.addRange(r); });
+});
 function loadLog(){
   if(!logJob) return;
   fetch("api/log?job="+encodeURIComponent(logJob)+"&lines=400",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){
@@ -1368,6 +1376,7 @@ function loadLog(){
     if(d.error){ box.textContent=d.error; return; }
     box.textContent=d.lines.join("\n");
     $("#logmeta").textContent=d.lines.length+" lines, newest at the bottom";
+    if(d.path){ $("#logfile").textContent=d.path+(d.err_path&&d.err_path!==d.path?"  (errors: "+d.err_path+")":""); $("#logpath").hidden=false; } else $("#logpath").hidden=true;
     if($("#follow").checked) box.scrollTop=box.scrollHeight;
   }).catch(function(){ $("#logmeta").textContent="could not load the log"; });
 }

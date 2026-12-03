@@ -381,7 +381,7 @@ def scontrol_job(job_id: str) -> dict:
     except (OSError, subprocess.SubprocessError):
         return {}
     fields = dict(re.findall(r"(\w+)=(\S+)", out))
-    return {"user": fields.get("UserId", "").split("(")[0], "stdout": fields.get("StdOut", ""),
+    return {"user": fields.get("UserId", "").split("(")[0], "stdout": fields.get("StdOut", ""), "stderr": fields.get("StdErr", ""),
             "workdir": fields.get("WorkDir", "")}
 
 
@@ -491,7 +491,7 @@ class StateBuilder:
         _head, tail = read_head_tail(Path(files["stdout"]))
         rows = clean(tail).splitlines()
         rows = [r for r in rows if r.strip()][-max(10, min(lines, 1000)):]
-        return {"job": job_id, "lines": rows}
+        return {"job": job_id, "lines": rows, "path": str(files["stdout"]), "err_path": str(files.get("stderr") or "")}
 
 
 def squeue_jobs() -> list[dict]:
