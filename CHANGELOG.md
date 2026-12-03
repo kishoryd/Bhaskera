@@ -10,6 +10,8 @@ runs, **MINOR** for new features that keep existing configs working, **PATCH** f
 There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
 ### The latest changes
+- **The Ray Dashboard is opened from a job's card only.** The Monitor menu and page no longer list its sections (Overview, Jobs, Nodes, Workers,
+  Metrics, Logs, Serve, GPU charts), which only worked while a job ran; the Ray Dashboard card on the home page is gone too.
 - **Ready-made recipes you can train at once.** Train from a recipe also lists the shipped recipes whose model is among the shared models and
   whose data is among the shared tokenised data; ExaAI fills in the paths (checkpoints go to your run folder) and saves the filled copy as
   `recipes/<name>-shared.yaml`. The separate Custom recipe entry is gone from the Train menu.

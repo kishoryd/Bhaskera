@@ -222,14 +222,13 @@ def test_one_power_reading_is_not_enough_for_an_energy_figure(tmp_path):
     assert hs._energy_kwh(tmp_path / "missing") is None
 
 
-def test_every_part_of_mlflow_and_the_ray_dashboard_is_linked():
-    """The Monitor menu and page link MLflow and the Ray Dashboard section by section (MLflow 3, Ray 2 addresses)."""
+def test_every_part_of_mlflow_is_linked_and_the_ray_dashboard_only_on_job_cards():
+    """The Monitor menu and page link MLflow section by section (MLflow 3 addresses); a job's Ray Dashboard is opened from its card."""
     from bhaskera.launcher.hub_ui import INDEX_HTML
-    for ray_page in ("overview", "jobs", "cluster", "actors", "metrics", "logs", "serve"):
-        assert f'["{ray_page}",' in INDEX_HTML, ray_page
     for ml in ('"#/experiments"', '"#/models"', "#/compare-runs?runs=", '"model-metrics"', '"system-metrics"', '"artifacts"'):
         assert ml in INDEX_HTML, ml
-    assert "grafanaUrl(" in INDEX_HTML and "jobDeepLinks" not in INDEX_HTML        # job cards stay short: the sections live under Monitor
+    assert "RAY_PAGES" not in INDEX_HTML and "I.raypages" not in INDEX_HTML
+    assert '"Ray Dashboard","ray"' in INDEX_HTML                                     # the button on a running job's card
 
 
 def test_squeue_start_estimate_only_for_waiting_jobs():
