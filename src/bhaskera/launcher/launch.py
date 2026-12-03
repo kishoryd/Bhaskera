@@ -205,9 +205,13 @@ class Launcher:
         except Exception:
             rules = []
         recipes = list_recipes(self.kit, self._env) if self.kit else []
+        catalog, caches = self._model_catalog(), self._caches()
+        for r in recipes:
+            if not r["ready"] and not r.get("tokenize"):
+                r["shared"] = self._shared_fill(Path(r["folder"]) / r["file"], catalog, caches) is not None
         runs = [{"run_id": r["run_id"], "name": r["name"], "status": r["status"], "steps": self._steps(r["run_id"])} for r in self._runs() if r.get("has_adapter")]
         return {"enabled": not reason, "reason": reason, "recipes": recipes, "runs": runs, "stopped": self._stopped(), "models": self._models(),
-                "caches": self._caches(), "model_folders": self._model_folders(), "model_catalog": self._model_catalog(), "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
+                "caches": caches, "model_folders": self._model_folders(), "model_catalog": catalog, "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
                 "starters": self._starters(), "schema": self._schema(), "own_tests": self._own_tests(),
                 "datasets": self._datasets(), "downloaded": downloads.records(),
                 "partitions": rules, "starts_per_hour": STARTS_PER_HOUR, "vllm": _vllm_ready(self._env), "sglang": _sglang_ready(self._env),
@@ -251,6 +255,51 @@ class Launcher:
             raise LaunchError(f"{info['file']} cuts the model into {info['stages']} stages, which does not divide the {total} GPUs of {nodes} "
                               f"{'node' if nodes == 1 else 'nodes'}: change the number of nodes or the stages")
 
+    def _shared_fill(self, path: Path, catalog: Optional[list] = None, caches: Optional[list] = None) -> Optional[str]:
+        """A shipped recipe with <project>/<username> placeholders, filled from what this cluster shares: the model folder of the same name
+        from the shared models, the shared tokenised data made for that model, and checkpoints in your run folder. None when anything is missing."""
+        try:
+            import yaml
+            text = path.read_text()
+            raw = yaml.safe_load(text) or {}
+        except (OSError, ValueError, ImportError):
+            return None
+        if not isinstance(raw, dict) or not isinstance(raw.get("model"), dict) or "<project>" not in text:
+            return None
+        old_model = str(raw["model"].get("name") or "")
+        base = Path(old_model).name.lower()
+        models = {Path(m["path"]).name.lower(): m["path"] for m in (catalog if catalog is not None else self._model_catalog())}
+        if not base or base not in models:
+            return None
+        subs = {old_model: models[base]}
+        data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+        shared = [c for c in (caches if caches is not None else self._caches()) if c.get("shared")]
+        for key, part in (("tokenized_path", "_train"), ("val_tokenized_path", "_val")):
+            old = str(data.get(key) or "")
+            if not old or ("<project>" not in old and "REPLACE" not in old):
+                continue
+            hits = sorted(c["path"] for c in shared if base in Path(c["path"]).name.lower() and Path(c["path"]).name.endswith(part))
+            if not hits:
+                if key == "val_tokenized_path":
+                    subs[old] = ""                               # no shared validation split: train without one
+                    continue
+                return None
+            subs[old] = hits[0]
+        ck = raw.get("checkpoint") if isinstance(raw.get("checkpoint"), dict) else {}
+        if "<project>" in str(ck.get("save_dir") or ""):
+            subs[str(ck["save_dir"])] = str(self.kit / "checkpoints" / path.stem)
+        body = []
+        for line in text.splitlines():
+            key, sep, val = line.partition(":")
+            v = val.strip()
+            if sep and v in subs and not line.lstrip().startswith("#"):
+                line = key + ": " + (subs[v] if subs[v] else "null")
+            body.append(line)
+        filled = "\n".join(l for l in body if not l.lstrip().startswith("#") or "<project>" not in l) + "\n"
+        if "<project>" in filled or "REPLACE" in filled:
+            return None
+        return "# Filled in by ExaAI from " + path.name + " with the model and data shared on this cluster.\n" + filled
+
     def _recipe_path(self, name) -> Path:
         if not isinstance(name, str) or not RECIPE_FILE.match(name):
             raise LaunchError("pick a recipe from the list")
@@ -263,7 +312,14 @@ class Launcher:
             raise LaunchError("that recipe is not in the list")
         info = _describe(folder / name)
         if not info["ready"]:
-            raise LaunchError(f"{name} cannot be started: {info['why']}")
+            filled = self._shared_fill(folder / name)
+            if filled is None:
+                raise LaunchError(f"{name} cannot be started: {info['why']}")
+            out = self.kit / "recipes" / (Path(name).stem + "-shared.yaml")       # a filled copy in the run folder; the shipped one is left as it is
+            out.parent.mkdir(parents=True, exist_ok=True)
+            if not out.exists() or out.read_text() != filled:
+                out.write_text(filled)
+            return out
         return folder / name
 
     def _models(self) -> list[dict]:

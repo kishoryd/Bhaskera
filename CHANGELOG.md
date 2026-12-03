@@ -10,6 +10,9 @@ runs, **MINOR** for new features that keep existing configs working, **PATCH** f
 There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
 ### The latest changes
+- **Ready-made recipes you can train at once.** Train from a recipe also lists the shipped recipes whose model is among the shared models and
+  whose data is among the shared tokenised data; ExaAI fills in the paths (checkpoints go to your run folder) and saves the filled copy as
+  `recipes/<name>-shared.yaml`. The separate Custom recipe entry is gone from the Train menu.
 - **Serve and Benchmark take a shared base model.** Both forms ask whether to use a model you trained or a shared base model (the cluster's
   shared models and your downloads); a new user, with nothing trained yet, starts on the shared list. A benchmark of a base model is kept as its
   own MLflow run. **The Registry menu is shorter**: Saved models, Download a model and Export under Models; Datasets, Download a dataset and Clean

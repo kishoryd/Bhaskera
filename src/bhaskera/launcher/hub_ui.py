@@ -1129,7 +1129,7 @@ function cards(list){ return list.map(function(o){ return mi(Object.assign({cls:
 var DOCS_SOURCE="https://github.com/kishoryd/Bhaskera";
 function offer(){
   var s=state||{}, o=pathOpts||{}, pl=s.portal||{}, jobs=s.jobs||[], I={};
-  var ready=(o.recipes||[]).filter(function(r){return r.ready}).length;
+  var ready=(o.recipes||[]).filter(function(r){return r.ready||r.shared}).length;
   var run=jobs.filter(function(j){return j.linked&&(j.kind||"train")==="train"})[0];
   var refs=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ refs.push({m:m.name,v:v}); }); });
   I.text={ic:"text",t:"Text model",d:"Fine-tune a language model",attrs:'data-open="recipe" data-ckind="text"'};
@@ -1707,10 +1707,11 @@ function renderStart(){
   if(k==="recipe"){
     h+=recipeForm(o);
   } else if(k==="train"){
-    var rs=o.recipes||[], ready=rs.filter(function(r){return r.ready}), blocked=rs.filter(function(r){return !r.ready&&!r.tokenize});
+    var rs=o.recipes||[], ready=rs.filter(function(r){return r.ready}), shared=rs.filter(function(r){return !r.ready&&r.shared}), blocked=rs.filter(function(r){return !r.ready&&!r.tokenize&&!r.shared});
+    var mine=ready; ready=ready.concat(shared);
     if(ready.length&&!ready.some(function(r){return r.file===L.recipe})) L.recipe=ready[0].file;
     h+='<div class="srow"><label class="lbl" for="f-recipe">Recipe</label>'+(ready.length ?
-        '<select id="f-recipe">'+ready.map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===L.recipe?" selected":"")+'>'+esc(recipeName(r.file))+'</option>'}).join("")+'</select><div class="sub" id="f-recipe-info"></div><div class="sub">A recipe is the saved list of choices for one training run. Make a new one under Create recipe.</div>' :
+        '<select id="f-recipe">'+[["Your recipes",mine],["Ready-made, with the shared model and data",shared]].filter(function(g){return g[1].length}).map(function(g){ return '<optgroup label="'+esc(g[0])+'">'+g[1].map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===L.recipe?" selected":"")+'>'+esc(recipeName(r.file)+(r.strategy?" · "+r.strategy:""))+'</option>'}).join("")+'</optgroup>'; }).join("")+'</select><div class="sub" id="f-recipe-info"></div><div class="sub">A recipe is the saved list of choices for one training run. Make a new one under Create recipe.</div>' :
         '<div class="sub">No recipe is ready yet. Use <b>Create recipe</b> in the Start menu to make one.</div>')+
       (blocked.length?'<div class="sub">'+blocked.length+' more '+(blocked.length>1?"need":"needs")+' editing first (they still have <code>&lt;project&gt;/&lt;username&gt;</code> placeholders): '+blocked.slice(0,3).map(function(r){return esc(recipeName(r.file))}).join(", ")+(blocked.length>3?", …":"")+'</div>':'')+'</div>'+
       '<div class="srow"><label class="lbl">Nodes</label><div class="chips">'+[1,2,4,8,16,32].filter(function(n){return n<=o.max_nodes}).map(function(n){return chip(n,L.nodes===n,'data-n="'+n+'"')}).join("")+
