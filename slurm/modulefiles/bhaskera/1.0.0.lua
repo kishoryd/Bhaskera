@@ -42,7 +42,7 @@ Quick start (models, tokenised data and ready recipes are on shared storage; not
   mkdir -p ~/bhaskera-runs && cp -r $BHASKERA_KIT/. ~/bhaskera-runs/        # any folder you choose; the dashboard makes ~/bhaskera-runs for you if you skip this
   cd ~/bhaskera-runs
   cp $BHASKERA_QUICKSTART/recipes/*.yaml recipes/
-  ./submit.sh recipes/qwen3-14b-qlora.yaml 8 1        # recipe, nodes, hours
+  ./submit.sh recipes/qwen3-14b-qlora-ddp.yaml 8 1        # recipe, nodes, hours
 
 User manual: https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/
 ]])

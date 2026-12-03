@@ -1,31 +1,30 @@
-# ExaAI recipe: llama-3.3-70b-qlora
-# Model    : meta-llama/Llama-3.3-70B-Instruct   (download to /scratch/<project>/<username>/models/Llama-3.3-70B-Instruct)
-# Strategy : ddp + QLoRA 4-bit
+# ExaAI recipe: qwen3-30b-a3b-lora-fsdp
+# Model    : Qwen/Qwen3-30B-A3B-Instruct-2507   (download to /scratch/<project>/<username>/models/Qwen3-30B-A3B-Instruct-2507)
+# Strategy : FSDP2 (full shard)
 # Benchmark on PARAM Rudra (seq_len 4096, 2 x A100 80 GB per node):
-#            39.1% MFU, 2.2 days/epoch on 8 nodes, 3.3 h on 128 nodes, 55 GB/GPU
+#            0.6% MFU, 7.7 days/epoch on 8 nodes, 33.4 h on 128 nodes, 10 GB/GPU. Pipeline is much faster for this model
 # Nodes    : any node count
 #
 # Before use: replace every <project>/<username>, and set data.tokenized_path /
 # data.val_tokenized_path to the two lines printed by the tokenize job.
 # max_steps is 10, so a first job finishes in minutes. For a full run set it to:
 #   max_steps = (training-set tokens) / (tok/s x step_s from the [step] log line)
-# Run with:  ./submit.sh recipes/llama-3.3-70b-qlora.yaml <nodes> <hours>
+# Run with:  ./submit.sh recipes/qwen3-30b-a3b-lora-fsdp.yaml <nodes> <hours>
 model:
-  name: /scratch/<project>/<username>/models/Llama-3.3-70B-Instruct
+  name: /scratch/<project>/<username>/models/Qwen3-30B-A3B-Instruct-2507
   dtype: bfloat16
   attn_impl: flash_attention_2
   trust_remote_code: false
   use_liger_kernel: true
-  quantization: qlora
 data:
   name: local
   seq_len: 4096
-  runtime_packing: true
   num_workers: 16
   tokenized_path: /scratch/<project>/<username>/cache/REPLACE_local_train_<hash>
   val_tokenized_path: /scratch/<project>/<username>/cache/REPLACE_local_val_<hash>
   prefetch_batches: 2
   local_shuffle_buffer_multiplier: 10
+  runtime_packing: true
 lora:
   enabled: true
   r: 16
@@ -36,8 +35,14 @@ lora:
   include_experts: false
   freeze_router: true
   modules_to_save: []
+moe:
+  aux_loss_weight: 0.01
+  router_z_loss_weight: 0.001
+  freeze_router: true
+  log_expert_utilization: true
+  log_every_n_steps: 10
 training:
-  batch_size: 2
+  batch_size: 1
   grad_accum: 1
   lr: 0.0001
   weight_decay: 0.0
@@ -53,7 +58,7 @@ training:
   eval_batch_size: 1
   target_eval_loss: null
   distributed:
-    strategy: ddp
+    strategy: fsdp
     fsdp:
       sharding_strategy: FULL_SHARD
       transformer_layer_cls: []
@@ -75,14 +80,14 @@ training:
   eval_max_rows: 1000
 checkpoint:
   enabled: true
-  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/llama-3.3-70b-qlora
-  save_interval: 1                 # epochs between checkpoints
-  save_every_steps: 500            # and one every 500 steps, so a failed job loses little: continue it with ./submit.sh resume
+  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/qwen3-30b-a3b-lora-fsdp
+  save_interval: 1
+  save_every_steps: 500
   keep_last_n: 2
 logging:
   tracker: mlflow
   project: bhaskera
-  run_name: llama-3.3-70b-qlora
+  run_name: qwen3-30b-a3b-lora-fsdp
   mlflow_log_adapter: true         # keep the trained adapter with the run: Chat, Benchmark and Register need it
   mlflow_tracking_uri: ''
   log_gpu_every_n_steps: 10

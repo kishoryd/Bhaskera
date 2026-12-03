@@ -14,24 +14,24 @@ def adv(name, **kw):
 
 def test_the_five_benchmarked_models_get_their_measured_best_setup():
     r = adv("Qwen3-14B")
-    assert (r["strategy"], r["quantization"], r["recipe"]) == ("ddp", "qlora", "qwen3-14b-qlora")
+    assert (r["strategy"], r["quantization"], r["recipe"]) == ("ddp", "qlora", "qwen3-14b-qlora-ddp")
     r = adv("Llama-3.3-70B-Instruct")
-    assert (r["strategy"], r["quantization"], r["recipe"]) == ("ddp", "qlora", "llama-3.3-70b-qlora")
+    assert (r["strategy"], r["quantization"], r["recipe"]) == ("ddp", "qlora", "llama-3.3-70b-qlora-ddp")
 
 
 def test_mistral_large_and_the_moe_models():
     m = {"name": "Mistral-Large", "params_b": 123.0, "moe": False, "active_b": None, "multimodal": False}
     r = rc.recommend(m)
-    assert r["recipe"] == "mistral-large-123b-qlora" and r["strategy"] == "ddp"
+    assert r["recipe"] == "mistral-large-123b-qlora-ddp" and r["strategy"] == "ddp"
     r = adv("Qwen3-30B-A3B-Instruct-2507")
-    assert (r["strategy"], r["stages"], r["recipe"], r["nodes_multiple"]) == ("pipeline", 4, "qwen3-30b-a3b-pipeline", 2)
+    assert (r["strategy"], r["stages"], r["recipe"], r["nodes_multiple"]) == ("pipeline", 4, "qwen3-30b-a3b-lora-pipeline", 2)
     r = adv("Qwen3-235B-A22B-Instruct-2507")
-    assert (r["strategy"], r["stages"], r["recipe"], r["nodes_multiple"]) == ("pipeline", 16, "qwen3-235b-a22b-pipeline", 8)
+    assert (r["strategy"], r["stages"], r["recipe"], r["nodes_multiple"]) == ("pipeline", 16, "qwen3-235b-a22b-lora-pipeline", 8)
 
 
 def test_small_gpu_pushes_big_dense_models_to_pipeline():
     r = adv("Llama-3.3-70B", gpu_mem_gb=24)
-    assert r["strategy"] == "pipeline" and r["stages"] >= 8 and r["recipe"] == "llama-3.3-70b-pipeline"
+    assert r["strategy"] == "pipeline" and r["stages"] >= 8 and r["recipe"] == "llama-3.3-70b-lora-pipeline"
 
 
 def test_full_fine_tuning_uses_fsdp_and_warns():
@@ -76,7 +76,7 @@ def test_read_model_folder(tmp_path):
 def test_cli_output(capsys, tmp_path):
     assert rc.main(["--params", "70", "--tokens", "1.2e9", "--nodes", "8", "--peak-tflops", "312"]) == 0
     out = capsys.readouterr().out
-    assert "QLoRA" in out and "llama-3.3-70b-qlora" in out and "nodes       8" in out
+    assert "QLoRA" in out and "llama-3.3-70b-qlora-ddp" in out and "nodes       8" in out
     assert rc.main(["--params", "14", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["strategy"] == "ddp"
     assert rc.main(["--params", "30", "--moe", "--active", "3.3"]) == 0

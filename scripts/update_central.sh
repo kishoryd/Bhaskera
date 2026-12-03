@@ -66,6 +66,10 @@ git -C "$P/src" checkout -q "$COMMIT"
 echo "== 5. Job scripts, recipes, starter configs and cluster profiles (share/kit)"
 KIT="$WORK/slurm"
 cp "$KIT"/*.sbatch "$KIT"/submit.sh "$KIT"/make-quickstart.py "$KIT"/install-vllm.sh "$KIT"/install-sglang.sh "$P/share/kit/"
+# A shipped recipe that was renamed or removed in the source goes too (shipped ones start with "# ExaAI recipe:"); others stay.
+for old in "$P"/share/kit/recipes/*.yaml; do
+    [[ -e "$old" && ! -e "$KIT/recipes/$(basename "$old")" ]] && head -1 "$old" | grep -q '^# ExaAI recipe:' && rm -f "$old"
+done
 cp "$KIT"/recipes/*.yaml "$P/share/kit/recipes/"
 rm -rf "$P/share/kit/configs"
 cp -r "$P/src/configs" "$P/share/kit/configs"

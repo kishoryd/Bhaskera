@@ -402,7 +402,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
       <div class="chat-head">
         <div><b id="chat-model"></b> <span class="muted" id="chat-adapter"></span> <span class="chip mono" id="chat-job"></span></div>
         <div class="chat-controls">
-          <select id="chat-jobsel" hidden aria-label="Which chat server"></select>
+          <select id="chat-jobsel" hidden aria-label="Which endpoint"></select>
           <details class="opt" id="chat-with" hidden><summary>Compare with…</summary><div id="chat-withlist"></div></details>
           <div class="seg" id="chat-mode" role="group" aria-label="Which model answers">
             <button data-m="tuned" aria-pressed="true">Tuned</button><button data-m="base" aria-pressed="false">Base</button><button data-m="both" aria-pressed="false">Compare</button>
@@ -411,7 +411,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
             <label class="muted" title="Higher gives more varied answers">Creativity <input id="chat-temp" type="range" min="0" max="1.5" step="0.1" value="0.7"></label>
             <label class="muted">Longest answer <select id="chat-max" aria-label="Longest answer in tokens"><option>128</option><option selected>256</option><option>512</option><option>1024</option></select></label></div></details>
           <button class="btn small" id="chat-clear" type="button">Clear</button>
-          <button class="btn small" id="chat-close" type="button" title="Stops the chat server and frees its GPU node">Close server</button>
+          <button class="btn small" id="chat-close" type="button" title="Stops the endpoint and frees its GPU node">Stop endpoint</button>
         </div>
       </div>
       <div class="msgs" id="chat-msgs" aria-live="polite"></div>
@@ -439,7 +439,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
     <div class="phead"><h1>Model and data registry</h1><p>The models you saved and the data versions every run trained on. Open Analyse on a row to see how a model was made and how a dataset was used.</p></div>
     <div class="sumrow" id="regsum"></div>
   <section id="modsec">
-    <div class="h2row"><h2>Models <span class="count" id="modcount">0</span></h2><button class="btn small" type="button" data-open="register">Save a model</button></div>
+    <div class="h2row"><h2>Models <span class="count" id="modcount">0</span></h2><button class="btn small" type="button" data-open="register">Register model</button></div>
     <div class="card tablebox"><div class="scroll"><table>
       <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th class="num">Eval loss</th><th></th></tr></thead>
       <tbody id="models"></tbody>
@@ -452,14 +452,14 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
         <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th>Status</th><th></th></tr></thead>
         <tbody id="datarows"></tbody>
       </table></div>
-      <div class="tools" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><button class="btn small" id="data-prep" type="button">Tokenization</button><button class="btn small" id="data-add" type="button">Register data</button><button class="btn small" type="button" data-start="tools" data-tool="clean">Clean a data file</button><span id="data-prog" class="muted"></span></div>
+      <div class="tools" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><button class="btn small" id="data-prep" type="button">Tokenization</button><button class="btn small" id="data-add" type="button">Register dataset</button><button class="btn small" type="button" data-start="tools" data-tool="clean">Data cleaning</button><span id="data-prog" class="muted"></span></div>
     </div>
   </section>
   </div>
   <div class="view" data-view="monitor" hidden>
     <div class="phead"><h1>Monitor</h1><p>Open MLflow, look at jobs and runs, and check the cluster. A job's Ray Dashboard is on its card.</p></div>
     <div class="agrid" id="ag-monitor"></div>
-  <details class="more" id="morebox" open><summary>Cluster limits and node health <span id="morewarn"></span></summary><div id="cluster"></div></details>
+  <details class="more" id="morebox" open><summary>Cluster status <span id="morewarn"></span></summary><div id="cluster"></div></details>
   </div>
   <footer id="foot"></footer>
 </main>
@@ -474,7 +474,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
     <button type="button" class="choice" data-k="serve"><b>Chat</b><span>Talk to the tuned model, the base model, or both</span></button>
     <button type="button" class="choice" data-k="eval"><b>Benchmark</b><span>Test one or more models, with the standard tests or your own</span></button>
     <button type="button" class="choice" data-k="register"><b>Register</b><span>Keep a trained model under a name in the model registry</span></button>
-    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Recommend a setup, export a merged model, clean a data file, or have a stronger model judge yours</span></button>
+    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Resource recommendation, model export, data cleaning, or LLM-as-a-judge evaluation</span></button>
   </div>
   <div class="startdesc" id="startdesc"></div>
   <div class="dlgbody">
@@ -494,7 +494,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
   <div class="dlgbody" id="anabody" style="padding:16px 22px 20px"></div>
 </dialog>
 <dialog id="databox" class="small">
-  <div class="dlg-head"><b>Register data</b><span class="spacer" style="flex:1"></span><button class="btn" id="dataclose" type="button">Close</button></div>
+  <div class="dlg-head"><b>Register dataset</b><span class="spacer" style="flex:1"></span><button class="btn" id="dataclose" type="button">Close</button></div>
   <div class="dlgbody" id="databody" style="padding:16px 22px 18px"></div>
   <div class="dlg-foot"><button class="btn primary" id="datago" type="button">Register</button></div>
 </dialog>
@@ -504,7 +504,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
   <div class="dlg-foot"><button class="btn" id="bye-cancel" type="button">Stay</button><button class="btn primary" id="bye-ok" type="button">Log out</button></div>
 </dialog>
 <dialog id="guide" class="small">
-  <div class="dlg-head"><b>Words used on this page</b><span class="spacer" style="flex:1"></span><button class="btn" id="guideclose" type="button">Close</button></div>
+  <div class="dlg-head"><b>Glossary</b><span class="spacer" style="flex:1"></span><button class="btn" id="guideclose" type="button">Close</button></div>
   <div class="dlgbody" style="padding:6px 22px 18px"><dl class="gloss">
     <dt>Run</dt><dd>One training session. Each one is a row under Runs.</dd>
     <dt>Recipe</dt><dd>The saved list of choices for one training run: which model, which examples, how long. Make one under Create recipe.</dd>
@@ -584,7 +584,7 @@ function ago(ts){
   if(s<60) return "just now"; if(s<3600) return Math.round(s/60)+" min ago";
   if(s<86400) return Math.round(s/3600)+" h ago"; return Math.round(s/86400)+" d ago";
 }
-function fx(v,d){ return v==null||isNaN(v) ? "–" : Number(v).toFixed(d==null?2:d); }
+function formatNumber(v,d){ return v==null||isNaN(v) ? "–" : Number(v).toFixed(d==null?2:d); }
 function big(v){ if(v==null) return "–"; return v>=1e6 ? (v/1e6).toFixed(1)+"M" : v>=1e3 ? (v/1e3).toFixed(1)+"k" : String(Math.round(v)); }
 function runBadge(r){
   if(r.status==="RUNNING" && r.stale) return '<span class="badge b-mute" title="No new numbers for a while: the job has probably ended without closing the run">Stalled</span>';
@@ -660,10 +660,11 @@ function cancelBtn(j,label,cls){
   var on=armed.id===String(j.id)&&Date.now()<armed.until;
   return '<button class="btn '+(cls||"")+(on?" confirm":"")+'" data-cancel="'+esc(j.id)+'" data-label="'+esc(label)+'" title="Stops this job on the cluster">'+(on?"Click again to "+label.toLowerCase():label)+'</button>';
 }
+function jobLabel(j){ return String(j.name||"").replace(/^bhaskera-(train|serve|eval|judge|tokenize|tool)-/,"")||j.name; }   /* Slurm names are bhaskera-<task>-<name>; the card shows the task as a chip */
 function serviceCard(j){
   var running=(j.state==="RUNNING"||j.state==="COMPLETING"), s=j.serve||{}, serve=j.kind==="serve";
-  var h='<article class="card job" data-job-card="'+esc(j.id)+'"><div class="job-head">'+badge(j.state)+'<span class="job-name">'+esc(j.name)+'</span><span class="muted mono">#'+esc(j.id)+'</span>'+
-        '<div class="meta"><span class="chip">'+(serve?"chat server":"benchmark")+'</span><span class="chip">'+esc(j.partition)+'</span>'+
+  var h='<article class="card job" data-job-card="'+esc(j.id)+'"><div class="job-head">'+badge(j.state)+'<span class="job-name">'+esc(jobLabel(j))+'</span><span class="muted mono">#'+esc(j.id)+'</span>'+
+        '<div class="meta"><span class="chip">'+(serve?"endpoint":"benchmark")+'</span><span class="chip">'+esc(j.partition)+'</span>'+
         (!running&&j.reason?'<span class="chip">'+esc(j.reason)+'</span>':"")+'</div></div>';
   h+=etaLine(j);
   if(!running) return h+'<div class="actions" style="margin-top:12px">'+cancelBtn(j,"Cancel job")+'</div></article>';
@@ -671,8 +672,8 @@ function serviceCard(j){
   h+='<div class="progress"><div class="row"><span>'+(serve?(s.ready?'<b>Ready</b> · '+esc(s.model||"")+(s.adapter?' + adapter '+esc(s.adapter):''):'loading the model (a few minutes)'):'running the benchmarks')+'</span><span>'+dur(j.elapsed_s)+(j.limit_s?' of '+dur(j.limit_s):'')+'</span></div>'+
      (used!=null?'<div class="bar thin'+(used>=85?" hot":"")+'"><i style="width:'+used+'%"></i></div>':"")+'</div>'+(serve&&s.ready?serveMetrics(s):"")+'<div class="actions">'+
      (serve&&s.ready?'<a class="btn primary" href="#chat">'+ICON.flask+'Open the chat</a>':"")+
-     '<button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(j.name)+'">'+ICON.log+'Logs</button>'+
-     cancelBtn(j,serve?"Close server":"Cancel job")+'</div></article>';
+     '<button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(jobLabel(j))+'">'+ICON.log+'Logs</button>'+
+     cancelBtn(j,serve?"Stop endpoint":"Cancel job")+'</div></article>';
   return h;
 }
 function serveMetrics(s){                         /* live numbers from the server: requests, answer time, speed, model copies */
@@ -728,7 +729,7 @@ function jobCard(j){
   if(j.kind==="serve"||j.kind==="eval") return serviceCard(j);
   var t=j.train||{}, running=(j.state==="RUNNING"||j.state==="COMPLETING");
   var base="http://job-"+j.id+".localhost:"+PORT+"/";
-  var h='<article class="card job" data-job-card="'+esc(j.id)+'"><div class="job-head">'+badge(j.state)+'<span class="job-name">'+esc(j.name)+'</span>'+
+  var h='<article class="card job" data-job-card="'+esc(j.id)+'"><div class="job-head">'+badge(j.state)+'<span class="job-name">'+esc(jobLabel(j))+'</span>'+
         '<span class="muted mono">#'+esc(j.id)+'</span><div class="meta"><span class="chip">'+esc(j.partition)+'</span>'+
         '<span class="chip">'+j.node_count+(j.node_count===1?" node":" nodes")+(GPN?' · '+(GPN*j.node_count)+' GPUs':'')+'</span>'+
         (!running && j.reason ? '<span class="chip" title="Why the job waits">'+esc(j.reason)+'</span>' : "")+'</div></div>';
@@ -746,19 +747,19 @@ function jobCard(j){
        (j.limit_s?'<div class="row tl"><span>Time limit</span><span>'+dur(j.elapsed_s)+' of '+dur(j.limit_s)+'</span></div>'+
          '<div class="bar thin'+(used>=85?' hot':'')+'" title="Time limit used: '+used+'%"><i style="width:'+used+'%"></i></div>':"")+'</div>';
     var tl=[];
-    if(t.loss!=null) tl.push(tile("Loss",fx(t.loss,3)));
-    if(t.eval_loss!=null) tl.push(tile("Eval loss",fx(t.eval_loss,3)));
-    if(t.eval_acc!=null) tl.push(tile("Eval accuracy",fx(100*t.eval_acc,1)+"<small> %</small>"));
-    if(t.mfu!=null) tl.push(tile("MFU",fx(t.mfu,1)+"<small> %</small>"));
+    if(t.loss!=null) tl.push(tile("Loss",formatNumber(t.loss,3)));
+    if(t.eval_loss!=null) tl.push(tile("Eval loss",formatNumber(t.eval_loss,3)));
+    if(t.eval_acc!=null) tl.push(tile("Eval accuracy",formatNumber(100*t.eval_acc,1)+"<small> %</small>"));
+    if(t.mfu!=null) tl.push(tile("MFU",formatNumber(t.mfu,1)+"<small> %</small>"));
     if(t.tok_s!=null) tl.push(tile("Tokens / s",big(t.tok_s)));
-    if(t.step_s!=null) tl.push(tile("Step time",fx(t.step_s,1)+"<small> s</small>"));
+    if(t.step_s!=null) tl.push(tile("Step time",formatNumber(t.step_s,1)+"<small> s</small>"));
     var er=(state.runs||[]).filter(function(r){return String(r.job)===String(j.id)&&r.energy_kwh!=null})[0];
-    if(er) tl.push(tile("GPU energy so far",kwh(er.energy_kwh)));
+    if(er) tl.push(tile("GPU energy so far",formatEnergy(er.energy_kwh)));
     if(tl.length) h+='<div class="tiles">'+tl.join("")+'</div>';
     h+=nodesHtml(j.nodes,j.id);
   }
   if(j.kind==="other"){                           /* not started from ExaAI: show it, but leave it to the tool that started it */
-    return h+'<div class="actions"><button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(j.name)+'">'+ICON.log+'Logs</button></div></article>';
+    return h+'<div class="actions"><button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(jobLabel(j))+'">'+ICON.log+'Logs</button></div></article>';
   }
   if(!running){
     return h+'<div class="actions" style="margin-top:12px">'+cancelBtn(j,"Cancel job")+'</div></article>';
@@ -766,7 +767,7 @@ function jobCard(j){
   h+='<div class="actions">';
   if(running){
     h+=link(j.linked?base:null,"Ray Dashboard","ray",true,"Opens once the job's Ray head is up and the page has connected to it")+
-       '<button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(j.name)+'">'+ICON.log+'Logs</button>';
+       '<button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(jobLabel(j))+'">'+ICON.log+'Logs</button>';
   }
   h+=link(j.run?runUrl(j.run):(running?MLFLOW:null),j.run?"MLflow run":"MLflow","flask")+cancelBtn(j,"Cancel job","end")+'</div></article>';
   return h;
@@ -776,7 +777,7 @@ function emptyJobs(){
 }
 
 /* ---- runs ---- */
-function kwh(v){ if(v==null) return "–"; return v<0.1 ? fx(v*1000,0)+'<small> Wh</small>' : fx(v,v<10?2:1)+'<small> kWh</small>'; }
+function formatEnergy(v){ if(v==null) return "–"; return v<0.1 ? formatNumber(v*1000,0)+'<small> Wh</small>' : formatNumber(v,v<10?2:1)+'<small> kWh</small>'; }
 function renderRuns(){
   var rows=(state.runs||[]).filter(function(r){
     if(filter && r.status!==filter) return false;
@@ -799,7 +800,7 @@ function renderRuns(){
     if(r.status!=="RUNNING"||r.stale) items.push('<button class="btn small" data-rm="'+esc(r.run_id)+'" title="Take this run off the list (MLflow keeps it hidden, so it can be restored)">Remove</button>');
     var act='<div class="runact">'+rowMenu("run:"+r.run_id,items)+'</div>';
     return '<tr><td>'+(PROXY&&!(state.portal&&state.portal.mlflow)?'<span class="run">'+esc(r.name)+'</span>':'<a class="run" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>')+(r.group?' <span class="chip">'+esc(r.group)+'</span>':"")+(r.dataset?' <span class="chip" title="The data this run trained on'+(r.dataset.status==="changed"?" (the files differed from the registered version when it started)":"")+'">'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+(r.dataset.status==="changed"?" ⚠":"")+'</span>':"")+'</td>'+
-      '<td>'+runBadge(r)+'</td><td class="muted">'+ago(r.started)+'</td>'+(hasEval?'<td class="num">'+fx(r.eval_loss,3)+'</td>':'')+(hasEnergy?'<td class="num">'+kwh(r.energy_kwh)+'</td>':'')+(hasBench?'<td>'+bench(r)+'</td>':'')+'<td>'+act+'</td></tr>';
+      '<td>'+runBadge(r)+'</td><td class="muted">'+ago(r.started)+'</td>'+(hasEval?'<td class="num">'+formatNumber(r.eval_loss,3)+'</td>':'')+(hasEnergy?'<td class="num">'+formatEnergy(r.energy_kwh)+'</td>':'')+(hasBench?'<td>'+bench(r)+'</td>':'')+'<td>'+act+'</td></tr>';
   }).join("") : '<tr><td colspan="6" class="muted" style="text-align:center;padding:26px">'+(all.length?"No runs match.":"No runs yet.")+'</td></tr>';
   runFoot(rows,all);
 }
@@ -817,7 +818,7 @@ function runFoot(rows,all){
 }
 function removeRuns(ids,btn){
   if(btn) btn.disabled=true;
-  lpost({kind:"runs",action:"remove",runs:ids}).then(function(r){
+  postLaunch({kind:"runs",action:"remove",runs:ids}).then(function(r){
     if(!r.j||r.j.error){ toast((r.j&&r.j.error)||"Could not remove those runs."); if(btn) btn.disabled=false; return; }
     var gone={}; ids.forEach(function(i){ gone[i]=1; }); (r.j.skipped||[]).forEach(function(x){ delete gone[x.run_id]; });
     state.runs=(state.runs||[]).filter(function(x){ return !gone[x.run_id]; }); renderRuns();
@@ -842,8 +843,8 @@ $("#runfoot").addEventListener("click",function(e){
 
 
 /* ---- data versions, downloads and Hugging Face access ---- */
-function lpost(body){ return api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(body)}); }
-function hb(n){ if(n==null) return "–"; return n>=2**30?(n/2**30).toFixed(n>=10*2**30?0:1)+" GB":n>=2**20?(n/2**20).toFixed(0)+" MB":n>=1024?(n/1024).toFixed(0)+" KB":n+" B"; }
+function postLaunch(body){ return api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(body)}); }
+function formatBytes(n){ if(n==null) return "–"; return n>=2**30?(n/2**30).toFixed(n>=10*2**30?0:1)+" GB":n>=2**20?(n/2**20).toFixed(0)+" MB":n>=1024?(n/1024).toFixed(0)+" KB":n+" B"; }
 var TASK={state:"idle"}, TASKS=[], taskTimer=null;
 function live(t){ return t.state==="running"||t.state==="hashing"; }
 function taskLine(t){
@@ -851,7 +852,7 @@ function taskLine(t){
   var pr=t.total?Math.min(100,Math.round(100*(t.done||0)/t.total)):null, running=live(t);
   var what=t.kind==="download"?'<b>'+esc(t.repo)+'</b> <span class="muted">'+esc(t.what||"")+'</span>':(t.kind==="hash"?'<b>'+esc(t.name||"dataset")+'</b> <span class="muted">fingerprint</span>':"");
   return '<div class="dlprog">'+(what?'<div class="row"><span>'+what+'</span>'+(running&&t.kind==="download"?'<button class="btn small" data-dl-cancel="'+esc(t.id)+'" type="button">Cancel</button>':"")+'</div>':"")+
-    '<div class="row"><span>'+esc(t.message||t.state)+'</span><span>'+(running&&pr!=null?pr+"% · "+hb(t.done)+" of "+hb(t.total):"")+'</span></div>'+
+    '<div class="row"><span>'+esc(t.message||t.state)+'</span><span>'+(running&&pr!=null?pr+"% · "+formatBytes(t.done)+" of "+formatBytes(t.total):"")+'</span></div>'+
     (running?'<div class="bar"><i style="width:'+(pr==null?8:pr)+'%"></i></div>':"")+'</div>';
 }
 function showTask(){
@@ -862,7 +863,7 @@ function showTask(){
   $("#data-prog").textContent=(t.kind==="hash"&&t.state!=="idle")?(t.state==="hashing"?(t.message+(t.total?" · "+Math.min(100,Math.round(100*(t.done||0)/t.total))+"%":"")):t.message):"";
 }
 function pollTask(){
-  lpost({kind:"download",action:"status"}).then(function(r){
+  postLaunch({kind:"download",action:"status"}).then(function(r){
     var before={}; TASKS.forEach(function(x){ before[x.id]=x.state; });
     var list=(r.j&&r.j.tasks)||[]; TASKS=list; TASK=list.length?list[list.length-1]:((r.j&&r.j.task)||{state:"idle"}); showTask();
     var changed=false;
@@ -877,82 +878,82 @@ function pollTask(){
 }
 function watchTask(){ clearTimeout(taskTimer); taskTimer=setTimeout(pollTask,400); }
 
-var DL={what:"model",repo:"",rev:"",target:"",preview:null,msg:"",confirm:false,hf:null,hfmsg:"",busy:false};
-function dlHf(){
-  var h=DL.hf;
+var downloadState={what:"model",repo:"",rev:"",target:"",preview:null,msg:"",confirm:false,hf:null,hfmsg:"",busy:false};
+function hfAccessHtml(){
+  var h=downloadState.hf;
   if(h===null) return '<div class="dlcard"><b>Hugging Face access</b><div class="muted">Checking …</div></div>';
   if(h.signed_in) return '<div class="dlcard"><b>Hugging Face access</b><div>Signed in'+(h.user?' as <b>'+esc(h.user)+'</b>':"")+(h.source==="environment"?' <span class="muted">(from the environment)</span>':"")+'. <button class="btn small" id="hf-out" type="button" style="margin-left:8px">Sign out</button></div></div>';
   return '<div class="dlcard"><b>Hugging Face access</b>'+(h.problem?'<div class="muted" style="color:var(--warn)">'+esc(h.problem)+'</div>':"")+
     '<div class="muted" style="margin:4px 0 8px">Not signed in. A key is only needed for private repositories and for models that ask you to accept a licence first (Llama, for example).</div>'+
     '<div style="display:flex;gap:8px"><input id="hf-key" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…" style="flex:1"><button class="btn" id="hf-in" type="button">Sign in</button></div>'+
     '<div class="sub" style="margin-top:6px">Create a key with read access at huggingface.co/settings/tokens. It is checked with Hugging Face, kept in a private file in your own folders and never shown again.</div>'+
-    (DL.hfmsg?'<div style="color:var(--bad);margin-top:6px">'+esc(DL.hfmsg)+'</div>':"")+'</div>';
+    (downloadState.hfmsg?'<div style="color:var(--bad);margin-top:6px">'+esc(downloadState.hfmsg)+'</div>':"")+'</div>';
 }
 function renderDl(){
-  var pv=DL.preview, running=false;      // several downloads may run at once: the buttons stay available
-  var h=dlHf()+
-   '<div class="dlrow"><label>What</label><div class="chips">'+chip("Model",DL.what==="model",'data-dk="model"')+chip("Dataset",DL.what==="dataset",'data-dk="dataset"')+'</div></div>'+
-   '<div class="dlrow"><label for="dl-repo">Repository</label><input id="dl-repo" type="text" value="'+esc(DL.repo)+'" placeholder="'+(DL.what==="model"?"Qwen/Qwen3-14B":"owner/dataset-name")+'" spellcheck="false" autocomplete="off"><div class="sub">The name as it appears on huggingface.co (owner/name). Only Hugging Face is contacted.</div></div>'+
-   '<div class="dlrow"><label for="dl-rev">Revision (optional)</label><input id="dl-rev" type="text" value="'+esc(DL.rev)+'" placeholder="main" spellcheck="false" autocomplete="off"></div>'+
-   '<div class="dlrow"><label for="dl-target">Save in this folder</label><input id="dl-target" data-path="dir" type="text" value="'+esc(DL.target)+'" placeholder="/scratch/<project>/<you>/models/Qwen3-14B" spellcheck="false" autocomplete="off"><div class="sub">A full path you can write to. It is made if it does not exist. Starting the same download again continues where it stopped.</div></div>'+
-   '<div style="display:flex;gap:10px;align-items:center"><button class="btn" id="dl-prev" type="button"'+(DL.busy||running?" disabled":"")+'>Check size</button>'+
-   '<button class="btn primary" id="dl-go" type="button"'+(!pv||DL.busy||running||(pv.large&&!DL.confirm)?" disabled":"")+'>Download</button></div>';
-  if(DL.msg) h+='<div style="margin-top:12px;color:var(--bad)">'+esc(DL.msg)+'</div>';
+  var pv=downloadState.preview, running=false;      // several downloads may run at once: the buttons stay available
+  var h=hfAccessHtml()+
+   '<div class="dlrow"><label>What</label><div class="chips">'+chip("Model",downloadState.what==="model",'data-dk="model"')+chip("Dataset",downloadState.what==="dataset",'data-dk="dataset"')+'</div></div>'+
+   '<div class="dlrow"><label for="dl-repo">Repository</label><input id="dl-repo" type="text" value="'+esc(downloadState.repo)+'" placeholder="'+(downloadState.what==="model"?"Qwen/Qwen3-14B":"owner/dataset-name")+'" spellcheck="false" autocomplete="off"><div class="sub">The name as it appears on huggingface.co (owner/name). Only Hugging Face is contacted.</div></div>'+
+   '<div class="dlrow"><label for="dl-rev">Revision (optional)</label><input id="dl-rev" type="text" value="'+esc(downloadState.rev)+'" placeholder="main" spellcheck="false" autocomplete="off"></div>'+
+   '<div class="dlrow"><label for="dl-target">Save in this folder</label><input id="dl-target" data-path="dir" type="text" value="'+esc(downloadState.target)+'" placeholder="/scratch/<project>/<you>/models/Qwen3-14B" spellcheck="false" autocomplete="off"><div class="sub">A full path you can write to. It is made if it does not exist. Starting the same download again continues where it stopped.</div></div>'+
+   '<div style="display:flex;gap:10px;align-items:center"><button class="btn" id="dl-prev" type="button"'+(downloadState.busy||running?" disabled":"")+'>Check size</button>'+
+   '<button class="btn primary" id="dl-go" type="button"'+(!pv||downloadState.busy||running||(pv.large&&!downloadState.confirm)?" disabled":"")+'>Download</button></div>';
+  if(downloadState.msg) h+='<div style="margin-top:12px;color:var(--bad)">'+esc(downloadState.msg)+'</div>';
   if(pv){
-    h+='<div class="dlcard" style="margin-top:14px"><b>'+esc(pv.repo)+'</b> <span class="muted">('+esc(pv.revision)+(pv.sha?" · "+esc(pv.sha):"")+')</span><div>'+hb(pv.bytes)+' in '+pv.files+' file'+(pv.files===1?"":"s")+(pv.license?' · licence '+esc(pv.license):"")+'</div>'+
+    h+='<div class="dlcard" style="margin-top:14px"><b>'+esc(pv.repo)+'</b> <span class="muted">('+esc(pv.revision)+(pv.sha?" · "+esc(pv.sha):"")+')</span><div>'+formatBytes(pv.bytes)+' in '+pv.files+' file'+(pv.files===1?"":"s")+(pv.license?' · licence '+esc(pv.license):"")+'</div>'+
       (pv.gated?'<div style="color:var(--warn)">This repository asks you to accept its licence on huggingface.co first, and to sign in above.</div>':"")+
       (pv.private?'<div class="muted">A private repository.</div>':"")+
-      '<div class="muted" style="margin-top:4px">Largest: '+pv.largest.slice(0,3).map(function(f){return esc(f.name)+" ("+hb(f.bytes)+")"}).join(", ")+'</div>'+
-      (pv.large?'<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="dl-confirm"'+(DL.confirm?" checked":"")+'> This is a large download on this machine. Go ahead.</label>':"")+'</div>';
+      '<div class="muted" style="margin-top:4px">Largest: '+pv.largest.slice(0,3).map(function(f){return esc(f.name)+" ("+formatBytes(f.bytes)+")"}).join(", ")+'</div>'+
+      (pv.large?'<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="dl-confirm"'+(downloadState.confirm?" checked":"")+'> This is a large download on this machine. Go ahead.</label>':"")+'</div>';
   }
   h+='<div id="dl-prog"></div>';
   $("#dlbody").innerHTML=h; showTask();
 }
-function dlHfLoad(){ lpost({kind:"hf",action:"status"}).then(function(r){ DL.hf=r.j&&!r.j.error?r.j:{signed_in:false}; if($("#dlbox").open) renderDl(); }).catch(function(){ DL.hf={signed_in:false}; if($("#dlbox").open) renderDl(); }); }
+function loadHfStatus(){ postLaunch({kind:"hf",action:"status"}).then(function(r){ downloadState.hf=r.j&&!r.j.error?r.j:{signed_in:false}; if($("#dlbox").open) renderDl(); }).catch(function(){ downloadState.hf={signed_in:false}; if($("#dlbox").open) renderDl(); }); }
 function openDl(what){
-  if(what==="model"||what==="dataset"){ if(DL.what!==what){ DL.what=what; DL.preview=null; DL.msg=""; } }
-  DL.hf=null; DL.hfmsg=""; renderDl(); $("#dlbox").showModal(); dlHfLoad();
+  if(what==="model"||what==="dataset"){ if(downloadState.what!==what){ downloadState.what=what; downloadState.preview=null; downloadState.msg=""; } }
+  downloadState.hf=null; downloadState.hfmsg=""; renderDl(); $("#dlbox").showModal(); loadHfStatus();
   if(what==="access"){ setTimeout(function(){ var k=$("#hf-key"); if(k) k.focus(); },300); }
   pollTask();
 }
 $("#dlclose").addEventListener("click",function(){ $("#dlbox").close(); });
 $("#dlbody").addEventListener("input",function(e){
-  var id=e.target.id; if(id==="dl-repo"){ DL.repo=e.target.value; DL.preview=null; DL.msg=""; $("#dl-go")&&($("#dl-go").disabled=true); }
-  else if(id==="dl-rev"){ DL.rev=e.target.value; DL.preview=null; $("#dl-go")&&($("#dl-go").disabled=true); }
-  else if(id==="dl-target"){ DL.target=e.target.value; }
-  else if(id==="dl-confirm"){ DL.confirm=e.target.checked; $("#dl-go").disabled=!(DL.preview&&(!DL.preview.large||DL.confirm)); }
+  var id=e.target.id; if(id==="dl-repo"){ downloadState.repo=e.target.value; downloadState.preview=null; downloadState.msg=""; $("#dl-go")&&($("#dl-go").disabled=true); }
+  else if(id==="dl-rev"){ downloadState.rev=e.target.value; downloadState.preview=null; $("#dl-go")&&($("#dl-go").disabled=true); }
+  else if(id==="dl-target"){ downloadState.target=e.target.value; }
+  else if(id==="dl-confirm"){ downloadState.confirm=e.target.checked; $("#dl-go").disabled=!(downloadState.preview&&(!downloadState.preview.large||downloadState.confirm)); }
 });
 $("#dlbody").addEventListener("click",function(e){
   var t=e.target.closest("button"); if(!t) return;
-  if(t.hasAttribute("data-dk")){ DL.what=t.getAttribute("data-dk"); DL.preview=null; DL.msg=""; renderDl(); return; }
+  if(t.hasAttribute("data-dk")){ downloadState.what=t.getAttribute("data-dk"); downloadState.preview=null; downloadState.msg=""; renderDl(); return; }
   if(t.id==="hf-in"){
-    var key=($("#hf-key").value||"").trim(); DL.hfmsg=""; t.disabled=true;
-    lpost({kind:"hf",action:"login",key:key}).then(function(r){ $("#hf-key")&&($("#hf-key").value=""); if(r.j&&r.j.signed_in){ DL.hf=r.j; DL.hfmsg=""; toast("Signed in to Hugging Face"+(r.j.user?" as "+r.j.user:"")+"."); } else DL.hfmsg=(r.j&&r.j.error)||"Could not sign in."; renderDl(); }).catch(function(){ DL.hfmsg="The page could not reach the hub."; renderDl(); });
+    var key=($("#hf-key").value||"").trim(); downloadState.hfmsg=""; t.disabled=true;
+    postLaunch({kind:"hf",action:"login",key:key}).then(function(r){ $("#hf-key")&&($("#hf-key").value=""); if(r.j&&r.j.signed_in){ downloadState.hf=r.j; downloadState.hfmsg=""; toast("Signed in to Hugging Face"+(r.j.user?" as "+r.j.user:"")+"."); } else downloadState.hfmsg=(r.j&&r.j.error)||"Could not sign in."; renderDl(); }).catch(function(){ downloadState.hfmsg="The page could not reach the hub."; renderDl(); });
     return;
   }
-  if(t.id==="hf-out"){ lpost({kind:"hf",action:"logout"}).then(function(r){ DL.hf={signed_in:false}; DL.hfmsg=""; renderDl(); toast("Signed out of Hugging Face."+((r.j&&r.j.note)?" "+r.j.note:"")); }); return; }
+  if(t.id==="hf-out"){ postLaunch({kind:"hf",action:"logout"}).then(function(r){ downloadState.hf={signed_in:false}; downloadState.hfmsg=""; renderDl(); toast("Signed out of Hugging Face."+((r.j&&r.j.note)?" "+r.j.note:"")); }); return; }
   if(t.id==="dl-prev"){
-    DL.msg=""; DL.preview=null; DL.busy=true; t.disabled=true; t.textContent="Checking …";
-    lpost({kind:"download",action:"preview",what:DL.what,repo:DL.repo.trim(),revision:DL.rev.trim()}).then(function(r){ DL.busy=false; if(r.j&&r.j.preview){ DL.preview=r.j.preview; DL.confirm=false; } else DL.msg=(r.j&&r.j.error)||"Could not check that repository."; renderDl(); }).catch(function(){ DL.busy=false; DL.msg="The page could not reach the hub."; renderDl(); });
+    downloadState.msg=""; downloadState.preview=null; downloadState.busy=true; t.disabled=true; t.textContent="Checking …";
+    postLaunch({kind:"download",action:"preview",what:downloadState.what,repo:downloadState.repo.trim(),revision:downloadState.rev.trim()}).then(function(r){ downloadState.busy=false; if(r.j&&r.j.preview){ downloadState.preview=r.j.preview; downloadState.confirm=false; } else downloadState.msg=(r.j&&r.j.error)||"Could not check that repository."; renderDl(); }).catch(function(){ downloadState.busy=false; downloadState.msg="The page could not reach the hub."; renderDl(); });
     return;
   }
   if(t.id==="dl-go"){
-    DL.msg=""; t.disabled=true;
-    lpost({kind:"download",action:"start",what:DL.what,repo:DL.repo.trim(),revision:DL.rev.trim(),target:DL.target.trim(),confirm_large:DL.confirm}).then(function(r){
-      if(r.j&&r.j.task){ TASK=r.j.task; TASKS=r.j.tasks||[r.j.task]; DL.preview=null; DL.confirm=false; DL.repo=""; DL.target=""; renderDl(); watchTask(); toast("Download started. You can start another one."); } else { DL.msg=(r.j&&r.j.error)||"Could not start the download."; renderDl(); }
-    }).catch(function(){ DL.msg="The page could not reach the hub."; renderDl(); });
+    downloadState.msg=""; t.disabled=true;
+    postLaunch({kind:"download",action:"start",what:downloadState.what,repo:downloadState.repo.trim(),revision:downloadState.rev.trim(),target:downloadState.target.trim(),confirm_large:downloadState.confirm}).then(function(r){
+      if(r.j&&r.j.task){ TASK=r.j.task; TASKS=r.j.tasks||[r.j.task]; downloadState.preview=null; downloadState.confirm=false; downloadState.repo=""; downloadState.target=""; renderDl(); watchTask(); toast("Download started. You can start another one."); } else { downloadState.msg=(r.j&&r.j.error)||"Could not start the download."; renderDl(); }
+    }).catch(function(){ downloadState.msg="The page could not reach the hub."; renderDl(); });
     return;
   }
-  if(t.hasAttribute("data-dl-cancel")){ lpost({kind:"download",action:"cancel",id:t.getAttribute("data-dl-cancel")}).then(function(){ watchTask(); }); return; }
+  if(t.hasAttribute("data-dl-cancel")){ postLaunch({kind:"download",action:"cancel",id:t.getAttribute("data-dl-cancel")}).then(function(){ watchTask(); }); return; }
 });
 
-var DV={name:"",path:"",note:"",msg:""};
+var datasetDraft={name:"",path:"",note:"",msg:""};
 function dataRows(){
   var ds=(pathOpts&&pathOpts.datasets)||[], rows=[], n=0;
   ds.forEach(function(d){ d.versions.forEach(function(v,i){
     n++;
     var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):'<span class="mono" title="'+esc(v.path)+'">'+esc((v.path||"").split("/").slice(-2).join("/"))+'</span>';
-    var content=[v.kind==="tokenized"?"tokenised":"raw",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",hb(v.bytes)].filter(Boolean).join(" · ");
+    var content=[v.kind==="tokenized"?"tokenised":"raw",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
     var st=v.status==="ok"?'<span class="dstat ok">unchanged</span>':v.status==="changed"?'<span class="dstat changed" title="The files differ from what was registered">changed</span>':'<span class="dstat missing">folder missing</span>';
     rows.push('<tr><td>'+(i===0?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td><td>'+st+'</td>'+
       '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Analyse</button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Verify</button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'">New version</button>']:[],['<button class="btn small" data-dv="forget" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Forget</button>']))+'</div></td></tr>');
@@ -964,38 +965,38 @@ function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); show
 function renderDataDlg(){
   var names=((pathOpts&&pathOpts.datasets)||[]).map(function(d){return d.name}), paths={};
   ((pathOpts&&pathOpts.caches)||[]).forEach(function(c){ paths[c.path]=1; }); ((pathOpts&&pathOpts.datasets)||[]).forEach(function(d){ d.versions.forEach(function(v){ paths[v.path]=1; }); });
-  $("#databody").innerHTML='<div class="dlrow"><label for="dv-name">Name</label><input id="dv-name" type="text" list="dv-names" value="'+esc(DV.name)+'" placeholder="support-tickets" spellcheck="false" autocomplete="off"><datalist id="dv-names">'+names.map(function(n){return '<option value="'+esc(n)+'">'}).join("")+'</datalist><div class="sub">Letters, digits, . _ - . A name that exists gets its next version when the content differs.</div></div>'+
-    '<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" list="dv-paths" value="'+esc(DV.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><datalist id="dv-paths">'+Object.keys(paths).map(function(x){return '<option value="'+esc(x)+'">'}).join("")+'</datalist><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background.</div></div>'+
-    '<div class="dlrow"><label for="dv-note">Note (optional)</label><textarea id="dv-note" rows="2" maxlength="2000" placeholder="What changed in this version">'+esc(DV.note)+'</textarea></div>'+
-    (DV.msg?'<div style="color:var(--bad)">'+esc(DV.msg)+'</div>':"");
+  $("#databody").innerHTML='<div class="dlrow"><label for="dv-name">Name</label><input id="dv-name" type="text" list="dv-names" value="'+esc(datasetDraft.name)+'" placeholder="support-tickets" spellcheck="false" autocomplete="off"><datalist id="dv-names">'+names.map(function(n){return '<option value="'+esc(n)+'">'}).join("")+'</datalist><div class="sub">Letters, digits, . _ - . A name that exists gets its next version when the content differs.</div></div>'+
+    '<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" list="dv-paths" value="'+esc(datasetDraft.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><datalist id="dv-paths">'+Object.keys(paths).map(function(x){return '<option value="'+esc(x)+'">'}).join("")+'</datalist><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background.</div></div>'+
+    '<div class="dlrow"><label for="dv-note">Note (optional)</label><textarea id="dv-note" rows="2" maxlength="2000" placeholder="What changed in this version">'+esc(datasetDraft.note)+'</textarea></div>'+
+    (datasetDraft.msg?'<div style="color:var(--bad)">'+esc(datasetDraft.msg)+'</div>':"");
   $("#datago").disabled=false;
 }
-function openData(name,path){ DV={name:name||"",path:path||"",note:"",msg:""}; renderDataDlg(); $("#databox").showModal(); }
+function openData(name,path){ datasetDraft={name:name||"",path:path||"",note:"",msg:""}; renderDataDlg(); $("#databox").showModal(); }
 $("#data-add").addEventListener("click",function(){ openData(); });
-$("#data-prep").addEventListener("click",function(){ L.rc.prepOnly=true; L.rc.dataMode="raw"; openStart("recipe"); });
+$("#data-prep").addEventListener("click",function(){ launchForm.rc.prepOnly=true; launchForm.rc.dataMode="raw"; openStart("recipe"); });
 $("#dataclose").addEventListener("click",function(){ $("#databox").close(); });
-$("#databody").addEventListener("input",function(e){ var id=e.target.id; if(id==="dv-name") DV.name=e.target.value; else if(id==="dv-path") DV.path=e.target.value; else if(id==="dv-note") DV.note=e.target.value; });
+$("#databody").addEventListener("input",function(e){ var id=e.target.id; if(id==="dv-name") datasetDraft.name=e.target.value; else if(id==="dv-path") datasetDraft.path=e.target.value; else if(id==="dv-note") datasetDraft.note=e.target.value; });
 $("#datago").addEventListener("click",function(){
-  $("#datago").disabled=true; DV.msg="";
-  lpost({kind:"dataset",action:"add",name:DV.name.trim(),path:DV.path.trim(),note:DV.note}).then(function(r){
-    if(r.j&&r.j.task){ TASK=r.j.task; $("#databox").close(); showTask(); watchTask(); } else { DV.msg=(r.j&&r.j.error)||"Could not register that."; renderDataDlg(); }
-  }).catch(function(){ DV.msg="The page could not reach the hub."; renderDataDlg(); });
+  $("#datago").disabled=true; datasetDraft.msg="";
+  postLaunch({kind:"dataset",action:"add",name:datasetDraft.name.trim(),path:datasetDraft.path.trim(),note:datasetDraft.note}).then(function(r){
+    if(r.j&&r.j.task){ TASK=r.j.task; $("#databox").close(); showTask(); watchTask(); } else { datasetDraft.msg=(r.j&&r.j.error)||"Could not register that."; renderDataDlg(); }
+  }).catch(function(){ datasetDraft.msg="The page could not reach the hub."; renderDataDlg(); });
 });
 $("#datarows").addEventListener("click",function(e){
   var t=e.target.closest("button[data-dv]"); if(!t) return;
   var a=t.getAttribute("data-dv"), n=t.getAttribute("data-n");
   if(a==="new"){ openData(n,t.getAttribute("data-p")); return; }
-  if(a==="verify"){ lpost({kind:"dataset",action:"verify",name:n,version:t.getAttribute("data-v")}).then(function(r){ if(r.j&&r.j.task){ TASK=r.j.task; showTask(); watchTask(); } else toast((r.j&&r.j.error)||"Could not check that."); }); return; }
+  if(a==="verify"){ postLaunch({kind:"dataset",action:"verify",name:n,version:t.getAttribute("data-v")}).then(function(r){ if(r.j&&r.j.task){ TASK=r.j.task; showTask(); watchTask(); } else toast((r.j&&r.j.error)||"Could not check that."); }); return; }
   if(a==="forget"){
     if(t.getAttribute("data-sure")!=="1"){ t.setAttribute("data-sure","1"); t.textContent="Sure? Forget"; setTimeout(function(){ t.removeAttribute("data-sure"); t.textContent="Forget"; },4000); return; }
-    lpost({kind:"dataset",action:"remove",name:n,version:t.getAttribute("data-v")}).then(function(r){ toast(r.j&&r.j.removed?"Forgot "+n+" v"+r.j.version+". The files were not touched.":((r.j&&r.j.error)||"Could not forget that.")); loadModels(); });
+    postLaunch({kind:"dataset",action:"remove",name:n,version:t.getAttribute("data-v")}).then(function(r){ toast(r.j&&r.j.removed?"Forgot "+n+" v"+r.j.version+". The files were not touched.":((r.j&&r.j.error)||"Could not forget that.")); loadModels(); });
   }
 });
 
 
 /* ---- analyse a saved model or a data version ---- */
 function kv(k,v){ return '<tr><td class="muted" style="padding:4px 14px 4px 0;white-space:nowrap">'+esc(k)+'</td><td>'+v+'</td></tr>'; }
-function anaCard(title,body){ return '<div class="dlcard"><b>'+esc(title)+'</b><div style="margin-top:6px">'+body+'</div></div>'; }
+function analysisCard(title,body){ return '<div class="dlcard"><b>'+esc(title)+'</b><div style="margin-top:6px">'+body+'</div></div>'; }
 function findRun(id){ return (state&&state.runs||[]).filter(function(r){ return r.run_id===id; })[0]; }
 function findData(name,ver){
   var d=((pathOpts&&pathOpts.datasets)||[]).filter(function(x){ return x.name===name; })[0]; if(!d) return null;
@@ -1013,19 +1014,19 @@ function analyseModel(name,ver){
   var facts=kv("Base model",esc(base||"–"))+kv("Trained in run",r?runLink(r):'<span class="mono">'+esc(String(ref.run_id).slice(0,12))+'</span> <span class="muted">(not in this store)</span>');
   if(r){
     facts+=kv("Run state",runBadge(r)+(r.started?' <span class="muted">started '+ago(r.started)+'</span>':""))+kv("Training time",r.duration_s!=null?dur(r.duration_s):"–")+(r.group?kv("Group",esc(r.group)):"")+(r.job?kv("Slurm job",'<span class="mono">#'+esc(r.job)+'</span>'):"");
-    h+=anaCard("How it was made",'<table>'+facts+'</table>');
-    var mt=kv("Final training loss",fx(r.loss,3))+kv("Best eval loss",fx(r.eval_loss,3))+(r.eval_acc!=null?kv("Eval accuracy",fx(100*r.eval_acc,1)+" %"):"")+(r.mfu!=null?kv("GPU use (MFU)",fx(r.mfu,1)+" %"):"")+(r.energy_kwh!=null?kv("GPU energy",kwh(r.energy_kwh)+(r.avg_kw!=null?' <span class="muted">at '+fx(r.avg_kw,2)+' kW on average</span>':"")):"");
-    h+=anaCard("Results during training",'<table>'+mt+'</table>');
+    h+=analysisCard("How it was made",'<table>'+facts+'</table>');
+    var mt=kv("Final training loss",formatNumber(r.loss,3))+kv("Best eval loss",formatNumber(r.eval_loss,3))+(r.eval_acc!=null?kv("Eval accuracy",formatNumber(100*r.eval_acc,1)+" %"):"")+(r.mfu!=null?kv("GPU use (MFU)",formatNumber(r.mfu,1)+" %"):"")+(r.energy_kwh!=null?kv("GPU energy",formatEnergy(r.energy_kwh)+(r.avg_kw!=null?' <span class="muted">at '+formatNumber(r.avg_kw,2)+' kW on average</span>':"")):"");
+    h+=analysisCard("Results during training",'<table>'+mt+'</table>');
     var sc=r.lm_scores||{}, keys=Object.keys(sc);
-    h+=anaCard("Benchmarks",keys.length?'<table><thead><tr><th style="text-align:left">Test</th><th class="num">Base</th><th class="num">This model</th><th class="num">Change</th></tr></thead><tbody>'+keys.map(function(k){
+    h+=analysisCard("Benchmarks",keys.length?'<table><thead><tr><th style="text-align:left">Test</th><th class="num">Base</th><th class="num">This model</th><th class="num">Change</th></tr></thead><tbody>'+keys.map(function(k){
         var b=sc[k].base, t=sc[k].tuned, dl=(b!=null&&t!=null)?t-b:null;
-        return '<tr><td>'+esc(k.replace(/_/g," "))+'</td><td class="num">'+(b!=null?fx(100*b,1):"–")+'</td><td class="num">'+(t!=null?fx(100*t,1):"–")+'</td><td class="num"'+(dl!=null?' style="color:var(--'+(dl>0.005?"ok":dl<-0.005?"bad":"muted")+')"':"")+'>'+(dl!=null?(dl>=0?"+":"")+fx(100*dl,1):"–")+'</td></tr>';
+        return '<tr><td>'+esc(k.replace(/_/g," "))+'</td><td class="num">'+(b!=null?formatNumber(100*b,1):"–")+'</td><td class="num">'+(t!=null?formatNumber(100*t,1):"–")+'</td><td class="num"'+(dl!=null?' style="color:var(--'+(dl>0.005?"ok":dl<-0.005?"bad":"muted")+')"':"")+'>'+(dl!=null?(dl>=0?"+":"")+formatNumber(100*dl,1):"–")+'</td></tr>';
       }).join("")+'</tbody></table>':'<span class="muted">Not benchmarked yet. Use Benchmark on the row to test it against its base model.</span>');
     var dsr=r.dataset?'<b>'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+'</b> '+(r.dataset.status==="changed"?'<span class="dstat changed">files differed from the registered version</span>':'<span class="dstat ok">as registered</span>')+' <button class="btn small" data-ana="data" data-n="'+esc(r.dataset.name)+'" data-v="'+esc(r.dataset.version)+'" type="button" style="margin-left:8px">Analyse this data</button>':'<span class="muted">This run did not record a registered dataset.</span>';
-    h+=anaCard("Trained on",dsr);
-  } else h+=anaCard("How it was made",'<table>'+facts+'</table>');
+    h+=analysisCard("Trained on",dsr);
+  } else h+=analysisCard("How it was made",'<table>'+facts+'</table>');
   var others=refs.filter(function(x){ return String(x.version)!==String(ref.version); });
-  if(others.length) h+=anaCard("Other versions of "+name,'<table><thead><tr><th style="text-align:left">Version</th><th style="text-align:left">Aliases</th><th class="num">Eval loss</th><th></th></tr></thead><tbody>'+others.map(function(x){
+  if(others.length) h+=analysisCard("Other versions of "+name,'<table><thead><tr><th style="text-align:left">Version</th><th style="text-align:left">Aliases</th><th class="num">Eval loss</th><th></th></tr></thead><tbody>'+others.map(function(x){
       return '<tr><td>v'+esc(x.version)+'</td><td>'+(x.aliases||[]).map(function(a){ return '<span class="chip">'+esc(a)+'</span>'; }).join(" ")+'</td><td class="num">'+esc(x.eval_loss||"–")+'</td><td><button class="btn small" data-ana="model" data-n="'+esc(name)+'" data-v="'+esc(x.version)+'" type="button">Analyse</button></td></tr>';
     }).join("")+'</tbody></table>');
   openAna(name+" v"+ref.version,h);
@@ -1035,20 +1036,20 @@ function analyseData(name,ver){
   var h='<div style="margin-bottom:10px"><span style="font:500 20px var(--serif)">'+esc(name)+' v'+esc(v.version)+'</span> '+(v.status==="ok"?'<span class="dstat ok">unchanged</span>':v.status==="changed"?'<span class="dstat changed">changed</span>':'<span class="dstat missing">folder missing</span>')+'</div>';
   if(v.note) h+='<div class="muted" style="margin-bottom:10px">'+esc(v.note)+'</div>';
   var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):"Your own files";
-  var facts=kv("Kind",v.kind==="tokenized"?"tokenised":"raw")+(v.rows!=null?kv("Rows",Number(v.rows).toLocaleString()):"")+(v.seq_len?kv("Sequence length",esc(v.seq_len)):"")+(v.tokenizer?kv("Tokenizer",esc(v.tokenizer)):"")+kv("Size",hb(v.bytes))+kv("Registered",ago(v.created))+kv("Source",src)+kv("Folder",'<span class="mono" style="word-break:break-all">'+esc(v.path||"")+'</span>');
-  h+=anaCard("What it holds",'<table>'+facts+'</table>');
+  var facts=kv("Kind",v.kind==="tokenized"?"tokenised":"raw")+(v.rows!=null?kv("Rows",Number(v.rows).toLocaleString()):"")+(v.seq_len?kv("Sequence length",esc(v.seq_len)):"")+(v.tokenizer?kv("Tokenizer",esc(v.tokenizer)):"")+kv("Size",formatBytes(v.bytes))+kv("Registered",ago(v.created))+kv("Source",src)+kv("Folder",'<span class="mono" style="word-break:break-all">'+esc(v.path||"")+'</span>');
+  h+=analysisCard("What it holds",'<table>'+facts+'</table>');
   var idx=d.versions.indexOf(v), prev=d.versions[idx+1];       // versions are listed newest first
   if(prev){
     var dr=(v.rows!=null&&prev.rows!=null)?v.rows-prev.rows:null, db=(v.bytes!=null&&prev.bytes!=null)?v.bytes-prev.bytes:null;
-    h+=anaCard("Compared with v"+esc(prev.version),'<table>'+(dr!=null?kv("Rows",(dr>=0?"+":"")+dr.toLocaleString()):"")+(db!=null?kv("Size",(db>=0?"+":"-")+hb(Math.abs(db))):"")+kv("Registered",ago(prev.created)+" (previous)")+'</table>');
+    h+=analysisCard("Compared with v"+esc(prev.version),'<table>'+(dr!=null?kv("Rows",(dr>=0?"+":"")+dr.toLocaleString()):"")+(db!=null?kv("Size",(db>=0?"+":"-")+formatBytes(Math.abs(db))):"")+kv("Registered",ago(prev.created)+" (previous)")+'</table>');
   }
   var runs=(state&&state.runs||[]).filter(function(r){ return r.dataset&&r.dataset.name===name&&String(r.dataset.version)===String(v.version); });
   var saved={}; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(x){ (saved[x.run_id]=saved[x.run_id]||[]).push(m.name+" v"+x.version); }); });
-  h+=anaCard("Runs that trained on it ("+runs.length+")",runs.length?'<table><thead><tr><th style="text-align:left">Run</th><th style="text-align:left">State</th><th class="num">Eval loss</th><th style="text-align:left">Saved as</th></tr></thead><tbody>'+runs.map(function(r){
-      return '<tr><td>'+runLink(r)+'</td><td>'+runBadge(r)+'</td><td class="num">'+fx(r.eval_loss,3)+'</td><td>'+((saved[r.run_id]||[]).map(function(n){ return '<span class="chip">'+esc(n)+'</span>'; }).join(" ")||'<span class="muted">–</span>')+'</td></tr>';
+  h+=analysisCard("Runs that trained on it ("+runs.length+")",runs.length?'<table><thead><tr><th style="text-align:left">Run</th><th style="text-align:left">State</th><th class="num">Eval loss</th><th style="text-align:left">Saved as</th></tr></thead><tbody>'+runs.map(function(r){
+      return '<tr><td>'+runLink(r)+'</td><td>'+runBadge(r)+'</td><td class="num">'+formatNumber(r.eval_loss,3)+'</td><td>'+((saved[r.run_id]||[]).map(function(n){ return '<span class="chip">'+esc(n)+'</span>'; }).join(" ")||'<span class="muted">–</span>')+'</td></tr>';
     }).join("")+'</tbody></table>':'<span class="muted">No run has recorded this version yet.</span>');
-  h+=anaCard("All versions of "+name,'<table><thead><tr><th style="text-align:left">Version</th><th class="num">Rows</th><th class="num">Size</th><th style="text-align:left">Registered</th><th></th></tr></thead><tbody>'+d.versions.map(function(x){
-      return '<tr><td>v'+esc(x.version)+(x===d.versions[0]?' <span class="chip">latest</span>':'')+'</td><td class="num">'+(x.rows!=null?Number(x.rows).toLocaleString():"–")+'</td><td class="num">'+hb(x.bytes)+'</td><td class="muted">'+ago(x.created)+'</td><td>'+(x===v?'<span class="muted">shown</span>':'<button class="btn small" data-ana="data" data-n="'+esc(name)+'" data-v="'+esc(x.version)+'" type="button">Analyse</button>')+'</td></tr>';
+  h+=analysisCard("All versions of "+name,'<table><thead><tr><th style="text-align:left">Version</th><th class="num">Rows</th><th class="num">Size</th><th style="text-align:left">Registered</th><th></th></tr></thead><tbody>'+d.versions.map(function(x){
+      return '<tr><td>v'+esc(x.version)+(x===d.versions[0]?' <span class="chip">latest</span>':'')+'</td><td class="num">'+(x.rows!=null?Number(x.rows).toLocaleString():"–")+'</td><td class="num">'+formatBytes(x.bytes)+'</td><td class="muted">'+ago(x.created)+'</td><td>'+(x===v?'<span class="muted">shown</span>':'<button class="btn small" data-ana="data" data-n="'+esc(name)+'" data-v="'+esc(x.version)+'" type="button">Analyse</button>')+'</td></tr>';
     }).join("")+'</tbody></table>');
   openAna("Data: "+name+" v"+v.version,h);
 }
@@ -1064,7 +1065,7 @@ function renderRegSum(rows){
   var ds=(pathOpts&&pathOpts.datasets)||[], nv=0; ds.forEach(function(d){ nv+=d.versions.length; });
   var nm=(regModels||[]).length, mv=0; (regModels||[]).forEach(function(m){ mv+=(m.refs||[]).length; });
   var used=0; (state&&state.runs||[]).forEach(function(r){ if(r.dataset&&r.dataset.name) used++; });
-  $("#regsum").innerHTML=stat("Saved models",nm,mv+(mv===1?" version":" versions"))+stat("Datasets",ds.length,nv+(nv===1?" version":" versions"))+stat("Runs with recorded data",used,"of "+((state&&state.runs)||[]).length+" runs");
+  $("#regsum").innerHTML=stat("Registered models",nm,mv+(mv===1?" version":" versions"))+stat("Datasets",ds.length,nv+(nv===1?" version":" versions"))+stat("Runs with recorded data",used,"of "+((state&&state.runs)||[]).length+" runs");
 }
 /* ---- registered models ---- */
 var regModels=null, pathOpts=null;
@@ -1102,7 +1103,7 @@ function go(page,scroll){ pendingScroll=scroll||null; var h=page==="home"?"#/":"
 window.addEventListener("hashchange",route);
 
 /* ---- what the menus and the page cards offer: one definition for both ---- */
-var MI={
+var MENU_ICONS={
  text:'<svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg>',
  image:'<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l5-4 4 3 3-2 3 3"/></svg>',
  data:'<svg viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="6.5" ry="2.5"/><path d="M5.5 6.5v11c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-11M5.5 12c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5"/></svg>',
@@ -1124,8 +1125,8 @@ var MI={
  wrench:'<svg viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5 5L11 20a2.1 2.1 0 0 1-3-3z"/></svg>',
  logout:'<svg viewBox="0 0 24 24"><path d="M10 5H6a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h4M14 8l4 4-4 4M18 12H9"/></svg>'
 };
-function mi(o){
-  var inner='<span class="mic">'+MI[o.ic]+'</span><span class="mt"><b>'+esc(o.t)+'</b>'+(o.d?'<span>'+esc(o.d)+'</span>':"")+'</span>', cls="mi"+(o.cls?" "+o.cls:"")+(o.off?" off":"");
+function menuItem(o){
+  var inner='<span class="mic">'+MENU_ICONS[o.ic]+'</span><span class="mt"><b>'+esc(o.t)+'</b>'+(o.d?'<span>'+esc(o.d)+'</span>':"")+'</span>', cls="mi"+(o.cls?" "+o.cls:"")+(o.off?" off":"");
   if(o.sub){   /* a card with a second link inside it (MLflow and its GPU charts) */
     var main=o.href?'<a class="mi-main" href="'+esc(o.href)+'" target="_blank" rel="noopener">'+inner+'</a>':'<span class="mi-main">'+inner+'</span>';
     var sub=o.sub.href?'<a class="mi-sub" href="'+esc(o.sub.href)+'" target="_blank" rel="noopener">'+esc(o.sub.t)+'</a>':'<span class="mi-sub off">'+esc(o.sub.t)+'</span>';
@@ -1134,90 +1135,90 @@ function mi(o){
   if(o.href) return '<a class="'+cls+'" role="menuitem" href="'+esc(o.href)+'"'+(o.href.charAt(0)==="#"?"":' target="_blank" rel="noopener"')+'>'+inner+'</a>';
   return '<button type="button" class="'+cls+'" role="menuitem" '+(o.attrs||"")+(o.off?" disabled":"")+'>'+inner+'</button>';
 }
-function mcol(title,items){ return '<div class="mcol">'+(title?'<div class="mh">'+esc(title)+'</div>':"")+(Array.isArray(items)?items.map(mi).join(""):items)+'</div>'; }
-function cards(list){ return list.map(function(o){ return mi(Object.assign({cls:"acard"},o)); }).join(""); }
+function menuColumn(title,items){ return '<div class="mcol">'+(title?'<div class="mh">'+esc(title)+'</div>':"")+(Array.isArray(items)?items.map(menuItem).join(""):items)+'</div>'; }
+function cards(list){ return list.map(function(o){ return menuItem(Object.assign({cls:"acard"},o)); }).join(""); }
 var DOCS_SOURCE="https://github.com/kishoryd/Bhaskera";
 function offer(){
-  var s=state||{}, o=pathOpts||{}, pl=s.portal||{}, jobs=s.jobs||[], I={};
+  var s=state||{}, o=pathOpts||{}, pl=s.portal||{}, jobs=s.jobs||[], offers={};
   var ready=(o.recipes||[]).filter(function(r){return r.ready||r.shared}).length;
   var run=jobs.filter(function(j){return j.linked&&(j.kind||"train")==="train"})[0];
   var refs=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ refs.push({m:m.name,v:v}); }); });
-  I.text={ic:"text",t:"Text model",d:"Fine-tune a language model",attrs:'data-open="recipe" data-ckind="text"'};
-  I.image={ic:"image",t:"Multimodal model",d:"Teach a model to read pictures, clips or speech",attrs:'data-open="recipe" data-ckind="multimodal"'};
-  I.prep={ic:"data",t:"Tokenization",d:"Tokenize your own files once; every recipe can then use them",attrs:'data-open="recipe" data-mode="raw"'};
-  I.train={ic:"play",t:"Train from a recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
-  I.sweep={ic:"list",t:"Sweep an option",d:"Try several learning rates or ranks, compare the runs",attrs:'data-open="sweep"'};
-  I.resume={ic:"resume",t:"Resume a stopped run",d:"Continue from the last checkpoint",attrs:'data-open="resume"'};
-  I.chat={ic:"chat",t:"Chat with a model",d:"Ask a trained model; attach pictures or audio",attrs:'data-open="serve"'};
-  I.serving=jobs.filter(function(j){return j.kind==="serve"&&j.state==="RUNNING"}).map(function(j){ return {ic:"chat",t:"Chat server #"+j.id,d:"Running now: open the chat",attrs:'data-go="serve" data-scroll="#chat-live"'}; });
-  I.saved=refs.slice(0,5).map(function(x){
+  offers.text={ic:"text",t:"Text model",d:"Fine-tune a language model",attrs:'data-open="recipe" data-ckind="text"'};
+  offers.image={ic:"image",t:"Multimodal model",d:"Teach a model to read pictures, clips or speech",attrs:'data-open="recipe" data-ckind="multimodal"'};
+  offers.prep={ic:"data",t:"Tokenization",d:"Tokenize your own files once; every recipe can then use them",attrs:'data-open="recipe" data-mode="raw"'};
+  offers.train={ic:"play",t:"Train from a recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
+  offers.sweep={ic:"list",t:"Hyperparameter sweep",d:"Try several learning rates or ranks, compare the runs",attrs:'data-open="sweep"'};
+  offers.resume={ic:"resume",t:"Resume training",d:"Continue from the last checkpoint",attrs:'data-open="resume"'};
+  offers.chat={ic:"chat",t:"Chat playground",d:"Ask a trained model; attach pictures or audio",attrs:'data-open="serve"'};
+  offers.serving=jobs.filter(function(j){return j.kind==="serve"&&j.state==="RUNNING"}).map(function(j){ return {ic:"chat",t:"Endpoint #"+j.id,d:"Running now: open the chat",attrs:'data-go="serve" data-scroll="#chat-live"'}; });
+  offers.saved=refs.slice(0,5).map(function(x){
     var base=(x.v.base_model||"").split("/").filter(Boolean).pop()||"", al=(x.v.aliases||[]).join(", ");
     return {ic:"box",t:x.m+":"+x.v.version,d:[base,al].filter(Boolean).join(" · ")||"saved model",attrs:'data-open="serve" data-run="'+esc(x.v.run_id)+'"'};
   });
-  I.models={ic:"list",t:"Saved models",d:"Versions, aliases and notes; save a trained run here",attrs:'data-go="registry" data-scroll="#modsec"'};
-  I.dataver={ic:"data",t:"Datasets",d:"Every dataset and version, which runs used it; register a folder",attrs:'data-go="registry" data-scroll="#datasec"'};
-  I.dataadd={ic:"save",t:"Register data",d:"Give a folder a name and a version",attrs:'data-act="data-register"'};
-  I.bench={ic:"bench",t:"Benchmark models",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
-  I.compare={ic:"compare",t:"Compare models",d:"Benchmarked models side by side",attrs:'data-go="evaluate" data-scroll="#cmpsec"'};
-  I.register={ic:"save",t:"Save a model",d:"Keep a trained model under a name, with a note",attrs:'data-open="register"'};
-  I.recommend={ic:"wrench",t:"Recommend a setup",d:"Method, GPUs and nodes for a model",attrs:'data-open="tools" data-tool="recommend"'};
-  I.export={ic:"box",t:"Export a merged model",d:"A Hugging Face folder with the adapter added in",attrs:'data-open="tools" data-tool="export"'};
-  I.clean={ic:"data",t:"Clean a data file",d:"Remove bad rows and duplicates, hide personal data",attrs:'data-open="tools" data-tool="clean"'};
-  I.judge={ic:"compare",t:"Judge a model",d:"A stronger model compares answers; or code tests",attrs:'data-open="tools" data-tool="judge"'};
-  I.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs, the model registry and the GPU charts",href:MLFLOW,off:PROXY&&!pl.mlflow,
+  offers.models={ic:"list",t:"Model registry",d:"Versions, aliases and notes; register a trained run here",attrs:'data-go="registry" data-scroll="#modsec"'};
+  offers.dataver={ic:"data",t:"Datasets",d:"Every dataset and version, which runs used it; register a folder",attrs:'data-go="registry" data-scroll="#datasec"'};
+  offers.dataadd={ic:"save",t:"Register dataset",d:"Give a folder a name and a version",attrs:'data-act="data-register"'};
+  offers.bench={ic:"bench",t:"Benchmark",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
+  offers.compare={ic:"compare",t:"Compare models",d:"Benchmarked models side by side",attrs:'data-go="evaluate" data-scroll="#cmpsec"'};
+  offers.register={ic:"save",t:"Register model",d:"Keep a trained model under a name, with a note",attrs:'data-open="register"'};
+  offers.recommend={ic:"wrench",t:"Resource recommendation",d:"Method, GPUs and nodes for a model",attrs:'data-open="tools" data-tool="recommend"'};
+  offers.export={ic:"box",t:"Export merged model",d:"A Hugging Face folder with the adapter added in",attrs:'data-open="tools" data-tool="export"'};
+  offers.clean={ic:"data",t:"Data cleaning",d:"Remove bad rows and duplicates, hide personal data",attrs:'data-open="tools" data-tool="clean"'};
+  offers.judge={ic:"compare",t:"LLM-as-a-judge",d:"A stronger model compares answers; or code tests",attrs:'data-open="tools" data-tool="judge"'};
+  offers.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs, the model registry and the GPU charts",href:MLFLOW,off:PROXY&&!pl.mlflow,
     sub:PROXY?null:{t:run?"GPU charts (Grafana) of job #"+run.id:"GPU charts (Grafana): open while a training job runs",href:run?"http://grafana-"+run.id+".localhost:"+PORT+"/":""}};
   /* every part of MLflow, one entry each (the Ray Dashboard and GPU charts of a job are on its card) */
   var last=(s.runs||[]).filter(function(r){return r.run_id&&r.experiment_id});
-  I.mlpages=(PROXY&&!pl.mlflow)?[]:[
+  offers.mlpages=(PROXY&&!pl.mlflow)?[]:[
     {ic:"chart",t:"Experiments and runs",d:"Every run with its settings and results",href:MLFLOW+"#/experiments"},
     {ic:"box",t:"Model registry",d:"Registered models, versions and aliases",href:MLFLOW+"#/models"},
-    last.length>1?{ic:"compare",t:"Compare recent runs",d:"The last "+Math.min(5,last.length)+" runs side by side",href:mlCompare(last.slice(0,5))}:null,
+    last.length>1?{ic:"compare",t:"Compare runs",d:"The last "+Math.min(5,last.length)+" runs side by side",href:mlCompare(last.slice(0,5))}:null,
     last.length?{ic:"chart",t:"Loss curves",d:"Latest run: "+last[0].name,href:mlRun(last[0],"model-metrics")}:null,
     last.length?{ic:"chip",t:"GPU and memory",d:"Latest run: system metrics while it trained",href:mlRun(last[0],"system-metrics")}:null,
-    last.length?{ic:"folder",t:"Run files",d:"Latest run: recipe, logs and saved adapter",href:mlRun(last[0],"artifacts")}:null].filter(Boolean);
-  I.jobs={ic:"list",t:"Jobs",d:"Running and queued, with live numbers",attrs:'data-go="home" data-scroll="#jobs"'};
-  I.runs={ic:"chart",t:"Runs",d:"Every training run and its results",attrs:'data-go="train" data-scroll="#runsec"'};
-  I.cluster={ic:"wrench",t:"Cluster limits and node health",d:"Your job slots and faulty nodes",attrs:'data-go="monitor" data-scroll="#morebox"'};
-  I.files=PROXY&&pl.files?{ic:"folder",t:"Files",d:"Your run folder in the portal",href:pl.files}:null;
-  I.active=PROXY&&pl.jobs?{ic:"list",t:"Active jobs",d:"The portal's own job list",href:pl.jobs}:null;
-  I.refs=refs.length;
-  return I;
+    last.length?{ic:"folder",t:"Artifacts",d:"Latest run: recipe, logs and saved adapter",href:mlRun(last[0],"artifacts")}:null].filter(Boolean);
+  offers.jobs={ic:"list",t:"Jobs",d:"Running and queued, with live numbers",attrs:'data-go="home" data-scroll="#jobs"'};
+  offers.runs={ic:"chart",t:"Runs",d:"Every training run and its results",attrs:'data-go="train" data-scroll="#runsec"'};
+  offers.cluster={ic:"wrench",t:"Cluster status",d:"Your job slots and faulty nodes",attrs:'data-go="monitor" data-scroll="#morebox"'};
+  offers.files=PROXY&&pl.files?{ic:"folder",t:"Files",d:"Your run folder in the portal",href:pl.files}:null;
+  offers.active=PROXY&&pl.jobs?{ic:"list",t:"Active jobs",d:"The portal's own job list",href:pl.jobs}:null;
+  offers.refs=refs.length;
+  return offers;
 }
 function renderMenus(){
-  var I=offer(), s=state||{}, ok=function(a){ return a.filter(Boolean); };
+  var offers=offer(), s=state||{}, ok=function(a){ return a.filter(Boolean); };
   var go=function(page,label){ return {ic:"play",t:"Open the "+label+" page",d:"",cls:"only-touch",attrs:'data-go="'+page+'"'}; };
-  $("#mn-train").innerHTML=mcol("Create a recipe",[go("train","Train"),I.prep,I.text,I.image])+mcol("Run",[I.train,I.sweep,I.resume]);
-  $("#mn-serve").innerHTML=mcol("Chat",[go("serve","Serve"),I.chat].concat(I.serving,[I.models]))+
-    mcol("Saved models",I.saved.length?I.saved:'<div class="mnone">No model saved yet. Register a trained run to keep it here.</div>');
-  $("#mn-eval").innerHTML=mcol("",[go("evaluate","Evaluate"),I.bench,I.judge,I.compare]);
-  var dlModel={ic:"box",t:"Download a model",d:"From Hugging Face into a folder you choose",attrs:'data-act="dl-model"'},
-      dlData={ic:"data",t:"Download a dataset",d:"From Hugging Face, kept as a dataset version",attrs:'data-act="dl-dataset"'};
+  $("#mn-train").innerHTML=menuColumn("New recipe",[go("train","Train"),offers.prep,offers.text,offers.image])+menuColumn("Run",[offers.train,offers.sweep,offers.resume]);
+  $("#mn-serve").innerHTML=menuColumn("Chat",[go("serve","Serve"),offers.chat].concat(offers.serving,[offers.models]))+
+    menuColumn("Registered models",offers.saved.length?offers.saved:'<div class="mnone">No registered models yet. Register a trained run to keep it here.</div>');
+  $("#mn-eval").innerHTML=menuColumn("",[go("evaluate","Evaluate"),offers.bench,offers.judge,offers.compare]);
+  var downloadModelItem={ic:"box",t:"Download a model",d:"From Hugging Face into a folder you choose",attrs:'data-act="dl-model"'},
+      downloadDataItem={ic:"data",t:"Download a dataset",d:"From Hugging Face, kept as a dataset version",attrs:'data-act="dl-dataset"'};
   /* one place for getting, saving and finding models and data (downloads included) */
-  $("#mn-reg").innerHTML=mcol("Models",[go("registry","Registry"),I.models,dlModel,I.export])+mcol("Data",[I.dataver,dlData,I.clean]);
+  $("#mn-reg").innerHTML=menuColumn("Models",[go("registry","Registry"),offers.models,downloadModelItem,offers.export])+menuColumn("Data",[offers.dataver,downloadDataItem,offers.clean]);
   /* two columns at most, so the menu stays inside the window; Jobs and Runs are on Home and on the Monitor page */
-  $("#mn-monitor").innerHTML=(I.mlpages.length?mcol("MLflow",[go("monitor","Monitor")].concat(I.mlpages)):"")+
-    mcol("Look at",ok([I.jobs,I.runs,I.cluster,I.files,I.active]));
+  $("#mn-monitor").innerHTML=(offers.mlpages.length?menuColumn("MLflow",[go("monitor","Monitor")].concat(offers.mlpages)):"")+
+    menuColumn("Status",ok([offers.jobs,offers.runs,offers.cluster,offers.files,offers.active]));
   var base=/^https?:\/\//.test(s.docs_url||"")?s.docs_url:"";
-  $("#mn-docs").innerHTML=mcol("Learn",[
+  $("#mn-docs").innerHTML=menuColumn("Learn",[
       {ic:"book",t:"User manual",d:"Everything, with commands",href:base||"#",off:!base},
       {ic:"play",t:"Getting started",d:"From data to a model you can use",href:base?base+"workflow/":"#",off:!base},
-      {ic:"help",t:"Words used on this page",d:"What a recipe, an adapter or a step is",attrs:'data-dialog="guide"'}])+
-    mcol("Reference",[
+      {ic:"help",t:"Glossary",d:"What a recipe, an adapter or a step is",attrs:'data-dialog="guide"'}])+
+    menuColumn("Reference",[
       {ic:"text",t:"Recipes and methods",d:"QLoRA, DDP, FSDP2, HSDP, Pipeline",href:base?base+"recipes/":"#",off:!base},
-      {ic:"box",t:"Models and the registry",d:"Save, name and find your models",href:base?base+"registry/":"#",off:!base},
+      {ic:"box",t:"Models and registry",d:"Save, name and find your models",href:base?base+"registry/":"#",off:!base},
       {ic:"wrench",t:"Troubleshooting",d:"Where it breaks and what to do",href:base?base+"troubleshooting/":"#",off:!base},
       {ic:"code",t:"Source code",d:"The project on GitHub",href:DOCS_SOURCE}]);
   $("#mn-user").className="gp acct";
-  $("#mn-user").innerHTML='<div class="mu"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+mcol("",[
+  $("#mn-user").innerHTML='<div class="mu"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+menuColumn("",[
     {ic:"save",t:"Hugging Face access",d:"Your key, for private and gated repositories",attrs:'data-act="dl-access"'},
     {ic:"logout",t:"Log out",d:PROXY?"Sign out of the portal":"Stop this page; your jobs keep running",attrs:'data-act="logout"'}]);
-  $("#ag-home").innerHTML=cards(ok([I.mlflow,I.image,I.chat,I.bench,I.register]));
-  $("#ag-train").innerHTML=cards([I.prep,I.text,I.image,I.train,I.sweep,I.resume]);
-  $("#ag-serve").innerHTML=cards([I.chat].concat(I.serving));
-  $("#ag-evaluate").innerHTML=cards([I.bench,I.judge,I.compare]);
-  var agh=function(t){ return '<div class="agh">'+esc(t)+'</div>'; };
-  $("#ag-monitor").innerHTML=(I.mlpages.length?agh("MLflow")+cards(I.mlpages):"")+
-    agh("On this page")+cards(ok([I.files,I.active,I.jobs,I.runs]));
+  $("#ag-home").innerHTML=cards(ok([offers.mlflow,offers.image,offers.chat,offers.bench,offers.register]));
+  $("#ag-train").innerHTML=cards([offers.prep,offers.text,offers.image,offers.train,offers.sweep,offers.resume]);
+  $("#ag-serve").innerHTML=cards([offers.chat].concat(offers.serving));
+  $("#ag-evaluate").innerHTML=cards([offers.bench,offers.judge,offers.compare]);
+  var groupHeading=function(t){ return '<div class="agh">'+esc(t)+'</div>'; };
+  $("#ag-monitor").innerHTML=(offers.mlpages.length?groupHeading("MLflow")+cards(offers.mlpages):"")+
+    groupHeading("On this page")+cards(ok([offers.files,offers.active,offers.jobs,offers.runs]));
   // Home: who, and four numbers that lead to the pages
   $("#home-title").textContent=s.user?"Welcome, "+s.user:"Welcome";
   $("#home-sub").textContent="Train, chat with and test models, all in one place.";
@@ -1228,8 +1229,8 @@ function renderMenus(){
   var energyTotal=null; runs.forEach(function(r){ if(r.energy_kwh!=null) energyTotal=(energyTotal||0)+r.energy_kwh; });
   var tile=function(k,v,attrs){ return '<button type="button" class="sumtile" '+attrs+'><span class="k">'+esc(k)+'</span><span class="v">'+v+'</span></button>'; };
   $("#sumrow").innerHTML=tile("Running now",running+(queued?' <small>· '+queued+' queued</small>':""),'data-go="home" data-scroll="#jobs"')+tile("Training runs",runs.length,'data-go="train" data-scroll="#runsec"')+
-    tile("Saved models",(regModels||[]).length,'data-go="registry" data-scroll="#modsec"')+tile("Benchmarked",benched,'data-go="evaluate"')+
-    (energyTotal!=null?tile("GPU energy used",kwh(energyTotal),'data-go="train" data-scroll="#runsec"'):"")+creditTile(s.credits);
+    tile("Registered models",(regModels||[]).length,'data-go="registry" data-scroll="#modsec"')+tile("Benchmarked",benched,'data-go="evaluate"')+
+    (energyTotal!=null?tile("GPU energy used",formatEnergy(energyTotal),'data-go="train" data-scroll="#runsec"'):"")+creditTile(s.credits);
 }
 var menuOpen=null, menuOpenT=null, menuCloseT=null, TOUCH=window.matchMedia&&window.matchMedia("(hover: none) and (pointer: coarse)").matches;
 function setMenu(el,on){ el.classList.toggle("open",on); var b=el.querySelector(".gb"); if(b) b.setAttribute("aria-expanded",on?"true":"false"); }
@@ -1254,14 +1255,14 @@ document.addEventListener("click",function(e){
   if(act&&act.indexOf("dl-")===0){ openDl(act.slice(3)); return; }
   if(act==="data-register"){ openData(); return; }
   if(kind){
-    L.hours="";
-    if(it.getAttribute("data-tool")) L.tl.tool=it.getAttribute("data-tool");
+    launchForm.hours="";
+    if(it.getAttribute("data-tool")) launchForm.tl.tool=it.getAttribute("data-tool");
     if(kind==="recipe"){
       var ck=it.getAttribute("data-ckind"), mode=it.getAttribute("data-mode"), meth=it.getAttribute("data-method");
-      if(ck){ var cm=((L.opts&&L.opts.model_catalog)||[]).filter(function(m){return m.path===L.rc.model})[0]; L.rc.kind=ck; if(cm&&cm.kind!==ck){ L.rc.model=""; L.rc.modelOther=false; } }
-      if(meth) L.rc.method=meth;
-      else if(ck&&(L.rc.method==="custom"||(ck==="multimodal"&&L.rc.method==="qlora"))) L.rc.method=ck==="multimodal"?"fsdp":"qlora";
-      L.rc.prepOnly=mode==="raw"; if(mode) L.rc.dataMode=mode; else if(ck) L.rc.dataMode="";
+      if(ck){ var cm=((launchForm.opts&&launchForm.opts.model_catalog)||[]).filter(function(m){return m.path===launchForm.rc.model})[0]; launchForm.rc.kind=ck; if(cm&&cm.kind!==ck){ launchForm.rc.model=""; launchForm.rc.modelOther=false; } }
+      if(meth) launchForm.rc.method=meth;
+      else if(ck&&(launchForm.rc.method==="custom"||(ck==="multimodal"&&launchForm.rc.method==="qlora"))) launchForm.rc.method=ck==="multimodal"?"fsdp":"qlora";
+      launchForm.rc.prepOnly=mode==="raw"; if(mode) launchForm.rc.dataMode=mode; else if(ck) launchForm.rc.dataMode="";
     }
     openStart(kind, it.getAttribute("data-run")); return;
   }
@@ -1289,13 +1290,13 @@ $("#bye-ok").addEventListener("click",function(){
 });
 
 /* ---- compare benchmarked models ---- */
-var cmpSel={};
+var compareSelection={};
 function renderCompare(){
   var runs=(state.runs||[]).filter(function(r){return r.lm_scores&&Object.keys(r.lm_scores).length});
   $("#cmpsec").hidden=!runs.length; $("#cmpempty").hidden=runs.length>0; if(!runs.length) return;
-  var chosen=runs.filter(function(r){return cmpSel[r.run_id]});
+  var chosen=runs.filter(function(r){return compareSelection[r.run_id]});
   var keys=[]; chosen.forEach(function(r){ Object.keys(r.lm_scores).forEach(function(k){ if(keys.indexOf(k)<0) keys.push(k); }); }); keys.sort();
-  var h='<div class="chips">'+runs.map(function(r){ return '<button type="button" class="chipb" data-cmp="'+esc(r.run_id)+'" aria-pressed="'+(cmpSel[r.run_id]?"true":"false")+'">'+esc(r.name)+'</button>'; }).join("")+'</div>';
+  var h='<div class="chips">'+runs.map(function(r){ return '<button type="button" class="chipb" data-cmp="'+esc(r.run_id)+'" aria-pressed="'+(compareSelection[r.run_id]?"true":"false")+'">'+esc(r.name)+'</button>'; }).join("")+'</div>';
   if(!chosen.length) h+='<div class="sub" style="margin-top:8px">Pick the models to put side by side. Each was benchmarked on its own with Benchmark; the score of the base model it started from is shown next to its own.</div>';
   else {
     var pct=function(v){ return v==null?"–":(100*v).toFixed(1); };
@@ -1309,7 +1310,7 @@ function renderCompare(){
   }
   $("#cmp").innerHTML=h;
 }
-$("#cmp").addEventListener("click", function(e){ var b=e.target.closest("[data-cmp]"); if(!b) return; var id=b.getAttribute("data-cmp"); cmpSel[id]=!cmpSel[id]; renderCompare(); });
+$("#cmp").addEventListener("click", function(e){ var b=e.target.closest("[data-cmp]"); if(!b) return; var id=b.getAttribute("data-cmp"); compareSelection[id]=!compareSelection[id]; renderCompare(); });
 
 /* ---- side panel ---- */
 function renderSide(){
@@ -1365,7 +1366,7 @@ function jobsEnded(s){
   if(!gone.length) return;
   fetch("api/launch?fresh=1",{cache:"no-store",headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ return r.json(); }).then(function(o){
     pathOpts=o; regModels=o.models||regModels;
-    if($("#startbox").open&&L.opts){ L.opts=o; if(L.kind==="recipe") renderStart(); }
+    if($("#startbox").open&&launchForm.opts){ launchForm.opts=o; if(launchForm.kind==="recipe") renderStart(); }
     renderMenus(); renderData();
     gone.forEach(function(id){ if(/tokeniz/i.test(prev[id])) toast("Tokenization finished (job #"+id+"). The data is now in the training data list of Create recipe.",{ms:9000}); });
   }).catch(function(){});
@@ -1459,7 +1460,7 @@ function renderChat(){
   $("#chat-adapter").textContent=cur.serve.adapter?"+ adapter "+cur.serve.adapter:"(no adapter: the base model only)";
   $("#chat-job").textContent="#"+cur.id;
   var sel=$("#chat-jobsel"); sel.hidden=ready.length<2;
-  if(ready.length>1){ sel.innerHTML=ready.map(function(j){return '<option value="'+esc(j.id)+'"'+(j.id===chat.job?" selected":"")+'>#'+esc(j.id)+' '+esc(j.name)+'</option>'}).join(""); }
+  if(ready.length>1){ sel.innerHTML=ready.map(function(j){return '<option value="'+esc(j.id)+'"'+(j.id===chat.job?" selected":"")+'>#'+esc(j.id)+' '+esc(jobLabel(j))+'</option>'}).join(""); }
   chat.media=(cur.serve.modalities||[]).filter(function(m){return m!=="text"});
   $("#chat-attachbtn").hidden=!chat.media.length;
   $("#chat-file").accept=chat.media.map(function(m){return m+"/*"}).join(",");
@@ -1564,7 +1565,7 @@ $("#chat-files").addEventListener("click", function(e){ var b=e.target.closest("
 $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b&&!b.disabled) setMode(b.getAttribute("data-m")); });
 $("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
 $("#jobs").addEventListener("toggle", function(e){ var d=e.target; if(d.classList&&d.classList.contains("nodebox")) openNodes[d.getAttribute("data-job")]=d.open; }, true);
-function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; if(s.getAttribute("data-tool")) L.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
+function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
 ["#runs","#jobs","#models","#datasec"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
 
 /* ---- cancel a job, close a chat server ---- */
@@ -1581,17 +1582,17 @@ function doCancel(id,label,btn){
   }).catch(function(){ toast("The page could not reach the hub."); if(btn){ btn.disabled=false; btn.textContent=label; } });
 }
 $("#jobs").addEventListener("click", function(e){ var b=e.target.closest("[data-cancel]"); if(b) doCancel(b.getAttribute("data-cancel"),b.getAttribute("data-label")||"Cancel job",b); });
-$("#chat-close").addEventListener("click", function(){ if(chat.job) doCancel(chat.job,"Close server",$("#chat-close")); });
+$("#chat-close").addEventListener("click", function(){ if(chat.job) doCancel(chat.job,"Stop endpoint",$("#chat-close")); });
 
 /* ---- start a job ---- */
-var L = {opts:null, kind:"train", run:"", note:"", evalSel:[], own:{name:"",data:"",q:"question",a:"answer"}, shots:"", skipBase:false, rinfo:null, step:0, regname:"", alias:"",
+var launchForm = {opts:null, kind:"train", run:"", note:"", evalSel:[], own:{name:"",data:"",q:"question",a:"answer"}, shots:"", skipBase:false, rinfo:null, step:0, regname:"", alias:"",
   rc:{name:"my-run",save:"",ep:"",cp:"",kind:"text",mods:["image"],model:"",method:"qlora",train:"",val:"",steps:"300",lr:"1e-4",rank:"16",batch:"",accum:"",every:"",ckpt:"on",keep:"",ckdir:"",tuning:"lora",evals:"",hsdp:"",stages:"",micro:"",yaml:"",copy:false,base:"",settings:{},open:{},raw:{train:"",val:"",format:"chatml",seq:"",media:""},modelOther:false,dataMode:"",trainOther:false,valOther:false,trainPath:"",valPath:""}, nodes:2, hours:"", tasks:{arc_easy:1,hellaswag:1}, quick:true, confirm:false, busy:false,
   sw:{name:"sweep-1",mode:"grid",trials:"6",rows:[{k:"training.lr",v:"5e-5, 1e-4, 2e-4"},{k:"lora.r",v:"8, 16"}]},
   tl:{tool:"recommend",mode:"pairwise",format:"chatml",pii:true}, autoRestart:true};
 var COMMON_TASKS=["arc_easy","hellaswag","winogrande","mmlu","gsm8k","truthfulqa_mc2"];
 function api(path,opts){ return fetch(path,opts).then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); }); }
 function planFor(n){
-  var rules=(L.opts.partitions||[]).slice().sort(function(a,b){return a.max_nodes-b.max_nodes});
+  var rules=(launchForm.opts.partitions||[]).slice().sort(function(a,b){return a.max_nodes-b.max_nodes});
   for(var i=0;i<rules.length;i++){ if(n<=rules[i].max_nodes) return rules[i]; }
   return null;
 }
@@ -1603,43 +1604,43 @@ function val(id){ var e=$("#"+id); return e?e.value.trim():""; }
 function chip(label,on,attr){ return '<button type="button" class="chipb" '+attr+' aria-pressed="'+(on?"true":"false")+'">'+esc(label)+'</button>'; }
 function recipeName(f){ return f.replace(/\.ya?ml$/,""); }
 function runInfo(id){ return (state&&state.runs||[]).filter(function(r){return r.run_id===id})[0]||{}; }
-function ckptRow(){
-  var r=(L.opts.runs||[]).filter(function(x){return x.run_id===L.run})[0], steps=(r&&r.steps)||[];
-  if(L.ckptFor!==L.run){ L.ckpt=""; L.ckptFor=L.run; }
+function checkpointRow(){
+  var r=(launchForm.opts.runs||[]).filter(function(x){return x.run_id===launchForm.run})[0], steps=(r&&r.steps)||[];
+  if(launchForm.ckptFor!==launchForm.run){ launchForm.ckpt=""; launchForm.ckptFor=launchForm.run; }
   if(!steps.length) return '<div class="srow"><label class="lbl">Checkpoint</label><div class="sub">The final model. This run kept no step checkpoints to choose from.</div></div>';
   return '<div class="srow"><label class="lbl">Checkpoint</label><select id="f-ckpt" class="runsel" aria-label="Which checkpoint to serve"><option value="">Final model (end of training)</option>'+
-    steps.slice().reverse().map(function(n){ return '<option value="'+n+'"'+(String(L.ckpt)===String(n)?" selected":"")+'>Step '+n.toLocaleString()+'</option>'; }).join("")+'</select>'+
+    steps.slice().reverse().map(function(n){ return '<option value="'+n+'"'+(String(launchForm.ckpt)===String(n)?" selected":"")+'>Step '+n.toLocaleString()+'</option>'; }).join("")+'</select>'+
     '<div class="sub">An earlier step is turned into an adapter on the node before the server starts (a minute or so, once per step). The chat window names the step, so two servers of one run can be compared.</div></div>';
 }
 function runList(){
-  var ok={}; (L.opts.runs||[]).forEach(function(r){ ok[r.run_id]=1; });
-  var rs=(state&&state.runs||[]).filter(function(r){return ok[r.run_id]}), multi=L.kind==="eval";
+  var ok={}; (launchForm.opts.runs||[]).forEach(function(r){ ok[r.run_id]=1; });
+  var rs=(state&&state.runs||[]).filter(function(r){return ok[r.run_id]}), multi=launchForm.kind==="eval";
   if(!rs.length) return '<div class="sub">No finished run has a saved adapter yet. Train with <code>logging.mlflow_log_adapter: true</code> in the recipe.</div>';
-  if(!L.run||!ok[L.run]) L.run=rs[0].run_id;
-  L.evalSel=L.evalSel.filter(function(id){return ok[id]}); if(multi&&!L.evalSel.length) L.evalSel=[L.run];
-  var on=function(id){ return multi?L.evalSel.indexOf(id)>=0:id===L.run; };
-  var label=function(r){ return r.name+" · "+ago(r.started)+(r.eval_loss!=null?" · eval loss "+fx(r.eval_loss,3):"")+(r.lm_eval&&Object.keys(r.lm_eval).length?" · benchmarked":""); };
-  var refs=[]; (L.opts.models||[]).forEach(function(m){ (m.refs||[]).forEach(function(x){ if(ok[x.run_id]) refs.push({ref:x.ref,run:x.run_id,aliases:x.aliases||[],name:m.name}); }); });
-  var regOpts=(L.kind!=="register"&&refs.length)?'<optgroup label="Registered models">'+refs.map(function(x){
+  if(!launchForm.run||!ok[launchForm.run]) launchForm.run=rs[0].run_id;
+  launchForm.evalSel=launchForm.evalSel.filter(function(id){return ok[id]}); if(multi&&!launchForm.evalSel.length) launchForm.evalSel=[launchForm.run];
+  var on=function(id){ return multi?launchForm.evalSel.indexOf(id)>=0:id===launchForm.run; };
+  var label=function(r){ return r.name+" · "+ago(r.started)+(r.eval_loss!=null?" · eval loss "+formatNumber(r.eval_loss,3):"")+(r.lm_eval&&Object.keys(r.lm_eval).length?" · benchmarked":""); };
+  var refs=[]; (launchForm.opts.models||[]).forEach(function(m){ (m.refs||[]).forEach(function(x){ if(ok[x.run_id]) refs.push({ref:x.ref,run:x.run_id,aliases:x.aliases||[],name:m.name}); }); });
+  var regOpts=(launchForm.kind!=="register"&&refs.length)?'<optgroup label="Registered models">'+refs.map(function(x){
     return '<option value="'+esc(x.run)+'" data-reg="1">'+esc(x.ref+(x.aliases.length?" @"+x.aliases.join(" @"):""))+'</option>'; }).join("")+'</optgroup>':"";
   var h;
   if(!multi){
     h='<select id="f-runsel" class="runsel" aria-label="Trained model">'+rs.map(function(r){
-      return '<option value="'+esc(r.run_id)+'"'+(r.run_id===L.run?" selected":"")+'>'+esc(label(r))+'</option>'; }).join("")+regOpts+'</select>';
+      return '<option value="'+esc(r.run_id)+'"'+(r.run_id===launchForm.run?" selected":"")+'>'+esc(label(r))+'</option>'; }).join("")+regOpts+'</select>';
   } else {
     var name=function(id){ var r=rs.filter(function(x){return x.run_id===id})[0]; return r?r.name:id; };
-    h='<div class="chips">'+L.evalSel.map(function(id){ return chip(name(id)+(L.evalSel.length>1?" ×":""),true,'data-run="'+esc(id)+'"'); }).join("")+'</div>'+
+    h='<div class="chips">'+launchForm.evalSel.map(function(id){ return chip(name(id)+(launchForm.evalSel.length>1?" ×":""),true,'data-run="'+esc(id)+'"'); }).join("")+'</div>'+
       '<select id="f-runadd" class="runsel" style="margin-top:6px" aria-label="Add a model to compare"><option value="">Add a model to compare …</option>'+
-      rs.filter(function(r){return L.evalSel.indexOf(r.run_id)<0}).map(function(r){ return '<option value="'+esc(r.run_id)+'">'+esc(label(r))+'</option>'; }).join("")+regOpts+'</select>';
+      rs.filter(function(r){return launchForm.evalSel.indexOf(r.run_id)<0}).map(function(r){ return '<option value="'+esc(r.run_id)+'">'+esc(label(r))+'</option>'; }).join("")+regOpts+'</select>';
   }
-  if(multi) h+='<div class="sub" style="margin-top:8px">'+(L.evalSel.length>1?L.evalSel.length+" models chosen: one benchmark job each, then put them side by side under Compare models.":"Choose more than one to compare models: each gets its own job.")+'</div>';
-  return h+'<input type="hidden" id="f-run" value="'+esc(L.run)+'">';
+  if(multi) h+='<div class="sub" style="margin-top:8px">'+(launchForm.evalSel.length>1?launchForm.evalSel.length+" models chosen: one benchmark job each, then put them side by side under Compare models.":"Choose more than one to compare models: each gets its own job.")+'</div>';
+  return h+'<input type="hidden" id="f-run" value="'+esc(launchForm.run)+'">';
 }
 function hoursRow(opts,def){
-  var cur=L.hours===""?def:L.hours;
+  var cur=launchForm.hours===""?def:launchForm.hours;
   var inChips=opts.some(function(h){ return String(h)===String(cur); });
   return '<div class="chips">'+opts.map(function(h){ return chip(h===""?"Longest allowed":h+" h", String(cur)===String(h), 'data-h="'+h+'"'); }).join("")+
-    '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-hours" type="number" min="1" max="'+L.opts.max_hours+'" value="'+(inChips||cur===""?"":cur)+'" placeholder="hours"></div>';
+    '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-hours" type="number" min="1" max="'+launchForm.opts.max_hours+'" value="'+(inChips||cur===""?"":cur)+'" placeholder="hours"></div>';
 }
 /* The help under each field goes into a circled i beside its label, shown on hover or focus: the form stays short. Help that is
    live state (an id), a warning, or that holds its own controls stays where it is, and rows without a control keep their text. */
@@ -1696,17 +1697,17 @@ function tipify(root){
     lbl.appendChild(tip);
   });
 }
-document.addEventListener("click",function(e){ var c=e.target.closest&&e.target.closest("[data-src]"); if(!c||!c.closest("#startbox")) return; L.src=c.getAttribute("data-src"); renderStart(); });
-document.addEventListener("change",function(e){ if(e.target&&e.target.id==="f-basemodel") L.baseModel=e.target.value; });
+document.addEventListener("click",function(e){ var c=e.target.closest&&e.target.closest("[data-src]"); if(!c||!c.closest("#startbox")) return; launchForm.src=c.getAttribute("data-src"); renderStart(); });
+document.addEventListener("change",function(e){ if(e.target&&e.target.id==="f-basemodel") launchForm.baseModel=e.target.value; });
 function renderStart(){
-  var o=L.opts, k=L.kind, h="";
-  L.confirm=false;
+  var o=launchForm.opts, k=launchForm.kind, h="";
+  launchForm.confirm=false;
   Array.prototype.forEach.call($("#startkind").querySelectorAll(".choice"), function(b){ b.setAttribute("aria-pressed", b.getAttribute("data-k")===k?"true":"false"); });
   var ds=$("#startkind .choice[data-k="+k+"] span"); $("#startdesc").textContent=ds?ds.textContent:"";
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
-  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Recommend a setup",export:"Export a merged model",clean:"Clean a data file",judge:"Judge a model"}[L.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
-  if(k==="recipe"&&L.rc.prepOnly){ $("#starttitle").textContent="Tokenization"; $("#startdesc").textContent="Tokenize your own files into training data"; }
-  $("#startcheck").hidden=(k==="recipe"&&!!L.rc.prepOnly); $("#startgo").hidden=false;      /* Tokenization has no separate check */
+  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Resource recommendation",export:"Export merged model",clean:"Data cleaning",judge:"LLM-as-a-judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
+  if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Tokenization"; $("#startdesc").textContent="Tokenize your own files into training data"; }
+  $("#startcheck").hidden=(k==="recipe"&&!!launchForm.rc.prepOnly); $("#startgo").hidden=false;      /* Tokenization has no separate check */
   var note=$("#startnote"); note.hidden=o.enabled; note.textContent=o.reason||"";
   $("#startout").hidden=true; $("#startgo").classList.remove("confirm"); $("#startgo").textContent=goLabel(k);
   if(k==="recipe"){
@@ -1714,15 +1715,15 @@ function renderStart(){
   } else if(k==="train"){
     var rs=o.recipes||[], ready=rs.filter(function(r){return r.ready}), shared=rs.filter(function(r){return !r.ready&&r.shared}), blocked=rs.filter(function(r){return !r.ready&&!r.tokenize&&!r.shared});
     var mine=ready; ready=ready.concat(shared);
-    if(ready.length&&!ready.some(function(r){return r.file===L.recipe})) L.recipe=ready[0].file;
+    if(ready.length&&!ready.some(function(r){return r.file===launchForm.recipe})) launchForm.recipe=ready[0].file;
     h+='<div class="srow"><label class="lbl" for="f-recipe">Recipe</label>'+(ready.length ?
-        '<select id="f-recipe">'+[["Your recipes",mine],["Ready-made, with the shared model and data",shared]].filter(function(g){return g[1].length}).map(function(g){ return '<optgroup label="'+esc(g[0])+'">'+g[1].map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===L.recipe?" selected":"")+'>'+esc(recipeName(r.file)+(r.strategy?" · "+r.strategy:""))+'</option>'}).join("")+'</optgroup>'; }).join("")+'</select><div class="sub" id="f-recipe-info"></div><div class="sub">A recipe is the saved list of choices for one training run. Make a new one under Create recipe.</div>' :
+        '<select id="f-recipe">'+[["Your recipes",mine],["Ready-made, with the shared model and data",shared]].filter(function(g){return g[1].length}).map(function(g){ return '<optgroup label="'+esc(g[0])+'">'+g[1].map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===launchForm.recipe?" selected":"")+'>'+esc(recipeName(r.file)+(r.strategy?" · "+r.strategy:""))+'</option>'}).join("")+'</optgroup>'; }).join("")+'</select><div class="sub" id="f-recipe-info"></div><div class="sub">A recipe is the saved list of choices for one training run. Make a new one under Create recipe.</div>' :
         '<div class="sub">No recipe is ready yet. Use <b>Create recipe</b> in the Start menu to make one.</div>')+
       (blocked.length?'<div class="sub">'+blocked.length+' more '+(blocked.length>1?"need":"needs")+' editing first (they still have <code>&lt;project&gt;/&lt;username&gt;</code> placeholders): '+blocked.slice(0,3).map(function(r){return esc(recipeName(r.file))}).join(", ")+(blocked.length>3?", …":"")+'</div>':'')+'</div>'+
-      '<div class="srow"><label class="lbl">Nodes</label><div class="chips">'+[1,2,4,8,16,32].filter(function(n){return n<=o.max_nodes}).map(function(n){return chip(n,L.nodes===n,'data-n="'+n+'"')}).join("")+
-        '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+L.nodes+'"></div><div class="sub">A node is one machine'+(o.gpus_per_node?" with "+o.gpus_per_node+" GPUs":"")+'. More nodes train faster but may wait longer in the queue. One or two is plenty for a first run.</div></div>'+
+      '<div class="srow"><label class="lbl">Nodes</label><div class="chips">'+[1,2,4,8,16,32].filter(function(n){return n<=o.max_nodes}).map(function(n){return chip(n,launchForm.nodes===n,'data-n="'+n+'"')}).join("")+
+        '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+launchForm.nodes+'"></div><div class="sub">A node is one machine'+(o.gpus_per_node?" with "+o.gpus_per_node+" GPUs":"")+'. More nodes train faster but may wait longer in the queue. One or two is plenty for a first run.</div></div>'+
       '<div class="srow"><label class="lbl">Time limit</label>'+hoursRow(["",1,2,6,12,24],"")+'<div class="sub">The job is stopped when this runs out. Checkpoints are saved along the way, so a stopped run can be resumed.</div></div>'+
-      '<div class="srow"><label><input id="f-autorestart" type="checkbox"'+(L.autoRestart?" checked":"")+'> Restart automatically if a node fails</label><div class="sub">When a GPU, the network or a node fails, the job is put back in the queue away from that node and continues from its last checkpoint (at most twice). Out-of-memory and recipe mistakes are not restarted.</div></div>';
+      '<div class="srow"><label><input id="f-autorestart" type="checkbox"'+(launchForm.autoRestart?" checked":"")+'> Restart automatically if a node fails</label><div class="sub">When a GPU, the network or a node fails, the job is put back in the queue away from that node and continues from its last checkpoint (at most twice). Out-of-memory and recipe mistakes are not restarted.</div></div>';
   } else if(k==="sweep"){
     h+=sweepForm(o);
   } else if(k==="tools"){
@@ -1731,52 +1732,52 @@ function renderStart(){
     h+='<div class="srow"><label class="lbl">Stopped run</label>'+stoppedList()+'</div><div id="f-resume"></div>';
   } else if(k==="register"){
     h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>';
-    if(!L.regname||L.regnameFor!==L.run){ L.regname=slug(runInfo(L.run).name||"model"); L.regnameFor=L.run; }
+    if(!launchForm.regname||launchForm.regnameFor!==launchForm.run){ launchForm.regname=slug(runInfo(launchForm.run).name||"model"); launchForm.regnameFor=launchForm.run; }
     var known=(o.models||[]);
-    h+='<div class="srow"><label class="lbl" for="f-name">Registry name</label><input id="f-name" type="text" value="'+esc(L.regname)+'" maxlength="64">'+
-       (known.length?'<div class="chips" style="margin-top:8px">'+known.map(function(m){return chip(m.name+" ("+m.versions+(m.versions===1?" version":" versions")+")",L.regname===m.name,'data-name="'+esc(m.name)+'"')}).join("")+'</div><div class="sub">Pick one to add a new version to it.</div>':'<div class="sub">The first version creates the model.</div>')+'</div>'+
-       '<div class="srow"><label class="lbl" for="f-alias">Alias (optional)</label><input id="f-alias" type="text" list="f-aliases" value="'+esc(L.alias)+'" maxlength="32" placeholder="a name of your choice, for example the stage it is in">'+
+    h+='<div class="srow"><label class="lbl" for="f-name">Registry name</label><input id="f-name" type="text" value="'+esc(launchForm.regname)+'" maxlength="64">'+
+       (known.length?'<div class="chips" style="margin-top:8px">'+known.map(function(m){return chip(m.name+" ("+m.versions+(m.versions===1?" version":" versions")+")",launchForm.regname===m.name,'data-name="'+esc(m.name)+'"')}).join("")+'</div><div class="sub">Pick one to add a new version to it.</div>':'<div class="sub">The first version creates the model.</div>')+'</div>'+
+       '<div class="srow"><label class="lbl" for="f-alias">Alias (optional)</label><input id="f-alias" type="text" list="f-aliases" value="'+esc(launchForm.alias)+'" maxlength="32" placeholder="a name of your choice, for example the stage it is in">'+
        '<datalist id="f-aliases">'+aliasNames().map(function(a){return '<option value="'+esc(a)+'">'}).join("")+'</datalist>'+
        '<div class="sub">An alias is a label you choose that points at one version; move it to a newer version later. '+(aliasNames().length?"Already in use: "+esc(aliasNames().join(", "))+". ":"")+'Chat and benchmark accept <code>name@alias</code>.</div></div>'+
-       '<div class="srow"><label class="lbl" for="f-note">Hand-off note (optional)</label><textarea id="f-note" rows="4" maxlength="2000" style="width:100%" placeholder="What is this model for? Which data was it trained on? Anything the next person should know, such as limits or things it gets wrong.">'+esc(L.note)+'</textarea>'+
+       '<div class="srow"><label class="lbl" for="f-note">Hand-off note (optional)</label><textarea id="f-note" rows="4" maxlength="2000" style="width:100%" placeholder="What is this model for? Which data was it trained on? Anything the next person should know, such as limits or things it gets wrong.">'+esc(launchForm.note)+'</textarea>'+
        '<div class="sub">Kept with the version in the registry, together with the base model, settings and scores that are filled in for you, so whoever picks it up knows what it is and how to use it.</div></div>';
   } else {
-    var hasRuns=(L.opts.runs||[]).length>0, cat=(o.model_catalog||[]).filter(function(m){ return k!=="eval"||m.kind!=="multimodal"; });
-    var base=L.src==="base"||(!hasRuns&&L.src!=="run");
+    var hasRuns=(launchForm.opts.runs||[]).length>0, cat=(o.model_catalog||[]).filter(function(m){ return k!=="eval"||m.kind!=="multimodal"; });
+    var base=launchForm.src==="base"||(!hasRuns&&launchForm.src!=="run");
     h+='<div class="srow"><label class="lbl">Model</label><div class="chips">'+chip("A model I trained",!base,'data-src="run"')+chip("A shared base model",base,'data-src="base"')+'</div></div>';
     if(base){
       if(!cat.length) h+='<div class="srow"><div class="sub">No shared models were found. Download one from Registry, Downloads, or ask your administrator where the shared models are (BHASKERA_MODELS).</div></div>';
-      else { if(!L.baseModel||!cat.some(function(m){return m.path===L.baseModel})) L.baseModel=cat[0].path;
-        h+='<div class="srow"><label class="lbl" for="f-basemodel">Base model</label><select id="f-basemodel">'+cat.map(function(m){ return '<option value="'+esc(m.path)+'"'+(m.path===L.baseModel?" selected":"")+'>'+esc(m.name+" · "+(m.kind||"text")+(m.size_gb?" · "+m.size_gb+" GB":""))+'</option>'; }).join("")+'</select>'+
+      else { if(!launchForm.baseModel||!cat.some(function(m){return m.path===launchForm.baseModel})) launchForm.baseModel=cat[0].path;
+        h+='<div class="srow"><label class="lbl" for="f-basemodel">Base model</label><select id="f-basemodel">'+cat.map(function(m){ return '<option value="'+esc(m.path)+'"'+(m.path===launchForm.baseModel?" selected":"")+'>'+esc(m.name+" · "+(m.kind||"text")+(m.size_gb?" · "+m.size_gb+" GB":""))+'</option>'; }).join("")+'</select>'+
            '<div class="sub">The models shared on this cluster and the ones you downloaded, used as they are, with no adapter.'+(k==="eval"?' The result is kept as its own run in MLflow.':'')+'</div></div>'; }
     } else {
     h+='<div class="srow"><label class="lbl">Trained model</label>'+(hasRuns?runList():'<div class="sub">You have not trained a model yet. Pick <b>A shared base model</b> above to '+(k==="eval"?'benchmark':'chat with')+' one of the models on this cluster.</div>')+'</div>';
-    if(k==="serve"&&hasRuns) h+=ckptRow();
+    if(k==="serve"&&hasRuns) h+=checkpointRow();
     }
-    if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.map(function(t){return chip(t,!!L.tasks[t],'data-t="'+t+'"')}).join("")+'</div>'+
-        (o.own_tests&&o.own_tests.length?'<div class="sub" style="margin-top:8px">Your own tests:</div><div class="chips" style="margin-top:4px">'+o.own_tests.map(function(t){return chip(t,!!L.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>':"")+
+    if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+t+'"')}).join("")+'</div>'+
+        (o.own_tests&&o.own_tests.length?'<div class="sub" style="margin-top:8px">Your own tests:</div><div class="chips" style="margin-top:4px">'+o.own_tests.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>':"")+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+
         '<div style="margin-top:8px"><details data-own="1"><summary>Add a test of your own</summary><div style="margin-top:8px"><div class="sub">A JSONL file with one question and its right answer per line. It becomes a test you can tick above and use on any model.</div>'+
-          '<input id="f-tname" type="text" value="'+esc(L.own.name)+'" placeholder="name of the test, for example my_support_questions" style="margin-top:8px">'+
-          '<input id="f-tdata" data-path="data" type="text" value="'+esc(L.own.data)+'" placeholder="/scratch/<project>/<username>/data/my_test.jsonl" style="margin-top:6px">'+
-          '<div class="chips" style="margin-top:8px"><label class="muted">Question field <input id="f-tq" type="text" value="'+esc(L.own.q)+'" style="width:110px"></label><label class="muted">Answer field <input id="f-ta" type="text" value="'+esc(L.own.a)+'" style="width:110px"></label>'+
+          '<input id="f-tname" type="text" value="'+esc(launchForm.own.name)+'" placeholder="name of the test, for example my_support_questions" style="margin-top:8px">'+
+          '<input id="f-tdata" data-path="data" type="text" value="'+esc(launchForm.own.data)+'" placeholder="/scratch/<project>/<username>/data/my_test.jsonl" style="margin-top:6px">'+
+          '<div class="chips" style="margin-top:8px"><label class="muted">Question field <input id="f-tq" type="text" value="'+esc(launchForm.own.q)+'" style="width:110px"></label><label class="muted">Answer field <input id="f-ta" type="text" value="'+esc(launchForm.own.a)+'" style="width:110px"></label>'+
           '<button class="btn small" id="f-tgo" type="button">Add the test</button></div></div></details></div>'+
         '<div class="sub">The test data must be downloaded once: <code>python -m bhaskera.launcher.evaluate prepare --tasks &lt;names&gt;</code></div></div>'+
-      '<div class="srow"><label class="lbl">How much</label><div class="chips">'+chip("Quick check: 200 examples per test",L.quick,'data-q="1"')+chip("Full test",!L.quick,'data-q="0"')+'</div></div>';
+      '<div class="srow"><label class="lbl">How much</label><div class="chips">'+chip("Quick check: 200 examples per test",launchForm.quick,'data-q="1"')+chip("Full test",!launchForm.quick,'data-q="0"')+'</div></div>';
     h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+
        '<div class="srow"><details'+(k==="eval"?' open':'')+'><summary>More options</summary>'+(k==="eval"?'<label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label>':'')+'<label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label>'+(k==="serve"?'<label>Chat engine <select id="f-engine"><option value="">Ray Serve (default): one copy of the model per GPU, several answers at once, images, video and audio</option><option value="auto">Choose for me, from the model and the conversation length</option><option value="vllm"'+(o.vllm?"":" disabled")+'>vLLM: fastest for text with many users or long conversations, and for a model too big for one node'+(o.vllm?"":" (not installed on this cluster yet)")+'</option><option value="sglang"'+(o.sglang?"":" disabled")+'>SGLang: like vLLM, reuses a long shared beginning'+(o.sglang?"":" (not installed on this cluster yet)")+'</option><option value="transformers">Plain: one copy, one answer at a time</option></select></label>'+
     '<label>Nodes <input id="f-snodes" type="number" min="1" max="64" value="1" style="width:80px"> <span class="muted">more than one splits a big model over nodes (vLLM, SGLang) or spreads copies (Ray Serve)</span></label>'+
-    '<label>Longest conversation in tokens <input id="f-sctx" type="number" min="128" placeholder="4096" style="width:110px"> <span class="muted">used by Choose for me</span></label>':"")+(k==="eval"?'<label><input id="f-skipbase" type="checkbox"'+(L.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(L.shots)+'" placeholder="test default" style="width:110px"></label>':"")+'</details></div>';
+    '<label>Longest conversation in tokens <input id="f-sctx" type="number" min="128" placeholder="4096" style="width:110px"> <span class="muted">used by Choose for me</span></label>':"")+(k==="eval"?'<label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label>':"")+'</details></div>';
   }
   $("#startfields").innerHTML=h; tipify($("#startfields")); fillInfo(); showSum();
-  var none = k==="recipe" ? false : k==="tools" ? ((L.tl.tool==="export"||L.tl.tool==="judge")&&!(o.runs||[]).length) : k==="sweep" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : !(o.runs||[]).length;
-  $("#startcheck").disabled=$("#startgo").disabled=!o.enabled||L.busy||none;
+  var none = k==="recipe" ? false : k==="tools" ? ((launchForm.tl.tool==="export"||launchForm.tl.tool==="judge")&&!(o.runs||[]).length) : k==="sweep" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : !(o.runs||[]).length;
+  $("#startcheck").disabled=$("#startgo").disabled=!o.enabled||launchForm.busy||none;
   if(k==="resume") loadResume();
 }
-function setTuningLr(t){ var full=t==='full'; if(full&&['5e-5','1e-4','2e-4'].indexOf(L.rc.lr)>=0) L.rc.lr='1e-5'; if(!full&&['5e-6','1e-5','2e-5'].indexOf(L.rc.lr)>=0) L.rc.lr='1e-4'; }
+function setTuningLr(t){ var full=t==='full'; if(full&&['5e-5','1e-4','2e-4'].indexOf(launchForm.rc.lr)>=0) launchForm.rc.lr='1e-5'; if(!full&&['5e-6','1e-5','2e-5'].indexOf(launchForm.rc.lr)>=0) launchForm.rc.lr='1e-4'; }
 function cacheLabel(c){ return (c.data_version?c.data_version.name+" v"+c.data_version.version+(c.data_version.status==="changed"?" (changed) · ":" · "):"")+c.name+" · "+(c.model||"?")+" · sequence "+(c.seq_len||"?")+" · "+(c.rows!=null?Number(c.rows).toLocaleString()+" rows":""); }
-function famOf(n){ return String(n||"").replace(/\/+$/,"").split("/").pop().split(/-\d/)[0].toLowerCase(); }
-function sameFamily(a,b){ return !a||!b||famOf(a)===famOf(b); }
+function modelFamily(n){ return String(n||"").replace(/\/+$/,"").split("/").pop().split(/-\d/)[0].toLowerCase(); }
+function sameFamily(a,b){ return !a||!b||modelFamily(a)===modelFamily(b); }
 function cacheOptions(list,sel,none,other,model){
   if(model){                                   /* data made for this model's family first; the rest apart, since a different tokenizer is refused */
     var opt=function(c){ return '<option value="'+esc(c.path)+'"'+(!other&&c.path===sel?" selected":"")+'>'+esc(cacheLabel(c))+'</option>'; };
@@ -1797,7 +1798,7 @@ function modelOptions(cat,sel,other){
   return (sh.length?'<optgroup label="Shared on this cluster">'+sh.map(item).join("")+'</optgroup>':"")+(mine.length?'<optgroup label="Yours">'+mine.map(item).join("")+'</optgroup>':"")+
     '<option value="__other"'+(other?" selected":"")+'>Another folder (type its path) …</option>';
 }
-function aliasNames(){ var out=[]; (L.opts.models||[]).forEach(function(m){ (m.aliases||[]).forEach(function(a){ if(out.indexOf(a)<0) out.push(a); }); }); return out; }
+function aliasNames(){ var out=[]; (launchForm.opts.models||[]).forEach(function(m){ (m.aliases||[]).forEach(function(a){ if(out.indexOf(a)<0) out.push(a); }); }); return out; }
 function methodOk(o,m,kind){ var x=(o.methods||{})[m]; return !!x&&(x.kinds||["text","multimodal"]).indexOf(kind)>=0; }
 function det(r,key,title,body){ return '<div class="srow"><details data-od="'+key+'"'+(r.open[key]?" open":"")+'><summary>'+title+'</summary>'+body+'</details></div>'; }
 function settingRow(f,v){
@@ -1824,10 +1825,10 @@ function customForm(o,r){
     '<div class="sub">The whole recipe as YAML. A starter or recipe loaded here is saved under your name above, with its own run name and checkpoint folder. Fill every <code>&lt;project&gt;</code> placeholder before saving.</div></div>';
 }
 function recipeForm(o){
-  var r=L.rc, caches=o.caches||[], tr=caches.filter(function(c){return c.side!=="val"}), va=caches.filter(function(c){return c.side!=="train"});
+  var r=launchForm.rc, caches=o.caches||[], tr=caches.filter(function(c){return c.side!=="val"}), va=caches.filter(function(c){return c.side!=="train"});
   if(!r.trainOther&&(!r.train||!caches.some(function(c){return c.path===r.train}))) r.train=(tr[0]||{}).path||"";
   if(!r.valOther&&r.val!==""&&!caches.some(function(c){return c.path===r.val})) r.val=(va.filter(function(c){return c.path!==r.train})[0]||{}).path||"";
-  if(!r.valOther&&r.val===""&&L.rcValTouched!==true) r.val=(va.filter(function(c){return c.path!==r.train})[0]||{}).path||"";
+  if(!r.valOther&&r.val===""&&launchForm.rcValTouched!==true) r.val=(va.filter(function(c){return c.path!==r.train})[0]||{}).path||"";
   var cat=o.model_catalog||[];
   if(!r.model&&!r.modelOther&&cat.length){ var first=cat.filter(function(m){return m.kind===r.kind})[0]||cat[0]; r.model=first.path; r.kind=first.kind; }
   var mode=r.dataMode||(caches.length?"ready":"raw");
@@ -1923,8 +1924,8 @@ function sweepValue(t){
   return t;
 }
 function sweepParams(){
-  var out={}, random=L.sw.mode==="random";
-  L.sw.rows.forEach(function(r){
+  var out={}, random=launchForm.sw.mode==="random";
+  launchForm.sw.rows.forEach(function(r){
     var k=r.k.trim(), v=r.v.trim(); if(!k||!v) return;
     if(random&&/^(uniform|loguniform|int)\s/.test(v)){ out[k]=sweepValue(v); return; }
     out[k]=v.split(",").map(sweepValue).filter(function(x){return x!==""});
@@ -1933,18 +1934,18 @@ function sweepParams(){
 }
 function sweepCount(){
   var p=sweepParams(), keys=Object.keys(p); if(!keys.length) return 0;
-  if(L.sw.mode==="random") return parseInt(L.sw.trials,10)||0;
+  if(launchForm.sw.mode==="random") return parseInt(launchForm.sw.trials,10)||0;
   return keys.reduce(function(n,k){ return n*(Array.isArray(p[k])?p[k].length:1); },1);
 }
 function sweepForm(o){
-  var sw=L.sw, rs=(o.recipes||[]).filter(function(r){return r.ready});
-  if(rs.length&&!rs.some(function(r){return r.file===L.recipe})) L.recipe=rs[0].file;
+  var sw=launchForm.sw, rs=(o.recipes||[]).filter(function(r){return r.ready});
+  if(rs.length&&!rs.some(function(r){return r.file===launchForm.recipe})) launchForm.recipe=rs[0].file;
   var rows=sw.rows.map(function(r,i){
     return '<div class="chips" style="margin-bottom:6px"><input type="text" data-swk="'+i+'" list="f-swopts" value="'+esc(r.k)+'" placeholder="training.lr" style="width:190px">'+
       '<input type="text" data-swv="'+i+'" value="'+esc(r.v)+'" placeholder="5e-5, 1e-4, 2e-4" style="flex:1;min-width:180px"><button class="btn small" type="button" data-swdel="'+i+'">Remove</button></div>';
   }).join("");
   return '<div class="srow"><label class="lbl" for="f-recipe">Base recipe</label>'+(rs.length?
-      '<select id="f-recipe">'+rs.map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===L.recipe?" selected":"")+'>'+esc(recipeName(r.file))+'</option>'}).join("")+'</select><div class="sub">Every trial is this recipe with the values below changed.</div>':
+      '<select id="f-recipe">'+rs.map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===launchForm.recipe?" selected":"")+'>'+esc(recipeName(r.file))+'</option>'}).join("")+'</select><div class="sub">Every trial is this recipe with the values below changed.</div>':
       '<div class="sub">No recipe is ready yet. Use <b>Create recipe</b> in the Start menu first.</div>')+'</div>'+
     '<div class="srow"><label class="lbl" for="f-swname">Sweep name</label><input id="f-swname" type="text" value="'+esc(sw.name)+'" maxlength="48"><div class="sub">The trials are called <code>'+esc(sw.name||"name")+'-01</code>, <code>-02</code> … and share the tag group = the name, so MLflow shows them side by side.</div></div>'+
     '<div class="srow"><label class="lbl">Options to try</label>'+rows+'<datalist id="f-swopts">'+SWEEP_OPTIONS.map(function(x){return '<option value="'+x+'">'}).join("")+'</datalist>'+
@@ -1953,13 +1954,13 @@ function sweepForm(o){
     '<div class="srow"><label class="lbl">Which combinations</label><div class="chips">'+chip("Every combination (grid)",sw.mode==="grid",'data-swmode="grid"')+chip("A random sample",sw.mode==="random",'data-swmode="random"')+
       (sw.mode==="random"?'<input id="f-swtrials" type="number" min="1" max="64" value="'+esc(sw.trials)+'" style="width:80px"><span class="muted">trials</span>':'')+'</div>'+
       '<div class="sub">'+(sw.mode==="grid"?"Grid tries every combination of the values: two options with 3 and 2 values make 6 trials.":"A random sample draws that many combinations. A value can also be a range: <code>loguniform 1e-5 1e-3</code>, <code>uniform 0 0.1</code> or <code>int 4 64</code>.")+'</div></div>'+
-    '<div class="srow"><label class="lbl">Nodes per trial</label><div class="chips">'+[1,2,4,8,16].filter(function(n){return n<=o.max_nodes}).map(function(n){return chip(n,L.nodes===n,'data-n="'+n+'"')}).join("")+
-      '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+L.nodes+'"></div><div class="sub">Each trial is its own job on this many nodes; they run when the queue has room.</div></div>'+
+    '<div class="srow"><label class="lbl">Nodes per trial</label><div class="chips">'+[1,2,4,8,16].filter(function(n){return n<=o.max_nodes}).map(function(n){return chip(n,launchForm.nodes===n,'data-n="'+n+'"')}).join("")+
+      '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+launchForm.nodes+'"></div><div class="sub">Each trial is its own job on this many nodes; they run when the queue has room.</div></div>'+
     '<div class="srow"><label class="lbl">Time limit per trial</label>'+hoursRow(["",1,2,6,12,24],"")+'</div>';
 }
-function goLabel(k){ return k==="register"?"Register":k==="recipe"?(L.rc.prepOnly?"Start tokenization":"Create recipe"):k==="sweep"?"Queue the trials":k==="tools"&&L.tl.tool==="recommend"?"Recommend":"Start"; }
+function goLabel(k){ return k==="register"?"Register":k==="recipe"?(launchForm.rc.prepOnly?"Start tokenization":"Create recipe"):k==="sweep"?"Queue the trials":k==="tools"&&launchForm.tl.tool==="recommend"?"Recommend":"Start"; }
 function toolsForm(o){
-  var t=L.tl, h='';
+  var t=launchForm.tl, h='';
   if(t.tool==="recommend"){
     h+='<div class="srow"><label class="lbl" for="f-tmodel">Model</label><input id="f-tmodel" type="text" list="f-tmodels" value="'+esc(t.model||"")+'" placeholder="a model folder, or a name such as Qwen3-14B">'+
        '<datalist id="f-tmodels">'+(o.model_catalog||[]).map(function(m){ return '<option value="'+esc(m.path)+'">'+esc(m.name)+'</option>'; }).join("")+'</datalist>'+
@@ -1985,79 +1986,79 @@ function toolsForm(o){
 }
 function slug(t){ return String(t).toLowerCase().replace(/[^a-z0-9_.-]+/g,"-").replace(/^[^a-z0-9]+/,"").slice(0,64)||"model"; }
 function stoppedList(){
-  var rs=L.opts.stopped||[];
+  var rs=launchForm.opts.stopped||[];
   if(!rs.length) return '<div class="sub">No run has stopped half way.</div>';
-  if(!rs.some(function(r){return r.run_id===L.run})) L.run=rs[0].run_id;
+  if(!rs.some(function(r){return r.run_id===launchForm.run})) launchForm.run=rs[0].run_id;
   return '<select id="f-runsel" class="runsel" aria-label="Run to resume">'+rs.map(function(r){
     var full=runInfo(r.run_id);
-    return '<option value="'+esc(r.run_id)+'"'+(r.run_id===L.run?" selected":"")+'>'+esc(r.name+(full.started?" · "+ago(full.started):"")+" · "+r.status.toLowerCase())+'</option>';
+    return '<option value="'+esc(r.run_id)+'"'+(r.run_id===launchForm.run?" selected":"")+'>'+esc(r.name+(full.started?" · "+ago(full.started):"")+" · "+r.status.toLowerCase())+'</option>';
   }).join("")+'</select>';
 }
 function loadResume(){
-  var run=L.run, box=$("#f-resume"); if(!box||!run) return;
-  box.innerHTML='<div class="sub">Looking at what the run left behind …</div>'; L.rinfo=null; L.step=0;
+  var run=launchForm.run, box=$("#f-resume"); if(!box||!run) return;
+  box.innerHTML='<div class="sub">Looking at what the run left behind …</div>'; launchForm.rinfo=null; launchForm.step=0;
   api("api/resume?run="+encodeURIComponent(run),{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){
-    if(L.run!==run||L.kind!=="resume") return; L.rinfo=r.j; showResume();
+    if(launchForm.run!==run||launchForm.kind!=="resume") return; launchForm.rinfo=r.j; showResume();
   }).catch(function(){ if($("#f-resume")) $("#f-resume").innerHTML='<div class="sub">The page could not reach the hub.</div>'; });
 }
 function showResume(){
-  var box=$("#f-resume"), i=L.rinfo; if(!box||!i) return;
+  var box=$("#f-resume"), i=launchForm.rinfo; if(!box||!i) return;
   if(i.error){ box.innerHTML='<div class="sub" style="color:var(--bad)">'+esc(i.error)+'</div>'; return; }
   if(!i.resumable){ box.innerHTML='<div class="sub" style="color:var(--bad)">Cannot be resumed: '+esc(i.why)+'</div>'; $("#startcheck").disabled=$("#startgo").disabled=true; showSum(); return; }
   var steps=(i.steps||[]).slice(-6).reverse();
   box.innerHTML='<div class="srow"><div class="sub">'+esc(i.recipe)+' · '+i.nodes+(i.nodes===1?" node":" nodes")+' · '+i.hours+' h · checkpoints at step'+(i.steps.length>1?"s ":" ")+esc(i.steps.join(", "))+(i.max_steps?" of "+esc(i.max_steps):"")+'</div></div>'+
-    '<div class="srow"><label class="lbl">Continue from</label><div class="chips">'+steps.map(function(s,k){ return chip(k===0?"Latest (step "+s+")":"Step "+s, (L.step||i.latest)===s, 'data-step="'+s+'"'); }).join("")+'</div>'+
+    '<div class="srow"><label class="lbl">Continue from</label><div class="chips">'+steps.map(function(s,k){ return chip(k===0?"Latest (step "+s+")":"Step "+s, (launchForm.step||i.latest)===s, 'data-step="'+s+'"'); }).join("")+'</div>'+
     '<div class="sub">An earlier step is for going back before a problem such as a loss spike. The checkpoints after it are set aside, not deleted.</div></div>'+
-    '<div class="srow"><label class="lbl">Nodes and time</label><div class="chips"><input id="f-nodes" type="number" min="1" max="'+L.opts.max_nodes+'" value="'+i.nodes+'"><span class="muted">nodes</span> <input id="f-hours" type="number" min="1" max="'+L.opts.max_hours+'" value="'+i.hours+'"><span class="muted">hours</span></div>'+
+    '<div class="srow"><label class="lbl">Nodes and time</label><div class="chips"><input id="f-nodes" type="number" min="1" max="'+launchForm.opts.max_nodes+'" value="'+i.nodes+'"><span class="muted">nodes</span> <input id="f-hours" type="number" min="1" max="'+launchForm.opts.max_hours+'" value="'+i.hours+'"><span class="muted">hours</span></div>'+
     '<div class="sub">The recipe is read again when the job starts: change it first to change something, for example a lower learning rate.</div></div>';
-  $("#startcheck").disabled=$("#startgo").disabled=!L.opts.enabled; showSum();
+  $("#startcheck").disabled=$("#startgo").disabled=!launchForm.opts.enabled; showSum();
 }
 function fillInfo(){
   var el=$("#f-recipe-info"); if(!el) return;
-  var r=(L.opts.recipes||[]).filter(function(x){return x.file===val("f-recipe")})[0];
+  var r=(launchForm.opts.recipes||[]).filter(function(x){return x.file===val("f-recipe")})[0];
   el.textContent=r?[r.model,r.method,r.strategy].filter(Boolean).join(" · "):"";
 }
 function showSum(){
-  var el=$("#startsum"); if(!el) return; var o=L.opts, g=o.gpus_per_node, bits=[], warn=false;
+  var el=$("#startsum"); if(!el) return; var o=launchForm.opts, g=o.gpus_per_node, bits=[], warn=false;
   el.hidden=false;
-  if(L.kind==="recipe"&&L.rc.prepOnly){ el.textContent=""; el.hidden=true; return; }
-  if(L.kind==="recipe"){
-    var rc=L.rc; el.className="ssum"; var lab=(o.methods&&o.methods[rc.method]?o.methods[rc.method].label:"")+(rc.kind==="multimodal"?" · multimodal":"");
+  if(launchForm.kind==="recipe"&&launchForm.rc.prepOnly){ el.textContent=""; el.hidden=true; return; }
+  if(launchForm.kind==="recipe"){
+    var rc=launchForm.rc; el.className="ssum"; var lab=(o.methods&&o.methods[rc.method]?o.methods[rc.method].label:"")+(rc.kind==="multimodal"?" · multimodal":"");
     var tc=(o.caches||[]).filter(function(c){return c.path===rc.train})[0], mname=(rc.model||"").split("/").filter(Boolean).pop()||"the model";
     el.textContent=rc.method==="custom"?"Saves the recipe exactly as you wrote it. Nothing runs until you start it under Train.":"Saves a recipe that teaches "+mname+(tc&&tc.rows!=null?" with "+Number(tc.rows).toLocaleString()+" examples":"")+" for "+rc.steps+" steps ("+lab+(rc.tuning==="full"?", all weights":"")+"). Nothing runs yet: start it afterwards under Train."; return;
   }
-  if(L.kind==="sweep"){
-    var nt=sweepCount(), sn=parseInt(val("f-nodes"),10)||L.nodes, cap=o.starts_per_hour||12; el.className="ssum"+(nt>cap?" warn":"");
+  if(launchForm.kind==="sweep"){
+    var nt=sweepCount(), sn=parseInt(val("f-nodes"),10)||launchForm.nodes, cap=o.starts_per_hour||12; el.className="ssum"+(nt>cap?" warn":"");
     el.textContent=nt+(nt===1?" trial":" trials")+" · "+sn+(sn===1?" node":" nodes")+" each"+(g?" · "+nt*sn*g+" GPUs if all run at once":"")+(nt>cap?" · the page starts at most "+cap+" jobs an hour: use fewer trials, or the terminal":""); return;
   }
-  if(L.kind==="register"){
-    var rr=runInfo(L.run); el.className="ssum"; el.textContent=rr.name?"Registers the adapter of "+rr.name+" as a new version"+(L.alias?", and points "+L.alias+" at it":""):""; return;
+  if(launchForm.kind==="register"){
+    var rr=runInfo(launchForm.run); el.className="ssum"; el.textContent=rr.name?"Registers the adapter of "+rr.name+" as a new version"+(launchForm.alias?", and points "+launchForm.alias+" at it":""):""; return;
   }
-  if(L.kind==="resume"){
-    var ri=L.rinfo; if(!ri||!ri.resumable){ el.className="ssum"; el.textContent=""; return; }
+  if(launchForm.kind==="resume"){
+    var ri=launchForm.rinfo; if(!ri||!ri.resumable){ el.className="ssum"; el.textContent=""; return; }
     var rn=parseInt(val("f-nodes"),10)||ri.nodes, rp=planFor(rn);
-    bits.push("from step "+(L.step||ri.latest)); bits.push(rn+(rn===1?" node":" nodes")+(g?" · "+(rn*g)+" GPUs":""));
+    bits.push("from step "+(launchForm.step||ri.latest)); bits.push(rn+(rn===1?" node":" nodes")+(g?" · "+(rn*g)+" GPUs":""));
     if(rp){ bits.push(rp.partition); var rs=slotsFor(rp.partition); if(rs){ bits.push(rs.free+" of "+rs.max+" job slots free"); if(!rs.free) warn=true; } }
     el.className="ssum"+(warn?" warn":""); el.textContent=bits.join("  ·  "); return;
   }
-  var n=L.kind==="train"?(parseInt(val("f-nodes"),10)||0):1;
+  var n=launchForm.kind==="train"?(parseInt(val("f-nodes"),10)||0):1;
   if(!n){ el.className="ssum"; el.textContent=""; return; }
   var p=planFor(n);
   bits.push(n+(n===1?" node":" nodes")+(g?" · "+(n*g)+" GPUs":""));
   if(p){ bits.push(p.partition); var sl=slotsFor(p.partition); if(sl){ bits.push(sl.free+" of "+sl.max+" job slots free"); if(!sl.free) warn=true; } }
-  var hrs=L.hours===""?(p&&p.max_hours?p.max_hours:""):L.hours;
-  if(L.kind==="train") bits.push(hrs?"up to "+hrs+" h":"time limit of the partition");
-  else bits.push((L.hours||o.default_hours||2)+" h at most"+(L.kind==="serve"?"; loading takes a few minutes":""));
+  var hrs=launchForm.hours===""?(p&&p.max_hours?p.max_hours:""):launchForm.hours;
+  if(launchForm.kind==="train") bits.push(hrs?"up to "+hrs+" h":"time limit of the partition");
+  else bits.push((launchForm.hours||o.default_hours||2)+" h at most"+(launchForm.kind==="serve"?"; loading takes a few minutes":""));
   el.className="ssum"+(warn?" warn":""); el.textContent=bits.join("  ·  ")+(warn?"  ·  no free slot: the job will be refused until one ends":"");
 }
 function tasksValue(){
-  var t=Object.keys(L.tasks).filter(function(k){return L.tasks[k]}), more=val("f-more").split(",").map(function(x){return x.trim()}).filter(Boolean);
+  var t=Object.keys(launchForm.tasks).filter(function(k){return launchForm.tasks[k]}), more=val("f-more").split(",").map(function(x){return x.trim()}).filter(Boolean);
   return t.concat(more).join(",");
 }
 function formData(action){
-  var f={action:action,kind:L.kind};
-  if(L.kind==="recipe"){
-    var r=L.rc; f.name=r.name; f.method=r.method; f.model_kind=r.kind; if(r.kind==="multimodal") f.modalities=r.mods;
+  var f={action:action,kind:launchForm.kind};
+  if(launchForm.kind==="recipe"){
+    var r=launchForm.rc; f.name=r.name; f.method=r.method; f.model_kind=r.kind; if(r.kind==="multimodal") f.modalities=r.mods;
     f.settings=r.settings; if(r.method==="ddp"&&r.tuning!=="full"){ if(r.ep&&r.ep!=="1") f.expert_parallel=r.ep; if(r.cp&&r.cp!=="1") f.context_parallel=r.cp; }
     if(r.method==="custom"){ f.yaml=r.yaml; f.copy=r.copy; }
     else {
@@ -2066,19 +2067,19 @@ function formData(action){
       if(r.method==="hsdp"&&r.hsdp!=="") f.hsdp_shard_size=r.hsdp; if(r.method==="pipeline"){ if(r.stages) f.stages=r.stages; if(r.micro) f.microbatches=r.micro; }
     }
   }
-  else if(L.kind==="sweep"){ f.recipe=val("f-recipe"); f.name=L.sw.name; f.nodes=val("f-nodes"); f.hours=val("f-hours")||L.hours; f.mode=L.sw.mode; if(L.sw.mode==="random") f.trials=L.sw.trials; f.params=sweepParams(); }
-  else if(L.kind==="register"){ f.run=val("f-run"); f.name=val("f-name"); f.alias=L.alias; f.note=L.note; }
-  else if(L.kind==="resume"){ f.run=L.run; f.step=L.step||""; f.nodes=val("f-nodes"); f.hours=val("f-hours"); }
-  else if(L.kind==="train"){ f.recipe=val("f-recipe"); f.nodes=val("f-nodes"); f.hours=val("f-hours")||L.hours; if($("#f-autorestart")) f.auto_restart=$("#f-autorestart").checked; }
-  else if(L.kind==="tools"){
-    var t=L.tl; f.kind="tool"; f.tool=t.tool;
+  else if(launchForm.kind==="sweep"){ f.recipe=val("f-recipe"); f.name=launchForm.sw.name; f.nodes=val("f-nodes"); f.hours=val("f-hours")||launchForm.hours; f.mode=launchForm.sw.mode; if(launchForm.sw.mode==="random") f.trials=launchForm.sw.trials; f.params=sweepParams(); }
+  else if(launchForm.kind==="register"){ f.run=val("f-run"); f.name=val("f-name"); f.alias=launchForm.alias; f.note=launchForm.note; }
+  else if(launchForm.kind==="resume"){ f.run=launchForm.run; f.step=launchForm.step||""; f.nodes=val("f-nodes"); f.hours=val("f-hours"); }
+  else if(launchForm.kind==="train"){ f.recipe=val("f-recipe"); f.nodes=val("f-nodes"); f.hours=val("f-hours")||launchForm.hours; if($("#f-autorestart")) f.auto_restart=$("#f-autorestart").checked; }
+  else if(launchForm.kind==="tools"){
+    var t=launchForm.tl; f.kind="tool"; f.tool=t.tool;
     if(t.tool==="recommend"){ f.model=val("f-tmodel"); if(val("f-ttokens")) f.tokens=val("f-ttokens"); }
     else if(t.tool==="export"){ f.run=val("f-run"); if(val("f-tname")) f.name=val("f-tname"); }
     else if(t.tool==="clean"){ f.input=val("f-tinput"); f.format=t.format; f.mask_pii=$("#f-tpii").checked; if(val("f-tname")) f.name=val("f-tname"); }
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
-  else { if($("#f-basemodel")) f.model=val("f-basemodel"); else f.run=val("f-run"); f.hours=val("f-hours")||L.hours||String(L.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(L.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(L.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
-    if(L.kind==="eval"){ f.tasks=tasksValue(); f.limit=L.quick?"200":""; f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); } }
+  else { if($("#f-basemodel")) f.model=val("f-basemodel"); else f.run=val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
+    if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.quick?"200":""; f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); } }
   return f;
 }
 function showResult(cls,title,body){
@@ -2089,46 +2090,46 @@ function toast(msg,o){ o=o||{}; var t=$("#toast"); t.textContent=msg; t.hidden=f
 function busyToast(text){ var t0=Date.now(), show=function(){ var s=Math.round((Date.now()-t0)/1000); toast((typeof text==="function"?text(s):text)+(s>=1?" · "+s+" s":""),{sticky:true,busy:true}); };
   show(); var iv=setInterval(show,1000); toast.tick=iv; return function(){ clearInterval(iv); }; }
 function send(action){
-  if(L.busy) return;
-  if(L.kind==="eval"&&L.evalSel.length>1&&!$("#f-basemodel")){ sendEvalMany(action); return; }
+  if(launchForm.busy) return;
+  if(launchForm.kind==="eval"&&launchForm.evalSel.length>1&&!$("#f-basemodel")){ sendEvalMany(action); return; }
   var f=formData(action);
-  if(action==="start"&&(L.kind==="train"||L.kind==="resume"||L.kind==="sweep")&&!L.confirm){
-    L.confirm=true; var g=L.opts.gpus_per_node, n=parseInt(f.nodes,10)||0;
-    $("#startgo").textContent=L.kind==="sweep"?"Yes, queue "+sweepCount()+" jobs of "+n+(n===1?" node":" nodes"):"Yes, start on "+n+(n===1?" node":" nodes")+(g?" ("+n*g+" GPUs)":""); $("#startgo").classList.add("confirm");
-    setTimeout(function(){ if(L.confirm){ L.confirm=false; $("#startgo").textContent="Start"; $("#startgo").classList.remove("confirm"); } },6000);
+  if(action==="start"&&(launchForm.kind==="train"||launchForm.kind==="resume"||launchForm.kind==="sweep")&&!launchForm.confirm){
+    launchForm.confirm=true; var g=launchForm.opts.gpus_per_node, n=parseInt(f.nodes,10)||0;
+    $("#startgo").textContent=launchForm.kind==="sweep"?"Yes, queue "+sweepCount()+" jobs of "+n+(n===1?" node":" nodes"):"Yes, start on "+n+(n===1?" node":" nodes")+(g?" ("+n*g+" GPUs)":""); $("#startgo").classList.add("confirm");
+    setTimeout(function(){ if(launchForm.confirm){ launchForm.confirm=false; $("#startgo").textContent="Start"; $("#startgo").classList.remove("confirm"); } },6000);
     return;
   }
-  L.confirm=false; $("#startgo").textContent=goLabel(L.kind); $("#startgo").classList.remove("confirm");
-  L.busy=true; $("#startcheck").disabled=$("#startgo").disabled=true;
-  var t0=Date.now(), what=action==="check"?(L.kind==="recipe"?"Writing the recipe preview":"Checking: the recipe, the model's tokenizer, the data and the partition limits"):"Sending to Slurm";
-  var tick=function(){ if(!L.busy) return; var s=Math.round((Date.now()-t0)/1000); showResult("busy", what+" …"+(s>=1?" "+s+" s":""), ""); };
-  tick(); var tickIv=setInterval(tick,1000);
+  launchForm.confirm=false; $("#startgo").textContent=goLabel(launchForm.kind); $("#startgo").classList.remove("confirm");
+  launchForm.busy=true; $("#startcheck").disabled=$("#startgo").disabled=true;
+  var t0=Date.now(), what=action==="check"?(launchForm.kind==="recipe"?"Writing the recipe preview":"Checking: the recipe, the model's tokenizer, the data and the partition limits"):"Sending to Slurm";
+  var tick=function(){ if(!launchForm.busy) return; var s=Math.round((Date.now()-t0)/1000); showResult("busy", what+" …"+(s>=1?" "+s+" s":""), ""); };
+  tick(); var tickTimer=setInterval(tick,1000);
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(r){
-    clearInterval(tickIv);
+    clearInterval(tickTimer);
     if(r.j.error){ showResult("bad","Not started",r.j.error); return; }
-    if(r.j.pending){ followStart(r.j.pending, L.kind==="train"?"Training":L.kind==="serve"?"Chat server":L.kind==="resume"?"Resumed run":L.kind==="tools"?({export:"Export",clean:"Cleaning",judge:"Judging"}[L.tl.tool]||"Tool"):"Benchmark"); $("#startbox").close(); return; }
-    if(r.j.dry&&L.kind==="recipe"){ showResult("ok","This is the recipe that would be written. Nothing was saved yet.",r.j.output); return; }
-    if(r.j.ok&&L.kind==="recipe"){
-      L.recipe=r.j.recipe; toast("Saved the recipe "+r.j.recipe+". Next: choose how many nodes and press Start to train it.");
-      L.kind="train"; L.step=0; api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(o){ L.opts=o.j; renderStart(); }); return;
+    if(r.j.pending){ followStart(r.j.pending, launchForm.kind==="train"?"Training":launchForm.kind==="serve"?"Endpoint":launchForm.kind==="resume"?"Resumed run":launchForm.kind==="tools"?({export:"Export",clean:"Cleaning",judge:"Judging"}[launchForm.tl.tool]||"Tool"):"Benchmark"); $("#startbox").close(); return; }
+    if(r.j.dry&&launchForm.kind==="recipe"){ showResult("ok","This is the recipe that would be written. Nothing was saved yet.",r.j.output); return; }
+    if(r.j.ok&&launchForm.kind==="recipe"){
+      launchForm.recipe=r.j.recipe; toast("Saved the recipe "+r.j.recipe+". Next: choose how many nodes and press Start to train it.");
+      launchForm.kind="train"; launchForm.step=0; api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(o){ launchForm.opts=o.j; renderStart(); }); return;
     }
-    if(L.kind==="tools"&&L.tl.tool==="recommend"){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Recommended setup":"Could not recommend", r.j.output); return; }
+    if(launchForm.kind==="tools"&&launchForm.tl.tool==="recommend"){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Recommended setup":"Could not recommend", r.j.output); return; }
     if(r.j.dry){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Everything checks out. Nothing was submitted.":"A check failed. Nothing was submitted.", r.j.output); return; }
-    if(L.kind==="sweep"&&!r.j.dry){
+    if(launchForm.kind==="sweep"&&!r.j.dry){
       var js=r.j.jobs||[];
       if(r.j.ok&&r.j.output.indexOf("waiting for room")<0){ toast("Sweep queued: "+js.length+" jobs (#"+js.join(", #")+"). The runs appear under Training runs; compare them there."); $("#startbox").close(); refresh(); return; }
       showResult(r.j.ok?"ok":"bad", js.length?"Queued "+js.length+" of the trials":"Not submitted", r.j.output); refresh(); return;
     }
-    if(r.j.ok&&L.kind==="register"){
+    if(r.j.ok&&launchForm.kind==="register"){
       toast(r.j.output.split("\n")[0]+". It is listed under Models."); $("#startbox").close(); loadModels(); return;
     }
     if(r.j.ok){
-      var what=L.kind==="train"?"Training":L.kind==="serve"?"Chat server":L.kind==="resume"?"Resumed run":L.kind==="tools"?({export:"Export",clean:"Cleaning",judge:"Judging"}[L.tl.tool]||"Tool"):"Benchmark";
-      toast(what+" submitted as job #"+r.j.job+(L.kind==="serve"?". The chat opens on this page when the model is loaded.":"."));
+      var what=launchForm.kind==="train"?"Training":launchForm.kind==="serve"?"Endpoint":launchForm.kind==="resume"?"Resumed run":launchForm.kind==="tools"?({export:"Export",clean:"Cleaning",judge:"Judging"}[launchForm.tl.tool]||"Tool"):"Benchmark";
+      toast(what+" submitted as job #"+r.j.job+(launchForm.kind==="serve"?". The chat opens on this page when the model is loaded.":"."));
       $("#startbox").close(); refresh();
       setTimeout(function(){ var c=document.querySelector('[data-job-card="'+r.j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500);
     } else showResult("bad","Not submitted",r.j.output);
-  }).catch(function(){ clearInterval(tickIv); showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ clearInterval(tickIv); L.busy=false; if(L.opts) $("#startcheck").disabled=$("#startgo").disabled=!L.opts.enabled; });
+  }).catch(function(){ clearInterval(tickTimer); showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ clearInterval(tickTimer); launchForm.busy=false; if(launchForm.opts) $("#startcheck").disabled=$("#startgo").disabled=!launchForm.opts.enabled; });
 }
 /* A start is answered at once; submit.sh finishes in the background and this follows it, so the page never waits on the login node. */
 function followStart(token, what){
@@ -2139,26 +2140,26 @@ function followStart(token, what){
       var j=r.j||{};
       if(!j.done){ if(++tries<400) setTimeout(look, tries<20?1000:3000); else { stop(); toast(what+": still not answered; look under Jobs in a minute.",{ms:10000}); } return; }
       stop();
-      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Chat server"?". The chat opens on this page when the model is loaded.":". Its card is under Jobs; it waits there until Slurm starts it."),{ms:9000}); refresh();
+      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Endpoint"?". The chat opens on this page when the model is loaded.":". Its card is under Jobs; it waits there until Slurm starts it."),{ms:9000}); refresh();
         setTimeout(function(){ var c=document.querySelector('[data-job-card="'+j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500); }
-      else { toast(what+" was not submitted: the reason is in the form.",{ms:8000}); openStart(L.kind); setTimeout(function(){ showResult("bad",what+" was not submitted",j.output||""); },300); }
+      else { toast(what+" was not submitted: the reason is in the form.",{ms:8000}); openStart(launchForm.kind); setTimeout(function(){ showResult("bad",what+" was not submitted",j.output||""); },300); }
     }).catch(function(){ if(++tries<400) setTimeout(look,3000); else stop(); });
   };
   setTimeout(look, 600);
 }
 function addOwnTest(){
-  var o=L.own, f={kind:"evaltask",action:"start",name:o.name,data:o.data,question_field:o.q||"question",answer_field:o.a||"answer"};
+  var o=launchForm.own, f={kind:"evaltask",action:"start",name:o.name,data:o.data,question_field:o.q||"question",answer_field:o.a||"answer"};
   showResult("","Writing the test …","");
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(x){
     if(x.j.error){ showResult("bad","Not added",x.j.error); return; }
     if(!x.j.ok){ showResult("bad","Not added",x.j.output); return; }
-    L.tasks[o.name]=1; L.own={name:"",data:"",q:"question",a:"answer"};
-    api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ L.opts=r.j; renderStart(); toast("Added the test "+o.name+" and ticked it."); });
+    launchForm.tasks[o.name]=1; launchForm.own={name:"",data:"",q:"question",a:"answer"};
+    api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ launchForm.opts=r.j; renderStart(); toast("Added the test "+o.name+" and ticked it."); });
   }).catch(function(){ showResult("bad","Not added","The page could not reach the hub."); });
 }
 function sendEvalMany(action){
-  var runs=L.evalSel.slice(), base=formData(action), jobs=[], notes=[];
-  L.busy=true; $("#startcheck").disabled=$("#startgo").disabled=true; showResult("",action==="check"?"Checking …":"Submitting "+runs.length+" jobs …","");
+  var runs=launchForm.evalSel.slice(), base=formData(action), jobs=[], notes=[];
+  launchForm.busy=true; $("#startcheck").disabled=$("#startgo").disabled=true; showResult("",action==="check"?"Checking …":"Submitting "+runs.length+" jobs …","");
   var step=function(i){
     if(i>=runs.length) return Promise.resolve();
     var f=Object.assign({},base,{run:runs[i]});
@@ -2174,17 +2175,17 @@ function sendEvalMany(action){
     if(action==="check") showResult(notes.some(function(n){return /not submitted|^[^:]+: [A-Z]/.test(n)&&!/checks out/.test(n)})?"bad":"ok","Checked "+runs.length+" models. Nothing was submitted.",notes.join("\n"));
     else if(jobs.length===runs.length){ toast(jobs.length+" benchmark jobs submitted. Compare them on this page when they finish."); $("#startbox").close(); refresh(); }
     else showResult("bad",jobs.length+" of "+runs.length+" submitted",notes.join("\n"));
-  }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ L.busy=false; if(L.opts) $("#startcheck").disabled=$("#startgo").disabled=!L.opts.enabled; });
+  }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.busy=false; if(launchForm.opts) $("#startcheck").disabled=$("#startgo").disabled=!launchForm.opts.enabled; });
 }
 function loadBase(){
   var base=val("f-rbase"); if(!base){ showResult("bad","Pick something to start from",""); return; }
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify({kind:"recipe",action:"show",base:base})}).then(function(x){
     if(x.j.error){ showResult("bad","Could not load it",x.j.error); return; }
-    L.rc.yaml=x.j.output; L.rc.base=base; L.rc.copy=true; $("#startout").hidden=true; renderStart();
+    launchForm.rc.yaml=x.j.output; launchForm.rc.base=base; launchForm.rc.copy=true; $("#startout").hidden=true; renderStart();
   });
 }
 function prepareData(){
-  var r=L.rc, f={action:"start",kind:"tokenize",name:(r.prepOnly&&r.pname)||r.name,model:r.model,train_path:r.raw.train,val_path:r.raw.val,format:r.raw.format,seq_len:r.raw.seq,model_kind:r.kind};
+  var r=launchForm.rc, f={action:"start",kind:"tokenize",name:(r.prepOnly&&r.pname)||r.name,model:r.model,train_path:r.raw.train,val_path:r.raw.val,format:r.raw.format,seq_len:r.raw.seq,model_kind:r.kind};
   if(r.kind==="multimodal"){ f.modalities=r.mods; f.media_root=r.raw.media; }
   showResult("","Submitting the tokenising job …","");
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(x){
@@ -2194,131 +2195,131 @@ function prepareData(){
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); });
 }
 function openStart(kind,run){
-  L.kind=kind||L.kind; if(run) L.run=run;
-  var cached=L.opts||pathOpts;
-  if(cached){ L.opts=cached; renderStart(); if(!$("#startbox").open) $("#startbox").showModal(); }      /* open at once with what the page has */
-  api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ L.opts=r.j; pathOpts=r.j; }).catch(function(){ if(!cached) L.opts={enabled:false,reason:"The page could not reach the hub.",recipes:[],runs:[],partitions:[]}; }).then(function(){
+  launchForm.kind=kind||launchForm.kind; if(run) launchForm.run=run;
+  var cached=launchForm.opts||pathOpts;
+  if(cached){ launchForm.opts=cached; renderStart(); if(!$("#startbox").open) $("#startbox").showModal(); }      /* open at once with what the page has */
+  api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ launchForm.opts=r.j; pathOpts=r.j; }).catch(function(){ if(!cached) launchForm.opts={enabled:false,reason:"The page could not reach the hub.",recipes:[],runs:[],partitions:[]}; }).then(function(){
     var typing=document.activeElement&&$("#startbox").contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-    if(!cached||(!typing&&!L.busy)) renderStart();
+    if(!cached||(!typing&&!launchForm.busy)) renderStart();
     if(!$("#startbox").open) $("#startbox").showModal();
   });
 }
 $("#startclose").addEventListener("click", function(){ $("#startbox").close(); });
-$("#startkind").addEventListener("click", function(e){ var b=e.target.closest(".choice"); if(b){ L.kind=b.getAttribute("data-k"); L.hours=""; renderStart(); } });
+$("#startkind").addEventListener("click", function(e){ var b=e.target.closest(".choice"); if(b){ launchForm.kind=b.getAttribute("data-k"); launchForm.hours=""; renderStart(); } });
 $("#startfields").addEventListener("click", function(e){
   var b=e.target.closest("button"); if(!b) return;
-  if(b.hasAttribute("data-n")){ L.nodes=parseInt(b.getAttribute("data-n"),10); renderStart(); }
-  else if(b.hasAttribute("data-h")){ L.hours=b.getAttribute("data-h"); renderStart(); }
-  else if(b.hasAttribute("data-t")){ var t=b.getAttribute("data-t"); L.tasks[t]=!L.tasks[t]; renderStart(); }
-  else if(b.hasAttribute("data-q")){ L.quick=b.getAttribute("data-q")==="1"; renderStart(); }
-  else if(b.hasAttribute("data-method")){ L.rc.method=b.getAttribute("data-method"); if(L.rc.tuning==="full"&&(L.rc.method==="qlora"||L.rc.method==="pipeline")){ L.rc.tuning="lora"; setTuningLr("lora"); } renderStart(); }
+  if(b.hasAttribute("data-n")){ launchForm.nodes=parseInt(b.getAttribute("data-n"),10); renderStart(); }
+  else if(b.hasAttribute("data-h")){ launchForm.hours=b.getAttribute("data-h"); renderStart(); }
+  else if(b.hasAttribute("data-t")){ var t=b.getAttribute("data-t"); launchForm.tasks[t]=!launchForm.tasks[t]; renderStart(); }
+  else if(b.hasAttribute("data-q")){ launchForm.quick=b.getAttribute("data-q")==="1"; renderStart(); }
+  else if(b.hasAttribute("data-method")){ launchForm.rc.method=b.getAttribute("data-method"); if(launchForm.rc.tuning==="full"&&(launchForm.rc.method==="qlora"||launchForm.rc.method==="pipeline")){ launchForm.rc.tuning="lora"; setTuningLr("lora"); } renderStart(); }
   else if(b.hasAttribute("data-tuning")){
-    var tn=b.getAttribute("data-tuning"); L.rc.tuning=tn; setTuningLr(tn);
-    if(tn==="full"){ L.rc.ckpt="on"; if(L.rc.method==="qlora"||L.rc.method==="pipeline") L.rc.method=L.rc.kind==="multimodal"?"fsdp":"fsdp"; }
+    var tn=b.getAttribute("data-tuning"); launchForm.rc.tuning=tn; setTuningLr(tn);
+    if(tn==="full"){ launchForm.rc.ckpt="on"; if(launchForm.rc.method==="qlora"||launchForm.rc.method==="pipeline") launchForm.rc.method=launchForm.rc.kind==="multimodal"?"fsdp":"fsdp"; }
     renderStart();
   }
   else if(b.hasAttribute("data-reco")){
-    var rm=(L.rc.model||"").trim();
-    if(!rm){ L.rc.reco={err:"Pick or type a base model first."}; renderStart(); return; }
-    L.rc.reco={busy:true}; renderStart();
-    lpost({kind:"tool",tool:"recommend",model:rm,json:true,full:L.rc.tuning==="full"}).then(function(x){
-      var d=x.j&&x.j.data; if(!d){ L.rc.reco={err:(x.j&&(x.j.error||x.j.output))||"Could not work out a setup for that model."}; renderStart(); return; }
-      var meth=d.quantization==="qlora"?"qlora":d.strategy, avail=Object.keys((L.opts&&L.opts.methods)||{}).filter(function(m){return methodOk(L.opts,m,L.rc.kind)});
-      if(avail.indexOf(meth)>=0) L.rc.method=meth;
-      L.rc.tuning=d.method==="full"?"full":"lora"; if(L.rc.tuning==="full") L.rc.ckpt="on";
-      L.rc.reco={data:d,say:({qlora:"QLoRA",ddp:"DDP",fsdp:"FSDP2",hsdp:"HSDP",pipeline:"Pipeline"}[meth]||meth)+", "+(d.method==="full"?"full fine-tune":"LoRA")};
+    var rm=(launchForm.rc.model||"").trim();
+    if(!rm){ launchForm.rc.reco={err:"Pick or type a base model first."}; renderStart(); return; }
+    launchForm.rc.reco={busy:true}; renderStart();
+    postLaunch({kind:"tool",tool:"recommend",model:rm,json:true,full:launchForm.rc.tuning==="full"}).then(function(x){
+      var d=x.j&&x.j.data; if(!d){ launchForm.rc.reco={err:(x.j&&(x.j.error||x.j.output))||"Could not work out a setup for that model."}; renderStart(); return; }
+      var meth=d.quantization==="qlora"?"qlora":d.strategy, avail=Object.keys((launchForm.opts&&launchForm.opts.methods)||{}).filter(function(m){return methodOk(launchForm.opts,m,launchForm.rc.kind)});
+      if(avail.indexOf(meth)>=0) launchForm.rc.method=meth;
+      launchForm.rc.tuning=d.method==="full"?"full":"lora"; if(launchForm.rc.tuning==="full") launchForm.rc.ckpt="on";
+      launchForm.rc.reco={data:d,say:({qlora:"QLoRA",ddp:"DDP",fsdp:"FSDP2",hsdp:"HSDP",pipeline:"Pipeline"}[meth]||meth)+", "+(d.method==="full"?"full fine-tune":"LoRA")};
       renderStart();
-    }).catch(function(){ L.rc.reco={err:"The page could not reach the hub."}; renderStart(); });
+    }).catch(function(){ launchForm.rc.reco={err:"The page could not reach the hub."}; renderStart(); });
   }
-  else if(b.hasAttribute("data-dmode")){ L.rc.dataMode=b.getAttribute("data-dmode"); renderStart(); }
-  else if(b.hasAttribute("data-kind")){ L.rc.kind=b.getAttribute("data-kind"); renderStart(); }
-  else if(b.hasAttribute("data-mod")){ var mm=b.getAttribute("data-mod"), ix=L.rc.mods.indexOf(mm); if(ix>=0){ if(L.rc.mods.length>1) L.rc.mods.splice(ix,1); } else L.rc.mods.push(mm); renderStart(); }
+  else if(b.hasAttribute("data-dmode")){ launchForm.rc.dataMode=b.getAttribute("data-dmode"); renderStart(); }
+  else if(b.hasAttribute("data-kind")){ launchForm.rc.kind=b.getAttribute("data-kind"); renderStart(); }
+  else if(b.hasAttribute("data-mod")){ var mm=b.getAttribute("data-mod"), ix=launchForm.rc.mods.indexOf(mm); if(ix>=0){ if(launchForm.rc.mods.length>1) launchForm.rc.mods.splice(ix,1); } else launchForm.rc.mods.push(mm); renderStart(); }
   else if(b.id==="f-rload"){ loadBase(); }
-  else if(b.hasAttribute("data-steps")){ L.rc.steps=b.getAttribute("data-steps"); renderStart(); }
-  else if(b.hasAttribute("data-lr")){ L.rc.lr=b.getAttribute("data-lr"); renderStart(); }
-  else if(b.hasAttribute("data-rank")){ L.rc.rank=b.getAttribute("data-rank"); renderStart(); }
-  else if(b.hasAttribute("data-ckpt")){ L.rc.ckpt=b.getAttribute("data-ckpt"); renderStart(); }
-  else if(b.hasAttribute("data-fmt")){ L.rc.raw.format=b.getAttribute("data-fmt"); renderStart(); }
+  else if(b.hasAttribute("data-steps")){ launchForm.rc.steps=b.getAttribute("data-steps"); renderStart(); }
+  else if(b.hasAttribute("data-lr")){ launchForm.rc.lr=b.getAttribute("data-lr"); renderStart(); }
+  else if(b.hasAttribute("data-rank")){ launchForm.rc.rank=b.getAttribute("data-rank"); renderStart(); }
+  else if(b.hasAttribute("data-ckpt")){ launchForm.rc.ckpt=b.getAttribute("data-ckpt"); renderStart(); }
+  else if(b.hasAttribute("data-fmt")){ launchForm.rc.raw.format=b.getAttribute("data-fmt"); renderStart(); }
   else if(b.id==="f-rawgo"){ prepareData(); }
-  else if(b.hasAttribute("data-prepnew")){ L.rc.prepOnly=true; renderStart(); }
-  else if(b.hasAttribute("data-name")){ L.regname=b.getAttribute("data-name"); L.regnameFor=L.run; renderStart(); }
-  else if(b.hasAttribute("data-step")){ L.step=parseInt(b.getAttribute("data-step"),10); showResume(); }
-  else if(b.hasAttribute("data-tool")){ L.tl.tool=b.getAttribute("data-tool"); renderStart(); }
-  else if(b.hasAttribute("data-tmode")){ L.tl.mode=b.getAttribute("data-tmode"); renderStart(); }
-  else if(b.hasAttribute("data-tfmt")){ L.tl.format=b.getAttribute("data-tfmt"); renderStart(); }
-  else if(b.hasAttribute("data-swmode")){ L.sw.mode=b.getAttribute("data-swmode"); renderStart(); }
-  else if(b.id==="f-swadd"){ L.sw.rows.push({k:"",v:""}); renderStart(); }
-  else if(b.hasAttribute("data-swdel")){ L.sw.rows.splice(parseInt(b.getAttribute("data-swdel"),10),1); if(!L.sw.rows.length) L.sw.rows.push({k:"",v:""}); renderStart(); }
+  else if(b.hasAttribute("data-prepnew")){ launchForm.rc.prepOnly=true; renderStart(); }
+  else if(b.hasAttribute("data-name")){ launchForm.regname=b.getAttribute("data-name"); launchForm.regnameFor=launchForm.run; renderStart(); }
+  else if(b.hasAttribute("data-step")){ launchForm.step=parseInt(b.getAttribute("data-step"),10); showResume(); }
+  else if(b.hasAttribute("data-tool")){ launchForm.tl.tool=b.getAttribute("data-tool"); renderStart(); }
+  else if(b.hasAttribute("data-tmode")){ launchForm.tl.mode=b.getAttribute("data-tmode"); renderStart(); }
+  else if(b.hasAttribute("data-tfmt")){ launchForm.tl.format=b.getAttribute("data-tfmt"); renderStart(); }
+  else if(b.hasAttribute("data-swmode")){ launchForm.sw.mode=b.getAttribute("data-swmode"); renderStart(); }
+  else if(b.id==="f-swadd"){ launchForm.sw.rows.push({k:"",v:""}); renderStart(); }
+  else if(b.hasAttribute("data-swdel")){ launchForm.sw.rows.splice(parseInt(b.getAttribute("data-swdel"),10),1); if(!launchForm.sw.rows.length) launchForm.sw.rows.push({k:"",v:""}); renderStart(); }
   else if(b.hasAttribute("data-run")){
     var rid=b.getAttribute("data-run");
-    if(L.kind==="eval"){ var at=L.evalSel.indexOf(rid); if(at>=0){ if(L.evalSel.length>1) L.evalSel.splice(at,1); } else L.evalSel.push(rid); L.run=L.evalSel[L.evalSel.length-1]; }
-    else L.run=rid;
+    if(launchForm.kind==="eval"){ var at=launchForm.evalSel.indexOf(rid); if(at>=0){ if(launchForm.evalSel.length>1) launchForm.evalSel.splice(at,1); } else launchForm.evalSel.push(rid); launchForm.run=launchForm.evalSel[launchForm.evalSel.length-1]; }
+    else launchForm.run=rid;
     renderStart();
   }
   else if(b.id==="f-tgo"){ addOwnTest(); }
 });
 $("#startfields").addEventListener("change", function(e){
-  if(e.target.id==="f-runsel"){ L.run=e.target.value; renderStart(); }
-  else if(e.target.id==="f-ckpt"){ L.ckpt=e.target.value; }
-  else if(e.target.id==="f-runadd"&&e.target.value){ if(L.evalSel.indexOf(e.target.value)<0) L.evalSel.push(e.target.value); L.run=e.target.value; renderStart(); }
+  if(e.target.id==="f-runsel"){ launchForm.run=e.target.value; renderStart(); }
+  else if(e.target.id==="f-ckpt"){ launchForm.ckpt=e.target.value; }
+  else if(e.target.id==="f-runadd"&&e.target.value){ if(launchForm.evalSel.indexOf(e.target.value)<0) launchForm.evalSel.push(e.target.value); launchForm.run=e.target.value; renderStart(); }
 });
 $("#startfields").addEventListener("input", function(e){
-  if(e.target.id==="f-nodes"){ var n=parseInt(e.target.value,10); L.nodes=n||L.nodes; showSum(); }
-  else if(e.target.id==="f-hours"){ L.hours=e.target.value.trim(); showSum(); }
-  if(L.kind==="resume") showSum();
-  else if(e.target.id==="f-recipe"){ L.recipe=e.target.value; fillInfo(); }
-  else if(e.target.id==="f-note"){ L.note=e.target.value; }
-  else if(e.target.id==="f-alias"){ L.alias=e.target.value.trim(); showSum(); }
-  else if(e.target.id==="f-name"){ L.regname=e.target.value.trim(); L.regnameFor=L.run; }
-  else if(e.target.id==="f-swname"){ L.sw.name=e.target.value.trim(); showSum(); }
-  else if(e.target.id==="f-swtrials"){ L.sw.trials=e.target.value.trim(); showSum(); }
-  else if(e.target.hasAttribute("data-swk")){ L.sw.rows[parseInt(e.target.getAttribute("data-swk"),10)].k=e.target.value; showSum(); }
-  else if(e.target.hasAttribute("data-swv")){ L.sw.rows[parseInt(e.target.getAttribute("data-swv"),10)].v=e.target.value; showSum(); }
-  else if(e.target.id==="f-rname"){ L.rc.name=e.target.value.trim(); }
-  else if(e.target.id==="f-rsave"){ L.rc.save=e.target.value.trim(); }
-  else if(e.target.id==="f-rpname"){ L.rc.pname=e.target.value.trim(); }
-  else if(e.target.id==="f-rmodel"){ L.rc.model=e.target.value.trim(); }
+  if(e.target.id==="f-nodes"){ var n=parseInt(e.target.value,10); launchForm.nodes=n||launchForm.nodes; showSum(); }
+  else if(e.target.id==="f-hours"){ launchForm.hours=e.target.value.trim(); showSum(); }
+  if(launchForm.kind==="resume") showSum();
+  else if(e.target.id==="f-recipe"){ launchForm.recipe=e.target.value; fillInfo(); }
+  else if(e.target.id==="f-note"){ launchForm.note=e.target.value; }
+  else if(e.target.id==="f-alias"){ launchForm.alias=e.target.value.trim(); showSum(); }
+  else if(e.target.id==="f-name"){ launchForm.regname=e.target.value.trim(); launchForm.regnameFor=launchForm.run; }
+  else if(e.target.id==="f-swname"){ launchForm.sw.name=e.target.value.trim(); showSum(); }
+  else if(e.target.id==="f-swtrials"){ launchForm.sw.trials=e.target.value.trim(); showSum(); }
+  else if(e.target.hasAttribute("data-swk")){ launchForm.sw.rows[parseInt(e.target.getAttribute("data-swk"),10)].k=e.target.value; showSum(); }
+  else if(e.target.hasAttribute("data-swv")){ launchForm.sw.rows[parseInt(e.target.getAttribute("data-swv"),10)].v=e.target.value; showSum(); }
+  else if(e.target.id==="f-rname"){ launchForm.rc.name=e.target.value.trim(); }
+  else if(e.target.id==="f-rsave"){ launchForm.rc.save=e.target.value.trim(); }
+  else if(e.target.id==="f-rpname"){ launchForm.rc.pname=e.target.value.trim(); }
+  else if(e.target.id==="f-rmodel"){ launchForm.rc.model=e.target.value.trim(); }
   else if(e.target.id==="f-rmodelsel"){
-    var mv=e.target.value, mm=(L.opts.model_catalog||[]).filter(function(x){return x.path===mv})[0];
-    if(mv==="__other"){ L.rc.modelOther=true; L.rc.model=""; } else { L.rc.modelOther=false; L.rc.model=mv; if(mm) L.rc.kind=mm.kind; }
+    var mv=e.target.value, mm=(launchForm.opts.model_catalog||[]).filter(function(x){return x.path===mv})[0];
+    if(mv==="__other"){ launchForm.rc.modelOther=true; launchForm.rc.model=""; } else { launchForm.rc.modelOther=false; launchForm.rc.model=mv; if(mm) launchForm.rc.kind=mm.kind; }
     renderStart();
   }
-  else if(e.target.id==="f-rtrain"){ if(e.target.value==="__other"){ L.rc.trainOther=true; } else { L.rc.trainOther=false; L.rc.train=e.target.value; L.rc.trainPicked=true; } renderStart(); }
-  else if(e.target.id==="f-rval"){ L.rcValTouched=true; if(e.target.value==="__other"){ L.rc.valOther=true; } else { L.rc.valOther=false; L.rc.val=e.target.value; } renderStart(); }
-  else if(e.target.id==="f-rtrain-path"){ L.rc.trainPath=e.target.value.trim(); }
-  else if(e.target.id==="f-rval-path"){ L.rc.valPath=e.target.value.trim(); }
-  else if(e.target.id==="f-rsteps"){ if(e.target.value.trim()) L.rc.steps=e.target.value.trim(); }
-  else if(e.target.id==="f-rlr"){ if(e.target.value.trim()) L.rc.lr=e.target.value.trim(); }
-  else if(e.target.id==="f-rrank"){ if(e.target.value.trim()) L.rc.rank=e.target.value.trim(); }
-  else if(e.target.id==="f-rbatch"){ L.rc.batch=e.target.value.trim(); }
-  else if(e.target.id==="f-rkeep"){ L.rc.keep=e.target.value.trim(); }
-  else if(e.target.id==="f-rckdir"){ L.rc.ckdir=e.target.value; }
-  else if(e.target.id==="f-raccum"){ L.rc.accum=e.target.value.trim(); }
-  else if(e.target.id==="f-revery"){ L.rc.every=e.target.value.trim(); }
-  else if(e.target.id==="f-revals"){ L.rc.evals=e.target.value.trim(); }
-  else if(e.target.id==="f-rawtrain"){ L.rc.raw.train=e.target.value.trim(); }
-  else if(e.target.id==="f-rawval"){ L.rc.raw.val=e.target.value.trim(); }
-  else if(e.target.id==="f-rawseq"){ L.rc.raw.seq=e.target.value.trim(); }
-  else if(e.target.id==="f-tname"){ L.own.name=e.target.value.trim(); }
-  else if(e.target.id==="f-tdata"){ L.own.data=e.target.value.trim(); }
-  else if(e.target.id==="f-tq"){ L.own.q=e.target.value.trim(); }
-  else if(e.target.id==="f-ta"){ L.own.a=e.target.value.trim(); }
-  else if(e.target.id==="f-skipbase"){ L.skipBase=e.target.checked; }
-  else if(e.target.id==="f-shots"){ L.shots=e.target.value.trim(); }
-  else if(e.target.id==="f-rawmedia"){ L.rc.raw.media=e.target.value.trim(); }
-  else if(e.target.id==="f-rhsdp"){ L.rc.hsdp=e.target.value.trim(); }
-  else if(e.target.id==="f-rep"){ L.rc.ep=e.target.value.trim(); }
-  else if(e.target.id==="f-rcp"){ L.rc.cp=e.target.value.trim(); }
-  else if(e.target.id==="f-rstages"){ L.rc.stages=e.target.value.trim(); }
-  else if(e.target.id==="f-rmicro"){ L.rc.micro=e.target.value.trim(); }
-  else if(e.target.id==="f-ryaml"){ L.rc.yaml=e.target.value; L.rc.copy=L.rc.copy&&!!L.rc.base; }
-  else if(e.target.id==="f-rbase"){ L.rc.base=e.target.value; }
+  else if(e.target.id==="f-rtrain"){ if(e.target.value==="__other"){ launchForm.rc.trainOther=true; } else { launchForm.rc.trainOther=false; launchForm.rc.train=e.target.value; launchForm.rc.trainPicked=true; } renderStart(); }
+  else if(e.target.id==="f-rval"){ launchForm.rcValTouched=true; if(e.target.value==="__other"){ launchForm.rc.valOther=true; } else { launchForm.rc.valOther=false; launchForm.rc.val=e.target.value; } renderStart(); }
+  else if(e.target.id==="f-rtrain-path"){ launchForm.rc.trainPath=e.target.value.trim(); }
+  else if(e.target.id==="f-rval-path"){ launchForm.rc.valPath=e.target.value.trim(); }
+  else if(e.target.id==="f-rsteps"){ if(e.target.value.trim()) launchForm.rc.steps=e.target.value.trim(); }
+  else if(e.target.id==="f-rlr"){ if(e.target.value.trim()) launchForm.rc.lr=e.target.value.trim(); }
+  else if(e.target.id==="f-rrank"){ if(e.target.value.trim()) launchForm.rc.rank=e.target.value.trim(); }
+  else if(e.target.id==="f-rbatch"){ launchForm.rc.batch=e.target.value.trim(); }
+  else if(e.target.id==="f-rkeep"){ launchForm.rc.keep=e.target.value.trim(); }
+  else if(e.target.id==="f-rckdir"){ launchForm.rc.ckdir=e.target.value; }
+  else if(e.target.id==="f-raccum"){ launchForm.rc.accum=e.target.value.trim(); }
+  else if(e.target.id==="f-revery"){ launchForm.rc.every=e.target.value.trim(); }
+  else if(e.target.id==="f-revals"){ launchForm.rc.evals=e.target.value.trim(); }
+  else if(e.target.id==="f-rawtrain"){ launchForm.rc.raw.train=e.target.value.trim(); }
+  else if(e.target.id==="f-rawval"){ launchForm.rc.raw.val=e.target.value.trim(); }
+  else if(e.target.id==="f-rawseq"){ launchForm.rc.raw.seq=e.target.value.trim(); }
+  else if(e.target.id==="f-tname"){ launchForm.own.name=e.target.value.trim(); }
+  else if(e.target.id==="f-tdata"){ launchForm.own.data=e.target.value.trim(); }
+  else if(e.target.id==="f-tq"){ launchForm.own.q=e.target.value.trim(); }
+  else if(e.target.id==="f-ta"){ launchForm.own.a=e.target.value.trim(); }
+  else if(e.target.id==="f-skipbase"){ launchForm.skipBase=e.target.checked; }
+  else if(e.target.id==="f-shots"){ launchForm.shots=e.target.value.trim(); }
+  else if(e.target.id==="f-rawmedia"){ launchForm.rc.raw.media=e.target.value.trim(); }
+  else if(e.target.id==="f-rhsdp"){ launchForm.rc.hsdp=e.target.value.trim(); }
+  else if(e.target.id==="f-rep"){ launchForm.rc.ep=e.target.value.trim(); }
+  else if(e.target.id==="f-rcp"){ launchForm.rc.cp=e.target.value.trim(); }
+  else if(e.target.id==="f-rstages"){ launchForm.rc.stages=e.target.value.trim(); }
+  else if(e.target.id==="f-rmicro"){ launchForm.rc.micro=e.target.value.trim(); }
+  else if(e.target.id==="f-ryaml"){ launchForm.rc.yaml=e.target.value; launchForm.rc.copy=launchForm.rc.copy&&!!launchForm.rc.base; }
+  else if(e.target.id==="f-rbase"){ launchForm.rc.base=e.target.value; }
   else if(e.target.id==="f-rfind"){ filterSettings(e.target.value); }
   else if(e.target.hasAttribute("data-set")){ setSetting(e.target); }
 });
 function setSetting(el){
-  var k=el.getAttribute("data-set"), v=el.value.trim(); if(v==="") delete L.rc.settings[k]; else L.rc.settings[k]=v;
-  var n=Object.keys(L.rc.settings).length, c=$("#f-setcount"); if(c) c.textContent=n?n+" changed":"";
+  var k=el.getAttribute("data-set"), v=el.value.trim(); if(v==="") delete launchForm.rc.settings[k]; else launchForm.rc.settings[k]=v;
+  var n=Object.keys(launchForm.rc.settings).length, c=$("#f-setcount"); if(c) c.textContent=n?n+" changed":"";
 }
 function filterSettings(q){
   q=q.trim().toLowerCase(); var groups=document.querySelectorAll("#f-setlist .setgroup");
@@ -2327,11 +2328,11 @@ function filterSettings(q){
     g.hidden=!any; });
 }
 $("#startfields").addEventListener("toggle", function(e){
-  var k=e.target.getAttribute&&e.target.getAttribute("data-od"); if(!k||L.kind!=="recipe") return;
-  var was=!!L.rc.open[k]; L.rc.open[k]=e.target.open; if(k==="all"&&e.target.open&&!was) renderStart();
+  var k=e.target.getAttribute&&e.target.getAttribute("data-od"); if(!k||launchForm.kind!=="recipe") return;
+  var was=!!launchForm.rc.open[k]; launchForm.rc.open[k]=e.target.open; if(k==="all"&&e.target.open&&!was) renderStart();
 }, true);
 $("#startcheck").addEventListener("click", function(){ send("check"); });
-$("#startgo").addEventListener("click", function(){ if(L.kind==="recipe"&&L.rc.prepOnly){ prepareData(); return; } send("start"); });
+$("#startgo").addEventListener("click", function(){ if(launchForm.kind==="recipe"&&launchForm.rc.prepOnly){ prepareData(); return; } send("start"); });
 
 refresh(); loadModels(); setInterval(loadModels, 30000); setInterval(refresh, 8000); setInterval(clock, 1000);
 

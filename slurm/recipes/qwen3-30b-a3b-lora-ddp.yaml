@@ -1,17 +1,17 @@
-# ExaAI recipe: qwen3-235b-a22b-fsdp
-# Model    : Qwen/Qwen3-235B-A22B-Instruct-2507   (download to /scratch/<project>/<username>/models/Qwen3-235B-A22B-Instruct-2507)
-# Strategy : FSDP2 (full shard)
+# ExaAI recipe: qwen3-30b-a3b-lora-ddp
+# Model    : Qwen/Qwen3-30B-A3B-Instruct-2507   (download to /scratch/<project>/<username>/models/Qwen3-30B-A3B-Instruct-2507)
+# Strategy : DDP
 # Benchmark on PARAM Rudra (seq_len 4096, 2 x A100 80 GB per node):
-#            0.9% MFU, 30.7 days/epoch on 8 nodes, 5.3 days on 128 nodes, 29 GB/GPU. Pipeline is much faster for this model
+#            1.5% MFU, 3.1 days/epoch on 8 nodes, 5.2 h on 128 nodes, 61 GB/GPU. Pipeline is 8 to 10 times faster for this model
 # Nodes    : any node count
 #
 # Before use: replace every <project>/<username>, and set data.tokenized_path /
 # data.val_tokenized_path to the two lines printed by the tokenize job.
 # max_steps is 10, so a first job finishes in minutes. For a full run set it to:
 #   max_steps = (training-set tokens) / (tok/s x step_s from the [step] log line)
-# Run with:  ./submit.sh recipes/qwen3-235b-a22b-fsdp.yaml <nodes> <hours>
+# Run with:  ./submit.sh recipes/qwen3-30b-a3b-lora-ddp.yaml <nodes> <hours>
 model:
-  name: /scratch/<project>/<username>/models/Qwen3-235B-A22B-Instruct-2507
+  name: /scratch/<project>/<username>/models/Qwen3-30B-A3B-Instruct-2507
   dtype: bfloat16
   attn_impl: flash_attention_2
   trust_remote_code: false
@@ -58,7 +58,7 @@ training:
   eval_batch_size: 1
   target_eval_loss: null
   distributed:
-    strategy: fsdp
+    strategy: ddp
     fsdp:
       sharding_strategy: FULL_SHARD
       transformer_layer_cls: []
@@ -80,14 +80,14 @@ training:
   eval_max_rows: 1000
 checkpoint:
   enabled: true
-  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/qwen3-235b-a22b-fsdp
+  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/qwen3-30b-a3b-lora-ddp
   save_interval: 1
   save_every_steps: 500
   keep_last_n: 2
 logging:
   tracker: mlflow
   project: bhaskera
-  run_name: qwen3-235b-a22b-fsdp
+  run_name: qwen3-30b-a3b-lora-ddp
   mlflow_log_adapter: true         # keep the trained adapter with the run: Chat, Benchmark and Register need it
   mlflow_tracking_uri: ''
   log_gpu_every_n_steps: 10

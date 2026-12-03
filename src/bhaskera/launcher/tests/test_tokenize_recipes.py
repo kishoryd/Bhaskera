@@ -10,7 +10,7 @@ RECIPES = sorted((Path(__file__).resolve().parents[4] / "slurm" / "recipes").glo
 
 def test_one_for_each_starting_point():
     names = {p.stem for p in RECIPES}
-    assert {"tokenize-chatml", "tokenize-alpaca", "tokenize-hf-name", "tokenize-plaintext", "tokenize-prompt-completion"} <= names
+    assert {"tokenize-chatml", "tokenize-alpaca", "tokenize-hf-dataset", "tokenize-plaintext", "tokenize-prompt-completion"} <= names
 
 
 def test_each_names_what_the_tokeniser_needs():
@@ -21,7 +21,7 @@ def test_each_names_what_the_tokeniser_needs():
 
 
 def test_the_layout_matches_the_name():
-    want = {"tokenize-alpaca": "alpaca", "tokenize-chatml": "chatml", "tokenize-hf-name": "alpaca", "tokenize-prompt-completion": "prompt_completion"}
+    want = {"tokenize-alpaca": "alpaca", "tokenize-chatml": "chatml", "tokenize-hf-dataset": "alpaca", "tokenize-prompt-completion": "prompt_completion"}
     for p in RECIPES:
         d = yaml.safe_load(p.read_text())
         if p.stem in want:

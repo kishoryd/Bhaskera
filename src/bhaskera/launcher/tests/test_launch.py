@@ -323,20 +323,20 @@ def test_serve_and_benchmark_a_shared_base_model(kit, monkeypatch):
 def test_shipped_recipe_is_filled_from_the_shared_model_and_data(kit, monkeypatch):
     import shutil
     from pathlib import Path as P
-    src = P(__file__).resolve().parents[4] / "slurm" / "recipes" / "qwen3-14b-qlora.yaml"
-    shutil.copy(src, kit / "recipes" / "qwen3-14b-qlora.yaml")
+    src = P(__file__).resolve().parents[4] / "slurm" / "recipes" / "qwen3-14b-qlora-ddp.yaml"
+    shutil.copy(src, kit / "recipes" / "qwen3-14b-qlora-ddp.yaml")
     m = make(kit)
     monkeypatch.setattr(m, "_model_catalog", lambda: [{"path": "/apps/models/Qwen3-14B", "name": "Qwen3-14B", "kind": "text"}])
     monkeypatch.setattr(m, "_caches", lambda: [{"path": "/apps/data/nemotron-chat_qwen3-14b_seq4096_train", "shared": True},
                                                {"path": "/apps/data/nemotron-chat_qwen3-14b_seq4096_val", "shared": True},
                                                {"path": "/apps/data/nemotron-chat_param-1-2.9b_seq4096_train", "shared": True}])
-    rec = [r for r in m.options()["recipes"] if r["file"] == "qwen3-14b-qlora.yaml"][0]
+    rec = [r for r in m.options()["recipes"] if r["file"] == "qwen3-14b-qlora-ddp.yaml"][0]
     assert rec["ready"] is False and rec["shared"] is True
-    out = m._recipe_path("qwen3-14b-qlora.yaml")
+    out = m._recipe_path("qwen3-14b-qlora-ddp.yaml")
     text = out.read_text()
-    assert out.name == "qwen3-14b-qlora-shared.yaml" and "<project>" not in text and "REPLACE" not in text
+    assert out.name == "qwen3-14b-qlora-ddp-shared.yaml" and "<project>" not in text and "REPLACE" not in text
     assert "name: /apps/models/Qwen3-14B" in text and "tokenized_path: /apps/data/nemotron-chat_qwen3-14b_seq4096_train" in text
-    assert "val_tokenized_path: /apps/data/nemotron-chat_qwen3-14b_seq4096_val" in text and str(kit / "checkpoints" / "qwen3-14b-qlora") in text
+    assert "val_tokenized_path: /apps/data/nemotron-chat_qwen3-14b_seq4096_val" in text and str(kit / "checkpoints" / "qwen3-14b-qlora-ddp") in text
     monkeypatch.setattr(m, "_model_catalog", lambda: [])                 # the model is not shared here: stays blocked
     with pytest.raises(launch.LaunchError):
-        m._recipe_path("qwen3-14b-qlora.yaml")
+        m._recipe_path("qwen3-14b-qlora-ddp.yaml")

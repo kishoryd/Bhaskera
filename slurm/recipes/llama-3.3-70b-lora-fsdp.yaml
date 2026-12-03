@@ -1,17 +1,17 @@
-# ExaAI recipe: qwen3-14b-pipeline
-# Model    : Qwen/Qwen3-14B   (download to /scratch/<project>/<username>/models/Qwen3-14B)
-# Strategy : Pipeline, 4 stages
+# ExaAI recipe: llama-3.3-70b-lora-fsdp
+# Model    : meta-llama/Llama-3.3-70B-Instruct   (download to /scratch/<project>/<username>/models/Llama-3.3-70B-Instruct)
+# Strategy : FSDP2 (full shard)
 # Benchmark on PARAM Rudra (seq_len 4096, 2 x A100 80 GB per node):
-#            23.2% MFU, 19.1 h/epoch on 8 nodes, 1.2 h on 128 nodes, 16 GB/GPU
-# Nodes    : a multiple of 2 (4 pipeline stages = 4 GPUs per copy)
+#            11.5% MFU, 7.7 days/epoch on 8 nodes, 20.8 h on 128 nodes, 19 GB/GPU
+# Nodes    : any node count
 #
 # Before use: replace every <project>/<username>, and set data.tokenized_path /
 # data.val_tokenized_path to the two lines printed by the tokenize job.
 # max_steps is 10, so a first job finishes in minutes. For a full run set it to:
 #   max_steps = (training-set tokens) / (tok/s x step_s from the [step] log line)
-# Run with:  ./submit.sh recipes/qwen3-14b-pipeline.yaml <nodes> <hours>
+# Run with:  ./submit.sh recipes/llama-3.3-70b-lora-fsdp.yaml <nodes> <hours>
 model:
-  name: /scratch/<project>/<username>/models/Qwen3-14B
+  name: /scratch/<project>/<username>/models/Llama-3.3-70B-Instruct
   dtype: bfloat16
   attn_impl: flash_attention_2
   trust_remote_code: false
@@ -36,7 +36,7 @@ lora:
   freeze_router: true
   modules_to_save: []
 training:
-  batch_size: 2
+  batch_size: 1
   grad_accum: 1
   lr: 0.0001
   weight_decay: 0.0
@@ -52,7 +52,7 @@ training:
   eval_batch_size: 1
   target_eval_loss: null
   distributed:
-    strategy: pipeline
+    strategy: fsdp
     fsdp:
       sharding_strategy: FULL_SHARD
       transformer_layer_cls: []
@@ -71,22 +71,17 @@ training:
       broadcast_buffers: false
       activation_checkpointing: true
       static_graph: false
-    pipeline:
-      stages: 4
-      microbatches: 8
-      schedule: 1f1b
-      activation_checkpointing: true
   eval_max_rows: 1000
 checkpoint:
   enabled: true
-  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/qwen3-14b-pipeline
+  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/llama-3.3-70b-lora-fsdp
   save_interval: 1
   save_every_steps: 500
   keep_last_n: 2
 logging:
   tracker: mlflow
   project: bhaskera
-  run_name: qwen3-14b-pipeline
+  run_name: llama-3.3-70b-lora-fsdp
   mlflow_log_adapter: true         # keep the trained adapter with the run: Chat, Benchmark and Register need it
   mlflow_tracking_uri: ''
   log_gpu_every_n_steps: 10

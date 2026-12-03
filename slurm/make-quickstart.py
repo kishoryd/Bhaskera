@@ -84,6 +84,10 @@ def main():
         sys.exit(f"{models} does not exist: put the Hugging Face model folders there")
     out = os.path.join(qs, "recipes")
     os.makedirs(out, exist_ok=True)
+    shipped = {os.path.basename(p) for p in glob.glob(os.path.join(HERE, "recipes", "*.yaml"))}
+    for old in glob.glob(os.path.join(out, "*.yaml")):          # a recipe this script wrote earlier under a name that is gone now
+        if os.path.basename(old) not in shipped and "Run from your own folder:  ./submit.sh recipes/" in open(old).read():
+            os.remove(old)
     made, skipped = [], []
     for path in sorted(glob.glob(os.path.join(HERE, "recipes", "*.yaml"))):
         name = os.path.basename(path)[:-5]

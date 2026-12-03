@@ -41,12 +41,12 @@ FLOPS_PER_PARAM_FULL = 6.0
 
 # the shipped recipes: (largest total size in billions it was measured at, name pattern)
 SHIPPED = {
-    ("qlora_ddp", False): [(15.5, "qwen3-14b-qlora"), (80, "llama-3.3-70b-qlora"), (130, "mistral-large-123b-qlora")],
-    ("ddp", False): [(15.5, "qwen3-14b-ddp")],
-    ("pipeline", False): [(15.5, "qwen3-14b-pipeline"), (80, "llama-3.3-70b-pipeline"), (130, "mistral-large-123b-pipeline")],
-    ("pipeline", True): [(35, "qwen3-30b-a3b-pipeline"), (260, "qwen3-235b-a22b-pipeline")],
-    ("fsdp", False): [(15.5, "qwen3-14b-fsdp"), (80, "llama-3.3-70b-fsdp"), (130, "mistral-large-123b-fsdp")],
-    ("fsdp", True): [(35, "qwen3-30b-a3b-fsdp"), (260, "qwen3-235b-a22b-fsdp")],
+    ("qlora_ddp", False): [(15.5, "qwen3-14b-qlora-ddp"), (80, "llama-3.3-70b-qlora-ddp"), (130, "mistral-large-123b-qlora-ddp")],
+    ("ddp", False): [(15.5, "qwen3-14b-lora-ddp")],
+    ("pipeline", False): [(15.5, "qwen3-14b-lora-pipeline"), (80, "llama-3.3-70b-lora-pipeline"), (130, "mistral-large-123b-lora-pipeline")],
+    ("pipeline", True): [(35, "qwen3-30b-a3b-lora-pipeline"), (260, "qwen3-235b-a22b-lora-pipeline")],
+    ("fsdp", False): [(15.5, "qwen3-14b-lora-fsdp"), (80, "llama-3.3-70b-lora-fsdp"), (130, "mistral-large-123b-lora-fsdp")],
+    ("fsdp", True): [(35, "qwen3-30b-a3b-lora-fsdp"), (260, "qwen3-235b-a22b-lora-fsdp")],
 }
 
 
@@ -162,7 +162,7 @@ def recommend(model: dict, gpu_mem_gb: float = 80, gpus_per_node: int = 2, full:
                        "for dense 14 B to 123 B models (35-39 % MFU); every GPU holds the model, only the small adapter updates cross the network")
             if fits_bf16:
                 why.append(f"bf16 LoRA with DDP also fits ({w_bf16:,.0f} GB) and avoids the small error of 4-bit weights, about 10 % slower (31 % MFU): "
-                           f"recipes/{_nearest('ddp', False, P) or 'qwen3-14b-ddp'}.yaml")
+                           f"recipes/{_nearest('ddp', False, P) or 'qwen3-14b-lora-ddp'}.yaml")
         else:
             kind = "pipeline_dense"
             out["strategy"] = "pipeline"

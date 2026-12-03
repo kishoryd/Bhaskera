@@ -47,6 +47,19 @@ if [[ -n "$SKIP" ]]; then
 fi
 
 # DRY_RUN=1 runs every check (partition limits, preflight) and stops before sbatch; the dashboard's "Check first" uses it.
+# Slurm job names follow one pattern: bhaskera-<task>-<what it works on>, e.g. bhaskera-train-qwen3-14b-lora-fsdp.
+job_name() {   # <task> <name>: lower case, only letters, digits, dots, dashes and underscores
+    local n; n="$(tr 'A-Z' 'a-z' <<<"${2:-}" | tr -c 'a-z0-9._\n-' '-' | sed 's/--*/-/g; s/^-//; s/-$//' | cut -c1-60)"
+    echo "bhaskera-$1${n:+-$n}"
+}
+arg_value() {  # <option> <args...>: the value after the option (--run abc or --run=abc)
+    local want="$1"; shift
+    while [[ $# -gt 0 ]]; do
+        case "$1" in "$want") echo "${2:-}"; return;; "$want="*) echo "${1#*=}"; return;; esac
+        shift
+    done
+}
+
 sb() {
     if [[ "${DRY_RUN:-0}" == 1 ]]; then
         echo "dry run: every check passed; nothing was submitted" >&2
@@ -99,22 +112,23 @@ if [[ "${1:-}" == "tool" ]]; then
         PARTITION_OPTION=(--partition="$BHASKERA_CPU_PARTITION")
     fi
 
-    jid=$(sb -A "$SLURM_ACCOUNT" "${EXCL[@]}" "${PARTITION_OPTION[@]}" --comment="bhaskera-tool" tool.sbatch "$@")
+    jid=$(sb -A "$SLURM_ACCOUNT" "${EXCL[@]}" "${PARTITION_OPTION[@]}" --comment="bhaskera-tool" --job-name="$(job_name tool "$TOOL")" tool.sbatch "$@")
     if [[ "$jid" == dry ]]; then
         exit 0
     fi
     echo "submitted job $jid: $TOOL (CPU)"
-    echo "follow it:  tail -f logs/bhaskera-tool_${jid}.out"
+    echo "follow it:  tail -f logs/$(job_name tool "$TOOL")_${jid}.out"
     exit
 fi
 
 if [[ "${1:-}" == "tokenize" ]]; then
     cfg="${2:?usage: ./submit.sh tokenize <tokenize.yaml>}"
     fetch_names "$cfg"; cfg="$FETCHED"
-    out="$(sbatch -A "$SLURM_ACCOUNT" "${EXCL[@]}" tokenize.sbatch "$cfg")" || { echo "$out"; exit 1; }
+    out="$(sbatch -A "$SLURM_ACCOUNT" "${EXCL[@]}" --job-name="$(job_name tokenize "$(basename "$cfg" .yaml)")" tokenize.sbatch "$cfg")" || { echo "$out"; exit 1; }
     echo "$out"
     jid="$(grep -o '[0-9]\+$' <<<"$out" | tail -1)"
-    echo "submitted job $jid: prepare data (CPU)"
+    echo "submitted job $jid: tokenization (CPU)"
+    echo "follow it:  tail -f logs/$(job_name tokenize "$(basename "$cfg" .yaml)")_${jid}.out"
     exit
 fi
 
@@ -152,18 +166,22 @@ if [[ "${1:-}" == "eval" || "${1:-}" == "serve" || "${1:-}" == "judge" ]]; then
     [[ "$cpn" != "-" ]]  && EXTRA+=(--cpus-per-task="$cpn")
     [[ "$mem" != "-" ]]  && EXTRA+=(--mem="$mem")
     python -m bhaskera.launcher.qos check "$NODES" "$hours" || { echo "not submitted: see the note above"; exit 1; }
-    jid=$(sb -A "$SLURM_ACCOUNT" "${EXCL[@]}" "${EXTRA[@]}" --comment="bhaskera-$what" --time="${hours}:00:00" "$what.sbatch" "$@")
+    # named after the model: a registered/base model folder, else the first 8 characters of the MLflow run id
+    target="$(arg_value --model "$@")"; target="${target%/}"; target="${target##*/}"
+    [[ -z "$target" ]] && { target="$(arg_value --run "$@")"; target="${target:0:8}"; }
+    jname="$(job_name "$what" "$target")"
+    jid=$(sb -A "$SLURM_ACCOUNT" "${EXCL[@]}" "${EXTRA[@]}" --comment="bhaskera-$what" --job-name="$jname" --time="${hours}:00:00" "$what.sbatch" "$@")
     [[ "$jid" == dry ]] && exit 0
     if [[ "$what" == "judge" ]]; then
         echo "submitted job $jid: judge / code tests, ${part:+$part, }${hours} h"
-        echo "follow it:  tail -f logs/bhaskera-judge_${jid}.out"
+        echo "follow it:  tail -f logs/${jname}_${jid}.out"
     elif [[ "$what" == "eval" ]]; then
         echo "submitted job $jid: evaluation, ${part:+$part, }${hours} h"
-        echo "follow it:  tail -f logs/bhaskera-eval_${jid}.out"
+        echo "follow it:  tail -f logs/${jname}_${jid}.out"
     else
-        echo "submitted job $jid: chat server, ${part:+$part, }${hours} h"
+        echo "submitted job $jid: endpoint, ${part:+$part, }${hours} h"
         echo "Loading the model takes a few minutes. Then open the ExaAI dashboard (bhaskera-dashboard ray): the chat window appears."
-        echo "follow it:  tail -f logs/bhaskera-serve_${jid}.out"
+        echo "follow it:  tail -f logs/${jname}_${jid}.out"
     fi
     exit
 fi
@@ -213,7 +231,7 @@ if ! python -m bhaskera.launcher.preflight --config "$cfg" --num-gpus "${gpus_to
     [[ "${SKIP_PREFLIGHT:-0}" == 1 ]] || exit 1
 fi
 
-name=$(basename "$cfg" .yaml)
+name=$(job_name train "$(basename "$cfg" .yaml)")
 # What the profile knows overrides the defaults written in train.sbatch.
 EXTRA=()
 [[ -n "$part" ]]      && EXTRA+=(--partition="$part")

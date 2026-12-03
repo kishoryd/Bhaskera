@@ -7,7 +7,7 @@
 A sweep file:
 
     name: lr-and-rank
-    recipe: recipes/qwen3-14b-qlora.yaml
+    recipe: recipes/qwen3-14b-qlora-ddp.yaml
     nodes: 8
     hours: 6
     mode: grid                  # grid (every combination) or random

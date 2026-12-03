@@ -1,17 +1,17 @@
-# ExaAI recipe: qwen3-30b-a3b-pipeline
-# Model    : Qwen/Qwen3-30B-A3B-Instruct-2507   (download to /scratch/<project>/<username>/models/Qwen3-30B-A3B-Instruct-2507)
-# Strategy : pipeline (pipeline, 4 stages)
+# ExaAI recipe: qwen3-235b-a22b-lora-hsdp
+# Model    : Qwen/Qwen3-235B-A22B-Instruct-2507   (download to /scratch/<project>/<username>/models/Qwen3-235B-A22B-Instruct-2507)
+# Strategy : HSDP (shard group of 16 GPUs)
 # Benchmark on PARAM Rudra (seq_len 4096, 2 x A100 80 GB per node):
-#            8.9% MFU, 12.3 h/epoch on 8 nodes, 53 min on 128 nodes, 25 GB/GPU
-# Nodes    : nodes: a multiple of 2 (4 pipeline stages = 4 GPUs per copy)
+#            0.9% MFU, 30.4 days/epoch on 8 nodes, 3.6 days on 128 nodes, 54 GB/GPU. Pipeline is much faster for this model
+# Nodes    : a multiple of 8 (shard group of 16 GPUs)
 #
 # Before use: replace every <project>/<username>, and set data.tokenized_path /
 # data.val_tokenized_path to the two lines printed by the tokenize job.
 # max_steps is 10, so a first job finishes in minutes. For a full run set it to:
 #   max_steps = (training-set tokens) / (tok/s x step_s from the [step] log line)
-# Run with:  ./submit.sh recipes/qwen3-30b-a3b-pipeline.yaml <nodes> <hours>
+# Run with:  ./submit.sh recipes/qwen3-235b-a22b-lora-hsdp.yaml <nodes> <hours>
 model:
-  name: /scratch/<project>/<username>/models/Qwen3-30B-A3B-Instruct-2507
+  name: /scratch/<project>/<username>/models/Qwen3-235B-A22B-Instruct-2507
   dtype: bfloat16
   attn_impl: flash_attention_2
   trust_remote_code: false
@@ -42,7 +42,7 @@ moe:
   log_expert_utilization: true
   log_every_n_steps: 10
 training:
-  batch_size: 4
+  batch_size: 1
   grad_accum: 1
   lr: 0.0001
   weight_decay: 0.0
@@ -58,14 +58,9 @@ training:
   eval_batch_size: 1
   target_eval_loss: null
   distributed:
-    strategy: pipeline
-    pipeline:
-      stages: 4
-      microbatches: 16
-      schedule: 1f1b
-      activation_checkpointing: true
+    strategy: fsdp
     fsdp:
-      sharding_strategy: FULL_SHARD
+      sharding_strategy: HYBRID_SHARD
       transformer_layer_cls: []
       param_dtype: bfloat16
       reduce_dtype: bfloat16
@@ -76,6 +71,7 @@ training:
       root_reshard_after_forward: false
       forward_prefetch: true
       backward_prefetch: true
+      hsdp_shard_size: 16
     ddp:
       find_unused_parameters: false
       gradient_as_bucket_view: true
@@ -85,13 +81,14 @@ training:
   eval_max_rows: 1000
 checkpoint:
   enabled: true
-  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/qwen3-30b-a3b-pipeline
-  save_interval: 500
+  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/qwen3-235b-a22b-lora-hsdp
+  save_interval: 1
+  save_every_steps: 500
   keep_last_n: 2
 logging:
   tracker: mlflow
   project: bhaskera
-  run_name: qwen3-30b-a3b-pipeline
+  run_name: qwen3-235b-a22b-lora-hsdp
   mlflow_log_adapter: true         # keep the trained adapter with the run: Chat, Benchmark and Register need it
   mlflow_tracking_uri: ''
   log_gpu_every_n_steps: 10

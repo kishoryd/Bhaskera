@@ -11,6 +11,13 @@ There is one version number, 1.0.0, and the shared install on PARAM Rudra is upd
 
 ### The latest changes
 
+- **Standard names.** Shipped recipes are named `<model>-<method>-<parallelism>.yaml` (`qwen3-14b-fsdp.yaml` is now `qwen3-14b-lora-fsdp.yaml`,
+  `qwen3-14b-qlora.yaml` is `qwen3-14b-qlora-ddp.yaml`, `tokenize-hf-name.yaml` is `tokenize-hf-dataset.yaml`); the central update removes the
+  old shipped files. Slurm jobs are named `bhaskera-<task>-<name>` (`bhaskera-train-qwen3-14b-lora-fsdp`, `bhaskera-serve-<model>`), and so
+  are their log files; job cards show the name without the prefix. The page uses common terms: Endpoint and Stop endpoint, Register model,
+  Model registry, Hyperparameter sweep, Resume training, Chat playground, LLM-as-a-judge, Data cleaning, Glossary, Cluster status. Short
+  names in the page's code (`L`, `DL`, `mcol`, `fx` and others) have descriptive names.
+
 - **Live numbers on a chat server's card.** While a model is served, its card shows the requests answered and in progress, the time to the first
   token, the average response time, tokens per second and errors, counted by the chat server since it started. With Ray Serve it also shows how
   many copies of the model are running, starting or failed. The numbers come with the server's health check, so they work with every engine.

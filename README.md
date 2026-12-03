@@ -26,7 +26,7 @@ On PARAM Rudra the module has everything:
 module load bhaskera                 # the shared install; its full name is bhaskera/1.0.0
 mkdir -p ~/bhaskera-runs && cp -r $BHASKERA_KIT/. ~/bhaskera-runs/ && cd ~/bhaskera-runs        # or any folder you choose; the dashboard makes ~/bhaskera-runs for you if you skip this
 
-./submit.sh recipes/qwen3-14b-qlora.yaml 8 1     # recipe, nodes, hours
+./submit.sh recipes/qwen3-14b-qlora-ddp.yaml 8 1     # recipe, nodes, hours
 ```
 
 `submit.sh` checks the recipe on the login node first (model files, libraries, data, whether it fits in GPU memory), picks the
@@ -69,7 +69,7 @@ text (`.txt`), and `data.format` says what the columns mean: `chatml`, `alpaca`,
 
 ```bash
 ./submit.sh tokenize recipes/tokenize-chatml.yaml    # prints two cache paths: put them in your recipe
-./submit.sh recipes/qwen3-14b-qlora.yaml 8 12
+./submit.sh recipes/qwen3-14b-qlora-ddp.yaml 8 12
 ```
 
 Before tokenising, `python -m bhaskera.launcher.data_tools inspect|dedupe|filter|split` finds duplicates, empty answers and
@@ -145,7 +145,7 @@ Before each job every node is checked, and a failed job ends with a plain explan
 ## Sweeps
 
 `python -m bhaskera.launcher.sweep plan|submit|report sweep.yaml` runs one recipe with many values (grid or random), queues the
-trials within your Slurm limits, and lists them best first. On the dashboard: **Train**, **Sweep an option**.
+trials within your Slurm limits, and lists them best first. On the dashboard: **Train**, **Hyperparameter sweep**.
 
 ## After training
 

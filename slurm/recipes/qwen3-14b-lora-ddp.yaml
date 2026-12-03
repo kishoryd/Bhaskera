@@ -1,17 +1,17 @@
-# ExaAI recipe: qwen3-30b-a3b-ddp
-# Model    : Qwen/Qwen3-30B-A3B-Instruct-2507   (download to /scratch/<project>/<username>/models/Qwen3-30B-A3B-Instruct-2507)
-# Strategy : DDP
+# ExaAI recipe: qwen3-14b-lora-ddp
+# Model    : Qwen/Qwen3-14B   (download to /scratch/<project>/<username>/models/Qwen3-14B)
+# Strategy : ddp
 # Benchmark on PARAM Rudra (seq_len 4096, 2 x A100 80 GB per node):
-#            1.5% MFU, 3.1 days/epoch on 8 nodes, 5.2 h on 128 nodes, 61 GB/GPU. Pipeline is 8 to 10 times faster for this model
+#            31.6% MFU, 14.1 h/epoch on 8 nodes, 54 min on 128 nodes, 32 GB/GPU
 # Nodes    : any node count
 #
 # Before use: replace every <project>/<username>, and set data.tokenized_path /
 # data.val_tokenized_path to the two lines printed by the tokenize job.
 # max_steps is 10, so a first job finishes in minutes. For a full run set it to:
 #   max_steps = (training-set tokens) / (tok/s x step_s from the [step] log line)
-# Run with:  ./submit.sh recipes/qwen3-30b-a3b-ddp.yaml <nodes> <hours>
+# Run with:  ./submit.sh recipes/qwen3-14b-lora-ddp.yaml <nodes> <hours>
 model:
-  name: /scratch/<project>/<username>/models/Qwen3-30B-A3B-Instruct-2507
+  name: /scratch/<project>/<username>/models/Qwen3-14B
   dtype: bfloat16
   attn_impl: flash_attention_2
   trust_remote_code: false
@@ -35,12 +35,6 @@ lora:
   include_experts: false
   freeze_router: true
   modules_to_save: []
-moe:
-  aux_loss_weight: 0.01
-  router_z_loss_weight: 0.001
-  freeze_router: true
-  log_expert_utilization: true
-  log_every_n_steps: 10
 training:
   batch_size: 1
   grad_accum: 1
@@ -80,14 +74,14 @@ training:
   eval_max_rows: 1000
 checkpoint:
   enabled: true
-  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/qwen3-30b-a3b-ddp
-  save_interval: 1
-  save_every_steps: 500
+  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/qwen3-14b-lora-ddp
+  save_interval: 1                 # epochs between checkpoints
+  save_every_steps: 500            # and one every 500 steps, so a failed job loses little: continue it with ./submit.sh resume
   keep_last_n: 2
 logging:
   tracker: mlflow
   project: bhaskera
-  run_name: qwen3-30b-a3b-ddp
+  run_name: qwen3-14b-lora-ddp
   mlflow_log_adapter: true         # keep the trained adapter with the run: Chat, Benchmark and Register need it
   mlflow_tracking_uri: ''
   log_gpu_every_n_steps: 10

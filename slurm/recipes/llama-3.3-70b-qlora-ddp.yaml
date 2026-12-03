@@ -1,30 +1,31 @@
-# ExaAI recipe: mistral-large-123b-pipeline
-# Model    : mistralai/Mistral-Large-Instruct-2411   (download to /scratch/<project>/<username>/models/Mistral-Large-Instruct-2411)
-# Strategy : pipeline (pipeline, 8 stages)
+# ExaAI recipe: llama-3.3-70b-qlora-ddp
+# Model    : meta-llama/Llama-3.3-70B-Instruct   (download to /scratch/<project>/<username>/models/Llama-3.3-70B-Instruct)
+# Strategy : ddp + QLoRA 4-bit
 # Benchmark on PARAM Rudra (seq_len 4096, 2 x A100 80 GB per node):
-#            30.9% MFU, 2.6 days/epoch on 16 nodes, 7.8 h on 128 nodes, 50 GB/GPU
-# Nodes    : nodes: a multiple of 4 (8 pipeline stages)
+#            39.1% MFU, 2.2 days/epoch on 8 nodes, 3.3 h on 128 nodes, 55 GB/GPU
+# Nodes    : any node count
 #
 # Before use: replace every <project>/<username>, and set data.tokenized_path /
 # data.val_tokenized_path to the two lines printed by the tokenize job.
 # max_steps is 10, so a first job finishes in minutes. For a full run set it to:
 #   max_steps = (training-set tokens) / (tok/s x step_s from the [step] log line)
-# Run with:  ./submit.sh recipes/mistral-large-123b-pipeline.yaml <nodes> <hours>
+# Run with:  ./submit.sh recipes/llama-3.3-70b-qlora-ddp.yaml <nodes> <hours>
 model:
-  name: /scratch/<project>/<username>/models/Mistral-Large-Instruct-2411
+  name: /scratch/<project>/<username>/models/Llama-3.3-70B-Instruct
   dtype: bfloat16
   attn_impl: flash_attention_2
   trust_remote_code: false
   use_liger_kernel: true
+  quantization: qlora
 data:
   name: local
   seq_len: 4096
+  runtime_packing: true
   num_workers: 16
   tokenized_path: /scratch/<project>/<username>/cache/REPLACE_local_train_<hash>
   val_tokenized_path: /scratch/<project>/<username>/cache/REPLACE_local_val_<hash>
   prefetch_batches: 2
   local_shuffle_buffer_multiplier: 10
-  runtime_packing: true
 lora:
   enabled: true
   r: 16
@@ -36,7 +37,7 @@ lora:
   freeze_router: true
   modules_to_save: []
 training:
-  batch_size: 1
+  batch_size: 2
   grad_accum: 1
   lr: 0.0001
   weight_decay: 0.0
@@ -52,12 +53,7 @@ training:
   eval_batch_size: 1
   target_eval_loss: null
   distributed:
-    strategy: pipeline
-    pipeline:
-      stages: 8
-      microbatches: 32
-      schedule: 1f1b
-      activation_checkpointing: true
+    strategy: ddp
     fsdp:
       sharding_strategy: FULL_SHARD
       transformer_layer_cls: []
@@ -79,13 +75,14 @@ training:
   eval_max_rows: 1000
 checkpoint:
   enabled: true
-  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/mistral-large-123b-pipeline
-  save_interval: 500
+  save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/llama-3.3-70b-qlora-ddp
+  save_interval: 1                 # epochs between checkpoints
+  save_every_steps: 500            # and one every 500 steps, so a failed job loses little: continue it with ./submit.sh resume
   keep_last_n: 2
 logging:
   tracker: mlflow
   project: bhaskera
-  run_name: mistral-large-123b-pipeline
+  run_name: llama-3.3-70b-qlora-ddp
   mlflow_log_adapter: true         # keep the trained adapter with the run: Chat, Benchmark and Register need it
   mlflow_tracking_uri: ''
   log_gpu_every_n_steps: 10

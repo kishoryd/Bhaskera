@@ -3,13 +3,13 @@
 # This is the launcher used for every benchmark run in the user manual.
 #
 # Normally started by ./submit.sh, which picks the partition and time limit for you:
-#     ./submit.sh recipes/llama-3.3-70b-qlora.yaml 8 12
+#     ./submit.sh recipes/llama-3.3-70b-qlora-ddp.yaml 8 12
 # Direct use:
 #     sbatch -A <account> --nodes=8 --partition=<gpu partition> --time=12:00:00 train.sbatch <config.yaml>
 #
 # Needs BHASKERA_DIR = your ExaAI clone (the folder with bhaskera-activate.sh),
 # exported in the shell you submit from (submit.sh checks this).
-#SBATCH --job-name=bhaskera
+#SBATCH --job-name=bhaskera-train
 #SBATCH --ntasks-per-node=1
 # The #SBATCH lines below are defaults for submitting this file by hand; ./submit.sh overrides GPUs, CPUs, memory and the
 # partition from the cluster profile (slurm/clusters/), so they need no editing on another cluster.
