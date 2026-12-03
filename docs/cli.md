@@ -1359,7 +1359,7 @@ Set these before `./submit.sh`, `bhaskera-dashboard` or a job script (`export NA
 | `BHASKERA_EXPERIMENTAL=1` | Allow features that are still experimental (context parallelism) |
 | `BHASKERA_STRICT_CONFIG=1` | A recipe key that does nothing is an error instead of a warning |
 | `BHASKERA_NO_FETCH=1` | Do not download the models and datasets a recipe names; only say what would be downloaded |
-| `BHASKERA_CPU_PARTITION` | Partition for CPU jobs (`./submit.sh tool ...`, Prepare data); default: the cluster's default partition |
+| `BHASKERA_CPU_PARTITION` | Partition for CPU jobs (`./submit.sh tool ...`, Tokenization); default: the cluster's default partition |
 | `BHASKERA_CLUSTER_PROFILE` | A cluster profile file (default `.bhaskera/cluster.yaml` in your run folder, else the one shipped for the cluster) |
 | `BHASKERA_PARTITION`, `BHASKERA_MAX_HOURS`, `BHASKERA_GPUS_PER_NODE`, `BHASKERA_CPUS_PER_NODE`, `BHASKERA_MEM_PER_NODE`, `BHASKERA_NET_INTERFACE` | The same facts as a cluster profile, for a cluster that has none |
 | `BHASKERA_DOWNLOAD_HOSTS` | Login nodes with internet, comma separated, when the cluster profile does not list them (downloads, and the node the dashboard runs on) |

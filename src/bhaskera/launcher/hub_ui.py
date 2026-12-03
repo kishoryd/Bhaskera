@@ -314,6 +314,9 @@ section,details.more,#chat-live,#cmpsec,#modsec{scroll-margin-top:84px}
 .mi.acard:hover,.mi.acard:focus-visible{border-color:var(--border-strong);box-shadow:var(--shadow-2);transform:translateY(-1px);background:var(--surface)}
 .mi.acard .mt span{white-space:normal}.mi.acard .mt b{font-size:15px}
 .sumtile .ring{display:flex;align-items:center;gap:12px}.sumtile .ring svg{flex:none}.sumtile .ring small{display:block;line-height:1.35}
+.pathpop{position:absolute;z-index:60;max-height:260px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-2);padding:4px;font:13px var(--mono)}
+.pathpop .po{padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}.pathpop .po b{color:var(--text);font-weight:600}
+.pathpop .po:hover,.pathpop .po.on{background:var(--hover,rgba(0,0,0,.06));color:var(--text)}
 .sumrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:20px 0 4px}
 .sumtile{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid var(--border);border-radius:14px;background:var(--surface);padding:14px 16px;box-shadow:var(--shadow-1);transition:border-color .14s,transform .14s}
 .sumtile:hover{border-color:var(--border-strong);transform:translateY(-1px)}
@@ -449,7 +452,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
         <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th>Status</th><th></th></tr></thead>
         <tbody id="datarows"></tbody>
       </table></div>
-      <div class="tools" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><button class="btn small" id="data-prep" type="button">Prepare data</button><button class="btn small" id="data-add" type="button">Register data</button><button class="btn small" type="button" data-start="tools" data-tool="clean">Clean a data file</button><span id="data-prog" class="muted"></span></div>
+      <div class="tools" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><button class="btn small" id="data-prep" type="button">Tokenization</button><button class="btn small" id="data-add" type="button">Register data</button><button class="btn small" type="button" data-start="tools" data-tool="clean">Clean a data file</button><span id="data-prog" class="muted"></span></div>
     </div>
   </section>
   </div>
@@ -506,7 +509,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
     <dt>Run</dt><dd>One training session. Each one is a row under Runs.</dd>
     <dt>Recipe</dt><dd>The saved list of choices for one training run: which model, which examples, how long. Make one under Create recipe.</dd>
     <dt>Fine-tuning</dt><dd>Teaching a model that already exists more about your subject or your style, instead of building one from nothing.</dd>
-    <dt>Tokenised data</dt><dd>Your examples turned into the numbers a model reads. It is done once, with Prepare data, and reused by every run.</dd>
+    <dt>Tokenised data</dt><dd>Your examples turned into the numbers a model reads. It is done once, with Tokenization, and reused by every run.</dd>
     <dt>LoRA and adapter</dt><dd>LoRA trains a small add-on instead of the whole model. That add-on is the adapter: it is what a run produces, and what you chat with, test and register.</dd>
     <dt>QLoRA</dt><dd>LoRA with the original model squeezed to 4 bits, so it needs much less memory.</dd>
     <dt>Method (DDP, FSDP2, HSDP, Pipeline)</dt><dd>How the model is spread over the GPUs. QLoRA is the usual start. The Create recipe page says when each of the others fits.</dd>
@@ -1131,7 +1134,7 @@ function offer(){
   var refs=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ refs.push({m:m.name,v:v}); }); });
   I.text={ic:"text",t:"Text model",d:"Fine-tune a language model",attrs:'data-open="recipe" data-ckind="text"'};
   I.image={ic:"image",t:"Multimodal model",d:"Teach a model to read pictures, clips or speech",attrs:'data-open="recipe" data-ckind="multimodal"'};
-  I.prep={ic:"data",t:"Prepare data",d:"Step 1: turn your own files into training data, once; every recipe can then use it",attrs:'data-open="recipe" data-mode="raw"'};
+  I.prep={ic:"data",t:"Tokenization",d:"Tokenize your own files once; every recipe can then use them",attrs:'data-open="recipe" data-mode="raw"'};
   I.custom={ic:"code",t:"Custom recipe",d:"Write or paste the whole recipe",attrs:'data-open="recipe" data-method="custom"'};
   I.train={ic:"play",t:"Train from a recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
   I.sweep={ic:"list",t:"Sweep an option",d:"Try several learning rates or ranks, compare the runs",attrs:'data-open="sweep"'};
@@ -1360,7 +1363,7 @@ function jobsEnded(s){
     pathOpts=o; regModels=o.models||regModels;
     if($("#startbox").open&&L.opts){ L.opts=o; if(L.kind==="recipe") renderStart(); }
     renderMenus(); renderData();
-    gone.forEach(function(id){ if(/tokeniz/i.test(prev[id])) toast("Your data is prepared (job #"+id+"). It is now in the training data list of Create recipe.",{ms:9000}); });
+    gone.forEach(function(id){ if(/tokeniz/i.test(prev[id])) toast("Tokenization finished (job #"+id+"). The data is now in the training data list of Create recipe.",{ms:9000}); });
   }).catch(function(){});
 }
 function refresh(){
@@ -1638,18 +1641,42 @@ function hoursRow(opts,def){
    live state (an id), a warning, or that holds its own controls stays where it is, and rows without a control keep their text. */
 /* Path boxes (data-path="dir|data|file") suggest folders and files: the usual starting folders when empty, then what is inside the
    folder typed so far. One shared list, filled as you type, so a path is picked instead of copied from a terminal. */
-var pathTimer=null, pathAsked="";
+var pathTimer=null, pathAsked="", pathEl=null, pathSel=-1;
+/* The page's own list under the box (the browser's datalist popup is dark, huge and opens beside the dialog on some systems). */
+function pathPop(){ var p=$("#pathpop"); if(!p){ p=document.createElement("div"); p.id="pathpop"; p.className="pathpop"; p.setAttribute("role","listbox");
+  p.addEventListener("mousedown",function(e){ var o=e.target.closest("[data-pv]"); if(!o) return; e.preventDefault(); pickPath(o.getAttribute("data-pv")); }); } return p; }
+function hidePaths(){ var p=$("#pathpop"); if(p) p.hidden=true; pathSel=-1; }
+function pickPath(v){
+  if(!pathEl) return; pathEl.value=v; pathEl.focus(); hidePaths();
+  pathEl.dispatchEvent(new Event("input",{bubbles:true})); pathEl.dispatchEvent(new Event("change",{bubbles:true}));   /* a folder: its contents come next */
+}
+function showPaths(el,paths){
+  var p=pathPop(), host=el.offsetParent||el.parentNode;
+  if(p.parentNode!==host) host.appendChild(p);
+  if(!paths.length||document.activeElement!==el){ hidePaths(); return; }
+  var q=el.value;
+  p.innerHTML=paths.slice(0,200).map(function(v,k){ var m=q&&v.indexOf(q)===0;
+    return '<div class="po'+(k===pathSel?' on':'')+'" role="option" data-pv="'+esc(v)+'">'+(m?'<b>'+esc(q)+'</b>'+esc(v.slice(q.length)):esc(v))+'</div>'; }).join("");
+  p.style.left=el.offsetLeft+"px"; p.style.top=(el.offsetTop+el.offsetHeight+4)+"px"; p.style.width=el.offsetWidth+"px"; p.hidden=false;
+}
 function pathHints(el){
-  var dl=$("#pathlist"); if(!dl){ dl=document.createElement("datalist"); dl.id="pathlist"; document.body.appendChild(dl); }
-  if(el.getAttribute("list")!=="pathlist") el.setAttribute("list","pathlist");
-  var q=el.value, kind=el.getAttribute("data-path")||"dir", key=kind+"|"+q; if(key===pathAsked) return; pathAsked=key;
+  pathEl=el; el.removeAttribute("list"); el.setAttribute("autocomplete","off");
+  var q=el.value, kind=el.getAttribute("data-path")||"dir", key=kind+"|"+q; if(key===pathAsked){ return; } pathAsked=key;
   fetch("api/paths?kind="+encodeURIComponent(kind)+"&q="+encodeURIComponent(q),{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(j){
-    if(pathAsked!==key) return;
-    dl.innerHTML=(j.paths||[]).map(function(p){ return '<option value="'+esc(p)+'">'; }).join("");
+    if(pathAsked!==key) return; pathSel=-1; showPaths(el,j.paths||[]);
   }).catch(function(){});
 }
 document.addEventListener("focusin",function(e){ var el=e.target; if(el.matches&&el.matches("input[data-path]")){ pathAsked=""; pathHints(el); } });
+document.addEventListener("focusout",function(e){ if(e.target===pathEl) setTimeout(function(){ if(document.activeElement!==pathEl) hidePaths(); },120); });
 document.addEventListener("input",function(e){ var el=e.target; if(el.matches&&el.matches("input[data-path]")){ clearTimeout(pathTimer); pathTimer=setTimeout(function(){ pathHints(el); },180); } });
+document.addEventListener("keydown",function(e){
+  var p=$("#pathpop"); if(!p||p.hidden||e.target!==pathEl) return;
+  var os=p.querySelectorAll(".po"); if(!os.length) return;
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){ e.preventDefault(); pathSel=(pathSel+(e.key==="ArrowDown"?1:-1)+os.length)%os.length;
+    Array.prototype.forEach.call(os,function(o,k){ o.classList.toggle("on",k===pathSel); }); os[pathSel].scrollIntoView({block:"nearest"}); }
+  else if(e.key==="Enter"&&pathSel>=0){ e.preventDefault(); pickPath(os[pathSel].getAttribute("data-pv")); }
+  else if(e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); hidePaths(); }
+},true);
 function tipify(root){
   Array.prototype.forEach.call(root.querySelectorAll(".srow"), function(row){
     var lbl=row.querySelector(":scope > label.lbl, :scope > .lbl"); if(!lbl||lbl.querySelector(".tip")) return;
@@ -1672,8 +1699,8 @@ function renderStart(){
   var ds=$("#startkind .choice[data-k="+k+"] span"); $("#startdesc").textContent=ds?ds.textContent:"";
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
   var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Recommend a setup",export:"Export a merged model",clean:"Clean a data file",judge:"Judge a model"}[L.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
-  if(k==="recipe"&&L.rc.prepOnly){ $("#starttitle").textContent="Prepare data"; $("#startdesc").textContent="Turn your own files into training data"; }
-  $("#startcheck").hidden=(k==="recipe"&&!!L.rc.prepOnly); $("#startgo").hidden=false;      /* Prepare data has no separate check */
+  if(k==="recipe"&&L.rc.prepOnly){ $("#starttitle").textContent="Tokenization"; $("#startdesc").textContent="Tokenize your own files into training data"; }
+  $("#startcheck").hidden=(k==="recipe"&&!!L.rc.prepOnly); $("#startgo").hidden=false;      /* Tokenization has no separate check */
   var note=$("#startnote"); note.hidden=o.enabled; note.textContent=o.reason||"";
   $("#startout").hidden=true; $("#startgo").classList.remove("confirm"); $("#startgo").textContent=goLabel(k);
   if(k==="recipe"){
@@ -1913,7 +1940,7 @@ function sweepForm(o){
       '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+L.nodes+'"></div><div class="sub">Each trial is its own job on this many nodes; they run when the queue has room.</div></div>'+
     '<div class="srow"><label class="lbl">Time limit per trial</label>'+hoursRow(["",1,2,6,12,24],"")+'</div>';
 }
-function goLabel(k){ return k==="register"?"Register":k==="recipe"?(L.rc.prepOnly?"Prepare data":"Create recipe"):k==="sweep"?"Queue the trials":k==="tools"&&L.tl.tool==="recommend"?"Recommend":"Start"; }
+function goLabel(k){ return k==="register"?"Register":k==="recipe"?(L.rc.prepOnly?"Start tokenization":"Create recipe"):k==="sweep"?"Queue the trials":k==="tools"&&L.tl.tool==="recommend"?"Recommend":"Start"; }
 function toolsForm(o){
   var t=L.tl, h='';
   if(t.tool==="recommend"){
