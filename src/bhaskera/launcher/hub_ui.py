@@ -1087,7 +1087,7 @@ function offer(){
   var refs=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ refs.push({m:m.name,v:v}); }); });
   I.text={ic:"text",t:"Text model",d:"Fine-tune a language model",attrs:'data-open="recipe" data-ckind="text"'};
   I.image={ic:"image",t:"Multimodal model",d:"Teach a model to read pictures, clips or speech",attrs:'data-open="recipe" data-ckind="multimodal"'};
-  I.prep={ic:"data",t:"Prepare my data",d:"Turn your own files into training data",attrs:'data-open="recipe" data-mode="raw"'};
+  I.prep={ic:"data",t:"Prepare data",d:"Step 1: turn your own files into training data, once; every recipe can then use it",attrs:'data-open="recipe" data-mode="raw"'};
   I.custom={ic:"code",t:"Custom recipe",d:"Write or paste the whole recipe",attrs:'data-open="recipe" data-method="custom"'};
   I.train={ic:"play",t:"Train from a recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
   I.sweep={ic:"list",t:"Sweep an option",d:"Try several learning rates or ranks, compare the runs",attrs:'data-open="sweep"'};
@@ -1135,7 +1135,7 @@ function offer(){
 function renderMenus(){
   var I=offer(), s=state||{}, ok=function(a){ return a.filter(Boolean); };
   var go=function(page,label){ return {ic:"play",t:"Open the "+label+" page",d:"",cls:"only-touch",attrs:'data-go="'+page+'"'}; };
-  $("#mn-train").innerHTML=mcol("Create a recipe",[go("train","Train"),I.text,I.image,I.custom])+mcol("Run",[I.train,I.sweep,I.resume]);
+  $("#mn-train").innerHTML=mcol("Create a recipe",[go("train","Train"),I.prep,I.text,I.image,I.custom])+mcol("Run",[I.train,I.sweep,I.resume]);
   $("#mn-serve").innerHTML=mcol("Chat",[go("serve","Serve"),I.chat].concat(I.serving,[I.models]))+
     mcol("Saved models",I.saved.length?I.saved:'<div class="mnone">No model saved yet. Register a trained run to keep it here.</div>');
   $("#mn-eval").innerHTML=mcol("",[go("evaluate","Evaluate"),I.bench,I.judge,I.compare]);
@@ -1161,7 +1161,7 @@ function renderMenus(){
   $("#mn-user").innerHTML='<div class="mu"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+mcol("",[
     {ic:"logout",t:"Log out",d:PROXY?"Sign out of the portal":"Stop this page; your jobs keep running",attrs:'data-act="logout"'}]);
   $("#ag-home").innerHTML=cards(ok([I.mlflow,I.ray,I.image,I.chat,I.bench,I.register]));
-  $("#ag-train").innerHTML=cards([I.text,I.image,I.custom,I.train,I.sweep,I.resume]);
+  $("#ag-train").innerHTML=cards([I.prep,I.text,I.image,I.custom,I.train,I.sweep,I.resume]);
   $("#ag-serve").innerHTML=cards([I.chat].concat(I.serving));
   $("#ag-evaluate").innerHTML=cards([I.bench,I.judge,I.compare]);
   var agh=function(t){ return '<div class="agh">'+esc(t)+'</div>'; };
@@ -1305,9 +1305,23 @@ function clock(){
   dot.classList.toggle("stale", age>30);
   el.title = age>30 ? "The page lost its connection and is retrying." : ""; el.textContent = age>30 ? "reconnecting …" : (age<3 ? "live" : "updated "+age+" s ago");
 }
+var seenJobs=null;
+/* A job that has left the queue may have made something the forms offer (prepared data, checkpoints, a trained run): fetch the
+   form options again at once, so the new data is in the suggestions without reopening the page. */
+function jobsEnded(s){
+  var now={}; ((s&&s.jobs)||[]).forEach(function(j){ now[j.id]=j.name||""; });
+  var gone=seenJobs?Object.keys(seenJobs).filter(function(id){ return !(id in now); }):[], prev=seenJobs; seenJobs=now;
+  if(!gone.length) return;
+  fetch("api/launch?fresh=1",{cache:"no-store",headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ return r.json(); }).then(function(o){
+    pathOpts=o; regModels=o.models||regModels;
+    if($("#startbox").open&&L.opts){ L.opts=o; if(L.kind==="recipe") renderStart(); }
+    renderMenus(); renderData();
+    gone.forEach(function(id){ if(/tokeniz/i.test(prev[id])) toast("Your data is prepared (job #"+id+"). It is now in the training data list of Create recipe.",{ms:9000}); });
+  }).catch(function(){});
+}
 function refresh(){
   fetch("api/state",{cache:"no-store"}).then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
-    .then(function(s){ state=s; lastOk=Date.now(); render(); clock(); })
+    .then(function(s){ state=s; lastOk=Date.now(); render(); clock(); jobsEnded(s); })
     .catch(function(){ clock(); });
 }
 $("#q").addEventListener("input", function(e){ query=e.target.value; if(state) renderRuns(); });

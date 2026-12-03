@@ -354,6 +354,8 @@ def _handler(hub: Hub):
                 args = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
                 if args.get("pending"):                       # the result of a start that was answered at once
                     return self._json(hub.launcher.pending(args["pending"]))
+                if args.get("fresh") and hasattr(hub.launcher, "forget_options"):     # a job has ended: what it made must be offered now, not after the refresh
+                    hub.launcher.forget_options()
                 return self._json(hub.launcher.options_fast() if hasattr(hub.launcher, "options_fast") else hub.launcher.options())
             if self.command != "POST":
                 return self._json({"error": "use POST"}, 405)

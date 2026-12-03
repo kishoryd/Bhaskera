@@ -10,6 +10,7 @@ runs, **MINOR** for new features that keep existing configs working, **PATCH** f
 There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
 ### The latest changes
+- **Prepare data is in the Train menu and on the Train page**, as step 1, instead of only inside Create recipe. When a Prepare data job ends, the page fetches the list of tokenised data again at once and says so, so the new data is in the training data list without reopening the page.
 - **Serve a saved checkpoint, not only the final model.** The Serve form has a Checkpoint list (the final model or any saved step); on the command line, `./submit.sh serve --run <id> --checkpoint <step>`. The step is turned into a LoRA adapter on the node once and reused, and the chat window names it (`<run>-step<N>`).
 - **Compare with… in chat.** With more than one chat server running, each question can go to up to three other servers at once; the answers stand in columns, each headed with its model, adapter or checkpoint and job. Any mix of checkpoints, sizes and families.
 - **The judge compares any two models.** `--a-url` / `--b-url` (and `--a-name` / `--b-name` for the report) replace `--tuned-url` / `--base-url`, which still work; the report says "model A" and "model B" instead of tuned and base.
