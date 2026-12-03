@@ -11,6 +11,11 @@ There is one version number, 1.0.0, and the shared install on PARAM Rudra is upd
 
 ### The latest changes
 
+- **Chat fixes.** "Open the chat" on an endpoint's card opens that endpoint's chat (it pointed nowhere), the page opened at an address
+  like `#/serve` shows that page, and Chat playground opens the running chat instead of the start form. With no endpoint running, the
+  Serve page says so and offers to start one. Compare with… is always there and can start any of your trained runs or the shared base
+  models; the new endpoint joins the comparison when loaded. The checkpoint choice of Serve is under More options.
+
 - **Validation data follows the training data in Create recipe.** Picking a model changed the training data to that model's but left the
   validation data on the first one in the list, often made for another model. It now takes the `_val` twin of the training data, else
   data of the same model family and length, and none rather than another model's; a validation set you pick yourself is kept.

@@ -674,7 +674,7 @@ function serviceCard(j){
   var used=j.limit_s?Math.min(100,Math.round(100*j.elapsed_s/j.limit_s)):null;
   h+='<div class="progress"><div class="row"><span>'+(serve?(s.ready?'<b>Ready</b> · '+esc(s.model||"")+(s.adapter?' + adapter '+esc(s.adapter):''):'loading the model (a few minutes)'):'running the benchmarks')+'</span><span>'+dur(j.elapsed_s)+(j.limit_s?' of '+dur(j.limit_s):'')+'</span></div>'+
      (used!=null?'<div class="bar thin'+(used>=85?" hot":"")+'"><i style="width:'+used+'%"></i></div>':"")+'</div>'+(serve&&s.ready?serveMetrics(s):"")+'<div class="actions">'+
-     (serve&&s.ready?'<a class="btn primary" href="#chat">'+ICON.flask+'Open the chat</a>':"")+
+     (serve&&s.ready?'<a class="btn primary" href="#/serve" data-chat="'+esc(j.id)+'">'+ICON.flask+'Open the chat</a>':"")+
      '<button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(jobLabel(j))+'">'+ICON.log+'Logs</button>'+
      cancelBtn(j,serve?"Stop endpoint":"Cancel job")+'</div></article>';
   return h;
@@ -1163,7 +1163,8 @@ function offer(){
   offers.train={ic:"play",t:"Train from a recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
   offers.sweep={ic:"list",t:"Hyperparameter sweep",d:"Try several learning rates or ranks, compare the runs",attrs:'data-open="sweep"'};
   offers.resume={ic:"resume",t:"Resume training",d:"Continue from the last checkpoint",attrs:'data-open="resume"'};
-  offers.chat={ic:"chat",t:"Chat playground",d:"Ask a trained model; attach pictures or audio",attrs:'data-open="serve"'};
+  var chatReady=jobs.some(function(j){return j.kind==="serve"&&j.state==="RUNNING"&&j.serve&&j.serve.ready});   /* an endpoint is up: its chat; else start one */
+  offers.chat={ic:"chat",t:"Chat playground",d:"Ask a trained model; attach pictures or audio",attrs:chatReady?'data-go="serve" data-scroll="#chat-live"':'data-open="serve"'};
   offers.serving=jobs.filter(function(j){return j.kind==="serve"&&j.state==="RUNNING"}).map(function(j){ return {ic:"chat",t:"Endpoint #"+j.id,d:"Running now: open the chat",attrs:'data-go="serve" data-scroll="#chat-live"'}; });
   offers.saved=refs.slice(0,5).map(function(x){
     var base=(x.v.base_model||"").split("/").filter(Boolean).pop()||"", al=(x.v.aliases||[]).join(", ");
@@ -1415,6 +1416,10 @@ function loadLog(){
     if($("#follow").checked) box.scrollTop=box.scrollHeight;
   }).catch(function(){ $("#logmeta").textContent="could not load the log"; });
 }
+$("#jobs").addEventListener("click", function(e){        /* "Open the chat" on an endpoint's card: the chat of that endpoint, on the Serve page */
+  var c=e.target.closest("[data-chat]"); if(!c) return;
+  e.preventDefault(); chat.job=c.getAttribute("data-chat"); renderChat(); go("serve","#chat-live");
+});
 $("#jobs").addEventListener("click", function(e){
   var b=e.target.closest("[data-log]"); if(!b) return;
   logJob=b.getAttribute("data-log"); $("#logtitle").textContent="Log of "+b.getAttribute("data-name")+" (#"+logJob+")";
@@ -1430,7 +1435,7 @@ $("#copylog").addEventListener("click", function(){
 });
 
 /* ---- chat with a tuned model ---- */
-var chat = {job:null, messages:[], busy:false, ctrls:[], mode:"tuned", media:[], pending:[], with:{}};
+var chat = {job:null, messages:[], busy:false, ctrls:[], mode:"tuned", media:[], pending:[], with:{}, autoWith:{}, cmpPick:"", withHtml:null};
 function serverLabel(j){ return (j.serve.model||j.name)+(j.serve.adapter?" + "+j.serve.adapter:"")+" · #"+j.id; }
 function stopAll(){ chat.ctrls.forEach(function(c){ c.abort(); }); chat.ctrls=[]; }
 var MEDIA_LIMIT={image:12,audio:25,video:48}, MEDIA_TOTAL=56;       // MB, as the chat server checks them
@@ -1462,11 +1467,13 @@ function renderChat(){
   var sj=serveJobs(), ready=sj.filter(function(j){return j.serve&&j.serve.ready});
   var info=$("#chat-info"), live=$("#chat-live");
   if(!ready.length){
-    live.hidden=true; info.hidden=!sj.length; chat.loading=chat.loading||{}; sj.forEach(function(j){ chat.loading[j.id]=true; });
-    if(sj.length) info.innerHTML='Loading the model for chat (job #'+esc(sj[0].id)+'). This takes a few minutes; the chat opens here by itself.';
+    live.hidden=true; info.hidden=false; chat.loading=chat.loading||{}; sj.forEach(function(j){ chat.loading[j.id]=true; });
+    info.innerHTML=sj.length?'Loading the model for chat (job #'+esc(sj[0].id)+'). This takes a few minutes; the chat opens here by itself.':
+      '<b>No endpoint is running.</b> Start one for a model you trained or a shared base model; its chat opens here when the model is loaded. '+
+      '<button class="btn small primary" type="button" data-start="serve">Start an endpoint</button>';
     return;
   }
-  info.hidden=true; live.hidden=false;
+  info.hidden=true; live.hidden=false; loadCompareOpts();
   var cur=ready.filter(function(j){return j.id===chat.job})[0]||ready[0];
   chat.job=cur.id;
   if(chat.loading&&chat.loading[cur.id]&&!(chat.announced||{})[cur.id]){ (chat.announced=chat.announced||{})[cur.id]=true; if(routeName()!=="serve"){ toast("The chat for job #"+cur.id+" is ready."); go("serve","#chat-live"); } }
@@ -1481,12 +1488,47 @@ function renderChat(){
   if(!chat.media.length&&chat.pending.length){ chat.pending=[]; renderAttached(); }
   var others=ready.filter(function(j){return j.id!==cur.id}), okIds={};
   others.forEach(function(j){ okIds[j.id]=1; }); Object.keys(chat.with).forEach(function(id){ if(!okIds[id]) delete chat.with[id]; });
-  $("#chat-with").hidden=!others.length;
-  $("#chat-withlist").innerHTML=others.map(function(j){ return '<label><input type="checkbox" data-with="'+esc(j.id)+'"'+(chat.with[j.id]?" checked":"")+'> '+esc(serverLabel(j))+'</label>'; }).join("")+
-    (others.length>3?'<div class="sub">Up to three at once.</div>':'');
+  others.forEach(function(j){ if(chat.autoWith[j.id]&&chat.with[j.id]===undefined) chat.with[j.id]=true; });   /* one started from here joins the comparison */
+  $("#chat-with").hidden=false;
+  var wl=(others.length?others.map(function(j){ return '<label><input type="checkbox" data-with="'+esc(j.id)+'"'+(chat.with[j.id]?" checked":"")+'> '+esc(serverLabel(j))+'</label>'; }).join("")+
+    (others.length>3?'<div class="sub">Up to three at once.</div>':''):'<div class="sub">No other endpoint is running.</div>')+compareStarter();
+  if(wl!==chat.withHtml){ chat.withHtml=wl; $("#chat-withlist").innerHTML=wl; }          /* rebuilt only when it changes: a list being picked from stays open */
   var hasAdapter=!!cur.serve.adapter;
   Array.prototype.forEach.call($("#chat-mode").querySelectorAll("button"), function(b){ if(b.getAttribute("data-m")!=="tuned") b.disabled=!hasAdapter; });
   if(!hasAdapter) setMode("tuned");
+}
+var compareOpts=null;                             /* what can be started to compare: the shared base models and your trained runs */
+function compareStarter(){
+  if(!compareOpts) return '<div class="sub" style="margin-top:8px">Loading the models you can start …</div>';
+  var cat=compareOpts.model_catalog||[], rs=compareOpts.runs||[];
+  if(!cat.length&&!rs.length) return "";
+  var opt=function(v,l){ return '<option value="'+esc(v)+'"'+(chat.cmpPick===v?" selected":"")+'>'+esc(l)+'</option>'; };
+  var starting=Object.keys(chat.autoWith).filter(function(id){ return !(state.jobs||[]).some(function(j){return j.id===id&&j.serve&&j.serve.ready}); });
+  return '<div class="sub" style="margin-top:10px">Start another model to compare with</div><div class="chips" style="margin-top:4px"><select id="chat-cmpsel" aria-label="Model to start">'+
+    (rs.length?'<optgroup label="Your trained runs">'+rs.map(function(r){return opt("run:"+r.run_id,r.name||r.run_id)}).join("")+'</optgroup>':"")+
+    (cat.length?'<optgroup label="Shared base models">'+cat.map(function(m){return opt("model:"+m.path,(m.path||"").split("/").filter(Boolean).pop())}).join("")+'</optgroup>':"")+
+    '</select><button class="btn small" id="chat-cmpgo" type="button">Start</button></div>'+
+    (starting.length?'<div class="sub">Starting: job #'+starting.map(esc).join(", #")+'. It joins the comparison when its model is loaded.</div>':'');
+}
+function loadCompareOpts(){
+  if(compareOpts) return;
+  api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ compareOpts=r.j||{}; chat.withHtml=null; renderChat(); }).catch(function(){});
+}
+function startCompare(){
+  var v=$("#chat-cmpsel")&&$("#chat-cmpsel").value; if(!v) return;
+  var f={action:"start",kind:"serve",hours:"2"}; if(v.indexOf("model:")===0) f.model=v.slice(6); else f.run=v.slice(4);
+  var btn=$("#chat-cmpgo"); btn.disabled=true; btn.textContent="Starting …";
+  var done=function(job,err){ btn.disabled=false; btn.textContent="Start";
+    if(job){ chat.autoWith[job]=true; chat.withHtml=null; toast("Endpoint submitted as job #"+job+". It joins the comparison when its model is loaded.",{ms:9000}); refresh(); }
+    else toast("Not started: "+(err||"see the Jobs list"),{ms:9000}); };
+  postLaunch(f).then(function(r){
+    var j=r.j||{}; if(j.error) return done(null,j.error); if(j.job) return done(j.job);
+    if(!j.pending) return done(null,j.output);
+    var tries=0, look=function(){ api("api/launch?pending="+encodeURIComponent(j.pending),{headers:{"X-Requested-With":"bhaskera"}}).then(function(p){
+      var q=p.j||{}; if(!q.done){ if(++tries<200) setTimeout(look,1500); else done(null,"no answer yet; look under Jobs"); return; }
+      done(q.ok&&q.job?q.job:null,(q.output||"").split("\n").filter(Boolean).pop()); }); };
+    look();
+  }).catch(function(){ done(null,"the page could not reach the hub"); });
 }
 function setMode(m){
   chat.mode=m;
@@ -1568,6 +1610,9 @@ $("#chat-form").addEventListener("submit", function(e){
 });
 $("#chat-input").addEventListener("keydown", function(e){ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); $("#chat-form").requestSubmit(); } });
 $("#chat-stop").addEventListener("click", stopAll);
+$("#chat-withlist").addEventListener("change", function(e){ if(e.target.id==="chat-cmpsel") chat.cmpPick=e.target.value; });
+$("#chat-withlist").addEventListener("click", function(e){ if(e.target.id==="chat-cmpgo") startCompare(); });
+$("#chat-with").addEventListener("toggle", function(){ if($("#chat-with").open) loadCompareOpts(); });
 $("#chat-withlist").addEventListener("change", function(e){ var b=e.target.closest("[data-with]"); if(!b) return;
   var n=Object.keys(chat.with).filter(function(id){return chat.with[id]}).length;
   if(b.checked&&n>=3){ b.checked=false; toast("Compare with at most three other servers."); return; }
@@ -1580,7 +1625,7 @@ $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("b
 $("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
 $("#jobs").addEventListener("toggle", function(e){ var d=e.target; if(d.classList&&d.classList.contains("nodebox")) openNodes[d.getAttribute("data-job")]=d.open; }, true);
 function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
-["#runs","#jobs","#models","#datasec"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
+["#runs","#jobs","#models","#datasec","#chat-info"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
 
 /* ---- cancel a job, close a chat server ---- */
 function doCancel(id,label,btn){
@@ -1624,7 +1669,7 @@ function checkpointRow(){
   if(!steps.length) return '<div class="srow"><label class="lbl">Checkpoint</label><div class="sub">The final model. This run kept no step checkpoints to choose from.</div></div>';
   return '<div class="srow"><label class="lbl">Checkpoint</label><select id="f-ckpt" class="runsel" aria-label="Which checkpoint to serve"><option value="">Final model (end of training)</option>'+
     steps.slice().reverse().map(function(n){ return '<option value="'+n+'"'+(String(launchForm.ckpt)===String(n)?" selected":"")+'>Step '+n.toLocaleString()+'</option>'; }).join("")+'</select>'+
-    '<div class="sub">An earlier step is turned into an adapter on the node before the server starts (a minute or so, once per step). The chat window names the step, so two servers of one run can be compared.</div></div>';
+    '<div class="sub">Leave it on the final model unless you want an earlier stage of the training: for example a step before the evaluation loss started rising, or to chat with two steps of one run side by side. An earlier step is turned into an adapter on the node first (a minute or so).</div></div>';
 }
 function runList(){
   var ok={}; (launchForm.opts.runs||[]).forEach(function(r){ ok[r.run_id]=1; });
@@ -1766,7 +1811,6 @@ function renderStart(){
            '<div class="sub">The models shared on this cluster and the ones you downloaded, used as they are, with no adapter.'+(k==="eval"?' The result is kept as its own run in MLflow.':'')+'</div></div>'; }
     } else {
     h+='<div class="srow"><label class="lbl">Trained model</label>'+(hasRuns?runList():'<div class="sub">You have not trained a model yet. Pick <b>A shared base model</b> above to '+(k==="eval"?'benchmark':'chat with')+' one of the models on this cluster.</div>')+'</div>';
-    if(k==="serve"&&hasRuns) h+=checkpointRow();
     }
     if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+t+'"')}).join("")+'</div>'+
         (o.own_tests&&o.own_tests.length?'<div class="sub" style="margin-top:8px">Your own tests:</div><div class="chips" style="margin-top:4px">'+o.own_tests.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>':"")+
@@ -1779,7 +1823,7 @@ function renderStart(){
         '<div class="sub">The test data must be downloaded once: <code>python -m bhaskera.launcher.evaluate prepare --tasks &lt;names&gt;</code></div></div>'+
       '<div class="srow"><label class="lbl">How much</label><div class="chips">'+chip("Quick check: 200 examples per test",launchForm.quick,'data-q="1"')+chip("Full test",!launchForm.quick,'data-q="0"')+'</div></div>';
     h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+
-       '<div class="srow"><details'+(k==="eval"?' open':'')+'><summary>More options</summary>'+(k==="eval"?'<label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label>':'')+'<label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label>'+(k==="serve"?'<label>Chat engine <select id="f-engine"><option value="">Ray Serve (default): one copy of the model per GPU, several answers at once, images, video and audio</option><option value="auto">Choose for me, from the model and the conversation length</option><option value="vllm"'+(o.vllm?"":" disabled")+'>vLLM: fastest for text with many users or long conversations, and for a model too big for one node'+(o.vllm?"":" (not installed on this cluster yet)")+'</option><option value="sglang"'+(o.sglang?"":" disabled")+'>SGLang: like vLLM, reuses a long shared beginning'+(o.sglang?"":" (not installed on this cluster yet)")+'</option><option value="transformers">Plain: one copy, one answer at a time</option></select></label>'+
+       '<div class="srow"><details'+(k==="eval"?' open':'')+'><summary>More options</summary>'+(k==="serve"&&hasRuns&&!base?checkpointRow():"")+(k==="eval"?'<label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label>':'')+'<label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label>'+(k==="serve"?'<label>Chat engine <select id="f-engine"><option value="">Ray Serve (default): one copy of the model per GPU, several answers at once, images, video and audio</option><option value="auto">Choose for me, from the model and the conversation length</option><option value="vllm"'+(o.vllm?"":" disabled")+'>vLLM: fastest for text with many users or long conversations, and for a model too big for one node'+(o.vllm?"":" (not installed on this cluster yet)")+'</option><option value="sglang"'+(o.sglang?"":" disabled")+'>SGLang: like vLLM, reuses a long shared beginning'+(o.sglang?"":" (not installed on this cluster yet)")+'</option><option value="transformers">Plain: one copy, one answer at a time</option></select></label>'+
     '<label>Nodes <input id="f-snodes" type="number" min="1" max="64" value="1" style="width:80px"> <span class="muted">more than one splits a big model over nodes (vLLM, SGLang) or spreads copies (Ray Serve)</span></label>'+
     '<label>Longest conversation in tokens <input id="f-sctx" type="number" min="128" placeholder="4096" style="width:110px"> <span class="muted">used by Choose for me</span></label>':"")+(k==="eval"?'<label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label>':"")+'</details></div>';
   }
@@ -2359,6 +2403,7 @@ $("#startfields").addEventListener("toggle", function(e){
 $("#startcheck").addEventListener("click", function(){ send("check"); });
 $("#startgo").addEventListener("click", function(){ if(launchForm.kind==="recipe"&&launchForm.rc.prepOnly){ prepareData(); return; } send("start"); });
 
+route();                                          /* the page opened at an address like #/serve shows that page, not the home page */
 refresh(); loadModels(); setInterval(loadModels, 30000); setInterval(refresh, 8000); setInterval(clock, 1000);
 
 /* GPUs free on the cluster: asked for when the button is opened, from sinfo through the page's server. */
