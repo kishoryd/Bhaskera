@@ -354,7 +354,7 @@ def _handler(hub: Hub):
                 args = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
                 if args.get("pending"):                       # the result of a start that was answered at once
                     return self._json(hub.launcher.pending(args["pending"]))
-                return self._json(hub.launcher.options())
+                return self._json(hub.launcher.options_fast() if hasattr(hub.launcher, "options_fast") else hub.launcher.options())
             if self.command != "POST":
                 return self._json({"error": "use POST"}, 405)
             origin = self.headers.get("Origin")

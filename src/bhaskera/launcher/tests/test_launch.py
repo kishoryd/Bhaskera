@@ -1,6 +1,7 @@
 """The Start buttons: what the form may ask for, and that nothing else reaches submit.sh."""
 import json
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -282,3 +283,25 @@ def test_a_cancelled_run_can_be_resumed_at_once(kit):
     assert [(r["name"], r["status"]) for r in m.options()["stopped"]] == [("cancelled", "STOPPED")]
     no_slurm = launch.Launcher(kit, runs=runs, env={"BHASKERA_DIR": "/x", "SLURM_ACCOUNT": "a"}, run=Fake())
     assert no_slurm.options()["stopped"] == [], "without the job list nothing is guessed"
+
+
+def test_the_page_gets_the_form_options_at_once_and_a_change_clears_them(kit, monkeypatch):
+    L = make(kit)
+    builds = []
+    real = L.options
+    monkeypatch.setattr(L, "options", lambda: builds.append(1) or real())
+    first = L.options_fast()
+    assert L.options_fast() is first and len(builds) == 1          # the second call is answered from the last build
+    L._opts_at -= launch.OPTIONS_TTL_S + 1                          # old: the old answer comes back now, a new one is built behind it
+    assert L.options_fast() is first
+    for _ in range(200):
+        if len(builds) == 2 and not L._opts_lock.locked():
+            break
+        time.sleep(0.01)
+    assert len(builds) == 2
+    try:
+        L.launch({"action": "nonsense"})
+    except launch.LaunchError:
+        pass
+    L.options_fast()
+    assert len(builds) == 3                                          # anything the page posts makes the next call build afresh

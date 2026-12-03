@@ -43,6 +43,7 @@ STARTS_PER_HOUR = 12
 MIN_GAP_S = 2.0
 TIMEOUT_S = 180
 MODELS_TTL_S = 30                   # the registry list in the dialogs is refreshed in the background when older than this
+OPTIONS_TTL_S = 10                  # the page's form options are rebuilt in the background when older than this
 
 
 def _methods() -> dict:
@@ -179,6 +180,11 @@ class Launcher:
         self._models_cache: Optional[list[dict]] = None
         self._models_at = 0.0
         self._models_lock = threading.Lock()
+        # The form options take a few seconds to build on a busy login node (runs, registry, recipes, caches). The page gets the last
+        # ones at once and they are rebuilt in the background, so opening a dialog does not wait; anything the page changes clears them.
+        self._opts_cache: Optional[dict] = None
+        self._opts_at = 0.0
+        self._opts_lock = threading.Lock()
 
     def disabled_reason(self) -> str:
         if self._env.get("BHASKERA_HUB_LAUNCH", "1") == "0":
@@ -206,6 +212,28 @@ class Launcher:
                 "datasets": self._datasets(), "downloaded": downloads.records(),
                 "partitions": rules, "starts_per_hour": STARTS_PER_HOUR, "vllm": _vllm_ready(self._env), "sglang": _sglang_ready(self._env),
                 "gpus_per_node": prof.gpus_per_node, "default_hours": 2, "max_nodes": MAX_NODES, "max_hours": MAX_HOURS}
+
+    def options_fast(self) -> dict:
+        """options() for the page: the last result at once, rebuilt in the background when old; built now only the first time."""
+        cached = self._opts_cache
+        if cached is None:
+            with self._opts_lock:                   # requests that arrive together share one build
+                if self._opts_cache is None:
+                    self._opts_cache, self._opts_at = self.options(), time.monotonic()
+                return self._opts_cache
+        if time.monotonic() - self._opts_at > OPTIONS_TTL_S and self._opts_lock.acquire(blocking=False):
+            def again():
+                try:
+                    self._opts_cache, self._opts_at = self.options(), time.monotonic()
+                except Exception:
+                    pass
+                finally:
+                    self._opts_lock.release()
+            threading.Thread(target=again, daemon=True).start()
+        return cached
+
+    def forget_options(self) -> None:
+        self._opts_cache = None
 
     def _check_gpus(self, info: dict, nodes: int) -> None:
         """HSDP and Pipeline need a GPU count the shard group or the stages divide; say so now, not after the queue."""
@@ -958,6 +986,12 @@ class Launcher:
             raise LaunchError(f"{STARTS_PER_HOUR} jobs were started from this page in the last hour; use the terminal for more")
 
     def launch(self, form: dict) -> dict:
+        try:
+            return self._launch_form(form)
+        finally:
+            self.forget_options()                   # a start, a new test or a cancel changes what the form lists
+
+    def _launch_form(self, form: dict) -> dict:
         """{'ok', 'job', 'output'} for action 'start' (a job is submitted) or 'check' (limits and preflight only)."""
         for kind, handler in (("dataset", self._data), ("download", self._download), ("hf", self._hf), ("runs", self._remove_runs)):
             if form.get("kind") == kind:                                  # these need no Slurm account: they work on files and on Hugging Face
