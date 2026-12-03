@@ -392,10 +392,12 @@ class StateBuilder:
                  job_files: Callable[[str], dict] = scontrol_job, ray_nodes: Callable[[int], list[dict]] = fetch_ray_nodes,
                  serve_health: Callable[[int], Optional[dict]] = fetch_serve_health,
                  bad_nodes: Optional[Callable[[], dict]] = None, partitions: Optional[Callable[[list[str]], list[dict]]] = None,
-                 version: str = "", docs_url: str = "", ttl: float = 8.0, clock: Callable[[], float] = time.time):
+                 version: str = "", docs_url: str = "", ttl: float = 8.0, clock: Callable[[], float] = time.time,
+                 list_ended: Optional[Callable[[], list[dict]]] = None):
         self.hub, self.store, self.user = hub, store, user
         self._list_jobs, self._job_files, self._ray_nodes = list_jobs or squeue_jobs, job_files, ray_nodes
         self._serve_health = serve_health
+        self._list_ended = list_ended or sacct_ended
         self._bad_nodes = bad_nodes or _load_bad_nodes
         self._partitions = partitions or partition_status
         self.version, self.docs_url, self.ttl, self._clock = version, docs_url, ttl, clock
@@ -478,6 +480,7 @@ class StateBuilder:
             "now": self._clock(), "user": self.user, "version": self.version,
             "docs_url": self.docs_url or profile.docs_url, "cluster": profile.name, "gpus_per_node": per_node,
             "jobs": out_jobs,
+            "ended": self._cached("ended", 30.0, self._ended),
             "runs": runs,
             "disk": self._cached("disk", 30.0, lambda: diskguard.run_folder_status(paths.run_folder())),
             "bad_nodes": [{"host": h, "since": t, "reason": why} for h, (t, why) in sorted(bad.items())],
@@ -489,17 +492,102 @@ class StateBuilder:
                        "gpu_util": round(sum(utils) / len(utils)) if utils else None},
         }
 
+    def _ended(self) -> list[dict]:
+        """Jobs that ended in the last day, with the reason for those that did not complete (read from their logs)."""
+        out = []
+        for job in self._list_ended()[:20]:
+            item = dict(job)
+            log = ended_log(job)
+            item["log"] = str(log) if log else ""
+            if job["state"] != "COMPLETED" and log:
+                _head, tail = read_head_tail(log)
+                item["reason"] = failure_reason(tail)
+            out.append(item)
+        return out
+
     def log(self, job_id: str, lines: int = 300) -> dict:
-        """The end of the log of one of this user's jobs (the log of a finished job is not available here)."""
+        """The end of the log of one of this user's jobs, running or ended in the last day."""
         if not re.fullmatch(r"\d+", job_id or ""):
             return {"error": "bad job id"}
         files = self._job_files(job_id)
+        if not files.get("stdout"):                       # Slurm has forgotten it: an ended job of this user's, from sacct
+            ended = next((j for j in self._cached("ended", 30.0, self._ended) if j["id"] == job_id), None)
+            if ended and ended.get("log"):
+                files = {"stdout": ended["log"], "user": self.user}
         if not files.get("stdout") or files.get("user") != self.user:
             return {"error": "no log for this job"}
         _head, tail = read_head_tail(Path(files["stdout"]))
         rows = clean(tail).splitlines()
         rows = [r for r in rows if r.strip()][-max(10, min(lines, 1000)):]
         return {"job": job_id, "lines": rows, "path": str(files["stdout"]), "err_path": str(files.get("stderr") or "")}
+
+
+ENDED_STATES = {"COMPLETED", "FAILED", "CANCELLED", "TIMEOUT", "NODE_FAIL", "OUT_OF_MEMORY", "PREEMPTED", "BOOT_FAIL", "DEADLINE"}
+_TASKS = ("train", "serve", "eval", "judge", "tokenize", "tool")
+
+
+def parse_sacct(text: str, run_folder: str = "") -> list[dict]:
+    """Ended jobs from ``sacct -X -n -P -o JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes``: the ExaAI jobs only, i.e. those named
+    bhaskera-<task>-... or started from the run folder. Newest first."""
+    out = []
+    for line in text.splitlines():
+        f = line.split("|")
+        if len(f) < 8 or not f[0].isdigit():
+            continue
+        jid, name, state, code, end, workdir, part, nodes = f[:8]
+        state = state.split()[0] if state else ""
+        if state not in ENDED_STATES or name == "bhaskera-probe":
+            continue
+        if not (name.startswith("bhaskera-") or (run_folder and workdir.rstrip("/") == run_folder.rstrip("/"))):
+            continue
+        kind = next((t for t in _TASKS if name.startswith(f"bhaskera-{t}")), "train")
+        out.append({"id": jid, "name": name, "state": state, "exit_code": code, "end": end, "workdir": workdir, "partition": part,
+                    "node_count": int(nodes) if nodes.isdigit() else 0, "kind": kind})
+    return sorted(out, key=lambda j: int(j["id"]), reverse=True)
+
+
+def sacct_ended(hours: int = 24) -> list[dict]:
+    try:
+        text = subprocess.run(["sacct", "-X", "-n", "-P", "-u", os.environ.get("USER", ""), "-S", f"now-{hours}hours",
+                               "-o", "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes"],
+                              capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    rf = paths.run_folder()
+    return parse_sacct(text, str(rf) if rf else "")
+
+
+def ended_log(job: dict) -> Optional[Path]:
+    """The log of an ended job: <its folder>/logs/<job name>_<id>.out, as the job scripts name it."""
+    if not job.get("workdir"):
+        return None
+    p = Path(job["workdir"]) / "logs" / f"{job['name']}_{job['id']}.out"
+    return p if p.is_file() else None
+
+
+def failure_reason(text: str) -> list[str]:
+    """What the job log says about why it stopped, in a few lines: the "why the job failed" section, the node check's verdict,
+    or the last error line."""
+    lines = [l.rstrip() for l in clean(text).splitlines()]
+    for i, l in enumerate(lines):
+        if l.startswith("=== why the job failed"):
+            body = []
+            for x in lines[i + 1:]:
+                if x.startswith("==="):
+                    if "auto restart" in x:
+                        body.append(x.strip("= ").strip())
+                    break
+                if x.strip():
+                    body.append(x.strip())
+            return body[:6]
+    stop = [i for i, l in enumerate(lines) if l.startswith("=== stopped before training")]
+    if stop:
+        i = stop[-1]
+        start = max((k for k in range(i) if lines[k].startswith("=== node check")), default=max(0, i - 8))
+        picked = [x.strip() for x in lines[start + 1:i + 1] if "PROBLEM" in x or x.startswith("===") or x.startswith("    ")]
+        return [x.strip("= ").strip() for x in picked][:8]
+    errs = [l.strip() for l in lines if re.search(r"(Error|error:|FAILED|Killed|CANCELLED)", l)]
+    return errs[-2:]
 
 
 def squeue_jobs() -> list[dict]:

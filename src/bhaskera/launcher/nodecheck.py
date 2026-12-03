@@ -8,6 +8,10 @@ failing the job minutes later.
 A node is checked for: all expected GPUs visible and working, no other process holding GPU memory, no
 uncorrected GPU memory errors, enough free host memory and ``/tmp`` space, and an address on the cluster's network
 interface (``BHASKERA_NET_INTERFACE``, from the cluster profile; not checked when it is not set).
+
+When the recipe uses GPU kernels that Triton compiles on the node (the Liger kernels), each node also compiles a two-line C
+file. A failure there is not a fault of one node but of the node image or the install (no C headers), so it is reported
+for the job and no node is remembered as faulty.
 """
 from __future__ import annotations
 
@@ -82,12 +86,68 @@ def _gpu_problems(expected: int) -> list[str]:
     return problems
 
 
-def check_node(gpus: int = 2, min_host_gib: float = 100.0, min_tmp_gib: float = 20.0, interface: Optional[str] = None) -> dict:
+def _shm_held_by_others(root: str = "/dev/shm") -> tuple[float, list[str]]:
+    """GiB of files in /dev/shm that belong to other users (left behind by their jobs), and those users' names."""
+    me, total, owners = os.getuid(), 0, set()
+    try:
+        with os.scandir(root) as it:
+            for e in it:
+                try:
+                    st = e.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if st.st_uid != me and e.is_file(follow_symlinks=False):
+                    total += st.st_blocks * 512
+                    owners.add(st.st_uid)
+    except OSError:
+        return 0.0, []
+    names = []
+    for uid in sorted(owners):
+        try:
+            import pwd
+            names.append(pwd.getpwuid(uid).pw_name)
+        except (KeyError, ImportError):
+            names.append(str(uid))
+    return total / _GIB, names
+
+
+def needs_c_compiler(config_path: str) -> bool:
+    """Whether the recipe uses GPU kernels that Triton compiles on the node (the Liger kernels)."""
+    try:
+        from bhaskera.config import load_config
+        return bool(load_config(config_path).model.use_liger_kernel)
+    except Exception:
+        return False
+
+
+def c_compiler_problem(cc: Optional[str] = None) -> str:
+    """Compile the smallest C file Triton's own build needs (it includes stdlib.h); "" when that works."""
+    import tempfile
+    cc = cc or os.environ.get("CC") or "gcc"
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "t.c")
+        with open(src, "w") as f:
+            f.write("#include <stdlib.h>\nint main(void) { return EXIT_SUCCESS; }\n")
+        try:
+            r = subprocess.run([cc, src, "-o", os.path.join(d, "t")], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as e:
+            return f"{cc} cannot run: {e}"
+        if r.returncode:
+            err = next((l for l in r.stderr.splitlines() if "error" in l), r.stderr.strip()[:200])
+            return err.split("error:", 1)[-1].strip() if "error:" in err else err
+    return ""
+
+
+def check_node(gpus: int = 2, min_host_gib: float = 100.0, min_tmp_gib: float = 20.0, interface: Optional[str] = None,
+               needs_c: bool = False) -> dict:
     """Run all checks on this node; the result is one small dict."""
     problems = _gpu_problems(gpus)
     avail = _meminfo_gib("MemAvailable")
     if min_host_gib and avail < min_host_gib:
-        problems.append(f"only {avail:.0f} GiB of host memory free")
+        held, owners = _shm_held_by_others()
+        why = (f" ({held:.0f} GiB of it is held in /dev/shm by files that jobs of {', '.join(owners[:4])}{' and others' if len(owners) > 4 else ''}"
+               " left behind; the cluster staff can remove them)") if held >= 1 else ""
+        problems.append(f"only {avail:.0f} GiB of host memory free{why}")
     tmp_free = shutil.disk_usage("/tmp").free / _GIB
     if tmp_free < min_tmp_gib:
         problems.append(f"only {tmp_free:.0f} GiB free in /tmp")
@@ -96,7 +156,10 @@ def check_node(gpus: int = 2, min_host_gib: float = 100.0, min_tmp_gib: float = 
     ib = _ib_address(interface) if interface else ""
     if interface and not ib:
         problems.append(f"network interface {interface} has no address")
-    return {"host": socket.gethostname(), "ok": not problems, "problems": problems, "ib_ip": ib}
+    out = {"host": socket.gethostname(), "ok": not problems, "problems": problems, "ib_ip": ib}
+    if needs_c:
+        out["c_problem"] = c_compiler_problem()
+    return out
 
 
 def parse_lines(text: str) -> list[dict]:
@@ -133,7 +196,16 @@ def summarize(results: list[dict], expected_nodes: int = 0, remember: bool = Tru
         lines.append(f"    Resubmit the same job; to also exclude by hand: BHASKERA_EXCLUDE={','.join(bad)}")
     elif not bad_nodes_flag:
         lines.append(f"=== all {len(results)} nodes are healthy")
+    c_bad = sorted({r["c_problem"] for r in results if r.get("c_problem")})
+    if c_bad:
+        lines.append(f"=== the nodes cannot compile the GPU kernels this recipe uses (Liger): {c_bad[0]}")
+        lines.append("    This is not a fault of the nodes: their image has no C headers, and the install has no copy of them for this")
+        lines.append("    node's C library. Ask whoever installed ExaAI to run slurm/install-c-headers.sh, or set model.use_liger_kernel: false.")
     return "\n".join(lines), bad
+
+
+def compile_problems(results: list[dict]) -> bool:
+    return any(r.get("c_problem") for r in results)
 
 
 def main() -> None:
@@ -142,9 +214,10 @@ def main() -> None:
     p.add_argument("--gpus", type=int, default=2, help="GPUs each node should have (default 2)")
     p.add_argument("--nodes", type=int, default=0, help="summarize: number of nodes that should have answered")
     p.add_argument("--save-map", help="summarize: write {infiniband address: host} to this file")
+    p.add_argument("--config", help="check: the recipe; when it uses Liger kernels, also check that the node can compile them")
     args = p.parse_args()
     if args.action == "check":
-        print(PREFIX + json.dumps(check_node(gpus=args.gpus)), flush=True)
+        print(PREFIX + json.dumps(check_node(gpus=args.gpus, needs_c=bool(args.config) and needs_c_compiler(args.config))), flush=True)
         return
     results = parse_lines(sys.stdin.read())
     text, bad = summarize(results, args.nodes)
@@ -154,7 +227,9 @@ def main() -> None:
             json.dump({r["ib_ip"]: r["host"] for r in results if r.get("ib_ip")}, open(args.save_map, "w"))
         except OSError:
             pass
-    sys.exit(1 if bad or (args.nodes and len(results) < args.nodes) else 0)
+    if bad or (args.nodes and len(results) < args.nodes):
+        sys.exit(1)
+    sys.exit(4 if compile_problems(results) else 0)       # 4: the job needs a change, resubmitting alone would not help
 
 
 if __name__ == "__main__":

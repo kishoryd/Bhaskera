@@ -46,6 +46,7 @@ cp "$KIT"/recipes/*.yaml "$PREFIX/share/kit/recipes/"
 rm -rf "$PREFIX/share/kit/configs" && cp -r "$PREFIX/src/configs" "$PREFIX/share/kit/configs"      # the text and multimodal starters (configs/multimodal/ddp.yaml ...)
 mkdir -p "$PREFIX/share/kit/clusters" && cp "$KIT"/clusters/*.yaml "$PREFIX/share/kit/clusters/"      # cluster profiles
 chmod +x "$PREFIX/share/kit/submit.sh"
+bash "$KIT/install-c-headers.sh" "$PREFIX"       # C headers for Triton on compute nodes that have none (see scripts/job_env.sh)
 
 # Video and audio decoding for multimodal fine-tuning (images need nothing extra), under the same pins.
 uv pip install av soundfile -c "$KIT/requirements-paramrudra.lock"

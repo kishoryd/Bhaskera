@@ -41,6 +41,10 @@ _PATTERNS = [
     ("network", r"NCCL (error|WARN.*(timeout|unhandled system error|Connection reset))|ncclUnhandledCudaError|"
                 r"ncclSystemError|Socket Timeout|Watchdog caught collective operation timeout", "the nodes could not talk to each other",
      "Resubmit. If it repeats, a node's network is faulty: run the job with BHASKERA_EXCLUDE set to the node named.", True),
+    ("c-headers", r"fatal error: stdlib\.h: No such file",
+     "the GPU kernels (Triton, used by Liger) could not be compiled: the node has no C headers",
+     "Not a fault of the node. The install needs its copy of the C headers (slurm/install-c-headers.sh, run by the central update), "
+     "or set model.use_liger_kernel: false in the recipe.", False),
     ("ray-auth", r"InvalidAuthToken", "Ray could not start across the nodes (authentication token)",
      "The installed Ray or grpcio differs from the tested versions; use the central module or the lock file.", False),
     ("time-limit", r"DUE TO TIME LIMIT|TimeLimit", "the job reached its time limit",

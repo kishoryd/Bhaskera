@@ -32,7 +32,8 @@ logger = logging.getLogger(__name__)
 
 @contextlib.contextmanager
 def _close_tracker_on_failure(tracker):
-    """If training stops with an error, close the run as FAILED so the metrics logged so far stay in MLflow."""
+    """If the job stops with an error, close the run as FAILED, so the run is listed with how far it got and its log.
+    The run is opened before the model is loaded: a recipe that fails while loading is listed too, not only one that fails while training."""
     try:
         yield
     except BaseException:
@@ -101,14 +102,14 @@ def worker_fn(cfg_dict: dict) -> None:
         from bhaskera.distributed.pipeline import build_stage
         from bhaskera.trainer.pipeline_loop import train_pipeline
 
-        watchdog.phase("build_model")
-        stage, info = build_stage(cfg, rank, world_size, device)
-        startup_mark("model_loaded", rank)
         tracker = build_logger(cfg, rank=rank, world_size=world_size)
         if rank == 0 and (cfg.logging.mlflow_log_adapter or cfg.logging.mlflow_register_model):
             logger.warning("exporting the adapter is not available for the pipeline strategy yet; "
                            "the run is recorded without it")
         with _close_tracker_on_failure(tracker):
+            watchdog.phase("build_model")
+            stage, info = build_stage(cfg, rank, world_size, device)
+            startup_mark("model_loaded", rank)
             train_pipeline(stage=stage, info=info, dataset=dataset, val_dataset=val_dataset, cfg=cfg, rank=rank,
                            local_rank=local_rank, tracker=tracker, world_size=world_size,
                            startup_watchdog=watchdog)
@@ -117,28 +118,28 @@ def worker_fn(cfg_dict: dict) -> None:
         return
     load_device = torch.device("cpu") if strategy == "fsdp" else device
 
-    watchdog.phase("build_model")
-    model, profile = build_model(cfg, load_device, rank=rank)
-    startup_mark("model_loaded", rank)
-
-    if rank == 0:
-        logger.info(
-            f"Model profile: moe={profile.is_moe} | "
-            f"decoder={profile.decoder_layer_cls.__name__ if profile.decoder_layer_cls else 'None'} | "
-            f"experts={len(profile.expert_modules)} | "
-            f"dtype={profile.model_dtype} | "
-            f"has_aux_loss={profile.has_aux_loss}"
-        )
-
-    watchdog.phase("wrap_model")
-    model = wrap_model(model, cfg, local_rank, profile)
-    startup_mark("model_wrapped", rank)
-
     # Every rank builds a logger.  build_logger() decides internally
     # which backends to enable for non-rank-0 (Ray-only).
     tracker = build_logger(cfg, rank=rank, world_size=world_size)
 
     with _close_tracker_on_failure(tracker):
+        watchdog.phase("build_model")
+        model, profile = build_model(cfg, load_device, rank=rank)
+        startup_mark("model_loaded", rank)
+
+        if rank == 0:
+            logger.info(
+                f"Model profile: moe={profile.is_moe} | "
+                f"decoder={profile.decoder_layer_cls.__name__ if profile.decoder_layer_cls else 'None'} | "
+                f"experts={len(profile.expert_modules)} | "
+                f"dtype={profile.model_dtype} | "
+                f"has_aux_loss={profile.has_aux_loss}"
+            )
+
+        watchdog.phase("wrap_model")
+        model = wrap_model(model, cfg, local_rank, profile)
+        startup_mark("model_wrapped", rank)
+
         train(
             model=model,
             dataset=dataset,

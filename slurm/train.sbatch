@@ -103,9 +103,13 @@ echo "=== bhaskera: $(git -C "$BHASKERA_DIR" rev-parse --short HEAD 2>/dev/null 
 NODEMAP="${SLURM_SUBMIT_DIR:-.}/logs/nodes_${SLURM_JOB_ID}.json"
 if [[ "${BHASKERA_NODECHECK:-1}" != "0" ]]; then
     CHECK="$(timeout 300 srun --nodes="$SLURM_NNODES" --ntasks="$SLURM_NNODES" --ntasks-per-node=1 \
-             python -m bhaskera.launcher.nodecheck check --gpus "$GPUS_PER_NODE" 2>&1)"
+             python -m bhaskera.launcher.nodecheck check --gpus "$GPUS_PER_NODE" --config "$CONFIG" 2>&1)"
     echo "$CHECK" | python -m bhaskera.launcher.nodecheck summarize --nodes "$SLURM_NNODES" --save-map "$NODEMAP"
-    if [[ ${PIPESTATUS[1]} -ne 0 ]]; then
+    NC_RC=${PIPESTATUS[1]}
+    if [[ $NC_RC -eq 4 ]]; then
+        echo "=== stopped before training: the recipe or the install needs a change (see above); resubmitting alone would not help ==="
+        exit 4
+    elif [[ $NC_RC -ne 0 ]]; then
         echo "=== stopped before training: resubmit the job (the faulty nodes are now skipped) ==="
         exit 3
     fi

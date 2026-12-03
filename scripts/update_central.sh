@@ -55,6 +55,7 @@ fi
 echo "== 3. Backup of what is about to be replaced: $BACKUP"
 mkdir -p "$BACKUP"
 cp -a "$P/share/kit" "$BACKUP/kit"
+cp -a "$P/src/bhaskera-activate.sh" "$BACKUP/" 2>/dev/null || true
 cp -a "$MODULES/$NAME.lua" "$BACKUP/$NAME.lua"
 git -C "$P/src" rev-parse HEAD > "$BACKUP/src-commit.txt"
 echo "   to go back: git -C $P/src checkout \$(cat $BACKUP/src-commit.txt), then restore $BACKUP/kit and $BACKUP/$NAME.lua"
@@ -76,6 +77,12 @@ cp -r "$P/src/configs" "$P/share/kit/configs"
 mkdir -p "$P/share/kit/clusters"
 cp "$KIT"/clusters/*.yaml "$P/share/kit/clusters/"
 chmod +x "$P/share/kit/submit.sh"
+bash "$KIT/install-c-headers.sh" "$P"          # C headers for Triton on compute nodes that have none (see scripts/job_env.sh)
+# Every job sources bhaskera-activate.sh, which setup.sh wrote at install time; older installs lack the line that reads job_env.sh.
+if ! grep -q "scripts/job_env.sh" "$P/src/bhaskera-activate.sh"; then
+    printf '%s\n' '# what a compute node needs and lacks (C headers for Triton): see scripts/job_env.sh' \
+        '[[ -f "$(dirname "${BASH_SOURCE[0]}")/scripts/job_env.sh" ]] && source "$(dirname "${BASH_SOURCE[0]}")/scripts/job_env.sh"' >> "$P/src/bhaskera-activate.sh"
+fi
 
 echo "== 6. Modulefile"
 cp "$KIT/modulefiles/bhaskera/$NAME.lua" "$MODULES/$NAME.lua.new"

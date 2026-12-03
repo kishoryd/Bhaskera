@@ -411,6 +411,8 @@ elif command -v module &>/dev/null && [[ -n "$CUDA_MAJOR_MINOR" ]]; then
 fi
 
 source "${VENV}/bin/activate"
+# what a compute node needs and lacks (C headers for Triton): see scripts/job_env.sh
+[[ -f "\$(dirname "\${BASH_SOURCE[0]}")/scripts/job_env.sh" ]] && source "\$(dirname "\${BASH_SOURCE[0]}")/scripts/job_env.sh"
 ACTIVATE
 
 chmod +x "$ACTIVATE_SCRIPT"

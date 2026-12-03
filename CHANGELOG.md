@@ -11,6 +11,19 @@ There is one version number, 1.0.0, and the shared install on PARAM Rudra is upd
 
 ### The latest changes
 
+- **Liger kernels work on compute nodes without C headers.** Triton compiles a small C module with gcc when a GPU kernel first runs, and
+  PARAM Rudra's compute-node image has no `/usr/include`, so every job with `use_liger_kernel: true` (the dashboard's default) stopped
+  with `stdlib.h: No such file or directory`. The install now keeps a copy of the login node's C headers (`slurm/install-c-headers.sh`,
+  also run by the central update), and every job uses it on a node that has no headers of its own and the same C library version
+  (`scripts/job_env.sh`, read by `bhaskera-activate.sh`). The node check compiles a two-line C file when the recipe uses Liger and stops
+  the job at once, with what to do, if that fails; it does not mark the nodes as faulty for it. The failure report names this cause.
+- **A job that fails while loading the model is listed under Runs.** The MLflow run is opened before the model is loaded, so a failure
+  during loading is recorded as a FAILED run with its log, not lost.
+- **Ended jobs on the page.** Jobs that ended in the last 24 hours are listed under Jobs with how they ended, why a failed one failed
+  (the node check's verdict or the failure report from its log), and its log.
+- **The node check says why a node is short of memory.** When files that other users' jobs left in `/dev/shm` hold the memory, it says
+  how much and whose, so the cluster staff can remove them.
+
 - **Standard names.** Shipped recipes are named `<model>-<method>-<parallelism>.yaml` (`qwen3-14b-fsdp.yaml` is now `qwen3-14b-lora-fsdp.yaml`,
   `qwen3-14b-qlora.yaml` is `qwen3-14b-qlora-ddp.yaml`, `tokenize-hf-name.yaml` is `tokenize-hf-dataset.yaml`); the central update removes the
   old shipped files. Slurm jobs are named `bhaskera-<task>-<name>` (`bhaskera-train-qwen3-14b-lora-fsdp`, `bhaskera-serve-<model>`), and so

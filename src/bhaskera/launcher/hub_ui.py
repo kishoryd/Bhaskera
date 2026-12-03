@@ -80,6 +80,9 @@ h2 .count{font:12px var(--mono);color:var(--muted)}
 .bar.thin{height:4px} .bar.thin>i{background:var(--muted)} .bar.hot>i{background:var(--warn)}
 .progress{margin:14px 0 16px}
 .eta{margin:8px 0 0;font-size:12.5px;color:var(--muted)}.eta b{color:var(--text);font-weight:600}
+.ended{margin-top:18px}.ended h3{font-size:13px;font-weight:600;color:var(--muted);margin:0 0 8px;text-transform:uppercase;letter-spacing:.06em}
+.ended .row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--border)}.ended .row:first-of-type{border-top:0}
+.ended .what{flex:1;min-width:0}.ended .why{margin:4px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}.ended .why li{margin:2px 0;overflow-wrap:anywhere}
 .gpuw{position:relative}.gpupop{position:absolute;right:0;top:100%;margin-top:10px;z-index:45;min-width:340px;padding:12px 14px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-2);font-size:13px}
 .gpupop table{width:100%;border-collapse:collapse}.gpupop th,.gpupop td{padding:5px 6px;text-align:right;white-space:nowrap}.gpupop th:first-child,.gpupop td:first-child{text-align:left}
 .gpupop th{font-weight:600;color:var(--muted);font-size:12px;border-bottom:1px solid var(--border)}.gpupop td.free{font-weight:700}.gpupop .zero{color:var(--muted)}
@@ -591,8 +594,8 @@ function runBadge(r){
   return badge(r.status);
 }
 function badge(st){
-  var cls={RUNNING:"b-ok",FINISHED:"b-ok",PENDING:"b-warn",COMPLETING:"b-info",FAILED:"b-bad",KILLED:"b-bad",SCHEDULED:"b-info"}[st]||"b-mute";
-  var label={RUNNING:"Running",FINISHED:"Finished",PENDING:"Queued",COMPLETING:"Finishing",FAILED:"Failed",KILLED:"Killed"}[st]||st;
+  var cls={RUNNING:"b-ok",FINISHED:"b-ok",COMPLETED:"b-ok",PENDING:"b-warn",COMPLETING:"b-info",FAILED:"b-bad",KILLED:"b-bad",TIMEOUT:"b-warn",NODE_FAIL:"b-bad",OUT_OF_MEMORY:"b-bad",SCHEDULED:"b-info"}[st]||"b-mute";
+  var label={RUNNING:"Running",FINISHED:"Finished",COMPLETED:"Completed",PENDING:"Queued",COMPLETING:"Finishing",FAILED:"Failed",KILLED:"Killed",CANCELLED:"Cancelled",TIMEOUT:"Time limit",NODE_FAIL:"Node failure",OUT_OF_MEMORY:"Out of memory"}[st]||st;
   return '<span class="badge '+cls+'">'+esc(label)+'</span>';
 }
 /* A small "Actions" menu for a table row: click it to see what can be done with the run. */
@@ -724,6 +727,17 @@ function creditTile(c){                           /* the allocation as a ring: u
     '<text x="29" y="30" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor">'+Math.round(100*(1-f))+'%</text><text x="29" y="41" text-anchor="middle" font-size="8" fill="currentColor" opacity=".7">free</text></svg>';
   return '<div class="sumtile" title="'+esc(title)+'"><span class="k">Allocation · '+esc(c.account)+'</span><span class="v ring">'+ring+
     '<span><b>'+num(c.free)+'</b> <small style="display:inline">free</small><small>'+num(c.used)+' used of '+num(c.total)+' '+esc(c.unit)+'</small></span></span></div>';
+}
+function endedJobs(list){                         /* jobs that ended in the last day: how they ended and, for a failed one, why */
+  if(!list||!list.length) return "";
+  return '<section class="card ended"><h3>Ended in the last 24 hours</h3>'+list.map(function(j){
+    var why=(j.reason||[]).map(function(r){ return '<li>'+esc(r)+'</li>'; }).join("");
+    var end=j.end&&!isNaN(Date.parse(j.end))?' · ended '+when(Date.parse(j.end)):'';
+    return '<div class="row">'+badge(j.state)+'<div class="what"><b>'+esc(jobLabel(j))+'</b> <span class="muted mono">#'+esc(j.id)+'</span>'+
+      '<span class="muted"> · '+esc(j.kind)+(j.node_count?' · '+j.node_count+(j.node_count===1?' node':' nodes'):'')+end+'</span>'+
+      (why?'<ul class="why">'+why+'</ul>':'')+'</div>'+
+      (j.log?'<button class="btn small" data-log="'+esc(j.id)+'" data-name="'+esc(jobLabel(j))+'">'+ICON.log+'Logs</button>':'')+'</div>';
+  }).join("")+'</section>';
 }
 function jobCard(j){
   if(j.kind==="serve"||j.kind==="eval") return serviceCard(j);
@@ -1346,7 +1360,7 @@ function render(){
   var order={RUNNING:0,COMPLETING:1,PENDING:2};
   var jobs=(s.jobs||[]).slice().sort(function(a,b){ return ((order[a.state]||0)-(order[b.state]||0)) || (Number(b.id)-Number(a.id)); });
   $("#jobcount").textContent=jobs.length;
-  $("#jobs").innerHTML=jobs.length ? jobs.map(jobCard).join("") : emptyJobs();
+  $("#jobs").innerHTML=(jobs.length ? jobs.map(jobCard).join("") : emptyJobs())+endedJobs(s.ended);
   renderRuns(); renderCompare(); renderModels(); renderSide(); renderMenus(); renderChat();
   $("#foot").innerHTML='ExaAI, powered by Bhaskera '+esc(s.version||"")+' · <a href="'+esc(safe(s.docs_url)||"#")+'" target="_blank" rel="noopener">documentation</a> · <a href="'+GITHUB+'" target="_blank" rel="noopener">source</a> · \u00a9 2026 C-DAC';
 }
