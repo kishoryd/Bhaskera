@@ -205,7 +205,7 @@ class Launcher:
         except Exception:
             rules = []
         recipes = list_recipes(self.kit, self._env) if self.kit else []
-        runs = [{"run_id": r["run_id"], "name": r["name"], "status": r["status"]} for r in self._runs() if r.get("has_adapter")]
+        runs = [{"run_id": r["run_id"], "name": r["name"], "status": r["status"], "steps": self._steps(r["run_id"])} for r in self._runs() if r.get("has_adapter")]
         return {"enabled": not reason, "reason": reason, "recipes": recipes, "runs": runs, "stopped": self._stopped(), "models": self._models(),
                 "caches": self._caches(), "model_folders": self._model_folders(), "model_catalog": self._model_catalog(), "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
                 "starters": self._starters(), "schema": self._schema(), "own_tests": self._own_tests(),
@@ -746,6 +746,14 @@ class Launcher:
             return {"run_id": run_id, "resumable": False, "why": str(e), "steps": []}
         return {k: info[k] for k in ("run_id", "name", "status", "recipe", "nodes", "hours", "steps", "latest", "max_steps", "resumable", "why")}
 
+    def _steps(self, run_id: str) -> list[int]:
+        """The saved checkpoints (steps) of a run, for the Serve form's checkpoint choice; [] when there are none or the run is unreadable."""
+        from . import resume
+        try:
+            return resume.checkpoint_steps(resume.run_record(self._store or resume._store_default(), run_id)["save_dir"])
+        except Exception:
+            return []
+
     def _run_id(self, value) -> str:
         if not isinstance(value, str) or not RUN_ID.match(value):
             raise LaunchError("pick a trained run from the list")
@@ -784,6 +792,15 @@ class Launcher:
         args = [kind, "--run", run]
         if form.get("four_bit") is True:
             args.append("--4bit")
+        if kind == "serve" and form.get("checkpoint") not in (None, "", "final", 0):
+            step = form.get("checkpoint")
+            try:
+                step = int(step)
+            except (TypeError, ValueError):
+                raise LaunchError("choose the final model or one of the saved checkpoints")
+            if step not in self._steps(run):
+                raise LaunchError(f"the run has no saved checkpoint at step {step}")
+            args += ["--checkpoint", str(step)]
         if kind == "serve" and form.get("engine"):
             engine = form.get("engine")
             if engine not in ("ray", "vllm", "sglang", "auto", "transformers"):

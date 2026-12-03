@@ -5,7 +5,7 @@
 #   ./submit.sh tokenize <tokenize.yaml>           tokenise data (1 node)
 #   ./submit.sh tool export merge --run <id> --out <folder>     merged Hugging Face folder (CPU job)
 #   ./submit.sh tool data_tools clean <in> <out.jsonl> [--mask-pii]   clean a data file (CPU job)
-#   ./submit.sh serve --run <id> [--engine ray|vllm|sglang|auto] [--nodes N]   chat server for a trained model
+#   ./submit.sh serve --run <id> [--engine ray|vllm|sglang|auto] [--nodes N] [--checkpoint STEP]   chat server for a trained model (or one of its saved steps)
 #   ./submit.sh eval --run <id> --tasks arc_easy,hellaswag [--limit N]    benchmark a trained model against its base
 #   ./submit.sh judge --run <id> --judge-model <folder> --mode pairwise|rubric|code   judge or code-test a model (1 GPU node)
 #   ./submit.sh resume --run <run id> [--step N] [--nodes N] [--hours H]

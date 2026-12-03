@@ -170,6 +170,8 @@ dialog::backdrop{background:rgba(31,28,23,.5);backdrop-filter:blur(2px)}
 .msg.bot{align-self:flex-start;border-left:3px solid var(--border);padding:2px 0 2px 14px}
 .msg.bot:empty::after{content:"thinking…";color:var(--muted)}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-self:stretch}
+.pair.n3{grid-template-columns:1fr 1fr 1fr}.pair.n4{grid-template-columns:1fr 1fr 1fr 1fr}
+#chat-withlist label{display:block;white-space:nowrap}
 @media (max-width:760px){.pair{grid-template-columns:1fr}}
 .pair .col{border-left:3px solid var(--border);padding:2px 0 2px 14px}
 .pair .col.tuned{border-left-color:var(--accent)}
@@ -191,6 +193,7 @@ dialog::backdrop{background:rgba(31,28,23,.5);backdrop-filter:blur(2px)}
 .startnote{margin:10px 22px 0;padding:9px 12px;border-left:3px solid var(--warn);background:var(--warn-soft);font-size:13px}
 .result{margin:12px 22px 0;padding:11px 14px;border-left:3px solid var(--border);background:var(--surface);font:12.5px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;max-height:300px;overflow:auto}
 .result.ok{border-left-color:var(--ok)} .result.bad{border-left-color:var(--bad)}
+.result.busy{border-left-color:var(--muted)}.result.busy b::before{content:"";display:inline-block;width:10px;height:10px;margin-right:8px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
 .result b{font-family:var(--sans)}
 .dlg-foot{display:flex;gap:10px;align-items:center;justify-content:flex-end;padding:12px 22px;border-top:1px solid var(--border);flex:none;background:var(--bg)}
 .dlg-foot .ssum{margin:0 auto 0 0;flex:1;min-width:0;padding:6px 11px;font-size:12.5px}
@@ -239,6 +242,7 @@ dialog::backdrop{background:rgba(31,28,23,.5);backdrop-filter:blur(2px)}
 .ssum{margin:14px 22px 0;padding:10px 13px;border-left:3px solid var(--ink);background:var(--surface);font-size:13px;min-height:20px}
 .ssum.warn{border-left-color:var(--warn);background:var(--warn-soft)}
 .ssum:empty{display:none}
+.toast.busy::before{content:"";display:inline-block;width:11px;height:11px;margin-right:9px;vertical-align:-1px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .toast{position:fixed;left:50%;top:78px;transform:translateX(-50%);z-index:20;background:var(--ink);color:var(--paper);padding:10px 18px;border-radius:var(--radius-sm);font-size:13.5px;box-shadow:4px 4px 0 rgba(31,28,23,.2)}
 .job.flash{animation:fl 2.4s ease-out}@keyframes fl{0%{background:var(--warn-soft)}100%{background:transparent}}
 .btn.confirm{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -389,6 +393,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
         <div><b id="chat-model"></b> <span class="muted" id="chat-adapter"></span> <span class="chip mono" id="chat-job"></span></div>
         <div class="chat-controls">
           <select id="chat-jobsel" hidden aria-label="Which chat server"></select>
+          <details class="opt" id="chat-with" hidden><summary>Compare with…</summary><div id="chat-withlist"></div></details>
           <div class="seg" id="chat-mode" role="group" aria-label="Which model answers">
             <button data-m="tuned" aria-pressed="true">Tuned</button><button data-m="base" aria-pressed="false">Base</button><button data-m="both" aria-pressed="false">Compare</button>
           </div>
@@ -1338,7 +1343,9 @@ $("#copylog").addEventListener("click", function(){
 });
 
 /* ---- chat with a tuned model ---- */
-var chat = {job:null, messages:[], busy:false, ctrl:null, mode:"tuned", media:[], pending:[]};
+var chat = {job:null, messages:[], busy:false, ctrls:[], mode:"tuned", media:[], pending:[], with:{}};
+function serverLabel(j){ return (j.serve.model||j.name)+(j.serve.adapter?" + "+j.serve.adapter:"")+" · #"+j.id; }
+function stopAll(){ chat.ctrls.forEach(function(c){ c.abort(); }); chat.ctrls=[]; }
 var MEDIA_LIMIT={image:12,audio:25,video:48}, MEDIA_TOTAL=56;       // MB, as the chat server checks them
 function mediaKind(f){ var t=(f.type||"").split("/")[0]; return t==="image"||t==="video"||t==="audio" ? t : ""; }
 function renderAttached(){
@@ -1385,6 +1392,11 @@ function renderChat(){
   $("#chat-attachbtn").hidden=!chat.media.length;
   $("#chat-file").accept=chat.media.map(function(m){return m+"/*"}).join(",");
   if(!chat.media.length&&chat.pending.length){ chat.pending=[]; renderAttached(); }
+  var others=ready.filter(function(j){return j.id!==cur.id}), okIds={};
+  others.forEach(function(j){ okIds[j.id]=1; }); Object.keys(chat.with).forEach(function(id){ if(!okIds[id]) delete chat.with[id]; });
+  $("#chat-with").hidden=!others.length;
+  $("#chat-withlist").innerHTML=others.map(function(j){ return '<label><input type="checkbox" data-with="'+esc(j.id)+'"'+(chat.with[j.id]?" checked":"")+'> '+esc(serverLabel(j))+'</label>'; }).join("")+
+    (others.length>3?'<div class="sub">Up to three at once.</div>':'');
   var hasAdapter=!!cur.serve.adapter;
   Array.prototype.forEach.call($("#chat-mode").querySelectorAll("button"), function(b){ if(b.getAttribute("data-m")!=="tuned") b.disabled=!hasAdapter; });
   if(!hasAdapter) setMode("tuned");
@@ -1409,9 +1421,9 @@ function addPair(){
   $("#chat-msgs").appendChild(p); return [p.querySelector(".tuned .txt"), p.querySelector(".base .txt")];
 }
 function scrollChat(){ var m=$("#chat-msgs"); m.scrollTop=m.scrollHeight; }
-function streamAnswer(history,useAdapter,el){
-  var ctrl=new AbortController(); chat.ctrl=ctrl; var text="";
-  return fetch("api/chat?job="+encodeURIComponent(chat.job),{method:"POST",signal:ctrl.signal,
+function streamAnswer(history,useAdapter,el,job){
+  var ctrl=new AbortController(); chat.ctrls.push(ctrl); var text="";
+  return fetch("api/chat?job="+encodeURIComponent(job||chat.job),{method:"POST",signal:ctrl.signal,
       headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},
       body:JSON.stringify({messages:history,stream:true,use_adapter:useAdapter,max_tokens:parseInt($("#chat-max").value,10),temperature:parseFloat($("#chat-temp").value)})})
     .then(function(res){
@@ -1441,8 +1453,17 @@ function ask(text){
   var files=chat.pending; chat.pending=[]; renderAttached();
   var content = files.length ? [{type:"text",text:text}].concat(files.map(function(a){ return {type:a.kind,data:a.data}; })) : text;
   var history=chat.messages.concat([{role:"user",content:content}]); addUser(text,files);
-  var done;
-  if(chat.mode==="both"){
+  var done, withIds=Object.keys(chat.with).filter(function(id){return chat.with[id]}).slice(0,3);
+  if(withIds.length){
+    var byId={}; serveJobs().forEach(function(j){ byId[j.id]=j; });
+    var cols=[{job:chat.job,adapter:chat.mode!=="base"}].concat(withIds.filter(function(id){return byId[id]}).map(function(id){ return {job:id,adapter:!!byId[id].serve.adapter}; }));
+    var p=document.createElement("div"); p.className="pair n"+cols.length;
+    p.innerHTML=cols.map(function(c,i){ var j=byId[c.job]; var lab=j?serverLabel(j):"#"+c.job; if(i===0&&j&&j.serve.adapter&&!c.adapter) lab=(j.serve.model||j.name)+" (base) · #"+j.id;
+      return '<div class="col'+(i===0?" tuned":"")+'"><small>'+esc(lab)+'</small><div class="txt"></div></div>'; }).join("");
+    $("#chat-msgs").appendChild(p);
+    var tx=p.querySelectorAll(".txt");
+    done=Promise.all(cols.map(function(c,i){ return streamAnswer(history,c.adapter,tx[i],c.job); })).then(function(a){ return a[0]; });
+  } else if(chat.mode==="both"){
     var els=addPair();
     done=streamAnswer(history,true,els[0]).then(function(a){ return streamAnswer(history,false,els[1]).then(function(){ return a; }); });
   } else {
@@ -1451,7 +1472,7 @@ function ask(text){
   }
   scrollChat();
   return done.then(function(answer){ if(answer) chat.messages=history.concat([{role:"assistant",content:answer}]); else chat.messages=history.slice(0,-1);
-    }).then(function(){ chat.busy=false; chat.ctrl=null; $("#chat-send").hidden=false; $("#chat-stop").hidden=true; $("#chat-input").focus(); });
+    }).then(function(){ chat.busy=false; chat.ctrls=[]; $("#chat-send").hidden=false; $("#chat-stop").hidden=true; $("#chat-input").focus(); });
 }
 $("#chat-form").addEventListener("submit", function(e){
   e.preventDefault(); var box=$("#chat-input"), text=box.value.trim();
@@ -1459,8 +1480,12 @@ $("#chat-form").addEventListener("submit", function(e){
   if(!text) text="Describe this."; box.value=""; ask(text);
 });
 $("#chat-input").addEventListener("keydown", function(e){ if(e.key==="Enter"&&!e.shiftKey){ e.preventDefault(); $("#chat-form").requestSubmit(); } });
-$("#chat-stop").addEventListener("click", function(){ if(chat.ctrl) chat.ctrl.abort(); });
-$("#chat-clear").addEventListener("click", function(){ if(chat.ctrl) chat.ctrl.abort(); chat.messages=[]; chat.pending=[]; renderAttached(); $("#chat-msgs").innerHTML=""; });
+$("#chat-stop").addEventListener("click", stopAll);
+$("#chat-withlist").addEventListener("change", function(e){ var b=e.target.closest("[data-with]"); if(!b) return;
+  var n=Object.keys(chat.with).filter(function(id){return chat.with[id]}).length;
+  if(b.checked&&n>=3){ b.checked=false; toast("Compare with at most three other servers."); return; }
+  chat.with[b.getAttribute("data-with")]=b.checked; });
+$("#chat-clear").addEventListener("click", function(){ stopAll(); chat.messages=[]; chat.pending=[]; renderAttached(); $("#chat-msgs").innerHTML=""; });
 $("#chat-attachbtn").addEventListener("click", function(){ $("#chat-file").click(); });
 $("#chat-file").addEventListener("change", function(e){ attachFiles(e.target.files); e.target.value=""; });
 $("#chat-files").addEventListener("click", function(e){ var b=e.target.closest("[data-rm]"); if(b){ chat.pending.splice(parseInt(b.getAttribute("data-rm"),10),1); renderAttached(); } });
@@ -1506,6 +1531,14 @@ function val(id){ var e=$("#"+id); return e?e.value.trim():""; }
 function chip(label,on,attr){ return '<button type="button" class="chipb" '+attr+' aria-pressed="'+(on?"true":"false")+'">'+esc(label)+'</button>'; }
 function recipeName(f){ return f.replace(/\.ya?ml$/,""); }
 function runInfo(id){ return (state&&state.runs||[]).filter(function(r){return r.run_id===id})[0]||{}; }
+function ckptRow(){
+  var r=(L.opts.runs||[]).filter(function(x){return x.run_id===L.run})[0], steps=(r&&r.steps)||[];
+  if(L.ckptFor!==L.run){ L.ckpt=""; L.ckptFor=L.run; }
+  if(!steps.length) return '<div class="srow"><label class="lbl">Checkpoint</label><div class="sub">The final model. This run kept no step checkpoints to choose from.</div></div>';
+  return '<div class="srow"><label class="lbl">Checkpoint</label><select id="f-ckpt" class="runsel" aria-label="Which checkpoint to serve"><option value="">Final model (end of training)</option>'+
+    steps.slice().reverse().map(function(n){ return '<option value="'+n+'"'+(String(L.ckpt)===String(n)?" selected":"")+'>Step '+n.toLocaleString()+'</option>'; }).join("")+'</select>'+
+    '<div class="sub">An earlier step is turned into an adapter on the node before the server starts (a minute or so, once per step). The chat window names the step, so two servers of one run can be compared.</div></div>';
+}
 function runList(){
   var ok={}; (L.opts.runs||[]).forEach(function(r){ ok[r.run_id]=1; });
   var rs=(state&&state.runs||[]).filter(function(r){return ok[r.run_id]}), multi=L.kind==="eval";
@@ -1610,6 +1643,7 @@ function renderStart(){
        '<div class="sub">Kept with the version in the registry, together with the base model, settings and scores that are filled in for you, so whoever picks it up knows what it is and how to use it.</div></div>';
   } else {
     h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>';
+    if(k==="serve") h+=ckptRow();
     if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.map(function(t){return chip(t,!!L.tasks[t],'data-t="'+t+'"')}).join("")+'</div>'+
         (o.own_tests&&o.own_tests.length?'<div class="sub" style="margin-top:8px">Your own tests:</div><div class="chips" style="margin-top:4px">'+o.own_tests.map(function(t){return chip(t,!!L.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>':"")+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+
@@ -1934,14 +1968,17 @@ function formData(action){
     else if(t.tool==="clean"){ f.input=val("f-tinput"); f.format=t.format; f.mask_pii=$("#f-tpii").checked; if(val("f-tname")) f.name=val("f-tname"); }
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
-  else { f.run=val("f-run"); f.hours=val("f-hours")||L.hours||String(L.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(L.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
+  else { f.run=val("f-run"); f.hours=val("f-hours")||L.hours||String(L.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(L.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(L.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
     if(L.kind==="eval"){ f.tasks=tasksValue(); f.limit=L.quick?"200":""; f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); } }
   return f;
 }
 function showResult(cls,title,body){
   var o=$("#startout"); o.hidden=false; o.className="result "+cls; o.innerHTML="<b>"+esc(title)+"</b>"+(body?"\n"+esc(body):""); o.scrollIntoView({block:"nearest"});
 }
-function toast(msg){ var t=$("#toast"); t.textContent=msg; t.hidden=false; clearTimeout(toast.t); toast.t=setTimeout(function(){ t.hidden=true; },6000); }
+function toast(msg,o){ o=o||{}; var t=$("#toast"); t.textContent=msg; t.hidden=false; t.classList.toggle("busy",!!o.busy); clearTimeout(toast.t); clearInterval(toast.tick); if(!o.sticky) toast.t=setTimeout(function(){ t.hidden=true; t.classList.remove("busy"); },o.ms||6000); }
+/* A message that stays, with a spinner and the seconds so far, until done() replaces it: the person always sees that something is happening. */
+function busyToast(text){ var t0=Date.now(), show=function(){ var s=Math.round((Date.now()-t0)/1000); toast((typeof text==="function"?text(s):text)+(s>=1?" · "+s+" s":""),{sticky:true,busy:true}); };
+  show(); var iv=setInterval(show,1000); toast.tick=iv; return function(){ clearInterval(iv); }; }
 function send(action){
   if(L.busy) return;
   if(L.kind==="eval"&&L.evalSel.length>1){ sendEvalMany(action); return; }
@@ -1953,8 +1990,12 @@ function send(action){
     return;
   }
   L.confirm=false; $("#startgo").textContent=goLabel(L.kind); $("#startgo").classList.remove("confirm");
-  L.busy=true; $("#startcheck").disabled=$("#startgo").disabled=true; showResult("", action==="check"?"Checking …":"Submitting …", "");
+  L.busy=true; $("#startcheck").disabled=$("#startgo").disabled=true;
+  var t0=Date.now(), what=action==="check"?(L.kind==="recipe"?"Writing the recipe preview":"Checking: the recipe, the model's tokenizer, the data and the partition limits"):"Sending to Slurm";
+  var tick=function(){ if(!L.busy) return; var s=Math.round((Date.now()-t0)/1000); showResult("busy", what+" …"+(s>=1?" "+s+" s":""), ""); };
+  tick(); var tickIv=setInterval(tick,1000);
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(r){
+    clearInterval(tickIv);
     if(r.j.error){ showResult("bad","Not started",r.j.error); return; }
     if(r.j.pending){ followStart(r.j.pending, L.kind==="train"?"Training":L.kind==="serve"?"Chat server":L.kind==="resume"?"Resumed run":L.kind==="tools"?({export:"Export",clean:"Cleaning",judge:"Judging"}[L.tl.tool]||"Tool"):"Benchmark"); $("#startbox").close(); return; }
     if(r.j.dry&&L.kind==="recipe"){ showResult("ok","This is the recipe that would be written. Nothing was saved yet.",r.j.output); return; }
@@ -1978,20 +2019,21 @@ function send(action){
       $("#startbox").close(); refresh();
       setTimeout(function(){ var c=document.querySelector('[data-job-card="'+r.j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500);
     } else showResult("bad","Not submitted",r.j.output);
-  }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ L.busy=false; if(L.opts) $("#startcheck").disabled=$("#startgo").disabled=!L.opts.enabled; });
+  }).catch(function(){ clearInterval(tickIv); showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ clearInterval(tickIv); L.busy=false; if(L.opts) $("#startcheck").disabled=$("#startgo").disabled=!L.opts.enabled; });
 }
 /* A start is answered at once; submit.sh finishes in the background and this follows it, so the page never waits on the login node. */
 function followStart(token, what){
-  toast(what+": submitting …");
+  var stop=busyToast(function(s){ return what+": "+(s<4?"checking the recipe and the limits":"handing the job to Slurm"); });
   var tries=0;
   var look=function(){
     api("api/launch?pending="+encodeURIComponent(token),{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){
       var j=r.j||{};
-      if(!j.done){ if(++tries<400) setTimeout(look, tries<20?1000:3000); return; }
-      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Chat server"?". The chat opens on this page when the model is loaded.":".")); refresh();
+      if(!j.done){ if(++tries<400) setTimeout(look, tries<20?1000:3000); else { stop(); toast(what+": still not answered; look under Jobs in a minute.",{ms:10000}); } return; }
+      stop();
+      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Chat server"?". The chat opens on this page when the model is loaded.":". Its card is under Jobs; it waits there until Slurm starts it."),{ms:9000}); refresh();
         setTimeout(function(){ var c=document.querySelector('[data-job-card="'+j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500); }
-      else { openStart(L.kind); setTimeout(function(){ showResult("bad",what+" was not submitted",j.output||""); },300); }
-    }).catch(function(){ if(++tries<400) setTimeout(look,3000); });
+      else { toast(what+" was not submitted: the reason is in the form.",{ms:8000}); openStart(L.kind); setTimeout(function(){ showResult("bad",what+" was not submitted",j.output||""); },300); }
+    }).catch(function(){ if(++tries<400) setTimeout(look,3000); else stop(); });
   };
   setTimeout(look, 600);
 }
@@ -2108,6 +2150,7 @@ $("#startfields").addEventListener("click", function(e){
 });
 $("#startfields").addEventListener("change", function(e){
   if(e.target.id==="f-runsel"){ L.run=e.target.value; renderStart(); }
+  else if(e.target.id==="f-ckpt"){ L.ckpt=e.target.value; }
   else if(e.target.id==="f-runadd"&&e.target.value){ if(L.evalSel.indexOf(e.target.value)<0) L.evalSel.push(e.target.value); L.run=e.target.value; renderStart(); }
 });
 $("#startfields").addEventListener("input", function(e){

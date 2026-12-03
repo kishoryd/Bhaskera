@@ -7,7 +7,7 @@
 * Questions: any file the data tools read (JSONL, JSON, CSV, Parquet, ...). A row has ``prompt`` (or ``question``, ``instruction``, or
   chat ``messages``) and optionally ``reference`` (a good answer the judge may use).
 * Answers: from the chat server of the tuned model (``--url``; the base answer comes from the same server with the adapter off), from two
-  servers (``--tuned-url`` and ``--base-url``), or from a file with ``prompt``, ``base`` and ``tuned`` fields (``--answers``).
+  servers (``--a-url`` and ``--b-url``: any two models, e.g. two checkpoints, two sizes or two families), or from a file with ``prompt``, ``base`` and ``tuned`` fields (``--answers``).
 * The judge is any OpenAI-style endpoint, e.g. a bigger model started with ``./submit.sh serve --model <folder>`` (``--judge-url``).
   Use a judge that is stronger than, and not the same as, the model being judged; the report says which one was used.
 
@@ -202,14 +202,15 @@ def summarise(rows: list[dict], rubric: bool, judge: dict) -> dict:
 
 
 def verdict_text(s: dict) -> str:
+    na, nb = s.get("names") or ["tuned model", "base model"]
     if s["mode"] == "rubric":
         if s["delta"] is None:
             return "the judge's scores could not be read"
-        return (f"tuned {s['tuned_mean']:.2f} vs base {s['base_mean']:.2f} out of 10 ({s['delta']:+.2f}) over {s['questions']} questions"
+        return (f"{na} {s['tuned_mean']:.2f} vs {nb} {s['base_mean']:.2f} out of 10 ({s['delta']:+.2f}) over {s['questions']} questions"
                 + (f"; {s['unscored']} answers got no readable score" if s["unscored"] else ""))
     if s["win_rate"] is None:
         return "the judge's verdicts could not be read"
-    out = (f"tuned model wins {s['wins']}, ties {s['ties']}, loses {s['losses']} of {s['scored']} (score {s['win_rate']:.0%}; 50% means no difference); "
+    out = (f"{na} wins {s['wins']} against {nb}, ties {s['ties']}, loses {s['losses']} of {s['scored']} (score {s['win_rate']:.0%}; 50% means no difference); "
            f"the judge agreed with itself in both orders on {s['consistent']:.0%}")
     if s["position_bias_toward_A"] is not None and abs(s["position_bias_toward_A"] - 0.5) > 0.2:
         out += f"; WARNING: it picked the first answer {s['position_bias_toward_A']:.0%} of the time, so read the result with care"
@@ -228,7 +229,7 @@ def write_outputs(result: dict, out: str | Path) -> list[str]:
     if s["mode"] == "pairwise":
         losses = [r for r in result["rows"] if r["score"] is not None and r["score"] < 0.5][:10]
         if losses:
-            lines += ["## Where the tuned model lost", ""]
+            lines += [f"## Where {(s.get('names') or ['the tuned model'])[0]} lost", ""]
             lines += [f"- **{r['prompt'][:140]}** ({r['reason'] or 'no reason given'})" for r in losses]
     (out / "report.md").write_text("\n".join(lines) + "\n")
     return ["judged.jsonl", "summary.json", "report.md"]
@@ -240,8 +241,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     r = sub.add_parser("run")
     r.add_argument("--prompts", required=True, help="JSONL file of questions")
     r.add_argument("--url", default="", help="ExaAI chat server of the tuned model (the base answer is the same server, adapter off)")
-    r.add_argument("--tuned-url", default="", help="chat server of the tuned model")
-    r.add_argument("--base-url", default="", help="chat server of the base model")
+    r.add_argument("--a-url", "--tuned-url", default="", dest="tuned_url", help="chat server of model A (any model: another checkpoint, size or family)")
+    r.add_argument("--b-url", "--base-url", default="", dest="base_url", help="chat server of model B, compared with model A")
+    r.add_argument("--a-name", default="", help="what to call model A in the report (default: model A, or tuned model with --url)")
+    r.add_argument("--b-name", default="", help="what to call model B in the report (default: model B, or base model with --url)")
     r.add_argument("--answers", help="a file with prompt, base and tuned fields instead of servers")
     r.add_argument("--judge-url", required=True, help="chat server of the judge model")
     r.add_argument("--judge-model", default="", help="the judge's model name, if its server needs one")
@@ -262,6 +265,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             get_answers(questions, url=a.url, tuned_url=a.tuned_url, base_url=a.base_url, max_tokens=a.max_tokens, progress=lambda m: print(m, flush=True))
         judge = {"url": a.judge_url, "model": a.judge_model, "api_key": a.judge_key}
         result = run(questions, judge, a.rubric, progress=lambda m: print(m, flush=True))
+        two = bool(a.tuned_url and a.base_url and not a.url)
+        result["summary"]["names"] = [a.a_name or ("model A" if two else "tuned model"), a.b_name or ("model B" if two else "base model")]
     except (JudgeError, llm_client.ClientError, rows_io.RowsError) as e:
         print(f"error: {e}")
         return 1

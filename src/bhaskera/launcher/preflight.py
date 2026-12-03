@@ -9,7 +9,7 @@ surface minutes to hours into a multi-node job:
     appeared once Mixtral's tokenizer was used, after several failed jobs)
   * flash-attn / Liger import against the installed torch (ABI mismatches)
   * tokenized caches exist and match data.seq_len / model (see
-    data/tokenize.py:_validate_tokenized_cache)
+    cache_meta.py:validate_tokenized_cache)
   * config combinations known to fail on this cluster
   * a per-GPU memory estimate, and the smallest GPU count that fits
 
@@ -70,6 +70,18 @@ def _check_model(cfg, rep: _Report) -> dict | None:
 def _check_tokenizer(cfg, rep: _Report) -> None:
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+    # A model folder with tokenizer.json is read with the small tokenizers library (what transformers itself uses for it): about
+    # 0.5 s, against about 20 s to import transformers and torch on a busy login node. Models with their own code still go the long way.
+    tj = os.path.join(cfg.model.name, "tokenizer.json")
+    if os.path.isfile(tj) and not cfg.model.trust_remote_code:
+        try:
+            from tokenizers import Tokenizer
+
+            tok = Tokenizer.from_file(tj)
+            rep.add("PASS", "tokenizer", f"tokenizer.json reads, vocab {tok.get_vocab_size(with_added_tokens=True)}")
+            return
+        except Exception:  # noqa: BLE001 -- let transformers try and report its own error
+            pass
     try:
         from transformers import AutoTokenizer
 
@@ -81,28 +93,75 @@ def _check_tokenizer(cfg, rep: _Report) -> None:
         rep.add("FAIL", "tokenizer", f"{type(e).__name__}: {str(e)[:200]}")
 
 
+def _kernel_key(*mods: str) -> str:
+    """The files that decide whether a compiled kernel loads (torch and the package): a reinstall of either changes the key."""
+    import importlib.util
+    parts = []
+    for m in ("torch",) + mods:
+        try:
+            spec = importlib.util.find_spec(m)
+        except (ImportError, ValueError):
+            spec = None
+        origin = getattr(spec, "origin", None) if spec else None
+        parts.append(f"{m}={origin}:{os.path.getmtime(origin) if origin and os.path.exists(origin) else 'missing'}")
+    return ";".join(parts)
+
+
+def _kernel_imports(name: str, mods: tuple[str, ...], probe) -> tuple[bool, str]:
+    """Import the kernel package once and remember the answer for these exact files (importing it loads torch: about 6 s on a
+    login node). The next check of the same install answers at once; a new torch or kernel build is checked again."""
+    path = os.path.join(os.path.expanduser("~"), ".cache", "bhaskera", "preflight_kernels.json")
+    key = _kernel_key(*mods)
+    try:
+        with open(path) as f:
+            seen = json.load(f)
+    except (OSError, ValueError):
+        seen = {}
+    hit = seen.get(name)
+    if isinstance(hit, dict) and hit.get("key") == key and hit.get("ok"):
+        return True, hit.get("detail", "")
+    try:
+        ok, detail = True, probe()
+    except ImportError as e:
+        ok, detail = False, str(e)
+    if ok:                                     # only a success is remembered: a failure is checked again next time
+        seen[name] = {"key": key, "ok": True, "detail": detail}
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + ".tmp", "w") as f:
+                json.dump(seen, f)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            pass
+    return ok, detail
+
+
 def _check_kernels(cfg, rep: _Report) -> None:
     if cfg.model.attn_impl == "flash_attention_2":
-        try:
+        def probe():
             import flash_attn
             import flash_attn_2_cuda  # noqa: F401 -- fails on a torch ABI mismatch
-
-            rep.add("PASS", "flash-attn", f"{flash_attn.__version__} imports against this torch")
-        except ImportError as e:
-            rep.add("FAIL", "flash-attn", f"attn_impl=flash_attention_2 but: {e}")
+            return flash_attn.__version__
+        ok, detail = _kernel_imports("flash_attn", ("flash_attn", "flash_attn_2_cuda"), probe)
+        if ok:
+            rep.add("PASS", "flash-attn", f"{detail} imports against this torch")
+        else:
+            rep.add("FAIL", "flash-attn", f"attn_impl=flash_attention_2 but: {detail}")
     else:
         rep.add("INFO", "attention", f"attn_impl={cfg.model.attn_impl}")
     if cfg.model.use_liger_kernel:
-        try:
+        def probe():
             import liger_kernel  # noqa: F401
-
+            return ""
+        ok, detail = _kernel_imports("liger_kernel", ("liger_kernel",), probe)
+        if ok:
             rep.add("PASS", "liger-kernel", "imports")
-        except ImportError as e:
-            rep.add("FAIL", "liger-kernel", f"use_liger_kernel=true but: {e}")
+        else:
+            rep.add("FAIL", "liger-kernel", f"use_liger_kernel=true but: {detail}")
 
 
 def _check_caches(cfg, rep: _Report) -> None:
-    from bhaskera.data.tokenize import _validate_tokenized_cache
+    from bhaskera.cache_meta import validate_tokenized_cache as _validate_tokenized_cache
 
     for field in ("tokenized_path", "val_tokenized_path"):
         path = getattr(cfg.data, field, None)

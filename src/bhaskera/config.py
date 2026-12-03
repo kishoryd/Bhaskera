@@ -8,6 +8,9 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional, Union
 
+import json
+import os
+
 import yaml
 
 
@@ -401,6 +404,43 @@ class Config:
 
 # Loader
 
+_MEDIA_KEYS = ("modalities", "media_root", "image_min_pixels", "image_max_pixels", "video_fps", "video_max_frames",
+               "video_max_pixels", "audio_max_seconds", "loss_on")
+
+
+def _multimodal_defaults(model_raw: dict, data_raw: dict) -> tuple[dict, dict]:
+    """Fill what a multimodal YAML leaves out the way the dashboard's recipe does, so a run started from the command line
+    gets the same settings. The media settings (what the data holds, picture size, frames, audio length) and the sequence
+    length come from the prepared data's metadata.json, because training must cut pictures exactly as tokenising did.
+    Anything written in the YAML wins."""
+    # Filled in place, not copied: the sections are tracked to report keys that do nothing, and every key set here is read below.
+    media: dict = {}
+    seq_len = None
+    path = data_raw.get("tokenized_path")
+    if isinstance(path, str) and path:
+        try:
+            with open(os.path.join(path, "metadata.json")) as f:
+                meta = json.load(f)
+            media = dict((meta.get("format_options") or {}).get("media") or {})
+            seq_len = meta.get("seq_len")
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
+    for k in _MEDIA_KEYS:
+        if data_raw.get(k) in (None, "", []) and media.get(k) not in (None, "", []):
+            data_raw[k] = (["text"] + [m for m in media[k] if m != "text"]) if k == "modalities" else media[k]
+    mods = set(_as_str_list(data_raw.get("modalities") or []))
+    multi = bool(mods - {"text"}) or str(model_raw.get("kind", "")).lower() == "multimodal"
+    if not multi:
+        return model_raw, data_raw
+    if "seq_len" not in data_raw and seq_len:
+        data_raw["seq_len"] = int(seq_len)
+    model_raw.setdefault("use_liger_kernel", False)      # Liger patches text models only
+    data_raw.setdefault("num_workers", 8)
+    data_raw.setdefault("image_workers", 8)
+    data_raw.setdefault("image_prefetch_batches", 4)
+    return model_raw, data_raw
+
+
 def _get(d: Any, *keys, default=None):
     for k in keys:
         if not isinstance(d, dict):
@@ -430,6 +470,7 @@ def _dict_to_config(raw: dict) -> Config:
     ckpt_raw    = _get(raw, "checkpoint", default={}) or {}
     model_raw   = _get(raw, "model",    default={}) or {}
     data_raw    = _get(raw, "data",     default={}) or {}
+    model_raw, data_raw = _multimodal_defaults(model_raw, data_raw)
     lora_raw    = _get(raw, "lora",     default={}) or {}
     moe_raw     = _get(raw, "moe",      default={}) or {}
     infer_raw   = _get(raw, "inference", default={}) or {}

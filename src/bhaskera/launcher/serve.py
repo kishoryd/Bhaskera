@@ -428,11 +428,44 @@ def serve(host, info: dict, port: int, cap: int = MAX_NEW_TOKENS_CAP, peer_check
     return srv
 
 
+def checkpoint_adapter(store: str, run_id: str, step: int, cache: Optional[str] = None) -> str:
+    """The LoRA adapter of one saved step of a run, exported once into ~/.cache/bhaskera/adapters/<run>/<name>-step<N> and reused.
+    The folder name is what the chat window shows next to the model, so two checkpoints of one run can be told apart."""
+    import tempfile
+    import yaml
+    from . import export, resume
+    rec = resume.run_record(store, run_id)
+    params = Path(rec["run_dir"]) / "params"
+    read = lambda k, d="": (params / k).read_text().strip() if (params / k).exists() else d
+    if read("lora.enabled", "True").lower() in ("false", "0"):
+        raise export.ExportError("this run trained the whole model, so a checkpoint is not an adapter; export it with "
+                                 "python -m bhaskera.launcher.export full and serve the folder with --model")
+    if step not in resume.checkpoint_steps(rec["save_dir"]):
+        raise export.ExportError(f"run {rec['name'] or run_id} has no complete checkpoint at step {step} in {rec['save_dir']}")
+    root = Path(cache or os.path.expanduser("~/.cache/bhaskera/adapters")) / run_id
+    out = root / f"{rec['name'] or 'run'}-step{step}"
+    if (out / "adapter_config.json").exists():
+        return str(out)
+    cfg = {"model": {"name": read("model.name")}, "lora": {"r": int(read("lora.r", "16")), "alpha": int(read("lora.alpha", "32")),
+                                                          "dropout": float(read("lora.dropout", "0.0"))}}
+    root.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", dir=root, delete=False) as f:
+        yaml.safe_dump(cfg, f)
+    try:
+        tmp = root / (out.name + ".part")
+        export.export_adapter(os.path.join(rec["save_dir"], f"step_{step:07d}"), f.name, str(tmp), progress=lambda m: print(m, flush=True))
+        os.replace(tmp, out)
+    finally:
+        os.unlink(f.name)
+    return str(out)
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     p = argparse.ArgumentParser(prog="bhaskera-serve", description="Chat with a fine-tuned model.")
     p.add_argument("--run", help="MLflow run id of the training run (finds the base model and the adapter)")
     p.add_argument("--model", help="base model folder")
     p.add_argument("--adapter", help="adapter folder")
+    p.add_argument("--checkpoint", type=int, default=0, help="with --run: serve the LoRA adapter of this saved step (step_N) instead of the run's final one")
     p.add_argument("--store", default=paths.mlflow_store(), help="MLflow store that holds the run (default: yours)")
     p.add_argument("--port", type=int, help="default: 8000 + (Slurm job id mod 1000)")
     p.add_argument("--dtype", default="bfloat16", help="model precision (default bfloat16)")
@@ -460,6 +493,15 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"error: {e}")
             return 1
         model, adapter = model or m, adapter or a
+        if args.checkpoint:
+            try:
+                adapter = checkpoint_adapter(args.store, args.run, args.checkpoint)
+            except Exception as e:                        # ExportError, ResumeError, a missing file: one line for the job log
+                print(f"error: {e}")
+                return 1
+    elif args.checkpoint:
+        print("error: --checkpoint needs --run (the run whose checkpoints to use)")
+        return 1
     if not model:
         print("error: give --model <base model folder>, or --run <mlflow run id>")
         return 1
