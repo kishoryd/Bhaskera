@@ -481,6 +481,9 @@ def _handler(hub: Hub):
                     return self._send(200, hub.index_html())
                 if path == "/api/state" and hub.state_provider is not None:
                     return self._json(hub.state_provider())
+                if path == "/api/gpus":
+                    from .hub_state import gpu_availability
+                    return self._json(gpu_availability())
                 if path == "/api/launch":
                     return self._launch()
                 if path == "/api/logout":

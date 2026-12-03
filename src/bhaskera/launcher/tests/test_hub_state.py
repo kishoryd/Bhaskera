@@ -229,3 +229,31 @@ def test_every_part_of_mlflow_and_the_ray_dashboard_is_linked():
     for ml in ('"#/experiments"', '"#/models"', "#/compare-runs?runs=", '"model-metrics"', '"system-metrics"', '"artifacts"'):
         assert ml in INDEX_HTML, ml
     assert "grafanaUrl(" in INDEX_HTML and "jobDeepLinks" not in INDEX_HTML        # job cards stay short: the sections live under Monitor
+
+
+def test_squeue_start_estimate_only_for_waiting_jobs():
+    rows = hs.parse_squeue("1|a|PENDING|gpu|5|(Resources)|2:00:00|0:00|Resources|bhaskera|2026-12-03T10:00:00|2026-12-03T15:20:00\n"
+                           "2|b|PENDING|gpu|5|(Priority)|2:00:00|0:00|Priority|bhaskera|2026-12-03T10:00:00|N/A\n"
+                           "3|c|RUNNING|gpu|5|n[1-5]|2:00:00|10:00|None|bhaskera|2026-12-03T10:00:00|2026-12-03T10:05:00\n"
+                           "4|d|RUNNING|gpu|1|n1|1:00:00|1:00|None|bhaskera|2026-12-03T10:00:00\n")
+    assert [r["start_est"] for r in rows] == ["2026-12-03T15:20:00", "", "", ""]
+
+
+def test_free_gpus_per_partition_from_sinfo():
+    rows = hs.parse_sinfo_gpus("gpu-small|up|10/6/2/18|gpu:2(S:0-1)\n"
+                               "gpu-small|up|0/1/0/1|gpu:a100:8\n"
+                               "cpu|up|5/5/0/10|(null)\n"
+                               "gpu-debug|down|0/4/0/4|gpu:2,shard:4\n"
+                               "junk line\n")
+    by = {r["partition"]: r for r in rows}
+    assert set(by) == {"gpu-small", "gpu-debug"}                     # no GPUs, no row
+    assert by["gpu-small"]["free_gpus"] == 6 * 2 + 8 and by["gpu-small"]["gpus"] == 18 * 2 + 8
+    assert by["gpu-small"]["free_nodes"] == 7 and by["gpu-small"]["down_nodes"] == 2 and by["gpu-small"]["gpus_per_node"] == 8
+    assert by["gpu-debug"]["up"] is False and by["gpu-debug"]["free_gpus"] == 8
+
+
+def test_gpu_availability_without_sinfo(monkeypatch):
+    def boom(*a, **k):
+        raise FileNotFoundError("sinfo")
+    monkeypatch.setattr(hs.subprocess, "run", boom)
+    assert hs.gpu_availability()["partitions"] == []

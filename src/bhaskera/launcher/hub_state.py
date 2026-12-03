@@ -100,7 +100,7 @@ def progress_and_eta(step: Optional[int], max_steps: Optional[int], step_s: Opti
 
 
 def parse_squeue(text: str) -> list[dict]:
-    """From `squeue -h -o '%i|%j|%T|%P|%D|%N|%l|%M|%r|%k|%V'`."""
+    """From `squeue -h -o '%i|%j|%T|%P|%D|%N|%l|%M|%r|%k|%V|%S'` (the last field, Slurm's start estimate, may be missing)."""
     jobs = []
     for line in text.splitlines():
         p = line.rstrip("\n").split("|")
@@ -110,8 +110,53 @@ def parse_squeue(text: str) -> list[dict]:
                      "node_list": p[5], "limit_s": parse_duration(p[6]), "elapsed_s": parse_duration(p[7]) or 0,
                      "reason": "" if p[8] in ("None", "") else p[8], "bhaskera": p[9].strip() == "bhaskera",
                      "kind": {"bhaskera": "train", "bhaskera-serve": "serve", "bhaskera-eval": "eval"}.get(p[9].strip(), "other"),
-                     "submitted": p[10]})
+                     "submitted": p[10],
+                     "start_est": p[11].strip() if len(p) > 11 and p[2] == "PENDING" and p[11].strip() not in ("", "N/A", "Unknown") else ""})
     return jobs
+
+
+def _gres_gpus(gres: str) -> int:
+    """GPUs per node from a sinfo GRES string such as "gpu:2", "gpu:a100:8(S:0-1)" or "gpu:2,shard:4"."""
+    for item in re.split(r",(?![^(]*\))", gres or ""):
+        item = item.split("(")[0]
+        if item.startswith("gpu:"):
+            n = item.rsplit(":", 1)[-1]
+            if n.isdigit():
+                return int(n)
+    return 0
+
+
+def parse_sinfo_gpus(text: str) -> list[dict]:
+    """Free and total GPUs per partition, from `sinfo -h -o '%R|%a|%F|%G'` (one line per partition and node type).
+
+    Free counts the GPUs of idle nodes only: a node another job holds part of is counted as busy, since most jobs ask for whole nodes."""
+    parts: dict[str, dict] = {}
+    for line in text.splitlines():
+        p = line.strip().split("|")
+        if len(p) < 4:
+            continue
+        name, avail, counts, gres = p[0], p[1], p[2], p[3]
+        try:
+            alloc, idle, other, total = (int(x) for x in counts.split("/"))
+        except ValueError:
+            continue
+        gpn = _gres_gpus(gres)
+        row = parts.setdefault(name, {"partition": name, "up": avail == "up", "gpus_per_node": gpn, "free_nodes": 0, "busy_nodes": 0,
+                                      "down_nodes": 0, "nodes": 0, "free_gpus": 0, "gpus": 0})
+        row["free_nodes"] += idle; row["busy_nodes"] += alloc; row["down_nodes"] += other; row["nodes"] += total
+        row["free_gpus"] += idle * gpn; row["gpus"] += total * gpn
+        row["gpus_per_node"] = max(row["gpus_per_node"], gpn)
+    return [r for r in parts.values() if r["gpus"]]
+
+
+def gpu_availability() -> dict:
+    """What the GPU partitions of the cluster have free right now (empty when sinfo is not there)."""
+    try:
+        out = subprocess.run(["sinfo", "-h", "-o", "%R|%a|%F|%G"], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {"partitions": [], "error": "sinfo is not available here"}
+    rows = sorted(parse_sinfo_gpus(out), key=lambda r: (-r["free_gpus"], r["partition"]))
+    return {"partitions": rows, "free_gpus": sum(r["free_gpus"] for r in rows if r["up"])}
 
 
 def _last_value(path: Path) -> Optional[float]:
@@ -450,7 +495,7 @@ class StateBuilder:
 
 
 def squeue_jobs() -> list[dict]:
-    fmt = "%i|%j|%T|%P|%D|%N|%l|%M|%r|%k|%V"
+    fmt = "%i|%j|%T|%P|%D|%N|%l|%M|%r|%k|%V|%S"
     try:
         out = subprocess.run(["squeue", "-h", "-u", os.environ.get("USER", ""), "-t", "R,PD,CG", "-o", fmt],
                              capture_output=True, text=True, timeout=30).stdout

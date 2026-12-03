@@ -79,6 +79,10 @@ h2 .count{font:12px var(--mono);color:var(--muted)}
 .btn.end{margin-left:auto}
 .bar.thin{height:4px} .bar.thin>i{background:var(--muted)} .bar.hot>i{background:var(--warn)}
 .progress{margin:14px 0 16px}
+.eta{margin:8px 0 0;font-size:12.5px;color:var(--muted)}.eta b{color:var(--text);font-weight:600}
+.gpuw{position:relative}.gpupop{position:absolute;right:0;top:100%;margin-top:10px;z-index:45;min-width:340px;padding:12px 14px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-2);font-size:13px}
+.gpupop table{width:100%;border-collapse:collapse}.gpupop th,.gpupop td{padding:5px 6px;text-align:right;white-space:nowrap}.gpupop th:first-child,.gpupop td:first-child{text-align:left}
+.gpupop th{font-weight:600;color:var(--muted);font-size:12px;border-bottom:1px solid var(--border)}.gpupop td.free{font-weight:700}.gpupop .zero{color:var(--muted)}
 .progress .row{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin-bottom:6px}
 .progress .row b{color:var(--text)}
 .progress .row.tl{margin:10px 0 5px;font-size:12px}
@@ -348,6 +352,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
   <div class="tright">
   <nav class="gnav" id="unav" aria-label="Account"><div class="gi right" data-menu="user"><button type="button" class="gb ub" id="who" aria-haspopup="true" aria-expanded="false" hidden></button><div class="gp" id="mn-user" role="menu"></div></div></nav>
   <span class="pill status" title="The page refreshes by itself"><span class="dot" id="dot"></span><span id="updated">connecting…</span></span>
+  <div class="gpuw"><button class="icon-btn" id="gpubtn" aria-haspopup="true" aria-expanded="false" aria-label="GPUs free on the cluster now" title="GPUs free on the cluster now"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg></button><div class="gpupop" id="gpupop" role="dialog" aria-label="Free GPUs" hidden></div></div>
   <button class="icon-btn" id="theme" aria-label="Switch between light and dark" title="Light / dark"></button>
   </div>
 </div></header>
@@ -659,6 +664,7 @@ function serviceCard(j){
   var h='<article class="card job" data-job-card="'+esc(j.id)+'"><div class="job-head">'+badge(j.state)+'<span class="job-name">'+esc(j.name)+'</span><span class="muted mono">#'+esc(j.id)+'</span>'+
         '<div class="meta"><span class="chip">'+(serve?"chat server":"benchmark")+'</span><span class="chip">'+esc(j.partition)+'</span>'+
         (!running&&j.reason?'<span class="chip">'+esc(j.reason)+'</span>':"")+'</div></div>';
+  h+=etaLine(j);
   if(!running) return h+'<div class="actions" style="margin-top:12px">'+cancelBtn(j,"Cancel job")+'</div></article>';
   var used=j.limit_s?Math.min(100,Math.round(100*j.elapsed_s/j.limit_s)):null;
   h+='<div class="progress"><div class="row"><span>'+(serve?(s.ready?'<b>Ready</b> · '+esc(s.model||"")+(s.adapter?' + adapter '+esc(s.adapter):''):'loading the model (a few minutes)'):'running the benchmarks')+'</span><span>'+dur(j.elapsed_s)+(j.limit_s?' of '+dur(j.limit_s):'')+'</span></div>'+
@@ -668,6 +674,28 @@ function serviceCard(j){
      cancelBtn(j,serve?"Close server":"Cancel job")+'</div></article>';
   return h;
 }
+function when(ts){                                /* clock time, with the day when it is not today */
+  var d=new Date(ts), now=new Date(), t=d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+  if(d.toDateString()===now.toDateString()) return t;
+  var tm=new Date(now.getTime()+86400000); if(d.toDateString()===tm.toDateString()) return "tomorrow "+t;
+  return d.toLocaleDateString([], {day:"numeric",month:"short"})+" "+t;
+}
+function etaLine(j){                              /* one line under the job's name: when it should start or end */
+  var t=j.train||{}, now=Date.now(), lim=j.limit_s, el=j.elapsed_s||0;
+  if(j.state==="PENDING"){
+    var st=j.start_est?Date.parse(j.start_est):NaN;
+    return '<div class="eta">'+(isNaN(st)?'Start time not known yet':'Estimated start <b>'+when(st)+'</b> <span title="Slurm\'s own guess; it changes as other jobs end">(Slurm\'s estimate)</span>')+
+           (lim?' · then runs for up to <b>'+dur(lim)+'</b> (time limit)':'')+'</div>';
+  }
+  if(j.state!=="RUNNING") return "";
+  if(t.eta_s!=null){
+    var end=now+t.eta_s*1000, over=lim&&(el+t.eta_s>lim);
+    return '<div class="eta">Estimated finish <b>'+when(end)+'</b> · about '+dur(t.eta_s)+' left · total about '+dur(el+t.eta_s)+
+           (over?' · <span style="color:var(--danger,#c0392b)">longer than the time limit: resume it after it stops</span>':'')+'</div>';
+  }
+  if(lim) return '<div class="eta">Ends by <b>'+when(now+(lim-el)*1000)+'</b> at the latest (time limit)'+(j.kind==="train"?'; a finish estimate appears once steps are logged':'')+'</div>';
+  return "";
+}
 function jobCard(j){
   if(j.kind==="serve"||j.kind==="eval") return serviceCard(j);
   var t=j.train||{}, running=(j.state==="RUNNING"||j.state==="COMPLETING");
@@ -676,6 +704,7 @@ function jobCard(j){
         '<span class="muted mono">#'+esc(j.id)+'</span><div class="meta"><span class="chip">'+esc(j.partition)+'</span>'+
         '<span class="chip">'+j.node_count+(j.node_count===1?" node":" nodes")+(GPN?' · '+(GPN*j.node_count)+' GPUs':'')+'</span>'+
         (!running && j.reason ? '<span class="chip" title="Why the job waits">'+esc(j.reason)+'</span>' : "")+'</div></div>';
+  h+=etaLine(j);
   if(running){
     var pr=t.progress, label;
     if(pr!=null){ label='<b>'+Math.round(pr*100)+'%</b> · step '+t.step+' of '+t.max_steps+(t.eta_s!=null?' · about '+dur(t.eta_s)+' left':''); }
@@ -2239,6 +2268,30 @@ $("#startcheck").addEventListener("click", function(){ send("check"); });
 $("#startgo").addEventListener("click", function(){ if(L.kind==="recipe"&&L.rc.prepOnly){ prepareData(); return; } send("start"); });
 
 refresh(); loadModels(); setInterval(loadModels, 30000); setInterval(refresh, 8000); setInterval(clock, 1000);
+
+/* GPUs free on the cluster: asked for when the button is opened, from sinfo through the page's server. */
+function renderGpus(d){
+  var rows=(d.partitions||[]);
+  if(!rows.length) return '<b>Free GPUs</b><p class="muted" style="margin:6px 0 0">'+esc(d.error||"No GPU partitions found.")+'</p>';
+  return '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px"><b>Free GPUs now</b><span class="muted">from Slurm</span></div>'+
+    '<table><thead><tr><th>Partition</th><th>Free GPUs</th><th>Free nodes</th><th>Busy</th><th>Down</th><th>GPUs / node</th></tr></thead><tbody>'+
+    rows.map(function(r){ return '<tr'+(r.up?'':' class="zero" title="Partition is not up"')+'><td class="mono">'+esc(r.partition)+(r.up?'':' (down)')+'</td>'+
+      '<td class="free'+(r.free_gpus?'':' zero')+'">'+r.free_gpus+'<span class="muted"> / '+r.gpus+'</span></td><td>'+r.free_nodes+'</td><td>'+r.busy_nodes+'</td><td>'+r.down_nodes+'</td><td>'+r.gpus_per_node+'</td></tr>'; }).join("")+
+    '</tbody></table><p class="muted" style="margin:8px 0 0;font-size:11.5px">Counts whole idle nodes. Partitions share nodes, so the same GPU can appear in more than one row.</p>';
+}
+(function(){
+  var btn=$("#gpubtn"), pop=$("#gpupop"); if(!btn) return;
+  function close(){ pop.hidden=true; btn.setAttribute("aria-expanded","false"); }
+  btn.addEventListener("click",function(e){
+    e.stopPropagation();
+    if(!pop.hidden) return close();
+    pop.hidden=false; btn.setAttribute("aria-expanded","true"); pop.innerHTML='<span class="muted">Asking the cluster…</span>';
+    fetch("api/gpus",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){return r.json()}).then(function(d){ if(!pop.hidden) pop.innerHTML=renderGpus(d); })
+      .catch(function(){ pop.innerHTML='<span class="muted">Could not ask the cluster.</span>'; });
+  });
+  document.addEventListener("click",function(e){ if(!pop.hidden&&!e.target.closest(".gpuw")) close(); });
+  document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&!pop.hidden){ close(); btn.focus(); } });
+})();
 })();
 </script>
 </body>
