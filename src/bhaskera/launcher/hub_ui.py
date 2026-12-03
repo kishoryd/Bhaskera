@@ -38,8 +38,10 @@ a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit;cursor:pointer}
 .wrap{max-width:1280px;margin:0 auto;padding:0 24px}
 .top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--surface) 90%,transparent);-webkit-backdrop-filter:saturate(1.3) blur(12px);backdrop-filter:saturate(1.3) blur(12px);border-bottom:1px solid var(--border)}
-.top .wrap{display:flex;align-items:center;gap:8px;height:64px}
-.brand{display:flex;align-items:center;gap:11px;margin-right:22px;border-radius:10px;flex:none}
+.top .wrap{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;column-gap:16px;height:64px}
+.brand{display:flex;align-items:center;gap:11px;border-radius:10px;justify-self:start;min-width:0}
+/* three columns of which the outer two are equal, so the menus sit in the middle of the bar */
+.tright{justify-self:end;display:flex;align-items:center;gap:8px}
 .brand .logo{width:34px;height:34px;flex:none;display:block;filter:drop-shadow(0 1px 2px rgba(20,40,80,.25))}
 .brand b{display:block;font:650 19px/1.05 var(--sans);letter-spacing:-.015em;color:var(--text)} .brand small{display:block;color:var(--muted);font-size:11.5px;font-weight:500;letter-spacing:.02em;margin-top:3px;white-space:nowrap}
 .spacer{flex:1}
@@ -288,11 +290,11 @@ section,details.more,#chat-live,#cmpsec,#modsec{scroll-margin-top:84px}
    mid-size screens, so that it always fits the window without a sideways scroll */
 @media (max-width:1320px){
   .gb{padding:9px 9px}.gi.here>.gb::after{left:9px;right:9px}
-  .brand{margin-right:8px}.brand small{display:none}
+  .brand small{display:none}
   #updated{display:none}.pill.status{width:32px;padding:0;justify-content:center}
 }
 @media (max-width:1060px){
-  .top .wrap{flex-wrap:wrap;height:auto;padding-top:8px;padding-bottom:8px;row-gap:4px}
+  .top .wrap{display:flex;flex-wrap:wrap;height:auto;padding-top:8px;padding-bottom:8px;row-gap:4px}.tright{margin-left:auto}
   .gnav{order:5;width:100%;overflow-x:auto}.gp{position:fixed;left:12px;right:12px;top:118px;flex-direction:column;max-height:70vh;overflow:auto}.gi.right>.gp{left:12px;right:12px}
   #updated{display:none}
 }
@@ -339,10 +341,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
     <div class="gi" data-menu="monitor" data-page="monitor"><button type="button" class="gb" aria-haspopup="true" aria-expanded="false">Monitor<svg viewBox="0 0 12 12"><path d="M2.5 4.5l3.5 3.5 3.5-3.5"/></svg></button><div class="gp" id="mn-monitor" role="menu"></div></div>
     <div class="gi right" data-menu="docs"><button type="button" class="gb" aria-haspopup="true" aria-expanded="false">Docs<svg viewBox="0 0 12 12"><path d="M2.5 4.5l3.5 3.5 3.5-3.5"/></svg></button><div class="gp" id="mn-docs" role="menu"></div></div>
   </nav>
-  <div class="spacer"></div>
+  <div class="tright">
   <nav class="gnav" id="unav" aria-label="Account"><div class="gi right" data-menu="user"><button type="button" class="gb ub" id="who" aria-haspopup="true" aria-expanded="false" hidden></button><div class="gp" id="mn-user" role="menu"></div></div></nav>
   <span class="pill status" title="The page refreshes by itself"><span class="dot" id="dot"></span><span id="updated">connecting…</span></span>
   <button class="icon-btn" id="theme" aria-label="Switch between light and dark" title="Light / dark"></button>
+  </div>
 </div></header>
 
 <main class="wrap">
@@ -1510,13 +1513,20 @@ function runList(){
   if(!L.run||!ok[L.run]) L.run=rs[0].run_id;
   L.evalSel=L.evalSel.filter(function(id){return ok[id]}); if(multi&&!L.evalSel.length) L.evalSel=[L.run];
   var on=function(id){ return multi?L.evalSel.indexOf(id)>=0:id===L.run; };
-  var h='<div class="rlist">'+rs.map(function(r){
-    return '<button type="button" class="ritem" data-run="'+esc(r.run_id)+'" aria-pressed="'+(on(r.run_id)?"true":"false")+'"><b>'+esc(r.name)+'</b><span class="muted">'+ago(r.started)+'</span>'+
-      '<span class="m">'+(r.eval_loss!=null?"eval loss "+fx(r.eval_loss,3):"")+(r.lm_eval&&Object.keys(r.lm_eval).length?" · benchmarked":"")+'</span></button>';
-  }).join("")+'</div>';
+  var label=function(r){ return r.name+" · "+ago(r.started)+(r.eval_loss!=null?" · eval loss "+fx(r.eval_loss,3):"")+(r.lm_eval&&Object.keys(r.lm_eval).length?" · benchmarked":""); };
   var refs=[]; (L.opts.models||[]).forEach(function(m){ (m.refs||[]).forEach(function(x){ if(ok[x.run_id]) refs.push({ref:x.ref,run:x.run_id,aliases:x.aliases||[],name:m.name}); }); });
-  if(L.kind!=="register"&&refs.length) h+='<div class="sub" style="margin-top:8px">Or a registered model:</div><div class="chips" style="margin-top:4px">'+refs.map(function(x){
-    return chip(x.ref+(x.aliases.length?" @"+x.aliases.join(" @"):""),on(x.run),'data-run="'+esc(x.run)+'"'); }).join("")+'</div>';
+  var regOpts=(L.kind!=="register"&&refs.length)?'<optgroup label="Registered models">'+refs.map(function(x){
+    return '<option value="'+esc(x.run)+'" data-reg="1">'+esc(x.ref+(x.aliases.length?" @"+x.aliases.join(" @"):""))+'</option>'; }).join("")+'</optgroup>':"";
+  var h;
+  if(!multi){
+    h='<select id="f-runsel" class="runsel" aria-label="Trained model">'+rs.map(function(r){
+      return '<option value="'+esc(r.run_id)+'"'+(r.run_id===L.run?" selected":"")+'>'+esc(label(r))+'</option>'; }).join("")+regOpts+'</select>';
+  } else {
+    var name=function(id){ var r=rs.filter(function(x){return x.run_id===id})[0]; return r?r.name:id; };
+    h='<div class="chips">'+L.evalSel.map(function(id){ return chip(name(id)+(L.evalSel.length>1?" ×":""),true,'data-run="'+esc(id)+'"'); }).join("")+'</div>'+
+      '<select id="f-runadd" class="runsel" style="margin-top:6px" aria-label="Add a model to compare"><option value="">Add a model to compare …</option>'+
+      rs.filter(function(r){return L.evalSel.indexOf(r.run_id)<0}).map(function(r){ return '<option value="'+esc(r.run_id)+'">'+esc(label(r))+'</option>'; }).join("")+regOpts+'</select>';
+  }
   if(multi) h+='<div class="sub" style="margin-top:8px">'+(L.evalSel.length>1?L.evalSel.length+" models chosen: one benchmark job each, then put them side by side under Compare models.":"Choose more than one to compare models: each gets its own job.")+'</div>';
   return h+'<input type="hidden" id="f-run" value="'+esc(L.run)+'">';
 }
@@ -1835,10 +1845,10 @@ function stoppedList(){
   var rs=L.opts.stopped||[];
   if(!rs.length) return '<div class="sub">No run has stopped half way.</div>';
   if(!rs.some(function(r){return r.run_id===L.run})) L.run=rs[0].run_id;
-  return '<div class="rlist">'+rs.map(function(r){
+  return '<select id="f-runsel" class="runsel" aria-label="Run to resume">'+rs.map(function(r){
     var full=runInfo(r.run_id);
-    return '<button type="button" class="ritem" data-run="'+esc(r.run_id)+'" aria-pressed="'+(r.run_id===L.run?"true":"false")+'"><b>'+esc(r.name)+'</b><span class="muted">'+(full.started?ago(full.started):"")+'</span><span class="m">'+esc(r.status.toLowerCase())+'</span></button>';
-  }).join("")+'</div>';
+    return '<option value="'+esc(r.run_id)+'"'+(r.run_id===L.run?" selected":"")+'>'+esc(r.name+(full.started?" · "+ago(full.started):"")+" · "+r.status.toLowerCase())+'</option>';
+  }).join("")+'</select>';
 }
 function loadResume(){
   var run=L.run, box=$("#f-resume"); if(!box||!run) return;
@@ -2095,6 +2105,10 @@ $("#startfields").addEventListener("click", function(e){
     renderStart();
   }
   else if(b.id==="f-tgo"){ addOwnTest(); }
+});
+$("#startfields").addEventListener("change", function(e){
+  if(e.target.id==="f-runsel"){ L.run=e.target.value; renderStart(); }
+  else if(e.target.id==="f-runadd"&&e.target.value){ if(L.evalSel.indexOf(e.target.value)<0) L.evalSel.push(e.target.value); L.run=e.target.value; renderStart(); }
 });
 $("#startfields").addEventListener("input", function(e){
   if(e.target.id==="f-nodes"){ var n=parseInt(e.target.value,10); L.nodes=n||L.nodes; showSum(); }

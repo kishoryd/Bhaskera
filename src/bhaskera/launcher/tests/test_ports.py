@@ -105,13 +105,28 @@ def test_the_login_node_with_internet_is_the_same_every_time_for_one_user(monkey
     assert dashboard.internet_node() == ""                                # a cluster that names none: nothing changes
 
 
-def test_the_printed_command_goes_to_a_node_with_internet(monkeypatch, capsys):
+def test_the_printed_command_is_one_ssh_to_any_login_node(monkeypatch, capsys):
+    """The page starts wherever the address lands, so the tunnel ends on the same machine: no second hop, no socket file."""
     monkeypatch.setattr(dashboard.downloads, "download_hosts", lambda env=None: HOSTS)
     monkeypatch.setenv("BHASKERA_LOGIN_HOST", "cluster.example.org")
     monkeypatch.delenv("BHASKERA_HOPPED", raising=False)
     dashboard.cmd_ray(dashboard.DashboardConfig(), None, info=True)
     out = capsys.readouterr().out
-    assert HOSTS[os.getuid() % 4] in out and "ssh -t -t -L" in out        # two hops, ending on that node
+    assert "ssh -t -L 8265:localhost:" in out and "sockets" not in out and "-t -t" not in out
+    assert not any(h in out for h in HOSTS)
+
+
+def test_a_page_started_by_the_laptop_command_never_moves(monkeypatch):
+    """Its tunnel ends on this node, so moving to a node with internet would leave the browser with nothing."""
+    monkeypatch.setattr(dashboard.downloads, "download_hosts", lambda env=None: HOSTS)
+    monkeypatch.setattr(dashboard.downloads, "internet_ok", lambda *a, **k: False)
+    monkeypatch.setattr(dashboard, "_this_node", lambda: "login04")
+    monkeypatch.setenv("BHASKERA_MODULE", "bhaskera/1.0.0")
+    monkeypatch.delenv("BHASKERA_HOPPED", raising=False)
+    seen = []
+    monkeypatch.setattr(dashboard.os, "execvp", lambda f, argv: seen.append(argv))
+    dashboard.hop_to_internet_node(["ray", "--hub-port", "20030"])
+    assert seen == []
 
 
 def test_a_node_without_internet_moves_on_to_one_that_has_it(monkeypatch):

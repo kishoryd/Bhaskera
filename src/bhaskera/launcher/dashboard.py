@@ -283,7 +283,7 @@ def tunnel_command(cfg: DashboardConfig, local_port: int, remote_port: int, node
     target = ssh_target(cfg)
     opts = ssh_options(cfg)
     if not node or node == target.rpartition("@")[2].split(".")[0]:
-        cmd = f"ssh {opts}-L {local_port}:localhost:{remote_port} {target}"
+        cmd = f"ssh {opts}{'-t ' if remote else ''}-L {local_port}:localhost:{remote_port} {target}"
         return cmd + (f" \"{remote}\"" if remote else "")
     # The middle hop is a socket file in your home folder that only you can open (a port there could be opened by every user of that node).
     hop = f"{os.path.expanduser('~')}/.bhaskera/sockets/hop-{remote_port}.sock"
@@ -491,7 +491,8 @@ def hop_to_internet_node(args: list[str]) -> None:
     """If this login node has no internet, continue on one that has (same command, same terminal). The page needs internet to download
     models and datasets, and the address you log in with may hand out any login node. ``--stay`` turns this off."""
     import shlex
-    if os.environ.get("BHASKERA_HOPPED") == "1" or "--stay" in args or downloads.internet_ok():
+    # --hub-port means the laptop's command started this page and its tunnel ends on this node: moving would break it.
+    if os.environ.get("BHASKERA_HOPPED") == "1" or "--stay" in args or "--hub-port" in args or downloads.internet_ok():
         return
     host, module = internet_node(), os.environ.get("BHASKERA_MODULE", "")
     if not host or host == _this_node():
@@ -570,24 +571,7 @@ def forward_command_serve(head: str, local_port: int, remote_port: int) -> list[
             "-L", f"{local_port}:localhost:{remote_port}", head]
 
 
-def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_port: int = _LAPTOP_PORT, node: str = "",
-            wanted_port: Optional[int] = None) -> None:
-    if not node:
-        # Without a named node the laptop's command would land on whichever login node the address hands out: maybe one with no
-        # internet, or none of the ones where this page is. Pin one that has internet (this one when it has).
-        node = _this_node() if os.environ.get("BHASKERA_HOPPED") == "1" else (internet_node() or "")
-    stale = False
-    if wanted_port and not info:
-        # The tunnel in the command that was typed forwards to this port, so the page has to listen exactly there. An old page of yours
-        # that still holds it is stopped; if something else holds it, say so with the command that fits now instead of failing silently.
-        if ports.is_free(wanted_port) or ports.free_own_dashboard(wanted_port):
-            ports.pin("hub", wanted_port)
-        else:
-            stale = True
-    if not info:
-        _, note = ports.claim("hub", 20000)       # a free port of your own, before the command below is printed
-        if note:
-            print(f"note: {note}.")
+def _print_laptop_command(cfg: DashboardConfig, local_port: int, node: str, stale: bool, wanted_port: Optional[int]) -> None:
     print()
     print("From your laptop, this one command logs in and keeps everything open")
     print("(the command is always the same; it finds your jobs and their nodes by itself):")
@@ -604,6 +588,30 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
     print(f"Then open http://localhost:{local_port} in a browser: your running jobs, with their Ray Dashboards,")
     print("charts and MLflow, are linked from that page.")
     print()
+
+
+def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_port: int = _LAPTOP_PORT, node: str = "",
+            wanted_port: Optional[int] = None) -> None:
+    # No node is pinned unless --node names one: the laptop's command starts the page on whichever login node the address hands out, so
+    # the tunnel and the page are on the same machine and one ssh is enough. Downloads still work from a node without internet: they run
+    # on one of the profile's download_hosts (see bhaskera.downloads).
+    stale = False
+    if wanted_port and not info:
+        # The tunnel in the command that was typed forwards to this port, so the page has to listen exactly there. An old page of yours
+        # that still holds it is stopped; if something else holds it, say so with the command that fits now instead of failing silently.
+        if ports.is_free(wanted_port) or ports.free_own_dashboard(wanted_port):
+            ports.pin("hub", wanted_port)
+        else:
+            stale = True
+    if not info:
+        _, note = ports.claim("hub", 20000)       # a free port of your own, before the command below is printed
+        if note:
+            print(f"note: {note}.")
+    if wanted_port and not info and not stale:
+        # Started by the laptop command: that command is already running, so printing it again would only clutter the terminal.
+        print(f"ExaAI dashboard on {_this_node()}: open http://localhost:{local_port} in a browser. Ctrl-C stops it.", flush=True)
+    else:
+        _print_laptop_command(cfg, local_port, node, stale, wanted_port)
     if info:
         return
 

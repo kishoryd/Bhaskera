@@ -56,7 +56,7 @@ def test_laptop_command_is_fixed_and_contains_no_node(monkeypatch):
     monkeypatch.setattr(dashboard.os, "getuid", lambda: 80029)
     monkeypatch.setenv("BHASKERA_MODULE", "bhaskera/1.1.0")
     cmd = dashboard.laptop_command(_cfg())
-    assert cmd == ('ssh -p 4422 -L 8265:localhost:20029 dlapp@paramrudra.cdacb.in '
+    assert cmd == ('ssh -p 4422 -t -L 8265:localhost:20029 dlapp@paramrudra.cdacb.in '
                    '"bash -lc \'module load bhaskera/1.1.0 && bhaskera-dashboard ray --hub-port 20029\'"')
     assert "cbgpu" not in cmd
 
@@ -144,7 +144,7 @@ def test_ray_command_can_be_pinned_to_a_login_node(monkeypatch):
     cfg = _cfg(login_node="paramrudra.cdacb.in", user="dlapp", login_port=4422)
     port = dashboard.hub_port()
     plain = dashboard.laptop_command(cfg)
-    assert plain.startswith(f"ssh -p 4422 -L 8265:localhost:{port} dlapp@paramrudra.cdacb.in ")
+    assert plain.startswith(f"ssh -p 4422 -t -L 8265:localhost:{port} dlapp@paramrudra.cdacb.in ")
     pinned = dashboard.laptop_command(cfg, node="login01")
     hop = f"{dashboard.os.path.expanduser('~')}/.bhaskera/sockets/hop-{port}.sock"
     assert pinned.startswith(f"ssh -p 4422 -t -t -L 8265:{hop} dlapp@paramrudra.cdacb.in \"mkdir -p -m 700 ~/.bhaskera/sockets && ssh -t -t -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -L {hop}:localhost:{port} login01 ")
@@ -277,6 +277,8 @@ def test_the_page_listens_on_the_port_the_typed_command_forwards_to(monkeypatch,
     monkeypatch.setattr(dashboard.ports, "free_own_dashboard", lambda port: freed.append(port) or True)
     dashboard.cmd_ray(_cfg(), None, wanted_port=20030)
     assert served == [20030] and freed == [20030]
+    out = capsys.readouterr().out
+    assert "ssh " not in out and "localhost:8265" in out      # started by the laptop command: it is not printed again
 
 
 def test_a_port_held_by_someone_else_is_reported_with_the_command_that_fits(monkeypatch, capsys, tmp_path):
