@@ -283,9 +283,28 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
         lic = str((card.to_dict() if hasattr(card, "to_dict") else card or {}).get("license") or "")
     except Exception:
         pass
+    gated = bool(getattr(info, "gated", False))
     return {"kind": kind, "repo": repo, "revision": rev, "bytes": total, "files": len(files), "largest": [{"name": n, "bytes": s} for n, s in files[:8]],
-            "gated": bool(getattr(info, "gated", False)), "private": bool(getattr(info, "private", False)), "license": lic,
+            "gated": gated, "private": bool(getattr(info, "private", False)), "license": lic,
+            "access": _gate_access(kind, repo, tok, gated, info_fn is not None or local_only),
+            "page": f"https://huggingface.co/{'datasets/' if kind == 'dataset' else ''}{repo}",
             "sha": str(getattr(info, "sha", "") or "")[:12], "large": total > LARGE_BYTES}
+
+
+def _gate_access(kind: str, repo: str, tok: Optional[str], gated: bool, offline: bool) -> str:
+    """For a gated repository: "granted" when this key may download it, "needed" when its terms must first be accepted on huggingface.co
+    (Hugging Face offers no way to accept them for someone; it is done once, on the repository's page, by the account of the key),
+    "sign-in" without a key; "" for a repository that is not gated, or when it cannot be checked here."""
+    if not gated or offline:
+        return ""
+    if not tok:
+        return "sign-in"
+    try:
+        from huggingface_hub import HfApi
+        HfApi(token=tok).auth_check(repo, repo_type=kind)
+        return "granted"
+    except Exception as e:
+        return "needed" if type(e).__name__ in ("GatedRepoError", "HfHubHTTPError", "HTTPError") else ""
 
 
 def _local_preview(kind, repo, rev) -> dict:

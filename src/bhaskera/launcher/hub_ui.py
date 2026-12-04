@@ -905,6 +905,8 @@ function hfAccessHtml(){
 }
 function renderDl(){
   var pv=downloadState.preview, running=false;      // several downloads may run at once: the buttons stay available
+  $("#dlbox .dlg-head b").textContent=downloadState.accessOnly?"Hugging Face access":"Download from Hugging Face";
+  if(downloadState.accessOnly){ $("#dlbody").innerHTML=hfAccessHtml(); return; }     /* opened from the user menu: only the key */
   var h=hfAccessHtml()+
    '<div class="dlrow"><label>What</label><div class="chips">'+chip("Model",downloadState.what==="model",'data-dk="model"')+chip("Dataset",downloadState.what==="dataset",'data-dk="dataset"')+'</div></div>'+
    '<div class="dlrow"><label for="dl-repo">Repository</label><input id="dl-repo" type="text" value="'+esc(downloadState.repo)+'" placeholder="'+(downloadState.what==="model"?"Qwen/Qwen3-14B":"owner/dataset-name")+'" spellcheck="false" autocomplete="off"><div class="sub">The name as it appears on huggingface.co (owner/name). Only Hugging Face is contacted.</div></div>'+
@@ -915,7 +917,10 @@ function renderDl(){
   if(downloadState.msg) h+='<div style="margin-top:12px;color:var(--bad)">'+esc(downloadState.msg)+'</div>';
   if(pv){
     h+='<div class="dlcard" style="margin-top:14px"><b>'+esc(pv.repo)+'</b> <span class="muted">('+esc(pv.revision)+(pv.sha?" · "+esc(pv.sha):"")+')</span><div>'+formatBytes(pv.bytes)+' in '+pv.files+' file'+(pv.files===1?"":"s")+(pv.license?' · licence '+esc(pv.license):"")+'</div>'+
-      (pv.gated?'<div style="color:var(--warn)">This repository asks you to accept its licence on huggingface.co first, and to sign in above.</div>':"")+
+      (pv.gated?(pv.access==="granted"?'<div class="muted">Gated: your key has access.</div>':
+        '<div style="color:var(--warn);margin-top:4px">'+(pv.access==="sign-in"?'Gated: sign in above with your Hugging Face key, then check again.':
+          'Gated: your account has not been given access yet. Open the repository, accept its terms (or request access) while signed in to the account of your key, then check again. Some owners approve requests by hand.')+'</div>'+
+        '<div class="chips" style="margin-top:6px">'+(pv.page?'<a class="btn small primary" href="'+esc(pv.page)+'" target="_blank" rel="noopener">Request access on huggingface.co</a>':'')+'<button class="btn small" id="dl-recheck" type="button">Check again</button></div>'):"")+
       (pv.private?'<div class="muted">A private repository.</div>':"")+
       '<div class="muted" style="margin-top:4px">Largest: '+pv.largest.slice(0,3).map(function(f){return esc(f.name)+" ("+formatBytes(f.bytes)+")"}).join(", ")+'</div>'+
       (pv.large?'<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="dl-confirm"'+(downloadState.confirm?" checked":"")+'> This is a large download on this machine. Go ahead.</label>':"")+'</div>';
@@ -925,6 +930,7 @@ function renderDl(){
 }
 function loadHfStatus(){ postLaunch({kind:"hf",action:"status"}).then(function(r){ downloadState.hf=r.j&&!r.j.error?r.j:{signed_in:false}; if($("#dlbox").open) renderDl(); }).catch(function(){ downloadState.hf={signed_in:false}; if($("#dlbox").open) renderDl(); }); }
 function openDl(what){
+  downloadState.accessOnly=what==="access";
   if(what==="model"||what==="dataset"){ if(downloadState.what!==what){ downloadState.what=what; downloadState.preview=null; downloadState.msg=""; } }
   downloadState.hf=null; downloadState.hfmsg=""; renderDl(); $("#dlbox").showModal(); loadHfStatus();
   if(what==="access"){ setTimeout(function(){ var k=$("#hf-key"); if(k) k.focus(); },300); }
@@ -946,7 +952,7 @@ $("#dlbody").addEventListener("click",function(e){
     return;
   }
   if(t.id==="hf-out"){ postLaunch({kind:"hf",action:"logout"}).then(function(r){ downloadState.hf={signed_in:false}; downloadState.hfmsg=""; renderDl(); toast("Signed out of Hugging Face."+((r.j&&r.j.note)?" "+r.j.note:"")); }); return; }
-  if(t.id==="dl-prev"){
+  if(t.id==="dl-prev"||t.id==="dl-recheck"){
     downloadState.msg=""; downloadState.preview=null; downloadState.busy=true; t.disabled=true; t.textContent="Checking …";
     postLaunch({kind:"download",action:"preview",what:downloadState.what,repo:downloadState.repo.trim(),revision:downloadState.rev.trim()}).then(function(r){ downloadState.busy=false; if(r.j&&r.j.preview){ downloadState.preview=r.j.preview; downloadState.confirm=false; } else downloadState.msg=(r.j&&r.j.error)||"Could not check that repository."; renderDl(); }).catch(function(){ downloadState.busy=false; downloadState.msg="The page could not reach the hub."; renderDl(); });
     return;

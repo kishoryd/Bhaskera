@@ -416,3 +416,23 @@ def test_a_download_runs_on_the_machine_with_internet_and_says_so(world, tmp_pat
     cmd = seen[0][0]
     assert cmd[0] == "python3" or "bhaskera.downloads" in " ".join(cmd)
     wait_for(m, ("done", "failed"))
+
+
+def test_gated_repository_says_whether_this_key_has_access(monkeypatch):
+    import types, sys
+    from bhaskera import downloads
+    assert downloads._gate_access("model", "o/r", "tok", False, False) == ""            # not gated
+    assert downloads._gate_access("model", "o/r", None, True, False) == "sign-in"
+    class GatedRepoError(Exception):
+        pass
+    calls = []
+    class Api:
+        def __init__(self, token): pass
+        def auth_check(self, repo, repo_type):
+            calls.append((repo, repo_type))
+            if repo == "o/locked":
+                raise GatedRepoError("403")
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(HfApi=Api))
+    assert downloads._gate_access("model", "o/open", "tok", True, False) == "granted"
+    assert downloads._gate_access("dataset", "o/locked", "tok", True, False) == "needed"
+    assert calls == [("o/open", "model"), ("o/locked", "dataset")]

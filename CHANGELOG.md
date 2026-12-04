@@ -11,6 +11,10 @@ There is one version number, 1.0.0, and the shared install on PARAM Rudra is upd
 
 ### The latest changes
 
+- **Hugging Face access on its own.** The user menu's Hugging Face access opens only the key, not the download form. In the download
+  dialog a gated repository now says whether your key already has access; if not, it links to the repository's page to accept its terms
+  or request access (Hugging Face lets only the account itself do that) and offers Check again.
+
 - **Chat fixes.** "Open the chat" on an endpoint's card opens that endpoint's chat (it pointed nowhere), the page opened at an address
   like `#/serve` shows that page, and Chat playground opens the running chat instead of the start form. With no endpoint running, the
   Serve page says so and offers to start one. Compare with… is always there and can start any of your trained runs or the shared base
