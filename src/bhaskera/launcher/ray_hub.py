@@ -228,300 +228,390 @@ class Hub:
             f"<a href='http://mlflow.localhost:{self.laptop_port}/'>MLflow</a></p>")
 
 
-def _handler(hub: Hub):
-    """Request handler of the proxy: Ray Dashboard, Grafana or MLflow, by the address that was typed."""
+def _query_args(query: str) -> dict:
+    """"a=1&b=2" as {"a": "1", "b": "2"}. Not URL-decoded: the page only sends ids and numbers this way."""
+    return dict(part.split("=", 1) for part in query.split("&") if "=" in part)
 
-    class Handler(http.server.BaseHTTPRequestHandler):
-        server_version = "bhaskera-hub"
 
-        def log_message(self, *args):
+class HubRequestHandler(http.server.BaseHTTPRequestHandler):
+    """Answers every request to the hub's port. Two kinds of address arrive here:
+
+      http://localhost:PORT           the ExaAI page and its /api/... calls          -> _serve_hub_page()
+      http://job-12.localhost:PORT    the Ray Dashboard, Grafana or MLflow of a job  -> _proxy_to_service()
+
+    `hub` is set on the subclass that _handler() makes, so each server has its own."""
+
+    hub: Hub
+    server_version = "bhaskera-hub"
+
+    def log_message(self, *args):
+        pass
+
+    # ---- sending answers ------------------------------------------------------------------------------------------
+
+    def _send_security_headers(self) -> None:
+        for name, value in hub_guard.SECURITY_HEADERS.items():
+            self.send_header(name, value)
+
+    def _send(self, code: int, body: str, ctype: str = "text/html; charset=utf-8") -> None:
+        data = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self._send_security_headers()
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _json(self, payload: dict, code: int = 200) -> None:
+        try:
+            text = json.dumps(payload, default=str)
+        except (TypeError, ValueError):
+            return self._send(500, "{}", "application/json")
+        data = text.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self._send_security_headers()
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _redirect(self, location: str, status: int = 302, cookie: str = "") -> None:
+        self.send_response(status)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Location", location)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    # ---- reading the request --------------------------------------------------------------------------------------
+
+    def _body_length(self) -> int:
+        return int(self.headers.get("Content-Length") or 0)
+
+    def _comes_from_our_page(self) -> bool:
+        """True for a request sent by the ExaAI page itself. Other web sites cannot add the X-Requested-With header,
+        and (when there is no portal) their Origin is not one of ours."""
+        origin = self.headers.get("Origin")
+        foreign_origin = origin and not self.hub.proxy_token and not hub_guard.origin_allowed(origin)
+        return not foreign_origin and self.headers.get("X-Requested-With") == "bhaskera"
+
+    # ---- one request: check who is asking, then pick the page or the proxy ----------------------------------------
+
+    def _handle(self) -> None:
+        hub = self.hub
+        self._drop_portal_prefix()
+        if not self._access_allowed():
+            return
+        target = None if hub.proxy_token else target_from_host(self.headers.get("Host", ""))
+        if target is None:
+            self._serve_hub_page()
+        else:
+            self._proxy_to_service(*target)
+
+    do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = _handle
+
+    def _drop_portal_prefix(self) -> None:
+        """Some portals pass the request on without removing their own prefix from the address: remove it here."""
+        hub = self.hub
+        if not (hub.proxy_token and hub.portal_prefix):
+            return
+        path, sep, query = self.path.partition("?")
+        if path == hub.portal_prefix or path.startswith(hub.portal_prefix + "/"):
+            self.path = (path[len(hub.portal_prefix):] or "/") + sep + query
+
+    def _access_allowed(self) -> bool:
+        """Behind a portal: needs the session token. On its own: only the user who started it, on localhost.
+        When the answer is False, the refusal (or the sign-in redirect) has been sent already."""
+        hub = self.hub
+        if hub.proxy_token:
+            if self._has_session_token():
+                return True
+            if not self._sign_in_with_password():
+                self._send(403, "Open ExaAI from the Sessions page of the portal; this address needs the session link.")
+            return False
+        if not hub.peer_check(self.client_address, self.server.server_address):
+            self._send(403, "This page is private to the user who started it.")
+            return False
+        if not hub_guard.host_allowed(self.headers.get("Host", "")):
+            self._send(421, "Open the hub as http://localhost:<port>.")
+            return False
+        return True
+
+    # ---- behind a portal: the session token -----------------------------------------------------------------------
+
+    def _has_session_token(self) -> bool:
+        """True when the request carries the token, in the cookie or as the password of Basic authentication."""
+        import base64
+        import hmac
+        token = (self.hub.proxy_token or "").encode()
+        cookie = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        from_cookie = cookie["bhaskera_session"].value if "bhaskera_session" in cookie else ""
+        from_basic = ""
+        auth = self.headers.get("Authorization", "")
+        if auth.lower().startswith("basic "):
+            try:
+                from_basic = base64.b64decode(auth[6:]).decode().partition(":")[2]
+            except Exception:
+                from_basic = ""
+        return any(hmac.compare_digest(given.encode(), token) for given in (from_cookie, from_basic) if given)
+
+    def _sign_in_with_password(self) -> bool:
+        """A request that brings the token in its address or in a form gets the cookie and is sent on to the page.
+        Returns True when it did (the redirect is sent)."""
+        import hmac
+        path, _, query = self.path.partition("?")
+        given = ""
+        if self.command == "POST" and path.rstrip("/") == "":
+            length = self._body_length()
+            if 0 < length <= 4096:
+                form = urllib.parse.parse_qs(self.rfile.read(length).decode(errors="replace"))
+                given = form.get("password", [""])[0]
+        elif self.command == "GET":
+            given = urllib.parse.parse_qs(query).get("password", [""])[0]
+        token = self.hub.proxy_token or ""
+        if not (given and hmac.compare_digest(given.encode(), token.encode())):
+            return False
+        cookie = f"bhaskera_session={token}; HttpOnly; SameSite=Lax"
+        if self.headers.get("X-Forwarded-Proto") == "https":
+            cookie += "; Secure"
+        self._redirect("./", status=303, cookie=cookie)
+        return True
+
+    # ---- the ExaAI page and its /api/... calls --------------------------------------------------------------------
+
+    def _serve_hub_page(self) -> None:
+        hub = self.hub
+        path, _, query = self.path.partition("?")
+        if hub.proxy_token and hub.mlflow_port and (path == "/mlflow" or path.startswith("/mlflow/")):
+            return self._mlflow_in_portal(path, query)
+        if path in ("/", "/index.html"):
+            return self._send(200, hub.index_html())
+        if path == "/api/state" and hub.state_provider is not None:
+            return self._json(hub.state_provider())
+        if path == "/api/gpus":
+            from .hub_state import gpu_availability
+            return self._json(gpu_availability())
+        if path == "/api/launch":
+            return self._api_launch()
+        if path == "/api/logout":
+            return self._api_logout()
+        if path == "/api/resume":
+            return self._api_resume(query)
+        if path == "/api/paths" and hub.launcher is not None:
+            return self._api_paths(query)
+        if path in ("/api/chat", "/api/serve"):
+            return self._api_chat(path, query)
+        if path == "/api/log" and hub.log_provider is not None:
+            return self._api_log(query)
+        self._send(404, "Open the list of jobs at http://localhost first.")
+
+    def _api_paths(self, query: str) -> None:
+        """/api/paths?q=TEXT&kind=dir|file: folders and files the form can suggest."""
+        args = urllib.parse.parse_qs(query)
+        text = (args.get("q") or [""])[0]
+        kind = (args.get("kind") or ["dir"])[0]
+        self._json({"paths": self.hub.launcher.path_hints(text, kind)})
+
+    def _api_log(self, query: str) -> None:
+        """/api/log?job=ID&lines=N: the end of a job's log (300 lines when N is missing)."""
+        args = _query_args(query)
+        lines = int(args["lines"]) if args.get("lines", "").isdigit() else 300
+        self._json(self.hub.log_provider(args.get("job", ""), lines))
+
+    def _api_launch(self) -> None:
+        """/api/launch: GET gives what the form offers, POST starts (or checks) a job from a small form."""
+        launcher = self.hub.launcher
+        if launcher is None:
+            if self.command == "GET":
+                return self._json({"enabled": False, "reason": "Starting jobs is not available here."})
+            return self._json({"error": "not available"}, 404)
+        if self.command == "GET":
+            return self._launch_options(launcher)
+        if self.command != "POST":
+            return self._json({"error": "use POST"}, 405)
+        if not self._comes_from_our_page():
+            return self._json({"error": "this request does not come from the ExaAI page"}, 403)
+        length = self._body_length()
+        if length > hub_guard.MAX_FORM_BODY:
+            return self._json({"error": "request too large"}, 413)
+        try:
+            form = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(form, dict):
+                raise ValueError
+        except ValueError:
+            return self._json({"error": "the form could not be read"}, 400)
+        try:
+            self._json(launcher.launch(form))
+        except launch.LaunchError as e:
+            self._json({"error": str(e)}, 400)
+
+    def _launch_options(self, launcher) -> None:
+        """GET /api/launch: what the form offers. ?pending=ID asks for the result of a start that was answered at once;
+        ?fresh=1 says a job has ended, so what it made must be offered now and not after the next refresh."""
+        args = _query_args(self.path.split("?", 1)[1] if "?" in self.path else "")
+        if args.get("pending"):
+            return self._json(launcher.pending(args["pending"]))
+        if args.get("fresh") and hasattr(launcher, "forget_options"):
+            launcher.forget_options()
+        self._json(launcher.options_fast() if hasattr(launcher, "options_fast") else launcher.options())
+
+    def _api_resume(self, query: str) -> None:
+        """/api/resume?run=ID: what a stopped run left behind, and whether it can be resumed."""
+        if self.hub.launcher is None or self.command != "GET":
+            return self._json({"error": "not available"}, 404)
+        try:
+            self._json(self.hub.launcher.resume_info(_query_args(query).get("run", "")))
+        except launch.LaunchError as e:
+            self._json({"error": str(e)}, 400)
+
+    def _api_logout(self) -> None:
+        """/api/logout (POST). Behind a portal it clears the page's own cookie (the portal signs the user out itself).
+        On a stand-alone page there is no sign-in, so it asks the command that serves the page to stop.
+        Running jobs are not touched."""
+        if self.command != "POST" or not self._comes_from_our_page():
+            return self._json({"error": "this request does not come from the ExaAI page"}, 403)
+        if not self.hub.proxy_token:
+            self.hub.stopping.set()
+            return self._json({"ok": True, "mode": "local"})
+        body = b'{"ok": true, "mode": "portal"}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Set-Cookie", "bhaskera_session=; Max-Age=0; HttpOnly; SameSite=Lax")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _api_chat(self, path: str, query: str) -> None:
+        """/api/chat?job=ID (POST) and /api/serve?job=ID (GET): the chat server of one of this user's serve jobs."""
+        link = self.hub.link(_query_args(query).get("job", ""))
+        if link is None or link.kind != "serve" or not link.serve_port:
+            return self._json({"error": "no chat server is running for this job"}, 404)
+        if path == "/api/serve":
+            return self._relay(link.serve_port, link.serve_remote_port, "/health", None, "The chat server")
+        if self.command != "POST":
+            return self._json({"error": "use POST"}, 405)
+        if not self._comes_from_our_page():
+            return self._json({"error": "this request does not come from the ExaAI page"}, 403)
+        length = self._body_length()
+        if length > hub_guard.MAX_CHAT_BODY:
+            return self._json({"error": "request too large"}, 413)
+        body = self.rfile.read(length) if length else b"{}"
+        self._relay(link.serve_port, link.serve_remote_port, "/v1/chat/completions", body, "The chat server")
+
+    def _mlflow_in_portal(self, path: str, query: str) -> None:
+        """MLflow's own pages inside the portal tab: /mlflow/... goes to the MLflow of this session, which was started
+        to serve under <portal prefix>/mlflow, so the prefix the portal strips is put back."""
+        if path == "/mlflow":
+            return self._redirect("mlflow/")
+        length = self._body_length()
+        if length > hub_guard.MAX_BODY:
+            return self._send(413, "Request too large.")
+        body = self.rfile.read(length) if length else None
+        address = self.hub.portal_prefix + path + (f"?{query}" if query else "")
+        self._relay(self.hub.mlflow_port, self.hub.mlflow_port, address, body, "MLflow", strip_auth=True)
+
+    # ---- a job's Ray Dashboard, Grafana or MLflow, passed through -------------------------------------------------
+
+    def _proxy_to_service(self, kind: str, job_id: str) -> None:
+        if self.command not in hub_guard.SAFE_METHODS:
+            origin = self.headers.get("Origin")
+            if origin and not hub_guard.origin_allowed(origin):
+                return self._send(403, "Requests from other web sites are not allowed.")
+            if not hub_guard.method_allowed(kind, self.command):
+                return self._send(405, "The Ray Dashboard is read-only here; use SSH to submit or stop jobs.")
+        port, service_port, what = self._upstream(kind, job_id)
+        if port is None:
+            return self._send(404, f"{what} is not running.")
+        if "upgrade" in self.headers.get("Connection", "").lower():
+            return self._send(501, "Live connections are not available through the hub.")
+        length = self._body_length()
+        if length > hub_guard.MAX_BODY:
+            return self._send(413, "Request too large.")
+        body = self.rfile.read(length) if length else None
+        self._relay(port, service_port, self.path, body, what, back_link=kind in ("mlflow", "job"))
+
+    def _upstream(self, kind: str, job_id: str) -> tuple[Optional[int], int, str]:
+        """(login-node port, port the service believes it has, what to call it in messages)."""
+        hub = self.hub
+        if kind == "mlflow":      # a socket file (the page's own MLflow) or a port; MLflow checks the Host it is given
+            return hub.mlflow_port, (5000 if isinstance(hub.mlflow_port, str) else hub.mlflow_port or 0), "MLflow"
+        link = hub.link(job_id)
+        if link is None:
+            return None, 0, f"Job {html.escape(job_id)}"
+        if kind == "grafana":
+            return link.grafana_port, GRAFANA_PORT, f"The charts of job {html.escape(job_id)}"
+        return link.ray_port, RAY_PORT, f"The dashboard of job {html.escape(job_id)}"
+
+    def _relay(self, port: int, service_port: int, path: str, body: Optional[bytes], what: str,
+               back_link: bool = False, strip_auth: bool = False) -> None:
+        """Send the request to a service behind an SSH link and pass its answer back as it arrives (streaming works).
+        With back_link, a page of that service gets a small link back to the dashboard."""
+        headers = {k: v for k, v in self.headers.items()
+                   if k.lower() not in _HOP and not (strip_auth and k.lower() in ("cookie", "authorization"))}
+        headers["Host"] = f"localhost:{service_port}"
+        if back_link and self.command == "GET":
+            headers["Accept-Encoding"] = "identity"              # the page must arrive readable to be extended
+        try:
+            conn = connection(port, timeout=600)
+            conn.request(self.command, path, body, headers)
+            resp = conn.getresponse()
+        except OSError:
+            return self._send(502, f"{what} is not up yet; try again in a minute.")
+        if back_link and self._is_plain_html_page(resp):
+            self._send_page_with_back_link(resp)
+        else:
+            self._stream_answer(resp)
+        conn.close()
+
+    def _is_plain_html_page(self, resp) -> bool:
+        """A normal HTML page we may extend: not compressed, and with no content security policy that would block it."""
+        ctype = (resp.getheader("Content-Type") or "").lower()
+        return (self.command == "GET" and resp.status == 200 and ctype.startswith("text/html")
+                and not resp.getheader("Content-Encoding") and not resp.getheader("Content-Security-Policy"))
+
+    def _send_page_with_back_link(self, resp) -> None:
+        try:
+            page = resp.read(_MAX_PAGE + 1)
+        except (OSError, http.client.HTTPException):
+            page = b""
+        if 0 < len(page) <= _MAX_PAGE:
+            page = hub_guard.with_back_link(page, self.headers.get("Host", ""))
+        self.send_response(resp.status)
+        for name, value in resp.getheaders():
+            if name.lower() not in _HOP and name.lower() != "content-length":
+                self.send_header(name, value)
+        self.send_header("Content-Length", str(len(page)))
+        self.end_headers()
+        self.wfile.write(page)
+
+    def _stream_answer(self, resp) -> None:
+        """Pass the answer on piece by piece, as it arrives."""
+        self.send_response(resp.status)
+        for name, value in resp.getheaders():
+            if name.lower() not in _HOP:
+                self.send_header(name, value)
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        read = getattr(resp, "read1", resp.read)     # read1 returns what has arrived instead of waiting for a full block
+        try:
+            while True:
+                chunk = read(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (OSError, http.client.HTTPException):
             pass
 
-        def _send(self, code: int, body: str, ctype: str = "text/html; charset=utf-8") -> None:
-            data = body.encode()
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(data)))
-            for k, v in hub_guard.SECURITY_HEADERS.items():
-                self.send_header(k, v)
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(data)
 
-        def _json(self, payload: dict, code: int = 200) -> None:
-            try:
-                data = json.dumps(payload, default=str)
-            except (TypeError, ValueError):
-                return self._send(500, "{}", "application/json")
-            self.send_response(code)
-            body = data.encode()
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
-            for k, v in hub_guard.SECURITY_HEADERS.items():
-                self.send_header(k, v)
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
-
-        def _upstream(self, kind: str, job_id: str) -> tuple[Optional[int], int, str]:
-            """(login-node port, port the service believes it has, what to call it in messages)."""
-            if kind == "mlflow":                     # a socket file (the page's own MLflow) or a port; MLflow checks the Host it is given
-                return hub.mlflow_port, (5000 if isinstance(hub.mlflow_port, str) else hub.mlflow_port or 0), "MLflow"
-            link = hub.link(job_id)
-            if link is None:
-                return None, 0, f"Job {html.escape(job_id)}"
-            if kind == "grafana":
-                return link.grafana_port, GRAFANA_PORT, f"The charts of job {html.escape(job_id)}"
-            return link.ray_port, RAY_PORT, f"The dashboard of job {html.escape(job_id)}"
-
-        def _relay(self, port: int, service_port: int, path: str, body: Optional[bytes], what: str, back_link: bool = False, strip_auth: bool = False) -> None:
-            """Send the request to a service behind an SSH link and pass its answer back as it arrives (streaming works).
-            With back_link, a page of that service gets a small link back to the dashboard."""
-            headers = {k: v for k, v in self.headers.items() if k.lower() not in _HOP and not (strip_auth and k.lower() in ("cookie", "authorization"))}
-            headers["Host"] = f"localhost:{service_port}"
-            if back_link and self.command == "GET":
-                headers["Accept-Encoding"] = "identity"              # the page must arrive readable to be extended
-            try:
-                conn = connection(port, timeout=600)
-                conn.request(self.command, path, body, headers)
-                resp = conn.getresponse()
-            except OSError:
-                return self._send(502, f"{what} is not up yet; try again in a minute.")
-            ctype = (resp.getheader("Content-Type") or "").lower()
-            if (back_link and self.command == "GET" and resp.status == 200 and ctype.startswith("text/html")
-                    and not resp.getheader("Content-Encoding") and not resp.getheader("Content-Security-Policy")):
-                try:
-                    page = resp.read(_MAX_PAGE + 1)
-                except (OSError, http.client.HTTPException):
-                    page = b""
-                conn.close()
-                if 0 < len(page) <= _MAX_PAGE:
-                    page = hub_guard.with_back_link(page, self.headers.get("Host", ""))
-                self.send_response(resp.status)
-                for k, v in resp.getheaders():
-                    if k.lower() not in _HOP and k.lower() != "content-length":
-                        self.send_header(k, v)
-                self.send_header("Content-Length", str(len(page)))
-                self.end_headers()
-                self.wfile.write(page)
-                return
-            self.send_response(resp.status)
-            for k, v in resp.getheaders():
-                if k.lower() not in _HOP:
-                    self.send_header(k, v)
-            self.end_headers()
-            if self.command != "HEAD":
-                read = getattr(resp, "read1", resp.read)             # read1 returns what has arrived instead of waiting for a full block
-                try:
-                    while True:
-                        chunk = read(65536)
-                        if not chunk:
-                            break
-                        self.wfile.write(chunk)
-                        self.wfile.flush()
-                except (OSError, http.client.HTTPException):
-                    pass
-            conn.close()
-
-        def _chat(self, path: str, query: str) -> None:
-            """/api/chat?job=ID (POST) and /api/serve?job=ID (GET): the chat server of one of this user's serve jobs."""
-            args = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
-            link = hub.link(args.get("job", ""))
-            if link is None or link.kind != "serve" or not link.serve_port:
-                return self._json({"error": "no chat server is running for this job"}, 404)
-            if path == "/api/serve":
-                return self._relay(link.serve_port, link.serve_remote_port, "/health", None, "The chat server")
-            if self.command != "POST":
-                return self._json({"error": "use POST"}, 405)
-            origin = self.headers.get("Origin")
-            if (origin and not hub.proxy_token and not hub_guard.origin_allowed(origin)) or self.headers.get("X-Requested-With") != "bhaskera":
-                return self._json({"error": "this request does not come from the ExaAI page"}, 403)
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > hub_guard.MAX_CHAT_BODY:
-                return self._json({"error": "request too large"}, 413)
-            body = self.rfile.read(length) if length else b"{}"
-            self._relay(link.serve_port, link.serve_remote_port, "/v1/chat/completions", body, "The chat server")
-
-        def _launch(self) -> None:
-            """/api/launch: GET gives what the form offers, POST starts (or checks) a job from a small form."""
-            if hub.launcher is None:
-                if self.command == "GET":
-                    return self._json({"enabled": False, "reason": "Starting jobs is not available here."})
-                return self._json({"error": "not available"}, 404)
-            if self.command == "GET":
-                query = self.path.split("?", 1)[1] if "?" in self.path else ""
-                args = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
-                if args.get("pending"):                       # the result of a start that was answered at once
-                    return self._json(hub.launcher.pending(args["pending"]))
-                if args.get("fresh") and hasattr(hub.launcher, "forget_options"):     # a job has ended: what it made must be offered now, not after the refresh
-                    hub.launcher.forget_options()
-                return self._json(hub.launcher.options_fast() if hasattr(hub.launcher, "options_fast") else hub.launcher.options())
-            if self.command != "POST":
-                return self._json({"error": "use POST"}, 405)
-            origin = self.headers.get("Origin")
-            if (origin and not hub.proxy_token and not hub_guard.origin_allowed(origin)) or self.headers.get("X-Requested-With") != "bhaskera":
-                return self._json({"error": "this request does not come from the ExaAI page"}, 403)
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > hub_guard.MAX_FORM_BODY:
-                return self._json({"error": "request too large"}, 413)
-            try:
-                form = json.loads(self.rfile.read(length) or b"{}")
-                if not isinstance(form, dict):
-                    raise ValueError
-            except ValueError:
-                return self._json({"error": "the form could not be read"}, 400)
-            try:
-                return self._json(hub.launcher.launch(form))
-            except launch.LaunchError as e:
-                return self._json({"error": str(e)}, 400)
-
-        def _resume(self, query: str) -> None:
-            """/api/resume?run=ID: what a stopped run left behind, and whether it can be resumed."""
-            if hub.launcher is None or self.command != "GET":
-                return self._json({"error": "not available"}, 404)
-            args = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
-            try:
-                return self._json(hub.launcher.resume_info(args.get("run", "")))
-            except launch.LaunchError as e:
-                return self._json({"error": str(e)}, 400)
-
-        def _proxy_auth(self) -> bool:
-            """Behind a portal: true when the request carries the session token (cookie or Basic password); a request that brings the
-            token in its URL or form gets the cookie and is sent to the page."""
-            import base64
-            import hmac
-            token = hub.proxy_token or ""
-            cookie = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
-            have = cookie["bhaskera_session"].value if "bhaskera_session" in cookie else ""
-            basic = ""
-            auth = self.headers.get("Authorization", "")
-            if auth.lower().startswith("basic "):
-                try:
-                    basic = base64.b64decode(auth[6:]).decode().partition(":")[2]
-                except Exception:
-                    basic = ""
-            if any(hmac.compare_digest(x.encode(), token.encode()) for x in (have, basic) if x):
-                return True
-            given = ""
-            path, _, query = self.path.partition("?")
-            if self.command == "POST" and path.rstrip("/") == "":
-                length = int(self.headers.get("Content-Length") or 0)
-                if 0 < length <= 4096:
-                    given = urllib.parse.parse_qs(self.rfile.read(length).decode(errors="replace")).get("password", [""])[0]
-            elif self.command == "GET":
-                given = urllib.parse.parse_qs(query).get("password", [""])[0]
-            if given and hmac.compare_digest(given.encode(), token.encode()):
-                self.send_response(303)
-                self.send_header("Set-Cookie", f"bhaskera_session={token}; HttpOnly; SameSite=Lax; Secure" if self.headers.get("X-Forwarded-Proto") == "https"
-                                 else f"bhaskera_session={token}; HttpOnly; SameSite=Lax")
-                self.send_header("Location", "./")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                self._redirected = True
-                return False
-            return False
-
-        def _logout(self) -> None:
-            """/api/logout (POST). Behind a portal it clears the page's own cookie (the portal signs the user out itself); on a stand-alone page
-            there is no sign-in, so it asks the command that serves the page to stop. Running jobs are not touched."""
-            origin = self.headers.get("Origin")
-            if self.command != "POST" or self.headers.get("X-Requested-With") != "bhaskera" or (origin and not hub.proxy_token and not hub_guard.origin_allowed(origin)):
-                return self._json({"error": "this request does not come from the ExaAI page"}, 403)
-            if hub.proxy_token:
-                body = b'{"ok": true, "mode": "portal"}'
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Set-Cookie", "bhaskera_session=; Max-Age=0; HttpOnly; SameSite=Lax")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return
-            hub.stopping.set()
-            return self._json({"ok": True, "mode": "local"})
-
-        def _mlflow_in_portal(self, path: str, query: str) -> None:
-            """MLflow's own pages inside the portal tab: /mlflow/... goes to the MLflow of this session, which was started to serve under
-            <portal prefix>/mlflow, so the prefix the portal strips is put back."""
-            if path == "/mlflow":
-                self.send_response(302)
-                self.send_header("Location", "mlflow/")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > hub_guard.MAX_BODY:
-                return self._send(413, "Request too large.")
-            body = self.rfile.read(length) if length else None
-            self._relay(hub.mlflow_port, hub.mlflow_port, hub.portal_prefix + path + (f"?{query}" if query else ""), body, "MLflow", strip_auth=True)
-
-        def _handle(self) -> None:
-            if hub.proxy_token and hub.portal_prefix:
-                p, sep, q = self.path.partition("?")
-                if p == hub.portal_prefix or p.startswith(hub.portal_prefix + "/"):      # a portal that does not strip its prefix
-                    self.path = (p[len(hub.portal_prefix):] or "/") + sep + q
-            if hub.proxy_token:
-                self._redirected = False
-                if not self._proxy_auth():
-                    if self._redirected:
-                        return
-                    return self._send(403, "Open ExaAI from the Sessions page of the portal; this address needs the session link.")
-            else:
-                if not hub.peer_check(self.client_address, self.server.server_address):
-                    return self._send(403, "This page is private to the user who started it.")
-                if not hub_guard.host_allowed(self.headers.get("Host", "")):
-                    return self._send(421, "Open the hub as http://localhost:<port>.")
-            target = target_from_host(self.headers.get("Host", "")) if not hub.proxy_token else None
-            if target is None:
-                path, _, query = self.path.partition("?")
-                if hub.proxy_token and hub.mlflow_port and (path == "/mlflow" or path.startswith("/mlflow/")):
-                    return self._mlflow_in_portal(path, query)
-                if path in ("/", "/index.html"):
-                    return self._send(200, hub.index_html())
-                if path == "/api/state" and hub.state_provider is not None:
-                    return self._json(hub.state_provider())
-                if path == "/api/gpus":
-                    from .hub_state import gpu_availability
-                    return self._json(gpu_availability())
-                if path == "/api/launch":
-                    return self._launch()
-                if path == "/api/logout":
-                    return self._logout()
-                if path == "/api/resume":
-                    return self._resume(query)
-                if path == "/api/paths" and hub.launcher is not None:
-                    from urllib.parse import parse_qs
-                    args = parse_qs(query)
-                    return self._json({"paths": hub.launcher.path_hints((args.get("q") or [""])[0], (args.get("kind") or ["dir"])[0])})
-                if path in ("/api/chat", "/api/serve"):
-                    return self._chat(path, query)
-                if path == "/api/log" and hub.log_provider is not None:
-                    args = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
-                    lines = int(args["lines"]) if args.get("lines", "").isdigit() else 300
-                    return self._json(hub.log_provider(args.get("job", ""), lines))
-                return self._send(404, "Open the list of jobs at http://localhost first.")
-            kind, job_id = target
-            if self.command not in hub_guard.SAFE_METHODS:
-                origin = self.headers.get("Origin")
-                if origin and not hub_guard.origin_allowed(origin):
-                    return self._send(403, "Requests from other web sites are not allowed.")
-                if not hub_guard.method_allowed(kind, self.command):
-                    return self._send(405, "The Ray Dashboard is read-only here; use SSH to submit or stop jobs.")
-            port, service_port, what = self._upstream(kind, job_id)
-            if port is None:
-                return self._send(404, f"{what} is not running.")
-            if "upgrade" in self.headers.get("Connection", "").lower():
-                return self._send(501, "Live connections are not available through the hub.")
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > hub_guard.MAX_BODY:
-                return self._send(413, "Request too large.")
-            body = self.rfile.read(length) if length else None
-            self._relay(port, service_port, self.path, body, what, back_link=kind in ("mlflow", "job"))
-
-        do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = _handle
-
-    return Handler
+def _handler(hub: Hub):
+    """The request handler class for this hub."""
+    return type("Handler", (HubRequestHandler,), {"hub": hub})
 
 
 class _Server(http.server.ThreadingHTTPServer):
