@@ -36,3 +36,6 @@ tmp*/
 
 # Written by setup.sh for each checkout (the path of this installation); never commit it
 bhaskera-activate.sh
+
+# local assistant notes, never committed
+CLAUDE.md
