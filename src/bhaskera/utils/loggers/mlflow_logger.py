@@ -547,98 +547,115 @@ _THROUGHPUT_KEYS = ("tokens/s", "tokens_per_sec", "throughput", "samples/s", "sa
 _RENDERED_FORCED = {"loss", "lr", *_THROUGHPUT_KEYS}
 _MODEL_KEYS = ("model/total_params", "model/trainable_params", "model/world_size")
 
-def _format_training_log_line(metrics: dict, step: int) -> str:
-    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    parts: list[str] = [f"step={step}"]
+def _as_float(value) -> Optional[float]:
+    """The value as a float, or None when it is not a number."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
-    # loss / lr / throughput (existing logic — unchanged)
-    if "loss" in metrics:
-        try:
-            parts.append(f"loss={float(metrics['loss']):.4f}")
-        except (TypeError, ValueError):
-            pass
-    if "lr" in metrics:
-        try:
-            parts.append(f"lr={float(metrics['lr']):.2e}")
-        except (TypeError, ValueError):
-            pass
-    for tk in _THROUGHPUT_KEYS:
-        if tk in metrics:
-            try:
-                parts.append(f"{tk.replace('/', '_')}={int(float(metrics[tk]))}")
-            except (TypeError, ValueError):
-                pass
-            break
 
-    # model/ group  ← NEW
-    rendered_model_keys: set[str] = set()
-    for k in sorted(metrics.keys()):
-        if not k.startswith("model/"):
-            continue
-        try:
-            fv = float(metrics[k])
-            label = k.split("/", 1)[1]   # total_params, trainable_params, etc.
-            parts.append(f"{label}={_fmt_number(fv)}")
-            rendered_model_keys.add(k)
-        except (TypeError, ValueError):
-            pass
+def _as_int(value) -> Optional[int]:
+    """The value as a whole number (rounded toward zero), or None when it is not a number."""
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return None
 
-    # GPU grouping (existing logic — unchanged)
-    gpu_idxs: set[int] = set()
-    for k in metrics:
-        if k.startswith("gpu/"):
-            sub = k.split("/")
-            if len(sub) >= 3 and sub[1].isdigit():
-                gpu_idxs.add(int(sub[1]))
 
-    rendered_gpu_keys: set[str] = set()
-    for i in sorted(gpu_idxs):
+def _model_parts(metrics: dict) -> tuple[list[str], set]:
+    """"total_params=7.0e+09" for every model/... metric. Also returns the keys that were used."""
+    parts, used = [], set()
+    for key in sorted(metrics):
+        if key.startswith("model/") and _as_float(metrics[key]) is not None:
+            parts.append(f"{key.split('/', 1)[1]}={_fmt_number(_as_float(metrics[key]))}")
+            used.add(key)
+    return parts, used
+
+
+def _one_gpu_parts(i: int, sub: dict) -> tuple[list[str], set]:
+    """Utilization, memory, temperature and power of GPU number i, as short "name=value" parts.
+    `sub` holds the metrics of that GPU, keyed without the "gpu/<i>/" start. Also returns the full keys that were used."""
+    prefix = f"gpu/{i}/"
+    parts, used = [], set()
+
+    def number(name, as_whole=False):
+        if name not in sub:
+            return None
+        return _as_int(sub[name]) if as_whole else _as_float(sub[name])
+
+    util = number("util_pct", as_whole=True)
+    if util is not None:
+        parts.append(f"gpu{i}_util={util}%")
+        used.add(prefix + "util_pct")
+    used_mib = number("mem_used_mib") if sub.get("mem_used_mib") is not None else None
+    if used_mib is not None:
+        total_mib = sub.get("mem_total_mib")
+        if total_mib is not None:
+            total_gb = _as_float(total_mib)
+            if total_gb is not None:
+                parts.append(f"gpu{i}_mem={used_mib / 1024.0:.1f}G/{total_gb / 1024.0:.1f}G")
+                used.update({prefix + "mem_total_mib", prefix + "mem_used_mib"})
+        else:
+            parts.append(f"gpu{i}_mem={used_mib / 1024.0:.1f}G")
+            used.add(prefix + "mem_used_mib")
+    temp = number("temp_c", as_whole=True)
+    if temp is not None:
+        parts.append(f"gpu{i}_temp={temp}C")
+        used.add(prefix + "temp_c")
+    power = number("power_w", as_whole=True)
+    if power is not None:
+        parts.append(f"gpu{i}_power={power}W")
+        used.add(prefix + "power_w")
+    return parts, used
+
+
+def _gpu_parts(metrics: dict) -> tuple[list[str], set]:
+    """The parts for every GPU that has metrics named "gpu/<index>/<what>". Also returns the keys that were used."""
+    indexes = set()
+    for key in metrics:
+        pieces = key.split("/")
+        if key.startswith("gpu/") and len(pieces) >= 3 and pieces[1].isdigit():
+            indexes.add(int(pieces[1]))
+    parts, used = [], set()
+    for i in sorted(indexes):
         prefix = f"gpu/{i}/"
         sub = {k[len(prefix):]: v for k, v in metrics.items() if k.startswith(prefix)}
-        if "util_pct" in sub:
-            try:
-                parts.append(f"gpu{i}_util={int(float(sub['util_pct']))}%")
-                rendered_gpu_keys.add(f"{prefix}util_pct")
-            except (TypeError, ValueError):
-                pass
-        used  = sub.get("mem_used_mib")
-        total = sub.get("mem_total_mib")
-        if used is not None:
-            try:
-                used_gb = float(used) / 1024.0
-                if total is not None:
-                    total_gb = float(total) / 1024.0
-                    parts.append(f"gpu{i}_mem={used_gb:.1f}G/{total_gb:.1f}G")
-                    rendered_gpu_keys.add(f"{prefix}mem_total_mib")
-                else:
-                    parts.append(f"gpu{i}_mem={used_gb:.1f}G")
-                rendered_gpu_keys.add(f"{prefix}mem_used_mib")
-            except (TypeError, ValueError):
-                pass
-        if "temp_c" in sub:
-            try:
-                parts.append(f"gpu{i}_temp={int(float(sub['temp_c']))}C")
-                rendered_gpu_keys.add(f"{prefix}temp_c")
-            except (TypeError, ValueError):
-                pass
-        if "power_w" in sub:
-            try:
-                parts.append(f"gpu{i}_power={int(float(sub['power_w']))}W")
-                rendered_gpu_keys.add(f"{prefix}power_w")
-            except (TypeError, ValueError):
-                pass
+        gpu_parts, gpu_used = _one_gpu_parts(i, sub)
+        parts += gpu_parts
+        used |= gpu_used
+    return parts, used
 
-    # Everything else numeric, alphabetised
-    for k in sorted(metrics.keys()):
-        if k in _RENDERED_FORCED or k in rendered_gpu_keys or k in rendered_model_keys:
-            continue
-        try:
-            fv = float(metrics[k])
-        except (TypeError, ValueError):
-            continue
-        parts.append(f"{k}={_fmt_number(fv)}")
 
-    return f"[{ts}] " + " | ".join(parts)
+def _format_training_log_line(metrics: dict, step: int) -> str:
+    """One line of the live training log: "[time] step=N | loss=... | lr=... | tokens_per_sec=... | model | gpus | the rest"."""
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    parts: list[str] = [f"step={step}"]
+
+    loss = _as_float(metrics["loss"]) if "loss" in metrics else None
+    if loss is not None:
+        parts.append(f"loss={loss:.4f}")
+    lr = _as_float(metrics["lr"]) if "lr" in metrics else None
+    if lr is not None:
+        parts.append(f"lr={lr:.2e}")
+    for key in _THROUGHPUT_KEYS:                # only the first of these that is present
+        if key in metrics:
+            speed = _as_int(metrics[key])
+            if speed is not None:
+                parts.append(f"{key.replace('/', '_')}={speed}")
+            break
+
+    model_parts, model_used = _model_parts(metrics)
+    gpu_parts, gpu_used = _gpu_parts(metrics)
+    parts += model_parts + gpu_parts
+
+    for key in sorted(metrics):                 # everything else that is a number, in alphabetical order
+        if key in _RENDERED_FORCED or key in gpu_used or key in model_used:
+            continue
+        value = _as_float(metrics[key])
+        if value is not None:
+            parts.append(f"{key}={_fmt_number(value)}")
+    return f"[{timestamp}] " + " | ".join(parts)
 
 
 def _fmt_number(x: float) -> str:
