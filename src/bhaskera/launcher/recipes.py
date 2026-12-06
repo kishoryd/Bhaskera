@@ -258,63 +258,66 @@ def _save_name(form: dict) -> str:
     return save
 
 
-def build(form: dict, workdir: Path) -> dict:
-    """The recipe as a dict, from the form; raises RecipeError."""
+def _recipe_name(form: dict) -> str:
     name = form.get("name")
     if not isinstance(name, str) or not NAME.match(name):
         raise RecipeError("the recipe name is letters, digits, - and _, starting with a letter (at most 61 characters)")
-    save_name = _save_name(form)
-    key, method, kind, mods = _choice(form)
+    return name
+
+
+def _tuning_is_full(form: dict, key: str) -> bool:
+    """True for a full fine-tune (every weight trains), False for a LoRA add-on."""
     tuning = form.get("tuning", "lora")
     if tuning not in ("lora", "full"):
         raise RecipeError("choose what to train: a small add-on (LoRA) or the whole model (full fine-tune)")
     full = tuning == "full"
     if full and key in ("qlora", "pipeline"):
-        raise RecipeError(("QLoRA squeezes the model to 4 bits and trains a small add-on on it, so it cannot train every weight" if key == "qlora" else
-                           "Pipeline trains a LoRA add-on only") + ": choose DDP (a model that fits on one GPU), FSDP2 or HSDP to train the whole model")
-    if key == "custom":
-        return custom(form, workdir)
-    multi = kind == "multimodal"
-    model = model_folder(form.get("model"))
+        reason = ("QLoRA squeezes the model to 4 bits and trains a small add-on on it, so it cannot train every weight"
+                  if key == "qlora" else "Pipeline trains a LoRA add-on only")
+        raise RecipeError(reason + ": choose DDP (a model that fits on one GPU), FSDP2 or HSDP to train the whole model")
+    return full
+
+
+def _data_folders(form: dict, model: str, multimodal: bool) -> tuple[str, Optional[str], int]:
+    """The training folder, the validation folder (or None) and the sequence length, checked against the data's own
+    metadata: it must be a tokenised cache, made for this sequence length and for this model's vocabulary."""
     train = _folder(form.get("train_cache"), "the training data")
-    val_raw = form.get("val_cache")
-    val = _folder(val_raw, "the validation data") if val_raw else None
-    for p, what in ((train, "training"), (val, "validation")):
-        if p and cache_info(Path(p)) is None:
-            raise RecipeError(f"the {what} data {p} is not a tokenised cache (it needs metadata.json and Parquet files; "
+    val = _folder(form.get("val_cache"), "the validation data") if form.get("val_cache") else None
+    for folder, what in ((train, "training"), (val, "validation")):
+        if folder and cache_info(Path(folder)) is None:
+            raise RecipeError(f"the {what} data {folder} is not a tokenised cache (it needs metadata.json and Parquet files; "
                               "tokenise your data first with 'Prepare data' or ./submit.sh tokenize)")
     info = cache_info(Path(train))
-    seq_len = _num(form.get("seq_len"), "sequence length", 128, 262144, default=int(info["seq_len"] or (1280 if multi else 4096)))
+    seq_len = _num(form.get("seq_len"), "sequence length", 128, 262144,
+                   default=int(info["seq_len"] or (1280 if multimodal else 4096)))
     if info["seq_len"] and int(info["seq_len"]) != seq_len:
-        raise RecipeError(f"the training data was tokenised with sequence length {info['seq_len']}, not {seq_len}: tokenise again, or use {info['seq_len']}")
+        raise RecipeError(f"the training data was tokenised with sequence length {info['seq_len']}, not {seq_len}: "
+                          f"tokenise again, or use {info['seq_len']}")
+    for folder in (train, val):
+        if folder:
+            _check_vocabulary(folder, model)
+    return train, val, seq_len
+
+
+def _check_vocabulary(cache_folder: str, model: str) -> None:
+    """The data must have been tokenised with a vocabulary that fits the model."""
     from bhaskera import vocab
-    for p in (train, val):
-        if not p:
-            continue
-        try:
-            made_with = str(json.loads((Path(p) / "metadata.json").read_text()).get("model_name") or "")
-        except (OSError, ValueError):
-            made_with = ""
-        problem = vocab.data_problem(p, made_with, model) if made_with else None
-        if problem:
-            raise RecipeError(problem)
-    steps = _num(form.get("steps"), "steps", 1, 10_000_000, default=300)
-    lr = _num(form.get("lr"), "learning rate", 1e-7, 1.0, integer=False, default=1e-5 if full else 1e-4)
-    rank = _num(form.get("rank"), "LoRA rank", 1, 512, default=16)
-    batch = _num(form.get("batch_size"), "batch size", 1, 256, default=2 if multi else method["batch_size"])
-    accum = _num(form.get("grad_accum"), "gradient accumulation", 1, 1024, default=1)
-    every = _num(form.get("save_every_steps"), "save every (steps)", 1, 10_000_000, default=min(500, max(20, steps // 4)))
-    ckpt_on = form.get("checkpoints", True)
-    if not isinstance(ckpt_on, bool):
-        raise RecipeError("checkpoints are on or off")
-    if full and not ckpt_on:
-        raise RecipeError("a full fine-tune keeps its result only in its checkpoints, so they cannot be switched off")
-    keep = _num(form.get("keep_last_n"), "checkpoints to keep", 0, 1000, default=3)
+    try:
+        made_with = str(json.loads((Path(cache_folder) / "metadata.json").read_text()).get("model_name") or "")
+    except (OSError, ValueError):
+        made_with = ""
+    problem = vocab.data_problem(cache_folder, made_with, model) if made_with else None
+    if problem:
+        raise RecipeError(problem)
+
+
+def _checkpoint_folder(form: dict, workdir: Path, save_name: str, model: str, keep: int, full: bool, ckpt_on: bool) -> Path:
+    """Where the checkpoints go. The folder can be given by the user; there must be room on the disk."""
     base = workdir / "checkpoints"
     if form.get("checkpoint_dir") not in (None, ""):
         from .. import downloads
         try:
-            base = downloads.check_target(form.get("checkpoint_dir"))        # a full path the user can write to, never a system folder
+            base = downloads.check_target(form.get("checkpoint_dir"))   # a full path the user can write to, never a system folder
         except downloads.DownloadError as e:
             raise RecipeError(str(e).replace("the folder to download into", "the folder for the checkpoints").replace("download", "save"))
     save_dir = (base / save_name).resolve()
@@ -324,57 +327,118 @@ def build(form: dict, workdir: Path) -> dict:
             diskguard.require(save_dir, diskguard.checkpoint_need(model, keep, full=full)[0], "the checkpoints")
         except diskguard.DiskError as e:
             raise RecipeError(str(e))
-    evals = _num(form.get("eval_steps"), "evaluate every (steps)", 0, 10_000_000, default=max(1, steps // 6)) if val else 0
-    data: dict[str, Any] = {"name": "local", "seq_len": seq_len, "tokenized_path": train, **({"val_tokenized_path": val} if val else {})}
-    if multi:
-        data.update({"modalities": ["text"] + mods, "num_workers": 8, "image_workers": 8, "image_prefetch_batches": 4})
+    return save_dir
+
+
+def _check_parallelism(key: str, full: bool, multimodal: bool, seq_len: int, expert: int, context: int) -> None:
+    """Expert and context parallelism have several conditions; say which one is not met."""
+    if expert <= 1 and context <= 1:
+        return
+    if key != "ddp" or full:
+        raise RecipeError("expert and context parallelism work with the DDP method and a LoRA add-on: choose DDP (not QLoRA, FSDP2, HSDP or Pipeline)")
+    if expert > 1 and context > 1:
+        raise RecipeError("expert and context parallelism cannot be used together yet: choose one")
+    if context > 1 and multimodal:
+        raise RecipeError("context parallelism is for text models for now")
+    if context > 1 and seq_len % context:
+        raise RecipeError(f"context parallelism over {context} GPUs needs a sequence length that divides by {context}; it is {seq_len}")
+
+
+def _data_section(train: str, val: Optional[str], seq_len: int, multimodal: bool, modalities: list[str]) -> dict:
+    data: dict[str, Any] = {"name": "local", "seq_len": seq_len, "tokenized_path": train}
+    if val:
+        data["val_tokenized_path"] = val
+    if multimodal:
+        data.update({"modalities": ["text"] + modalities, "num_workers": 8, "image_workers": 8, "image_prefetch_batches": 4})
     else:
         data.update({"runtime_packing": True, "num_workers": 8, "prefetch_batches": 2})
+    return data
+
+
+def _model_section(model: str, method: dict, multimodal: bool) -> dict:
+    section = {"name": model, "dtype": "bfloat16", "attn_impl": "flash_attention_2", "trust_remote_code": needs_remote_code(model),
+               "use_liger_kernel": not multimodal, "quantization": method["quantization"]}
+    if multimodal:
+        section.update({"kind": "multimodal", "freeze_encoders": ["all"]})
+    return section
+
+
+def _lora_section(full: bool, rank: int) -> dict:
+    if full:
+        return {"enabled": False}
+    return {"enabled": True, "r": rank, "alpha": 2 * rank, "dropout": 0.05, "target_modules": ["auto"]}
+
+
+def build(form: dict, workdir: Path) -> dict:
+    """The recipe as a dict, from the form; raises RecipeError. The checks run in the order the form is filled in."""
+    name = _recipe_name(form)
+    save_name = _save_name(form)
+    key, method, kind, modalities = _choice(form)
+    full = _tuning_is_full(form, key)
+    if key == "custom":
+        return custom(form, workdir)
+    multimodal = kind == "multimodal"
+
+    model = model_folder(form.get("model"))
+    train, val, seq_len = _data_folders(form, model, multimodal)
+
+    steps = _num(form.get("steps"), "steps", 1, 10_000_000, default=300)
+    lr = _num(form.get("lr"), "learning rate", 1e-7, 1.0, integer=False, default=1e-5 if full else 1e-4)
+    rank = _num(form.get("rank"), "LoRA rank", 1, 512, default=16)
+    batch = _num(form.get("batch_size"), "batch size", 1, 256, default=2 if multimodal else method["batch_size"])
+    accum = _num(form.get("grad_accum"), "gradient accumulation", 1, 1024, default=1)
+    save_every = _num(form.get("save_every_steps"), "save every (steps)", 1, 10_000_000, default=min(500, max(20, steps // 4)))
+    checkpoints_on = form.get("checkpoints", True)
+    if not isinstance(checkpoints_on, bool):
+        raise RecipeError("checkpoints are on or off")
+    if full and not checkpoints_on:
+        raise RecipeError("a full fine-tune keeps its result only in its checkpoints, so they cannot be switched off")
+    keep = _num(form.get("keep_last_n"), "checkpoints to keep", 0, 1000, default=3)
+    save_dir = _checkpoint_folder(form, workdir, save_name, model, keep, full, checkpoints_on)
+    eval_steps = _num(form.get("eval_steps"), "evaluate every (steps)", 0, 10_000_000, default=max(1, steps // 6)) if val else 0
+
     recipe: dict[str, Any] = {
-        "model": {"name": model, "dtype": "bfloat16", "attn_impl": "flash_attention_2", "trust_remote_code": needs_remote_code(model),
-                  "use_liger_kernel": not multi, "quantization": method["quantization"],
-                  **({"kind": "multimodal", "freeze_encoders": ["all"]} if multi else {})},
-        "data": data,
-        "lora": {"enabled": False} if full else {"enabled": True, "r": rank, "alpha": 2 * rank, "dropout": 0.05, "target_modules": ["auto"]},
+        "model": _model_section(model, method, multimodal),
+        "data": _data_section(train, val, seq_len, multimodal, modalities),
+        "lora": _lora_section(full, rank),
         "training": {"batch_size": batch, "grad_accum": accum, "lr": lr, "weight_decay": 0.0, "max_steps": steps, "num_epochs": 100,
-                     "warmup_steps": max(1, min(100, steps // 20)), "grad_clip": 1.0, "eval_steps": evals, "eval_batch_size": batch,
-                     "seed": 42, "distributed": {"strategy": method["strategy"]}},
-        "checkpoint": {"enabled": ckpt_on, "save_dir": str(save_dir), "save_interval": 1,
-                       "save_every_steps": every, "keep_last_n": keep},
+                     "warmup_steps": max(1, min(100, steps // 20)), "grad_clip": 1.0, "eval_steps": eval_steps,
+                     "eval_batch_size": batch, "seed": 42, "distributed": {"strategy": method["strategy"]}},
+        "checkpoint": {"enabled": checkpoints_on, "save_dir": str(save_dir), "save_interval": 1,
+                       "save_every_steps": save_every, "keep_last_n": keep},
         "logging": {"tracker": "mlflow", "project": "bhaskera", "run_name": save_name, "mlflow_log_adapter": not full, "mlflow_eval_samples": 5},
         "monitoring": {"dashboard_host": "127.0.0.1"},
     }
+    _set_parallelism(recipe, form, key, method, full, multimodal, seq_len, save_every)
+    return finish(recipe, form, workdir)
+
+
+def _set_parallelism(recipe: dict, form: dict, key: str, method: dict, full: bool, multimodal: bool, seq_len: int, save_every: int) -> None:
+    """Fill in training.distributed for the chosen method, with expert or context parallelism if asked for."""
     dist = recipe["training"]["distributed"]
     if method["strategy"] == "ddp":
         dist["ddp"] = {"activation_checkpointing": True}      # off by default under DDP: a 14B model at 4096 tokens then runs out of memory
-    ep = _num(form.get("expert_parallel"), "expert parallelism (GPUs per group)", 1, 4096, default=1)
-    cp = _num(form.get("context_parallel"), "context parallelism (GPUs per sequence)", 1, 4096, default=1)
-    if ep > 1 or cp > 1:
-        if key != "ddp" or full:
-            raise RecipeError("expert and context parallelism work with the DDP method and a LoRA add-on: choose DDP (not QLoRA, FSDP2, HSDP or Pipeline)")
-        if ep > 1 and cp > 1:
-            raise RecipeError("expert and context parallelism cannot be used together yet: choose one")
-        if cp > 1 and multi:
-            raise RecipeError("context parallelism is for text models for now")
-        if cp > 1 and seq_len % cp:
-            raise RecipeError(f"context parallelism over {cp} GPUs needs a sequence length that divides by {cp}; it is {seq_len}")
-    if ep > 1:
-        dist["expert_parallel"] = ep                # mixture-of-experts models: each GPU of a group holds 1/ep of the experts
-    if cp > 1:
-        dist["context_parallel"] = cp               # experimental: ring attention over SDPA, without packing; the job gets BHASKERA_EXPERIMENTAL=1
+
+    expert = _num(form.get("expert_parallel"), "expert parallelism (GPUs per group)", 1, 4096, default=1)
+    context = _num(form.get("context_parallel"), "context parallelism (GPUs per sequence)", 1, 4096, default=1)
+    _check_parallelism(key, full, multimodal, seq_len, expert, context)
+    if expert > 1:
+        dist["expert_parallel"] = expert            # mixture-of-experts models: each GPU of a group holds 1/expert of the experts
+    if context > 1:
+        dist["context_parallel"] = context          # experimental: ring attention over SDPA, without packing; the job gets BHASKERA_EXPERIMENTAL=1
         recipe["model"]["attn_impl"] = "sdpa"
         recipe["data"]["runtime_packing"] = False
+
     if key == "fsdp":
         dist["fsdp"] = {"sharding_strategy": "FULL_SHARD", "activation_checkpointing": True}
     elif key == "hsdp":
-        dist["fsdp"] = {"sharding_strategy": "HYBRID_SHARD", "hsdp_shard_size": _num(form.get("hsdp_shard_size"), "GPUs per shard group", 0, 4096, default=0),
-                        "activation_checkpointing": True}
+        shard_size = _num(form.get("hsdp_shard_size"), "GPUs per shard group", 0, 4096, default=0)
+        dist["fsdp"] = {"sharding_strategy": "HYBRID_SHARD", "hsdp_shard_size": shard_size, "activation_checkpointing": True}
     elif key == "pipeline":
         stages = _num(form.get("stages"), "pipeline stages", 2, 1024, default=4)
-        micro = _num(form.get("microbatches"), "micro-batches", 1, 4096, default=2 * stages)
-        dist["pipeline"] = {"stages": stages, "microbatches": micro, "schedule": "1f1b", "activation_checkpointing": True}
-        recipe["checkpoint"]["save_interval"] = every
-    return finish(recipe, form, workdir)
+        microbatches = _num(form.get("microbatches"), "micro-batches", 1, 4096, default=2 * stages)
+        dist["pipeline"] = {"stages": stages, "microbatches": microbatches, "schedule": "1f1b", "activation_checkpointing": True}
+        recipe["checkpoint"]["save_interval"] = save_every
 
 
 def finish(recipe: dict, form: dict, workdir: Path) -> dict:
@@ -490,50 +554,79 @@ def schema() -> list[dict]:
     return [{"section": s, "fields": fs} for s, fs in groups.items()]
 
 
+def _to_bool(value):
+    if isinstance(value, bool):
+        return value
+    low = str(value).lower()
+    if low in ("true", "yes", "on", "1"):
+        return True
+    if low in ("false", "no", "off", "0"):
+        return False
+    raise ValueError
+
+
+def _to_int(value):
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        raise ValueError
+    return int(value)
+
+
+def _to_float(value):
+    if isinstance(value, bool):
+        raise ValueError
+    return float(value)
+
+
+def _comma_list(value) -> list:
+    return [x.strip() for x in str(value).split(",") if x.strip()]
+
+
+def _to_list(value):
+    return value if isinstance(value, list) else _comma_list(value)
+
+
+def _to_text_or_list(value):
+    """One word stays text, several words separated by commas become a list."""
+    if isinstance(value, list):
+        return value
+    parts = _comma_list(value)
+    if len(parts) > 1:
+        return parts
+    return parts[0] if parts else None
+
+
+def _to_dict(value):
+    if isinstance(value, dict):
+        return value
+    parsed = json.loads(str(value))
+    if not isinstance(parsed, dict):
+        raise ValueError
+    return parsed
+
+
+def _to_text(value):
+    if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+        raise ValueError
+    return str(value)
+
+
+_CONVERTERS = {"bool": _to_bool, "int": _to_int, "float": _to_float, "list": _to_list,
+               "text-or-list": _to_text_or_list, "dict": _to_dict}
+_EXPECTED = {"bool": "true or false", "int": "a whole number", "float": "a number",
+             "dict": 'a JSON object like {"a": "b"}', "list": "a comma-separated list"}
+
+
 def _coerce(key: str, f: dict, value):
+    """The value typed into the form, as the type the setting has (empty means "not set": None)."""
     kind = f["type"]
     if isinstance(value, str):
         value = value.strip()
     if value in (None, ""):
         return None
     try:
-        if kind == "bool":
-            if isinstance(value, bool):
-                return value
-            low = str(value).lower()
-            if low in ("true", "yes", "on", "1"):
-                return True
-            if low in ("false", "no", "off", "0"):
-                return False
-            raise ValueError
-        if kind == "int":
-            if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
-                raise ValueError
-            return int(value)
-        if kind == "float":
-            if isinstance(value, bool):
-                raise ValueError
-            return float(value)
-        if kind == "list":
-            return value if isinstance(value, list) else [x.strip() for x in str(value).split(",") if x.strip()]
-        if kind == "text-or-list":
-            if isinstance(value, list):
-                return value
-            parts = [x.strip() for x in str(value).split(",") if x.strip()]
-            return parts if len(parts) > 1 else (parts[0] if parts else None)
-        if kind == "dict":
-            if isinstance(value, dict):
-                return value
-            d = json.loads(str(value))
-            if not isinstance(d, dict):
-                raise ValueError
-            return d
-        if not isinstance(value, (str, int, float)) or isinstance(value, bool):
-            raise ValueError
-        return str(value)
+        return _CONVERTERS.get(kind, _to_text)(value)
     except (ValueError, TypeError):
-        what = {"bool": "true or false", "int": "a whole number", "float": "a number", "dict": 'a JSON object like {"a": "b"}', "list": "a comma-separated list"}.get(kind, "text")
-        raise RecipeError(f"{key} must be {what}")
+        raise RecipeError(f"{key} must be {_EXPECTED.get(kind, 'text')}")
 
 
 def apply_settings(recipe: dict, settings) -> None:
