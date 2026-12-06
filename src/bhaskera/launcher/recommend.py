@@ -61,6 +61,20 @@ def _pow2_at_least(x: float) -> int:
     return n
 
 
+def _count_params_b(folder: Path, cfg: dict) -> Optional[float]:
+    """Parameters in billions, from the size of the weight files (the index file when there is one)."""
+    dtype_bytes = {"float32": 4, "float16": 2, "bfloat16": 2}.get(str(cfg.get("torch_dtype") or cfg.get("dtype") or "bfloat16"), 2)
+    index = folder / "model.safetensors.index.json"
+    if index.is_file():
+        total = (json.loads(index.read_text()).get("metadata") or {}).get("total_size")
+        if total:
+            return total / dtype_bytes / 1e9
+    files = list(folder.glob("*.safetensors"))
+    if files:
+        return sum(f.stat().st_size for f in files) / dtype_bytes / 1e9
+    return None
+
+
 def read_model(path: str | Path) -> dict:
     """Size facts from a model folder: parameters (billions), whether it is a mixture of experts, whether it takes images/audio."""
     p = Path(path)
@@ -69,18 +83,7 @@ def read_model(path: str | Path) -> dict:
         raise RecommendError(f"{path}: no config.json (give a downloaded model folder, or use --params)")
     cfg = json.loads(cfg_file.read_text())
     text = cfg.get("text_config") or cfg
-    params = None
-    index = p / "model.safetensors.index.json"
-    if index.is_file():
-        total = (json.loads(index.read_text()).get("metadata") or {}).get("total_size")
-        if total:
-            dtype_bytes = {"float32": 4, "float16": 2, "bfloat16": 2}.get(str(cfg.get("torch_dtype") or cfg.get("dtype") or "bfloat16"), 2)
-            params = total / dtype_bytes / 1e9
-    if params is None:
-        files = list(p.glob("*.safetensors"))
-        if files:
-            dtype_bytes = {"float32": 4, "float16": 2, "bfloat16": 2}.get(str(cfg.get("torch_dtype") or cfg.get("dtype") or "bfloat16"), 2)
-            params = sum(f.stat().st_size for f in files) / dtype_bytes / 1e9
+    params = _count_params_b(p, cfg)
     experts = int(text.get("num_experts") or text.get("num_local_experts") or text.get("n_routed_experts") or 0)
     active = None
     if experts and params:
@@ -115,77 +118,56 @@ def _nearest(kind: str, moe: bool, params_b: float) -> Optional[str]:
     return None
 
 
-def recommend(model: dict, gpu_mem_gb: float = 80, gpus_per_node: int = 2, full: bool = False, tokens: Optional[float] = None,
-              hours: Optional[float] = None, nodes: Optional[int] = None, peak_tflops: Optional[float] = None,
-              max_nodes: Optional[int] = None) -> dict:
-    """The advice as a dict: strategy, quantization, stages, nodes, recipe, reasons, warnings and estimates."""
-    P = float(model["params_b"])
-    moe = bool(model.get("moe"))
-    active = float(model["active_b"]) if model.get("active_b") else (P * 0.11 if moe else P)
-    why: list[str] = []
-    warn: list[str] = []
-    budget = gpu_mem_gb * FIT
-    out: dict = {"model": model["name"], "params_b": round(P, 1), "moe": moe, "active_b": round(active, 1) if moe else None,
-                 "method": "full" if full else "lora", "quantization": None, "strategy": None, "stages": None, "nodes_multiple": 1,
-                 "recipe": None, "reasons": why, "warnings": warn, "kind": None}
-    w_bf16 = P * BF16_BYTES
-    kind: str
+def _plan_full_finetune(out: dict, why: list, warn: list, P: float, budget: float, gpus_per_node: int, moe: bool) -> str:
+    """Full fine-tuning: FSDP, with enough GPUs to hold weights, gradients and optimizer state."""
+    out["method"] = "full"
+    total_gpus_for_fit = math.ceil(P * FULL_FT_BYTES / (budget * 0.8))
+    out["strategy"] = "fsdp"
+    out["nodes_multiple"] = 1
+    out["min_nodes"] = max(1, math.ceil(total_gpus_for_fit / gpus_per_node))
+    why.append(f"full fine-tuning keeps weights, gradients and optimizer state: about {P * FULL_FT_BYTES:,.0f} GB, so FSDP cuts them over "
+               f"at least {total_gpus_for_fit} GPUs ({out['min_nodes']} node(s))")
+    warn.append("FSDP measured 3-4x slower than DDP or Pipeline on PARAM Rudra (5-12 % MFU); LoRA reaches nearly the same accuracy, "
+                "so use full fine-tuning only when the task needs it")
+    warn.append("full fine-tuning saves sharded checkpoints; `export` to a Hugging Face folder is for LoRA runs (merge) only")
+    if moe:
+        why.append("mixture-of-experts model: it will be slow with FSDP; LoRA with Pipeline is the measured fast path")
+    return "fsdp"
 
-    if full:
-        out["method"] = "full"
-        total_gpus_for_fit = math.ceil(P * FULL_FT_BYTES / (budget * 0.8))
-        per_node = gpus_per_node
-        out["strategy"], kind = "fsdp", "fsdp"
-        out["nodes_multiple"] = 1
-        out["min_nodes"] = max(1, math.ceil(total_gpus_for_fit / per_node))
-        why.append(f"full fine-tuning keeps weights, gradients and optimizer state: about {P * FULL_FT_BYTES:,.0f} GB, so FSDP cuts them over "
-                   f"at least {total_gpus_for_fit} GPUs ({out['min_nodes']} node(s))")
-        warn.append("FSDP measured 3-4x slower than DDP or Pipeline on PARAM Rudra (5-12 % MFU); LoRA reaches nearly the same accuracy, "
-                    "so use full fine-tuning only when the task needs it")
-        warn.append("full fine-tuning saves sharded checkpoints; `export` to a Hugging Face folder is for LoRA runs (merge) only")
-        if moe:
-            why.append("mixture-of-experts model: it will be slow with FSDP; LoRA with Pipeline is the measured fast path")
-    elif moe:
-        kind = "pipeline_moe"
-        out["strategy"] = "pipeline"
-        stages = max(4, _pow2_at_least(w_bf16 / (gpu_mem_gb * 0.4)))
-        out["stages"] = stages
-        out["nodes_multiple"] = max(1, stages // gpus_per_node)
-        why.append("a mixture-of-experts model: Pipeline was the only strategy that ran well (7.7-9.9 % MFU; DDP, FSDP and HSDP gave 0.2-1.7 %)")
-        why.append(f"bf16 weights are {w_bf16:,.0f} GB, so {stages} pipeline stages (each stage holds a slice of the layers)")
-    else:
-        fits_bf16 = w_bf16 * 1.15 <= budget
-        if P * NF4_BYTES + LORA_OVERHEAD_GB <= budget:
-            kind = "qlora_ddp"
-            out["strategy"], out["quantization"] = "ddp", "qlora"
-            why.append(f"4-bit weights ({P * NF4_BYTES:,.0f} GB) fit one {gpu_mem_gb:.0f} GB GPU: QLoRA with DDP, the fastest setup measured "
-                       "for dense 14 B to 123 B models (35-39 % MFU); every GPU holds the model, only the small adapter updates cross the network")
-            if fits_bf16:
-                why.append(f"bf16 LoRA with DDP also fits ({w_bf16:,.0f} GB) and avoids the small error of 4-bit weights, about 10 % slower (31 % MFU): "
-                           f"recipes/{_nearest('ddp', False, P) or 'qwen3-14b-lora-ddp'}.yaml")
-        else:
-            kind = "pipeline_dense"
-            out["strategy"] = "pipeline"
-            stages = _pow2_at_least(w_bf16 / (gpu_mem_gb * 0.4))
-            out["stages"] = stages
-            out["nodes_multiple"] = max(1, stages // gpus_per_node)
-            why.append(f"even 4-bit weights ({P * NF4_BYTES:,.0f} GB) do not fit one GPU: Pipeline with {stages} stages")
-    out["kind"] = kind
-    out["quantization"] = out["quantization"]
-    base_kind = kind.replace("_dense", "").replace("_moe", "")
-    recipe = _nearest(base_kind if base_kind != "pipeline" else "pipeline", moe, P) if not full else _nearest("fsdp", moe, P)
-    if recipe:
-        out["recipe"] = recipe
-        why.append(f"start from recipes/{recipe}.yaml (measured on a model of this size)")
-    else:
-        why.append("no shipped recipe is close in size: copy the nearest one in recipes/ and change model.name and the data paths")
-    if model.get("multimodal"):
-        why.append("the model takes images, video or audio: start from configs/multimodal/ (ddp.yaml for LoRA), not a text recipe")
 
-    # estimates
+def _plan_moe(out: dict, why: list, w_bf16: float, gpu_mem_gb: float, gpus_per_node: int) -> str:
+    """A mixture-of-experts model: Pipeline, the only strategy that ran well."""
+    out["strategy"] = "pipeline"
+    stages = max(4, _pow2_at_least(w_bf16 / (gpu_mem_gb * 0.4)))
+    out["stages"] = stages
+    out["nodes_multiple"] = max(1, stages // gpus_per_node)
+    why.append("a mixture-of-experts model: Pipeline was the only strategy that ran well (7.7-9.9 % MFU; DDP, FSDP and HSDP gave 0.2-1.7 %)")
+    why.append(f"bf16 weights are {w_bf16:,.0f} GB, so {stages} pipeline stages (each stage holds a slice of the layers)")
+    return "pipeline_moe"
+
+
+def _plan_dense(out: dict, why: list, P: float, w_bf16: float, budget: float, gpu_mem_gb: float, gpus_per_node: int) -> str:
+    """A dense model: QLoRA with DDP when the 4-bit weights fit one GPU, else Pipeline."""
+    if P * NF4_BYTES + LORA_OVERHEAD_GB <= budget:
+        out["strategy"], out["quantization"] = "ddp", "qlora"
+        why.append(f"4-bit weights ({P * NF4_BYTES:,.0f} GB) fit one {gpu_mem_gb:.0f} GB GPU: QLoRA with DDP, the fastest setup measured "
+                   "for dense 14 B to 123 B models (35-39 % MFU); every GPU holds the model, only the small adapter updates cross the network")
+        if w_bf16 * 1.15 <= budget:
+            why.append(f"bf16 LoRA with DDP also fits ({w_bf16:,.0f} GB) and avoids the small error of 4-bit weights, about 10 % slower (31 % MFU): "
+                       f"recipes/{_nearest('ddp', False, P) or 'qwen3-14b-lora-ddp'}.yaml")
+        return "qlora_ddp"
+    out["strategy"] = "pipeline"
+    stages = _pow2_at_least(w_bf16 / (gpu_mem_gb * 0.4))
+    out["stages"] = stages
+    out["nodes_multiple"] = max(1, stages // gpus_per_node)
+    why.append(f"even 4-bit weights ({P * NF4_BYTES:,.0f} GB) do not fit one GPU: Pipeline with {stages} stages")
+    return "pipeline_dense"
+
+
+def _estimate_time(out: dict, warn: list, kind: str, full: bool, active: float, gpus_per_node: int, tokens, hours, nodes, peak, max_nodes) -> None:
+    """Fill in nodes, tokens per second and hours, when a peak speed for the GPU is known."""
     flops_tok = (FLOPS_PER_PARAM_FULL if full else FLOPS_PER_PARAM_LORA) * active * 1e9
     mfu = MFU["fsdp"] if full else MFU[kind]
-    peak = peak_tflops
     out["mfu_assumed"] = mfu
     if peak and (tokens or hours or nodes):
         per_gpu_tok_s = mfu * peak * 1e12 / flops_tok
@@ -215,6 +197,42 @@ def recommend(model: dict, gpu_mem_gb: float = 80, gpus_per_node: int = 2, full:
         warn.append("no time estimate: set peak_tflops in the cluster profile or give --peak-tflops (A100 312, H100 989)")
     else:
         out["nodes"] = max(out["nodes_multiple"], out.get("min_nodes", 1))
+
+
+def recommend(model: dict, gpu_mem_gb: float = 80, gpus_per_node: int = 2, full: bool = False, tokens: Optional[float] = None,
+              hours: Optional[float] = None, nodes: Optional[int] = None, peak_tflops: Optional[float] = None,
+              max_nodes: Optional[int] = None) -> dict:
+    """The advice as a dict: strategy, quantization, stages, nodes, recipe, reasons, warnings and estimates."""
+    P = float(model["params_b"])
+    moe = bool(model.get("moe"))
+    active = float(model["active_b"]) if model.get("active_b") else (P * 0.11 if moe else P)
+    why: list[str] = []
+    warn: list[str] = []
+    budget = gpu_mem_gb * FIT
+    out: dict = {"model": model["name"], "params_b": round(P, 1), "moe": moe, "active_b": round(active, 1) if moe else None,
+                 "method": "full" if full else "lora", "quantization": None, "strategy": None, "stages": None, "nodes_multiple": 1,
+                 "recipe": None, "reasons": why, "warnings": warn, "kind": None}
+    w_bf16 = P * BF16_BYTES
+
+    if full:
+        kind = _plan_full_finetune(out, why, warn, P, budget, gpus_per_node, moe)
+    elif moe:
+        kind = _plan_moe(out, why, w_bf16, gpu_mem_gb, gpus_per_node)
+    else:
+        kind = _plan_dense(out, why, P, w_bf16, budget, gpu_mem_gb, gpus_per_node)
+    out["kind"] = kind
+
+    base_kind = kind.replace("_dense", "").replace("_moe", "")
+    recipe = _nearest("fsdp", moe, P) if full else _nearest(base_kind, moe, P)
+    if recipe:
+        out["recipe"] = recipe
+        why.append(f"start from recipes/{recipe}.yaml (measured on a model of this size)")
+    else:
+        why.append("no shipped recipe is close in size: copy the nearest one in recipes/ and change model.name and the data paths")
+    if model.get("multimodal"):
+        why.append("the model takes images, video or audio: start from configs/multimodal/ (ddp.yaml for LoRA), not a text recipe")
+
+    _estimate_time(out, warn, kind, full, active, gpus_per_node, tokens, hours, nodes, peak_tflops, max_nodes)
     return out
 
 
