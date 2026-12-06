@@ -205,8 +205,53 @@ def _check_config(cfg, model_cfg: dict, rep: _Report) -> None:
         rep.add("INFO", "lora.include_experts", "true: LoRA on every expert multiplies adapter count")
 
 
+def _expert_parallel_problems(cfg, ep: int, experts: int, strategy: str, num_gpus: int) -> list[str]:
+    problems = []
+    if strategy != "ddp":
+        problems.append("expert_parallel works with strategy: ddp")
+    if str(getattr(cfg.model, "quantization", "none") or "none").lower() != "none":
+        problems.append("expert_parallel needs the experts in 16-bit: it cannot be combined with QLoRA (model.quantization)")
+    if not cfg.lora.enabled or getattr(cfg.lora, "include_experts", False):
+        problems.append("expert_parallel keeps the experts frozen: it needs lora.enabled and lora.include_experts: false")
+    if not experts:
+        problems.append("expert_parallel is for mixture-of-experts models, and this model has no experts")
+    elif experts % ep:
+        problems.append(f"the model's {experts} experts cannot be shared out evenly over expert_parallel={ep} GPUs")
+    if num_gpus and num_gpus % ep:
+        problems.append(f"expert_parallel={ep} must divide the {num_gpus} GPUs of the job")
+    return problems
+
+
+def _context_parallel_problems(cfg, cp: int, experts: int, multimodal: bool, strategy: str, num_gpus: int) -> list[str]:
+    problems = []
+    if os.environ.get("BHASKERA_EXPERIMENTAL") != "1":
+        problems.append("context_parallel is experimental: set BHASKERA_EXPERIMENTAL=1 to use it")
+    if strategy != "ddp":
+        problems.append("context_parallel works with strategy: ddp")
+    if str(getattr(cfg.model, "attn_impl", "") or "").lower() != "sdpa":
+        problems.append("context_parallel needs model.attn_impl: sdpa")
+    if getattr(cfg.data, "runtime_packing", False):
+        problems.append("context_parallel cannot be combined with data.runtime_packing yet")
+    if experts or multimodal:
+        problems.append("context_parallel is for dense text models for now (not mixture-of-experts or multimodal models)")
+    if getattr(cfg.data, "seq_len", 0) and int(cfg.data.seq_len) % cp:
+        problems.append(f"context_parallel={cp} needs data.seq_len divisible by {cp}; it is {cfg.data.seq_len}")
+    if num_gpus and num_gpus % cp:
+        problems.append(f"context_parallel={cp} must divide the {num_gpus} GPUs of the job")
+    return problems
+
+
+def _pipeline_problems(d, num_gpus: int) -> list[str]:
+    stages = int(getattr(getattr(d, "pipeline", None), "stages", 0) or 0)
+    if stages and stages < 2:
+        return [f"pipeline.stages={stages}: a pipeline needs at least 2 stages"]
+    if stages and num_gpus and num_gpus % stages:
+        return [f"pipeline.stages={stages} must divide the {num_gpus} GPUs of the job: use a node count that gives a multiple of {stages} GPUs, or change pipeline.stages"]
+    return []
+
+
 def _check_parallel(cfg, model_cfg: dict, num_gpus: int, rep: _Report) -> None:
-    """Expert and context parallelism: the combinations the training job would refuse at model load, refused here before the job waits in the queue."""
+    """Expert, context and pipeline parallelism: the combinations the training job would refuse at model load, refused here before the job waits in the queue."""
     d = cfg.training.distributed
     ep = int(getattr(d, "expert_parallel", 1) or 1)
     cp = int(getattr(d, "context_parallel", 1) or 1)
@@ -216,43 +261,15 @@ def _check_parallel(cfg, model_cfg: dict, num_gpus: int, rep: _Report) -> None:
     strategy = d.strategy.lower()
     problems = []
     if ep > 1:
-        if strategy != "ddp":
-            problems.append("expert_parallel works with strategy: ddp")
-        if str(getattr(cfg.model, "quantization", "none") or "none").lower() != "none":
-            problems.append("expert_parallel needs the experts in 16-bit: it cannot be combined with QLoRA (model.quantization)")
-        if not cfg.lora.enabled or getattr(cfg.lora, "include_experts", False):
-            problems.append("expert_parallel keeps the experts frozen: it needs lora.enabled and lora.include_experts: false")
-        if not experts:
-            problems.append("expert_parallel is for mixture-of-experts models, and this model has no experts")
-        elif experts % ep:
-            problems.append(f"the model's {experts} experts cannot be shared out evenly over expert_parallel={ep} GPUs")
-        if num_gpus and num_gpus % ep:
-            problems.append(f"expert_parallel={ep} must divide the {num_gpus} GPUs of the job")
+        problems += _expert_parallel_problems(cfg, ep, experts, strategy, num_gpus)
     if cp > 1:
-        if os.environ.get("BHASKERA_EXPERIMENTAL") != "1":
-            problems.append("context_parallel is experimental: set BHASKERA_EXPERIMENTAL=1 to use it")
-        if strategy != "ddp":
-            problems.append("context_parallel works with strategy: ddp")
-        if str(getattr(cfg.model, "attn_impl", "") or "").lower() != "sdpa":
-            problems.append("context_parallel needs model.attn_impl: sdpa")
-        if getattr(cfg.data, "runtime_packing", False):
-            problems.append("context_parallel cannot be combined with data.runtime_packing yet")
-        if experts or multimodal:
-            problems.append("context_parallel is for dense text models for now (not mixture-of-experts or multimodal models)")
-        if getattr(cfg.data, "seq_len", 0) and int(cfg.data.seq_len) % cp:
-            problems.append(f"context_parallel={cp} needs data.seq_len divisible by {cp}; it is {cfg.data.seq_len}")
-        if num_gpus and num_gpus % cp:
-            problems.append(f"context_parallel={cp} must divide the {num_gpus} GPUs of the job")
+        problems += _context_parallel_problems(cfg, cp, experts, multimodal, strategy, num_gpus)
     if ep > 1 and cp > 1:
         problems.append("expert_parallel and context_parallel cannot be used together yet")
     if strategy == "pipeline":
-        stages = int(getattr(getattr(d, "pipeline", None), "stages", 0) or 0)
-        if stages and stages < 2:
-            problems.append(f"pipeline.stages={stages}: a pipeline needs at least 2 stages")
-        elif stages and num_gpus and num_gpus % stages:
-            problems.append(f"pipeline.stages={stages} must divide the {num_gpus} GPUs of the job: use a node count that gives a multiple of {stages} GPUs, or change pipeline.stages")
-    for text_ in problems:
-        rep.add("FAIL", "parallelism", text_)
+        problems += _pipeline_problems(d, num_gpus)
+    for problem in problems:
+        rep.add("FAIL", "parallelism", problem)
     if (ep > 1 or cp > 1 or strategy == "pipeline") and not problems:
         rep.add("PASS", "parallelism", (f"expert_parallel={ep} " if ep > 1 else "") + (f"context_parallel={cp} " if cp > 1 else "") + ("pipeline" if strategy == "pipeline" else ""))
 

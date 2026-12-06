@@ -65,12 +65,9 @@ def _state_file(job: str, state_dir: Optional[Path]) -> Path:
     return (state_dir or paths.state_dir()) / f"restarts-{os.environ.get('BHASKERA_RESTART_CHAIN') or job}.json"
 
 
-def decide(log_text: str, *, config: str = "", job: str = "0", restarts: int = 0, max_restarts: int = DEFAULT_MAX, ip_map: Optional[dict] = None,
-           submit_dir: Optional[str] = None, state_dir: Optional[Path] = None, remember: bool = True) -> dict:
-    """{'action': 'requeue'|'stop', 'exclude': [nodes], 'why': text, 'findings': [...], 'step': latest checkpoint step or None}."""
-    findings = diagnose.diagnose(log_text, ip_map or {})
-    hardware = [f for f in findings if f.hardware]
-    others = [f for f in findings if not f.hardware]
+def _nodes_to_avoid(hardware: list, log_text: str, remember: bool) -> list[str]:
+    """The nodes a restart should stay away from: the hosts the findings name, else the ones the log shows failing.
+    With remember=True they are also added to the list of bad nodes that the dashboard and later jobs see."""
     exclude = sorted({f.host for f in hardware if f.host})
     if hardware and not exclude:
         exclude = failed_hosts(log_text)
@@ -81,44 +78,68 @@ def decide(log_text: str, *, config: str = "", job: str = "0", restarts: int = 0
         for f in hardware:
             if f.host:
                 bad_nodes.add(f.host, f.title)
+    return exclude
+
+
+def _saved_steps(config: str, submit_dir: Optional[str]) -> list[int]:
+    """The checkpoint steps the run has saved so far (none when checkpoints are off or the recipe is not given)."""
     save_dir, enabled = save_dir_of(config) if config else ("", True)
     if save_dir and not Path(save_dir).is_absolute():
         save_dir = str(Path(submit_dir or os.getcwd()) / save_dir)
-    steps = resume.checkpoint_steps(save_dir) if (save_dir and enabled) else []
+    return resume.checkpoint_steps(save_dir) if (save_dir and enabled) else []
+
+
+def _reason_not_to_restart(hardware: list, others: list, restarts: int, max_restarts: int) -> Optional[str]:
+    """Why a restart makes no sense from the findings alone, or None. A restart only helps against a hardware fault."""
+    if os.environ.get("BHASKERA_AUTO_RESTART", "1") == "0":
+        return "automatic restart is turned off (BHASKERA_AUTO_RESTART=0)"
+    if not hardware:
+        what = ", ".join(f.title for f in others) or "no hardware fault found in the log"
+        return f"not restarted: {what}; the same thing would happen again, so it needs a change first"
+    if others and any(f.kind in ("gpu-oom", "host-oom", "disk") for f in others):
+        return "not restarted: the log also shows " + ", ".join(f.title for f in others) + ", which a restart would not fix"
+    if restarts >= max_restarts:
+        return (f"not restarted: the job was already restarted {restarts} time(s), the limit; resume it by hand once the cause is clear "
+                f"(./submit.sh resume --run <run id>)")
+    return None
+
+
+def decide(log_text: str, *, config: str = "", job: str = "0", restarts: int = 0, max_restarts: int = DEFAULT_MAX, ip_map: Optional[dict] = None,
+           submit_dir: Optional[str] = None, state_dir: Optional[Path] = None, remember: bool = True) -> dict:
+    """{'action': 'requeue'|'stop', 'exclude': [nodes], 'why': text, 'findings': [...], 'step': latest checkpoint step or None}."""
+    findings = diagnose.diagnose(log_text, ip_map or {})
+    hardware = [f for f in findings if f.hardware]
+    others = [f for f in findings if not f.hardware]
+    exclude = _nodes_to_avoid(hardware, log_text, remember)
+    steps = _saved_steps(config, submit_dir)
     step = steps[-1] if steps else None
     out = {"action": "stop", "exclude": exclude, "findings": [f.kind for f in findings], "step": step, "why": ""}
 
-    def stop(why: str) -> dict:
-        out["why"] = why
+    why_not = _reason_not_to_restart(hardware, others, restarts, max_restarts)
+    if why_not:
+        out["why"] = why_not
         return out
 
-    if os.environ.get("BHASKERA_AUTO_RESTART", "1") == "0":
-        return stop("automatic restart is turned off (BHASKERA_AUTO_RESTART=0)")
-    if not hardware:
-        what = ", ".join(f.title for f in others) or "no hardware fault found in the log"
-        return stop(f"not restarted: {what}; the same thing would happen again, so it needs a change first")
-    if others and any(f.kind in ("gpu-oom", "host-oom", "disk") for f in others):
-        return stop("not restarted: the log also shows " + ", ".join(f.title for f in others) + ", which a restart would not fix")
-    if restarts >= max_restarts:
-        return stop(f"not restarted: the job was already restarted {restarts} time(s), the limit; resume it by hand once the cause is clear "
-                    f"(./submit.sh resume --run <run id>)")
-    sf = _state_file(job, state_dir)
+    # a restart that saved nothing new since the last one is not a one-off node fault
+    state_file = _state_file(job, state_dir)
     try:
-        last = json.loads(sf.read_text())
+        last = json.loads(state_file.read_text())
     except (OSError, ValueError):
         last = {}
     if restarts > 0 and last.get("step") == step:
-        return stop("not restarted: it already restarted once and saved no new checkpoint since, so this is not a one-off node fault")
+        out["why"] = "not restarted: it already restarted once and saved no new checkpoint since, so this is not a one-off node fault"
+        return out
     if not steps and restarts >= 1:
-        return stop("not restarted again: there is no checkpoint to continue from, so another restart would begin from step 0")
+        out["why"] = "not restarted again: there is no checkpoint to continue from, so another restart would begin from step 0"
+        return out
     try:
-        sf.parent.mkdir(parents=True, exist_ok=True)
-        sf.write_text(json.dumps({"step": step, "restarts": restarts + 1}))
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps({"step": step, "restarts": restarts + 1}))
     except OSError:
         pass
-    out["action"] = "requeue"
     where = f"from step {step}" if step is not None else "from the beginning (no checkpoint saved yet)"
     nodes = f"; keeping away from {', '.join(exclude)}" if exclude else ""
+    out["action"] = "requeue"
     out["why"] = f"{', '.join(f.title for f in hardware)}: restarting the job {where}{nodes} (restart {restarts + 1} of {max_restarts})"
     return out
 
