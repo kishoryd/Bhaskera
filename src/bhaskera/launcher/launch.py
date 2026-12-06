@@ -154,6 +154,21 @@ def _context_parallel(recipe: Path) -> int:
         return 1
 
 
+def _sweep_params(params, mode: str) -> dict:
+    """The options a sweep varies, each with a list of values (or, in random mode, one range); refuses anything odd."""
+    if not isinstance(params, dict) or not 1 <= len(params) <= 6:
+        raise LaunchError("add between one and six options to vary")
+    for key, values in params.items():
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*", key):
+            raise LaunchError(f"'{key}' is not an option name (for example training.lr)")
+        if isinstance(values, list):
+            if not 1 <= len(values) <= 12 or not all(isinstance(v, (int, float, bool, str)) and len(str(v)) <= 80 for v in values):
+                raise LaunchError(f"{key}: give between one and twelve values (numbers, true/false or short text)")
+        elif not (isinstance(values, dict) and len(values) == 1 and mode == "random"):
+            raise LaunchError(f"{key}: give a list of values (a range such as uniform, loguniform, int or choice only works in random mode)")
+    return params
+
+
 class Launcher:
     def __init__(self, kit: Optional[Path], *, runs: Callable[[], list[dict]], env: Optional[dict] = None,
                  run: Callable[..., "subprocess.CompletedProcess"] = subprocess.run, clock: Callable[[], float] = time.time,
@@ -266,28 +281,9 @@ class Launcher:
             return None
         if not isinstance(raw, dict) or not isinstance(raw.get("model"), dict) or "<project>" not in text:
             return None
-        old_model = str(raw["model"].get("name") or "")
-        base = Path(old_model).name.lower()
-        models = {Path(m["path"]).name.lower(): m["path"] for m in (catalog if catalog is not None else self._model_catalog())}
-        if not base or base not in models:
+        subs = self._placeholder_values(raw, path, catalog, caches)
+        if subs is None:
             return None
-        subs = {old_model: models[base]}
-        data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
-        shared = [c for c in (caches if caches is not None else self._caches()) if c.get("shared")]
-        for key, part in (("tokenized_path", "_train"), ("val_tokenized_path", "_val")):
-            old = str(data.get(key) or "")
-            if not old or ("<project>" not in old and "REPLACE" not in old):
-                continue
-            hits = sorted(c["path"] for c in shared if base in Path(c["path"]).name.lower() and Path(c["path"]).name.endswith(part))
-            if not hits:
-                if key == "val_tokenized_path":
-                    subs[old] = ""                               # no shared validation split: train without one
-                    continue
-                return None
-            subs[old] = hits[0]
-        ck = raw.get("checkpoint") if isinstance(raw.get("checkpoint"), dict) else {}
-        if "<project>" in str(ck.get("save_dir") or ""):
-            subs[str(ck["save_dir"])] = str(self.kit / "checkpoints" / path.stem)
         body = []
         for line in text.splitlines():
             key, sep, val = line.partition(":")
@@ -299,6 +295,33 @@ class Launcher:
         if "<project>" in filled or "REPLACE" in filled:
             return None
         return "# Filled in by ExaAI from " + path.name + " with the model and data shared on this cluster.\n" + filled
+
+    def _placeholder_values(self, raw: dict, path: Path, catalog: Optional[list], caches: Optional[list]) -> Optional[dict]:
+        """{placeholder text in the recipe: what to put there} for the model, the data and the checkpoint folder.
+        None when something has no shared match. A validation folder with no match becomes "" (train without one)."""
+        old_model = str(raw["model"].get("name") or "")
+        base = Path(old_model).name.lower()
+        models = {Path(m["path"]).name.lower(): m["path"] for m in (catalog if catalog is not None else self._model_catalog())}
+        if not base or base not in models:
+            return None
+        subs = {old_model: models[base]}
+        data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+        shared = [c for c in (caches if caches is not None else self._caches()) if c.get("shared")]
+        for key, suffix in (("tokenized_path", "_train"), ("val_tokenized_path", "_val")):
+            old = str(data.get(key) or "")
+            if not old or ("<project>" not in old and "REPLACE" not in old):
+                continue
+            hits = sorted(c["path"] for c in shared if base in Path(c["path"]).name.lower() and Path(c["path"]).name.endswith(suffix))
+            if hits:
+                subs[old] = hits[0]
+            elif key == "val_tokenized_path":
+                subs[old] = ""                               # no shared validation split: train without one
+            else:
+                return None
+        checkpoint = raw.get("checkpoint") if isinstance(raw.get("checkpoint"), dict) else {}
+        if "<project>" in str(checkpoint.get("save_dir") or ""):
+            subs[str(checkpoint["save_dir"])] = str(self.kit / "checkpoints" / path.stem)
+        return subs
 
     def _recipe_path(self, name) -> Path:
         if not isinstance(name, str) or not RECIPE_FILE.match(name):
@@ -399,17 +422,7 @@ class Launcher:
         if mode not in ("grid", "random"):
             raise LaunchError("the mode is grid or random")
         trials = _int(form.get("trials"), "trials", 1, sweep.MAX_TRIALS, required=mode == "random") or 0
-        params = form.get("params")
-        if not isinstance(params, dict) or not 1 <= len(params) <= 6:
-            raise LaunchError("add between one and six options to vary")
-        for key, values in params.items():
-            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*", key):
-                raise LaunchError(f"'{key}' is not an option name (for example training.lr)")
-            if isinstance(values, list):
-                if not 1 <= len(values) <= 12 or not all(isinstance(v, (int, float, bool, str)) and len(str(v)) <= 80 for v in values):
-                    raise LaunchError(f"{key}: give between one and twelve values (numbers, true/false or short text)")
-            elif not (isinstance(values, dict) and len(values) == 1 and mode == "random"):
-                raise LaunchError(f"{key}: give a list of values (a range such as uniform, loguniform, int or choice only works in random mode)")
+        params = _sweep_params(form.get("params"), mode)
         spec = {"name": name, "recipe": recipe.name, "nodes": nodes, "hours": hours, "mode": mode, "trials": trials, "seed": int(form.get("seed") or 0), "params": params}
         try:
             base = yaml.safe_load(recipe.read_text()) or {}
@@ -423,6 +436,11 @@ class Launcher:
         listing = f"{len(plans)} trials of {recipe.name}, {nodes} {'node' if nodes == 1 else 'nodes'} each:\n\n{sweep.table(plans)}"
         if dry:
             return {"ok": True, "job": None, "dry": True, "output": listing + f"\n\nNothing was submitted. Start queues all {len(plans)} jobs."}
+        return self._queue_sweep(spec, out_dir, paths, plans, listing)
+
+    def _queue_sweep(self, spec: dict, out_dir, paths, plans, listing: str) -> dict:
+        """Queue the trials of a sweep, as many as this page may start this hour."""
+        from . import sweep
         if not self._lock.acquire(blocking=False):
             raise LaunchError("another start is still running; wait for it to finish")
         try:
@@ -1124,27 +1142,18 @@ class Launcher:
 
     def _launch_form(self, form: dict) -> dict:
         """{'ok', 'job', 'output'} for action 'start' (a job is submitted) or 'check' (limits and preflight only)."""
-        for kind, handler in (("dataset", self._data), ("download", self._download), ("hf", self._hf), ("runs", self._remove_runs)):
-            if form.get("kind") == kind:                                  # these need no Slurm account: they work on files and on Hugging Face
-                return handler(form)
+        kind = form.get("kind")
+        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs}
+        if isinstance(kind, str) and kind in files_only:        # these need no Slurm account: they work on files and on Hugging Face
+            return files_only[kind](form)
         reason = self.disabled_reason()
         if reason:
             raise LaunchError(reason)
         dry = form.get("action") == "check"
-        if form.get("kind") == "register":
-            return self._register(form, dry)
-        if form.get("kind") == "cancel":
-            return self._cancel(form, dry)
-        if form.get("kind") == "recipe":
-            return self._recipe(form, dry)
-        if form.get("kind") == "tokenize":
-            return self._tokenize(form, dry)
-        if form.get("kind") == "evaltask":
-            return self._evaltask(form, dry)
-        if form.get("kind") == "sweep":
-            return self._sweep(form, dry)
-        if form.get("kind") == "tool":
-            return self._tool(form, dry)
+        own_handlers = {"register": self._register, "cancel": self._cancel, "recipe": self._recipe, "tokenize": self._tokenize,
+                        "evaltask": self._evaltask, "sweep": self._sweep, "tool": self._tool}
+        if isinstance(kind, str) and kind in own_handlers:
+            return own_handlers[kind](form, dry)
         args, extra = self.build(form)
         try:
             diskguard.floor(self.kit)                                  # logs and results need a little room, whatever the job is
@@ -1153,27 +1162,4 @@ class Launcher:
         if not dry and self._bg and form.get("wait") is not True:
             self._guard(self._clock())                                  # the limits are checked now, so a refusal shows in the dialog
             return self._in_background(lambda: self._submit(args, False, extra))
-        if not self._lock.acquire(blocking=False):
-            raise LaunchError("another start is still running; wait for it to finish")
-        try:
-            now = self._clock()
-            if not dry:
-                self._guard(now)
-                self._last = now
-            env = {k: v for k, v in self._env.items() if k not in ("SKIP_QOS_CHECK", "SKIP_PREFLIGHT", "DRY_RUN")}
-            env.update(extra)
-            if dry:
-                env["DRY_RUN"] = "1"
-            try:
-                done = self._run(["bash", str(self.kit / "submit.sh")] + args, cwd=str(self.kit), env=env, capture_output=True, text=True,
-                                 timeout=TIMEOUT_S, stdin=subprocess.DEVNULL)
-            except subprocess.TimeoutExpired:
-                return {"ok": False, "job": None, "dry": dry, "output": f"submit.sh did not finish within {TIMEOUT_S} s; check squeue before trying again."}
-            out = ((done.stdout or "") + (done.stderr or "")).strip()
-            found = SUBMITTED.search(out)
-            ok = done.returncode == 0 and (dry or bool(found))
-            if ok and not dry:
-                self._starts.append(now)
-            return {"ok": ok, "job": found.group(1) if found else None, "dry": dry, "output": out[-6000:]}
-        finally:
-            self._lock.release()
+        return self._submit(args, dry, extra)
