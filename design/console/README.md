@@ -1,10 +1,14 @@
-# New console design (preview)
+# New console design (v1.0.1 preview)
 
 This is a proposed new look for the ExaAI dashboard. It's here for the team to try out before anything changes in the real dashboard. Nothing on this branch is installed on the cluster.
 
 The page is a mock-up. All the jobs, numbers and logs are invented, and only the Jobs page is built. The other menu items are placeholders.
 
 ## Open it
+
+On PARAM Rudra a copy is in `~/exaai-console-preview` for the `dlapp` and `cdacapp01` accounts. `HOW-TO-OPEN.txt` there gives the one ssh command that serves it and opens a tunnel to it.
+
+On your own machine:
 
 Open `index.html` in Chrome, Edge or Firefox on a desktop or laptop. It needs no server and no internet access, because the fonts are in the `fonts` folder.
 

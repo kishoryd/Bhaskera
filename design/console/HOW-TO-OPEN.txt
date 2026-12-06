@@ -1,0 +1,17 @@
+ExaAI console preview, v1.0.1
+=============================
+
+This is a mock-up of the proposed new dashboard design. The jobs and numbers on it are sample data.
+
+To open it, run this on your own laptop. Pick any free port in place of 8790, and use the same number in both places:
+
+    ssh -t -p 4422 -L 8790:localhost:8790 <account>@paramrudra.cdacb.in "bash ~/exaai-console-preview/serve.sh 8790"
+
+<account> is dlapp or cdacapp01. Leave that terminal open, then go to http://localhost:8790 in Chrome, Edge or Firefox.
+Press Ctrl+C or close the terminal when you're done; the server stops with it. (Keep the -t: it is what
+makes the server stop when you disconnect. It also stops by itself after 4 hours.)
+
+If two people use the same account at the same time, each picks a different port.
+
+Things to try: click job rows, switch jobs with the arrow keys, open the New job menu, use the tabs, search and Kind
+filter, tick a few rows, and switch between light and dark. Send what you think to the ExaAI team.
