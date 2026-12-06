@@ -823,101 +823,131 @@ class Launcher:
         if kind not in KINDS:
             raise LaunchError("choose what to start: training, chat server, benchmark or resume")
         if kind == "train":
-            recipe = self._recipe_path(form.get("recipe"))
-            nodes = _int(form.get("nodes"), "nodes", 1, MAX_NODES)
-            hours = _int(form.get("hours"), "hours", 1, MAX_HOURS, required=False)
-            self._check_gpus(_describe(recipe), nodes)
-            self._check_data(recipe)
-            self._check_disk(recipe)
-            extra = {"BHASKERA_AUTO_RESTART": "0"} if form.get("auto_restart") is False else {}     # on by default (train.sbatch)
-            if _context_parallel(recipe) > 1:
-                extra["BHASKERA_EXPERIMENTAL"] = "1"            # context parallelism is still marked experimental; choosing it in a recipe is the opt-in
-            return [str(recipe), str(nodes)] + ([str(hours)] if hours else []), extra
+            return self._build_train(form)
         if kind == "resume":
-            run = form.get("run")
-            if not isinstance(run, str) or run not in {r["run_id"] for r in self._stopped()}:
-                raise LaunchError("pick a stopped run from the list")
-            args = ["resume", "--run", run]
-            for field, flag, low, high in (("step", "--step", 1, 10_000_000), ("nodes", "--nodes", 1, MAX_NODES), ("hours", "--hours", 1, MAX_HOURS)):
-                v = _int(form.get(field), field, low, high, required=False)
-                if v:
-                    args += [flag, str(v)]
-            return args, {}
+            return self._build_resume(form)
+        return self._build_serve_or_eval(kind, form)
+
+    def _build_train(self, form: dict) -> tuple[list[str], dict]:
+        recipe = self._recipe_path(form.get("recipe"))
+        nodes = _int(form.get("nodes"), "nodes", 1, MAX_NODES)
+        hours = _int(form.get("hours"), "hours", 1, MAX_HOURS, required=False)
+        self._check_gpus(_describe(recipe), nodes)
+        self._check_data(recipe)
+        self._check_disk(recipe)
+        extra = {"BHASKERA_AUTO_RESTART": "0"} if form.get("auto_restart") is False else {}     # on by default (train.sbatch)
+        if _context_parallel(recipe) > 1:
+            extra["BHASKERA_EXPERIMENTAL"] = "1"            # context parallelism is still marked experimental; choosing it in a recipe is the opt-in
+        return [str(recipe), str(nodes)] + ([str(hours)] if hours else []), extra
+
+    def _build_resume(self, form: dict) -> tuple[list[str], dict]:
+        run = form.get("run")
+        if not isinstance(run, str) or run not in {r["run_id"] for r in self._stopped()}:
+            raise LaunchError("pick a stopped run from the list")
+        args = ["resume", "--run", run]
+        for field, flag, low, high in (("step", "--step", 1, 10_000_000), ("nodes", "--nodes", 1, MAX_NODES), ("hours", "--hours", 1, MAX_HOURS)):
+            value = _int(form.get(field), field, low, high, required=False)
+            if value:
+                args += [flag, str(value)]
+        return args, {}
+
+    def _build_serve_or_eval(self, kind: str, form: dict) -> tuple[list[str], dict]:
+        """A chat server ("serve") or a benchmark ("eval"), of a trained run or of a base model."""
         hours = _int(form.get("hours"), "hours", 1, MAX_HOURS, required=False) or 2
+        run = None
         if form.get("model") and kind in ("serve", "eval"):           # a shared or downloaded base model, used as it is
-            model = form.get("model")
-            if not isinstance(model, str) or model not in {m["path"] for m in self._model_catalog()}:
-                raise LaunchError("pick a base model from the list")
-            args = [kind, "--model", model] + (["--mlflow"] if kind == "eval" else [])
-            if form.get("checkpoint") not in (None, "", "final", 0):
-                raise LaunchError("a base model has no saved checkpoints: choose a model you trained to serve one of its steps")
+            args = self._base_model_args(kind, form)
         else:
             run = self._run_id(form.get("run"))
             args = [kind, "--run", run]
         if form.get("four_bit") is True:
             args.append("--4bit")
-        if kind == "serve" and form.get("checkpoint") not in (None, "", "final", 0):
-            step = form.get("checkpoint")
-            try:
-                step = int(step)
-            except (TypeError, ValueError):
-                raise LaunchError("choose the final model or one of the saved checkpoints")
-            if step not in self._steps(run):
-                raise LaunchError(f"the run has no saved checkpoint at step {step}")
-            args += ["--checkpoint", str(step)]
-        if kind == "serve" and form.get("engine"):
-            engine = form.get("engine")
-            if engine not in ("ray", "vllm", "sglang", "auto", "transformers"):
-                raise LaunchError("the chat engine is ray, vllm, sglang, auto or transformers")
-            if engine in ("vllm", "sglang") and form.get("four_bit") is True:
-                raise LaunchError("4-bit loading is for the Ray Serve and plain engines; vLLM and SGLang serve the model in its own precision")
-            if engine == "vllm":
-                from . import serve_vllm
-                if not serve_vllm.available(self._env):
-                    raise LaunchError(serve_vllm.install_hint())
-            if engine == "sglang":
-                from . import serve_sglang
-                if not serve_sglang.available(self._env):
-                    raise LaunchError(serve_sglang.install_hint())
-            args += ["--engine", engine]
-            nodes = _int(form.get("nodes"), "nodes", 1, 64, required=False)
-            if nodes and nodes > 1:
-                args += ["--nodes", str(nodes)]
-            copies = _int(form.get("replicas"), "copies", 1, 256, required=False)
-            if copies and engine == "ray":
-                args += ["--replicas", str(copies)]
-            gpus = _int(form.get("tensor_parallel"), "GPUs", 1, 64, required=False)
-            if gpus and gpus > 1:
-                args += ["--tensor-parallel", str(gpus)]
-            if engine == "auto":
-                ctx = _int(form.get("context_len"), "conversation length", 128, 4_000_000, required=False)
-                if ctx:
-                    args += ["--context-len", str(ctx)]
-                users = _int(form.get("users"), "users", 1, 100000, required=False)
-                if users:
-                    args += ["--users", str(users)]
-                if form.get("shared_prefix") is True:
-                    args.append("--shared-prefix")
+        if kind == "serve":
+            args += self._serve_checkpoint_args(form, run)
+            if form.get("engine"):
+                args += self._serve_engine_args(form)
         if kind == "eval":
-            if form.get("samples") is True:
-                args.append("--save-samples")
-            tasks = form.get("tasks") or ""
-            if tasks:
-                if not isinstance(tasks, str) or not TASKS.match(tasks):
-                    raise LaunchError("benchmark names are letters, digits, _ and - separated by commas")
-                args += ["--tasks", tasks]
-            limit = _int(form.get("limit"), "examples per task", 1, MAX_LIMIT, required=False)
-            if limit:
-                args += ["--limit", str(limit)]
-            shots = _int(form.get("num_fewshot"), "examples shown in each question", 0, 50, required=False)
-            if shots is not None:
-                args += ["--num-fewshot", str(shots)]
-            if form.get("skip_base") is True and not form.get("model"):     # a base model alone is the only thing to evaluate
-                args.append("--skip-base")
+            args += self._eval_args(form)
         extra = {"EVAL_HOURS" if kind == "eval" else "SERVE_HOURS": str(hours)}
         if kind == "eval" and self._tasks_dir():
             extra["BHASKERA_TASKS_DIR"] = str(self._tasks_dir())
         return args, extra
+
+    def _base_model_args(self, kind: str, form: dict) -> list[str]:
+        model = form.get("model")
+        if not isinstance(model, str) or model not in {m["path"] for m in self._model_catalog()}:
+            raise LaunchError("pick a base model from the list")
+        args = [kind, "--model", model] + (["--mlflow"] if kind == "eval" else [])
+        if form.get("checkpoint") not in (None, "", "final", 0):
+            raise LaunchError("a base model has no saved checkpoints: choose a model you trained to serve one of its steps")
+        return args
+
+    def _serve_checkpoint_args(self, form: dict, run: Optional[str]) -> list[str]:
+        """--checkpoint STEP when the form asks for a saved step of the run instead of the final model."""
+        if form.get("checkpoint") in (None, "", "final", 0):
+            return []
+        try:
+            step = int(form.get("checkpoint"))
+        except (TypeError, ValueError):
+            raise LaunchError("choose the final model or one of the saved checkpoints")
+        if step not in self._steps(run):
+            raise LaunchError(f"the run has no saved checkpoint at step {step}")
+        return ["--checkpoint", str(step)]
+
+    def _serve_engine_args(self, form: dict) -> list[str]:
+        """--engine and the options that belong to it (nodes, copies, GPUs, conversation length, users)."""
+        engine = form.get("engine")
+        if engine not in ("ray", "vllm", "sglang", "auto", "transformers"):
+            raise LaunchError("the chat engine is ray, vllm, sglang, auto or transformers")
+        if engine in ("vllm", "sglang") and form.get("four_bit") is True:
+            raise LaunchError("4-bit loading is for the Ray Serve and plain engines; vLLM and SGLang serve the model in its own precision")
+        if engine == "vllm":
+            from . import serve_vllm
+            if not serve_vllm.available(self._env):
+                raise LaunchError(serve_vllm.install_hint())
+        if engine == "sglang":
+            from . import serve_sglang
+            if not serve_sglang.available(self._env):
+                raise LaunchError(serve_sglang.install_hint())
+        args = ["--engine", engine]
+        nodes = _int(form.get("nodes"), "nodes", 1, 64, required=False)
+        if nodes and nodes > 1:
+            args += ["--nodes", str(nodes)]
+        copies = _int(form.get("replicas"), "copies", 1, 256, required=False)
+        if copies and engine == "ray":
+            args += ["--replicas", str(copies)]
+        gpus = _int(form.get("tensor_parallel"), "GPUs", 1, 64, required=False)
+        if gpus and gpus > 1:
+            args += ["--tensor-parallel", str(gpus)]
+        if engine == "auto":
+            context_len = _int(form.get("context_len"), "conversation length", 128, 4_000_000, required=False)
+            if context_len:
+                args += ["--context-len", str(context_len)]
+            users = _int(form.get("users"), "users", 1, 100000, required=False)
+            if users:
+                args += ["--users", str(users)]
+            if form.get("shared_prefix") is True:
+                args.append("--shared-prefix")
+        return args
+
+    def _eval_args(self, form: dict) -> list[str]:
+        args = []
+        if form.get("samples") is True:
+            args.append("--save-samples")
+        tasks = form.get("tasks") or ""
+        if tasks:
+            if not isinstance(tasks, str) or not TASKS.match(tasks):
+                raise LaunchError("benchmark names are letters, digits, _ and - separated by commas")
+            args += ["--tasks", tasks]
+        limit = _int(form.get("limit"), "examples per task", 1, MAX_LIMIT, required=False)
+        if limit:
+            args += ["--limit", str(limit)]
+        shots = _int(form.get("num_fewshot"), "examples shown in each question", 0, 50, required=False)
+        if shots is not None:
+            args += ["--num-fewshot", str(shots)]
+        if form.get("skip_base") is True and not form.get("model"):     # a base model alone is the only thing to evaluate
+            args.append("--skip-base")
+        return args
 
     # ---- tools: recommend (answered here), export and clean (CPU jobs), judge and code tests (a GPU job) ----------------------------
 
@@ -937,65 +967,85 @@ class Launcher:
         if tool not in TOOLS:
             raise LaunchError("choose a tool: " + ", ".join(TOOLS))
         if tool == "recommend":
-            model = form.get("model")
-            if not isinstance(model, str) or not model.strip() or len(model) > 500 or any(c in model for c in "\n\r\0"):
-                raise LaunchError("give a model folder or a model name such as Qwen3-14B")
-            args = [sys.executable, "-m", "bhaskera.launcher.recommend", model.strip()]
-            as_data = form.get("json") is True                       # the recipe form wants the answer as data, to fill in its choices
-            if as_data:
-                args.append("--json")
-            tokens = str(form.get("tokens") or "").replace(",", "").strip()
-            if tokens:
-                if not re.fullmatch(r"[1-9]\d{0,13}", tokens):
-                    raise LaunchError("the tokens of training data are a whole number")
-                args += ["--tokens", tokens]
-            try:
-                done = self._run(args, cwd=str(self.kit), env=self._env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
-            except (OSError, subprocess.SubprocessError) as e:
-                raise LaunchError(f"could not run recommend: {e}")
-            if as_data and done.returncode == 0:
-                try:
-                    return {"ok": True, "job": None, "dry": True, "data": json.loads(done.stdout), "output": ""}
-                except ValueError:
-                    pass
-            return {"ok": done.returncode == 0, "job": None, "dry": True, "output": ((done.stdout or "") + (done.stderr or "")).strip()[-6000:]}
+            return self._tool_recommend(form)
         if tool == "export":
-            run = self._run_id(form.get("run"))
-            name = form.get("name") or f"merged-{run[:8]}"
-            if not isinstance(name, str) or not SAFE_NAME.match(name):
-                raise LaunchError("the folder name is letters, digits, _ . and -")
-            out = self.kit / "exports" / name
-            if out.exists():
-                raise LaunchError(f"{out} already exists: choose another name")
-            args = ["tool", "export", "merge", "--run", run, "--out", str(out)]
+            args = self._export_args(form)
         elif tool == "clean":
-            src = self._path_arg(form.get("input"), "data file or folder")
-            name = form.get("name") or "cleaned"
-            if not isinstance(name, str) or not SAFE_NAME.match(name):
-                raise LaunchError("the output name is letters, digits, _ . and -")
-            fmt = form.get("format") or "chatml"
-            if fmt not in DATA_FORMATS:
-                raise LaunchError("the data format is one of " + ", ".join(DATA_FORMATS))
-            out = self.kit / "data" / "clean" / (name if name.endswith(".jsonl") else name + ".jsonl")
-            args = ["tool", "data_tools", "clean", src, str(out), "--format", fmt] + (["--mask-pii"] if form.get("mask_pii") is True else [])
+            args = self._clean_args(form)
         else:
-            run = self._run_id(form.get("run"))
-            mode = form.get("mode") or "pairwise"
-            if mode not in ("pairwise", "rubric", "code"):
-                raise LaunchError("the judge mode is pairwise, rubric or code")
-            args = ["judge", "--run", run, "--mode", mode]
-            if mode != "code":
-                args += ["--judge-model", self._path_arg(form.get("judge_model"), "judge model folder", folder=True)]
-            if form.get("file"):
-                args += ["--file", self._path_arg(form.get("file"), "questions file")]
-            limit = _int(form.get("limit"), "questions", 1, 100000, required=False)
-            if limit:
-                args += ["--limit", str(limit)]
+            args = self._judge_args(form)
         extra = {"JUDGE_HOURS": str(_int(form.get("hours"), "hours", 1, MAX_HOURS, required=False) or 2)} if tool == "judge" else {}
         if not dry and self._bg and form.get("wait") is not True:
             self._guard(self._clock())
             return self._in_background(lambda: self._submit(args, False, extra))
         return self._submit(args, dry, extra)
+
+    def _tool_recommend(self, form: dict) -> dict:
+        """Answered here, without a job: which method and how many GPUs suit this model."""
+        model = form.get("model")
+        if not isinstance(model, str) or not model.strip() or len(model) > 500 or any(c in model for c in "\n\r\0"):
+            raise LaunchError("give a model folder or a model name such as Qwen3-14B")
+        args = [sys.executable, "-m", "bhaskera.launcher.recommend", model.strip()]
+        as_data = form.get("json") is True                       # the recipe form wants the answer as data, to fill in its choices
+        if as_data:
+            args.append("--json")
+        tokens = str(form.get("tokens") or "").replace(",", "").strip()
+        if tokens:
+            if not re.fullmatch(r"[1-9]\d{0,13}", tokens):
+                raise LaunchError("the tokens of training data are a whole number")
+            args += ["--tokens", tokens]
+        try:
+            done = self._run(args, cwd=str(self.kit), env=self._env, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise LaunchError(f"could not run recommend: {e}")
+        if as_data and done.returncode == 0:
+            try:
+                return {"ok": True, "job": None, "dry": True, "data": json.loads(done.stdout), "output": ""}
+            except ValueError:
+                pass
+        return {"ok": done.returncode == 0, "job": None, "dry": True, "output": ((done.stdout or "") + (done.stderr or "")).strip()[-6000:]}
+
+    def _export_args(self, form: dict) -> list[str]:
+        """Merge a trained adapter into a full model, in exports/NAME."""
+        run = self._run_id(form.get("run"))
+        name = form.get("name") or f"merged-{run[:8]}"
+        if not isinstance(name, str) or not SAFE_NAME.match(name):
+            raise LaunchError("the folder name is letters, digits, _ . and -")
+        out = self.kit / "exports" / name
+        if out.exists():
+            raise LaunchError(f"{out} already exists: choose another name")
+        return ["tool", "export", "merge", "--run", run, "--out", str(out)]
+
+    def _clean_args(self, form: dict) -> list[str]:
+        """Clean a data file (remove duplicates and empty rows, optionally mask personal data)."""
+        src = self._path_arg(form.get("input"), "data file or folder")
+        name = form.get("name") or "cleaned"
+        if not isinstance(name, str) or not SAFE_NAME.match(name):
+            raise LaunchError("the output name is letters, digits, _ . and -")
+        fmt = form.get("format") or "chatml"
+        if fmt not in DATA_FORMATS:
+            raise LaunchError("the data format is one of " + ", ".join(DATA_FORMATS))
+        out = self.kit / "data" / "clean" / (name if name.endswith(".jsonl") else name + ".jsonl")
+        args = ["tool", "data_tools", "clean", src, str(out), "--format", fmt]
+        if form.get("mask_pii") is True:
+            args.append("--mask-pii")
+        return args
+
+    def _judge_args(self, form: dict) -> list[str]:
+        """Let a judge model (or the code tests) score the answers of a trained run."""
+        run = self._run_id(form.get("run"))
+        mode = form.get("mode") or "pairwise"
+        if mode not in ("pairwise", "rubric", "code"):
+            raise LaunchError("the judge mode is pairwise, rubric or code")
+        args = ["judge", "--run", run, "--mode", mode]
+        if mode != "code":
+            args += ["--judge-model", self._path_arg(form.get("judge_model"), "judge model folder", folder=True)]
+        if form.get("file"):
+            args += ["--file", self._path_arg(form.get("file"), "questions file")]
+        limit = _int(form.get("limit"), "questions", 1, 100000, required=False)
+        if limit:
+            args += ["--limit", str(limit)]
+        return args
 
     def _submit(self, args: list, dry: bool, extra: Optional[dict] = None) -> dict:
         """Run submit.sh with these arguments (a dry run for Check first), with the same limits as every other start."""
