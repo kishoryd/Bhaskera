@@ -2627,7 +2627,9 @@ function renderStart(){
           '<div class="chips" style="margin-top:8px"><label class="muted">Question field <input id="f-tq" type="text" value="'+esc(launchForm.own.q)+'" style="width:110px"></label><label class="muted">Answer field <input id="f-ta" type="text" value="'+esc(launchForm.own.a)+'" style="width:110px"></label>'+
           '<button class="btn small" id="f-tgo" type="button">Add the test</button></div></div></details></div>'+
         '<div class="sub">The test data must be downloaded once: <code>python -m bhaskera.launcher.evaluate prepare --tasks &lt;names&gt;</code></div></div>'+
-      '<div class="srow"><label class="lbl">How much</label><div class="chips">'+chip("Quick check: 200 examples per test",launchForm.quick,'data-q="1"')+chip("Full test",!launchForm.quick,'data-q="0"')+'</div></div>';
+      '<div class="srow"><label class="lbl" for="f-limit">Examples per test</label><div class="chips">'+chip("200 · quick check",launchForm.quick&&!launchForm.limitOwn,'data-q="1"')+chip("All · full test",!launchForm.quick&&!launchForm.limitOwn,'data-q="0"')+
+      '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-limit" type="number" min="1" max="100000" step="1" value="'+esc(launchForm.limitOwn||"")+'" placeholder="number"></div>'+
+      '<div class="sub">How many questions of each test to ask. Fewer is quicker but the score is rougher; all gives the score you can quote.</div></div>';
     h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+
        '<div class="srow"><details'+(k==="eval"?' open':'')+'><summary>More options</summary>'+(k==="serve"&&hasRuns&&!base?checkpointRow():"")+(k==="eval"?'<label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label>':'')+'<label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label>'+(k==="serve"?'<label>Chat engine <select id="f-engine"><option value="">Ray Serve (default): one copy of the model per GPU, several answers at once, images, video and audio</option><option value="auto">Choose for me, from the model and the conversation length</option><option value="vllm"'+(o.vllm?"":" disabled")+'>vLLM: fastest for text with many users or long conversations, and for a model too big for one node'+(o.vllm?"":" (not installed on this cluster yet)")+'</option><option value="sglang"'+(o.sglang?"":" disabled")+'>SGLang: like vLLM, reuses a long shared beginning'+(o.sglang?"":" (not installed on this cluster yet)")+'</option><option value="transformers">Plain: one copy, one answer at a time</option></select></label>'+
     '<label>Nodes <input id="f-snodes" type="number" min="1" max="64" value="1" style="width:80px"> <span class="muted">more than one splits a big model over nodes (vLLM, SGLang) or spreads copies (Ray Serve)</span></label>'+
@@ -2954,7 +2956,7 @@ function formData(action){
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
   else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
-    if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.quick?"200":""; f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); } }
+    if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.limitOwn?String(launchForm.limitOwn):(launchForm.quick?"200":""); f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); } }
   return f;
 }
 function showResult(cls,title,body){
@@ -3087,7 +3089,7 @@ $("#startfields").addEventListener("click", function(e){
   if(b.hasAttribute("data-n")){ launchForm.nodes=parseInt(b.getAttribute("data-n"),10); renderStart(); }
   else if(b.hasAttribute("data-h")){ launchForm.hours=b.getAttribute("data-h"); renderStart(); }
   else if(b.hasAttribute("data-t")){ var t=b.getAttribute("data-t"); launchForm.tasks[t]=!launchForm.tasks[t]; renderStart(); }
-  else if(b.hasAttribute("data-q")){ launchForm.quick=b.getAttribute("data-q")==="1"; renderStart(); }
+  else if(b.hasAttribute("data-q")){ launchForm.quick=b.getAttribute("data-q")==="1"; launchForm.limitOwn=""; renderStart(); }
   else if(b.hasAttribute("data-method")){ launchForm.rc.method=b.getAttribute("data-method"); if(launchForm.rc.tuning==="full"&&(launchForm.rc.method==="qlora"||launchForm.rc.method==="pipeline")){ launchForm.rc.tuning="lora"; setTuningLr("lora"); } renderStart(); }
   else if(b.hasAttribute("data-tuning")){
     var tn=b.getAttribute("data-tuning"); launchForm.rc.tuning=tn; setTuningLr(tn);
@@ -3144,6 +3146,7 @@ $("#startfields").addEventListener("change", function(e){
 });
 $("#startfields").addEventListener("input", function(e){
   if(e.target.id==="f-mpath") launchForm.mpath=e.target.value.trim();
+  if(e.target.id==="f-limit"){ var lv=parseInt(e.target.value,10); launchForm.limitOwn=lv>0?Math.min(lv,100000):""; [].forEach.call(document.querySelectorAll("#startfields [data-q]"),function(c){ c.setAttribute("aria-pressed",String(!launchForm.limitOwn&&(c.getAttribute("data-q")==="1")===launchForm.quick)); }); }
   if(e.target.id==="f-nodes"){ var n=parseInt(e.target.value,10); launchForm.nodes=n||launchForm.nodes; showSum(); }
   else if(e.target.id==="f-hours"){ launchForm.hours=e.target.value.trim(); showSum(); }
   if(launchForm.kind==="resume") showSum();
