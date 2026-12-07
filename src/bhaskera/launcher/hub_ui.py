@@ -1751,7 +1751,7 @@ function dataRows(){
       '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Analyse</button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Verify</button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'">New version</button>']:[],['<button class="btn small" data-dv="forget" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Forget</button>']))+'</div></td></tr>');
   }); });
   $("#datacount").textContent=n;
-  return rows.length?rows.join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">No data is registered yet. Register a tokenised cache or a raw file to give it a name and a version, so every run records exactly what it trained on.</td></tr>';
+  return rows.length?rows.join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>';
 }
 function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); showTask(); }
 function renderDataDlg(){
