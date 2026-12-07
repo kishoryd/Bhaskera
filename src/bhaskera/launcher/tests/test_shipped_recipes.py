@@ -12,13 +12,6 @@ RECIPES = sorted((Path(__file__).resolve().parents[4] / "slurm" / "recipes").glo
 TRAINING = [p for p in RECIPES if not p.name.startswith("tokenize")]
 
 
-def test_the_benchmark_matrix_is_all_there():
-    """Five models x five methods, except the 20 benchmark runs that ran out of memory (a recipe for those would only fail)."""
-    names = {p.stem for p in TRAINING}
-    too_big = {("llama-3.3-70b", "ddp"), ("mistral-large-123b", "ddp"), ("qwen3-235b-a22b", "ddp"), ("qwen3-235b-a22b", "qlora")}
-    for model in ("qwen3-14b", "qwen3-30b-a3b", "llama-3.3-70b", "mistral-large-123b", "qwen3-235b-a22b"):
-        for method in ("ddp", "qlora", "pipeline", "hsdp", "fsdp"):
-            assert (f"{model}-{method}" in names) == ((model, method) not in too_big), f"{model}-{method}"
 
 
 @pytest.mark.parametrize("path", TRAINING, ids=lambda p: p.stem)

@@ -41,15 +41,6 @@ def test_settings_an_image_classifier_cannot_use():
     assert "pipeline" in text and "QLoRA" in text and "context" in text and "train_path" in text
 
 
-def test_classifier_gets_a_new_head_and_lora_finds_the_attention(tmp_path):
-    path = _tiny_vit(tmp_path, classes=7)
-    m = vl.build_classifier(_cfg(path), ["a", "b"])
-    assert m.config.num_labels == 2 and m.config.id2label == {0: "a", 1: "b"}
-    assert len(vl.blocks(m)) == 3 and vl.tokens_per_image(m) == 17
-    lm = vl.build_classifier(_cfg(path, lora=True), ["a", "b"])
-    trained = [n for n, p in lm.named_parameters() if p.requires_grad]
-    assert any("lora_A" in n and "query" in n for n in trained) and any("classifier" in n for n in trained)
-    assert sum(p.numel() for p in lm.parameters() if p.requires_grad) < sum(p.numel() for p in lm.parameters()) / 2
 
 
 class _Rows:

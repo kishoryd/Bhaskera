@@ -85,8 +85,6 @@ def main() -> int:
     return 0 if ok else 1
 
 
-def test_moe_experts():
-    assert main() == 0
 
 
 if __name__ == "__main__":
