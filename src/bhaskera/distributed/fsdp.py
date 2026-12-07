@@ -57,6 +57,27 @@ def shard_encoder_blocks(model: nn.Module, profile: ModelProfile, fully_shard, *
     return len(blocks)
 
 
+def _reshard_group_size(fsdp_cfg, mesh, world_size: int) -> int:
+    """The size of the rank block a layer's backward all-gather runs in; 0 means all ranks (full resharding).
+
+    A setting that cannot work (not a divisor of the world size, or with HYBRID_SHARD) is reported and dropped.
+    """
+    group = int(getattr(fsdp_cfg, "reshard_after_forward_group", 0) or 0)
+    if group and not (1 < group < world_size and world_size % group == 0):
+        logger.warning(
+            f"fsdp.reshard_after_forward_group={group} must divide world size "
+            f"{world_size} and lie strictly between 1 and it; using full resharding"
+        )
+        return 0
+    if group and mesh is not None:
+        logger.warning(
+            "fsdp.reshard_after_forward_group has no effect with HYBRID_SHARD "
+            "(the shard group is already the small group); ignoring it"
+        )
+        return 0
+    return group
+
+
 def wrap_fsdp2(
     model: nn.Module,
     cfg,
@@ -77,30 +98,18 @@ def wrap_fsdp2(
     mp_policy = _build_mp_policy(fsdp_cfg, profile, MixedPrecisionPolicy)
     decoder_cls = _resolve_decoder_cls(model, fsdp_cfg, profile)
 
-    # Snapshot rank 0's real weights BEFORE any sharding/AC transformation
-    # touches the module tree, so these FQNs match the model's natural
-    # (pre-FSDP) parameter names. model.state_dict() detaches views, it
-    # does not clone storage, so this costs no extra host RAM on rank 0 —
-    # it's the same tensors `model` already holds, just referenced from a
-    # second dict so they survive fully_shard() reassigning `model`'s own
-    # attributes to sharded DTensor storage. Every other rank's local
-    # model is a `meta`-device build (see models/loader.py) with zero real
-    # data — this is what actually fixes the redundant-per-worker-CPU-load
-    # problem behind the MoE host-RAM OOMs: at most rank 0 ever holds a
-    # full real copy.
+    # Keep rank 0's real weights before sharding changes the module tree, so the names still match the unsharded model.
+    # state_dict() holds the same tensors, not copies, so this costs no extra host RAM. Every other rank built its model
+    # on the meta device (models/loader.py), so only rank 0 ever holds a full real copy.
     rank = dist.get_rank()
     _pretrained_state_dict = model.state_dict() if rank == 0 else None
 
-    # None for FULL_SHARD (fully_shard's default 1D mesh over the whole
-    # world); a 2D (replicate, shard) mesh for HYBRID_SHARD. Passed to every
-    # fully_shard() below -- mixing meshes across units is not allowed.
+    # None for FULL_SHARD (the default 1D mesh over all ranks); a 2D (replicate, shard) mesh for HYBRID_SHARD.
+    # Every fully_shard() call below gets the same mesh, since units cannot mix meshes.
     mesh = _build_device_mesh(fsdp_cfg)
 
-    # fsdp_cfg.cpu_offload: offloads sharded params/grads/optimizer state to
-    # host RAM between uses, trading step time for a lower GPU memory floor.
-    # Applied uniformly across all three fully_shard() calls below — mixing
-    # offload and non-offload units in one model is allowed by the API but
-    # not something this config exposes a reason to do.
+    # cpu_offload moves sharded params, grads and optimizer state to host RAM between uses: slower steps, a lower
+    # GPU memory floor. It applies to every unit.
     offload_policy = CPUOffloadPolicy() if fsdp_cfg.cpu_offload else OffloadPolicy()
 
     # Step 1 — per-expert sharding (MoE only).
@@ -123,37 +132,26 @@ def wrap_fsdp2(
     #             a much shorter ring (fsdp.reshard_after_forward_group).
     #   False  -> keep the whole layer; no backward gather at all. Used for the
     #             last fsdp.keep_gathered_layers layers, which backward needs first.
-    rank_world = dist.get_world_size()
-    group = int(getattr(fsdp_cfg, "reshard_after_forward_group", 0) or 0)
-    if group and not (1 < group < rank_world and rank_world % group == 0):
-        logger.warning(
-            f"fsdp.reshard_after_forward_group={group} must divide world size "
-            f"{rank_world} and lie strictly between 1 and it; using full resharding"
-        )
-        group = 0
-    if group and mesh is not None:
-        logger.warning(
-            "fsdp.reshard_after_forward_group has no effect with HYBRID_SHARD "
-            "(the shard group is already the small group); ignoring it"
-        )
-        group = 0
+    world_size = dist.get_world_size()
+    group = _reshard_group_size(fsdp_cfg, mesh, world_size)
     keep_last = max(0, int(getattr(fsdp_cfg, "keep_gathered_layers", 0) or 0))
-    decoder_layers = (
-        [m for m in model.modules() if isinstance(m, decoder_cls)] if decoder_cls is not None else []
-    )
-    layers: list[nn.Module] = []
-    if decoder_cls is not None:
-        for i, module in enumerate(decoder_layers):
-            if i >= len(decoder_layers) - keep_last:
+    if decoder_cls is None:
+        logger.warning(
+            "No decoder layer class found — applying fully_shard to root only. "
+            "Memory use will be suboptimal."
+        )
+    else:
+        layers = [m for m in model.modules() if isinstance(m, decoder_cls)]
+        for i, module in enumerate(layers):
+            if i >= len(layers) - keep_last:
                 raf = False
             else:
                 raf = group if group else True
             fully_shard(module, mesh=mesh, mp_policy=mp_policy, offload_policy=offload_policy,
                         reshard_after_forward=raf)
-            layers.append(module)
         if group or keep_last:
             logger.info(
-                f"FSDP2: backward all-gather over blocks of {group or rank_world} ranks; "
+                f"FSDP2: backward all-gather over blocks of {group or world_size} ranks; "
                 f"last {min(keep_last, len(layers))} layers kept gathered between forward and backward"
             )
         logger.info(
@@ -161,11 +159,6 @@ def wrap_fsdp2(
             f"{decoder_cls.__name__} layers"
         )
         _apply_prefetch_hints(layers, fsdp_cfg)
-    else:
-        logger.warning(
-            "No decoder layer class found — applying fully_shard to root only. "
-            "Memory use will be suboptimal."
-        )
 
     # Step 2b — encoder blocks (multimodal models). Every block of every encoder tower
     # (vision, audio) is its own unit, like a decoder layer: gathered just before it runs and
