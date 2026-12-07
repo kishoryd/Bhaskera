@@ -65,8 +65,6 @@ RECIPES = sorted(glob.glob(os.path.join(os.path.dirname(__file__), "..", "..", "
 
 @pytest.mark.parametrize("path", RECIPES, ids=lambda p: os.path.basename(p))
 def test_shipped_recipes_have_no_ignored_options(path):
-    if "tokenize" in os.path.basename(path):
-        pytest.skip("the tokenize recipe is read by the tokenizer, not the training parser")
     assert load_config_checked(path)[1] == []
 
 

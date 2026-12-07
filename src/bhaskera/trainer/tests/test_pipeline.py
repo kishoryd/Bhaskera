@@ -14,11 +14,8 @@ from bhaskera.trainer.pipeline_loop import _latest_checkpoint, positions_from_ma
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 
 
-@pytest.mark.parametrize("layers", [1, 7, 10, 28, 40, 80, 88, 94, 126])
-@pytest.mark.parametrize("stages", [1, 2, 3, 4, 8, 16])
+@pytest.mark.parametrize("layers, stages", [(n, k) for n in (1, 7, 10, 28, 40, 80, 88, 94, 126) for k in (1, 2, 3, 4, 8, 16) if k <= n])
 def test_split_layers_covers_every_layer_once_in_order(layers, stages):
-    if stages > layers:
-        pytest.skip("more stages than layers")
     parts = split_layers(layers, stages)
     assert len(parts) == stages
     assert [i for p in parts for i in p] == list(range(layers))
