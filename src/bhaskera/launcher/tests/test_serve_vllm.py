@@ -145,8 +145,8 @@ def test_wait_ready_succeeds_fails_and_gives_up():
 def test_run_without_vllm_says_how_to_install(capsys):
     assert serve_vllm.run("/m", None, 8000, env={}) == 1
     assert "install-vllm.sh" in capsys.readouterr().out
-    assert serve.main(["--model", "/m", "--engine", "vllm", "--4bit"]) == 1
-    assert "own precision" in capsys.readouterr().out
+    assert serve.main(["--model", "/m", "--engine", "transformers", "--replicas", "2"]) == 1
+    assert "one replica" in capsys.readouterr().out
 
 
 def test_dashboard_form_adds_the_engine(tmp_path):
@@ -167,9 +167,9 @@ def test_dashboard_form_adds_the_engine(tmp_path):
     assert m.options()["vllm"] is True
     m.launch({"action": "start", "kind": "serve", "run": run_id, "hours": 2, "engine": "vllm", "tensor_parallel": 2})
     assert calls[0][2:] == ["serve", "--run", run_id, "--engine", "vllm", "--tensor-parallel", "2"]
-    with pytest.raises(launch.LaunchError, match="4-bit"):
-        launch.Launcher(tmp_path, runs=lambda: [{"run_id": run_id, "name": "r", "status": "FINISHED", "has_adapter": True}], env=env, run=run,
-                        clock=lambda: 5000.0).launch({"action": "start", "kind": "serve", "run": run_id, "engine": "vllm", "four_bit": True})
+    launch.Launcher(tmp_path, runs=lambda: [{"run_id": run_id, "name": "r", "status": "FINISHED", "has_adapter": True}], env=env, run=run,
+                    clock=lambda: 5000.0).launch({"action": "start", "kind": "serve", "run": run_id, "engine": "vllm", "four_bit": True, "replicas": 2})
+    assert calls[1][2:] == ["serve", "--run", run_id, "--4bit", "--engine", "vllm", "--replicas", "2"]       # vLLM takes 4-bit and replicas too
     plain = launch.Launcher(tmp_path, runs=lambda: [{"run_id": run_id, "name": "r", "status": "FINISHED", "has_adapter": True}],
                             env={"BHASKERA_DIR": "/x", "SLURM_ACCOUNT": "a"}, run=run, clock=lambda: 9000.0)
     assert plain.options()["vllm"] is False

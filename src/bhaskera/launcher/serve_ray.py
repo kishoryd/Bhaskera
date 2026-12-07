@@ -33,11 +33,11 @@ class _EchoHost:
             yield word + " "
 
 
-def _make_host(model: str, adapter: Optional[str], dtype: str, four_bit: bool, trust: bool):
+def _make_host(model: str, adapter: Optional[str], dtype: str, four_bit: bool, trust: bool, max_len: int = 0):
     if model == TEST_MODEL:
         return _EchoHost()
     from .serve import ModelHost
-    return ModelHost(model, adapter, dtype, four_bit, trust)
+    return ModelHost(model, adapter, dtype, four_bit, trust, max_len=max_len)
 
 
 def build_deployment(replicas: int, gpus_per_replica: float):
@@ -46,8 +46,8 @@ def build_deployment(replicas: int, gpus_per_replica: float):
 
     @serve.deployment(num_replicas=replicas, ray_actor_options={"num_gpus": gpus_per_replica}, max_ongoing_requests=1)
     class Chat:
-        def __init__(self, model, adapter, dtype, four_bit, trust):
-            self.host = _make_host(model, adapter, dtype, four_bit, trust)
+        def __init__(self, model, adapter, dtype, four_bit, trust, max_len=0):
+            self.host = _make_host(model, adapter, dtype, four_bit, trust, max_len)
 
         def generate(self, req: dict):
             yield from self.host.generate(req)             # a streaming method: pieces reach the caller as they are produced
@@ -82,7 +82,7 @@ class RayHost:
 
 
 def run(model: str, adapter: Optional[str], port: int, *, replicas: int = 0, gpus_per_replica: float = 1.0, dtype: str = "bfloat16",
-        four_bit: bool = False, trust_remote_code: bool = False, cap: int = 4096) -> int:
+        four_bit: bool = False, trust_remote_code: bool = False, cap: int = 4096, max_len: int = 0) -> int:
     import ray
     from ray import serve
     from . import serve as serve_mod
@@ -99,7 +99,7 @@ def run(model: str, adapter: Optional[str], port: int, *, replicas: int = 0, gpu
     print(f"starting Ray Serve: {replicas} cop{'y' if replicas == 1 else 'ies'} of {os.path.basename(model.rstrip('/'))}, {gpus_per_replica:g} GPU each", flush=True)
     serve.start(proxy_location="Disabled")
     chat = build_deployment(replicas, gpus_per_replica)
-    handle = serve.run(chat.bind(model, adapter, dtype, four_bit, trust_remote_code), name="exaai-chat", route_prefix=None, blocking=False)
+    handle = serve.run(chat.bind(model, adapter, dtype, four_bit, trust_remote_code, max_len), name="exaai-chat", route_prefix=None, blocking=False)
     media = handle.info.remote().result(timeout_s=1800)["media"]       # waits until a copy has loaded its model
     host = RayHost(handle, media, bool(adapter) or model == TEST_MODEL)
     info = {"model": os.path.basename(model.rstrip("/")), "adapter": serve_mod.adapter_label(adapter), "host": socket.gethostname(),

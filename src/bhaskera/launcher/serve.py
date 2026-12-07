@@ -202,12 +202,22 @@ def stop_token_ids(tokenizer, generation_config=None) -> list[int]:
     return ids
 
 
+def fit_context(prompt_tokens: int, max_new: int, max_len: int) -> tuple[int, int]:
+    """(prompt tokens to keep, answer tokens) so that both fit in ``max_len``; the newest part of the prompt is kept. 0: no limit."""
+    if not max_len:
+        return prompt_tokens, max_new
+    new = max(1, min(max_new, max_len - min(prompt_tokens, max_len // 2)))     # the prompt keeps at least half when the answer asked for is long
+    keep = min(prompt_tokens, max_len - new)
+    return keep, min(max_new, max_len - keep)
+
+
 class ModelHost:
     """The base model with its adapter, loaded once, and the generation lock."""
 
     def __init__(self, model: str, adapter: Optional[str] = None, dtype: str = "bfloat16", four_bit: bool = False,
-                 trust_remote_code: bool = False, device_map: str = "auto"):
+                 trust_remote_code: bool = False, device_map: str = "auto", max_len: int = 0):
         import torch
+        self.max_len = int(max_len or 0)            # longest prompt plus answer, in tokens; 0: the model's own limit
         from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
         self.model_path, self.adapter_path = model, adapter
         self.processor, self.media = None, []
@@ -306,6 +316,8 @@ class ModelHost:
             gen = dict(self._media_inputs(req, folder))
         else:
             ids = self._prompt_ids(req["messages"], req["thinking"])
+            keep, req = fit_context(ids.shape[1], req["max_tokens"], getattr(self, "max_len", 0)), dict(req)
+            ids, req["max_tokens"] = ids[:, ids.shape[1] - keep[0]:], keep[1]   # over the limit: the oldest part of the conversation is left out
             gen = {"input_ids": ids, "attention_mask": torch.ones_like(ids)}
         gen.update({"max_new_tokens": req["max_tokens"], "streamer": streamer,
                     "do_sample": sampling, "pad_token_id": self.tokenizer.pad_token_id or self.tokenizer.eos_token_id})
@@ -579,10 +591,10 @@ def _build_parser() -> argparse.ArgumentParser:
                    help="ray (default): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm or sglang: batching and paged attention, "
                         "text only, and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); "
                         "transformers: one plain copy, one answer at a time")
-    p.add_argument("--replicas", type=int, default=0, help="ray: copies of the model (default: one per GPU of the Ray cluster)")
-    p.add_argument("--tensor-parallel", type=int, default=0, dest="tp", help="vllm, sglang: GPUs a copy of the model is split over (default: all GPUs of a node for sglang, 1 for vllm)")
+    p.add_argument("--replicas", type=int, default=0, help="copies of the model: ray (default one per GPU of the Ray cluster), vllm and sglang (data parallel on one node)")
+    p.add_argument("--tensor-parallel", type=int, default=0, dest="tp", help="GPUs one copy of the model uses, for every engine (default: all GPUs of a node for sglang, 1 otherwise)")
     p.add_argument("--nodes", type=int, default=1, help="nodes of the job (the model is split over them with vllm or sglang; ray spreads copies over them)")
-    p.add_argument("--max-model-len", type=int, default=0, dest="max_len", help="vllm, sglang: longest conversation in tokens (default: the model's)")
+    p.add_argument("--max-model-len", type=int, default=0, dest="max_len", help="longest prompt plus answer in tokens, for every engine (default: the model's); older turns are left out to fit")
     p.add_argument("--context-len", type=int, default=4096, dest="context_len", help="auto: the longest conversation you need, in tokens")
     p.add_argument("--users", type=int, default=1, help="auto: questions at the same time")
     p.add_argument("--shared-prefix", action="store_true", dest="shared_prefix", help="auto: many requests start with the same long text")
@@ -653,31 +665,46 @@ def _check_gpu_split(engine: str, model: str, tp: int, nodes: int) -> None:
 def _run_ray(args, model, adapter, port, tp) -> int:
     from . import serve_ray
     return serve_ray.run(model, adapter, port, replicas=args.replicas, gpus_per_replica=float(tp or 1), dtype=args.dtype,
-                         four_bit=args.four_bit, trust_remote_code=args.trust, cap=args.cap)
+                         four_bit=args.four_bit, trust_remote_code=args.trust, cap=args.cap, max_len=args.max_len)
 
 
 def _run_vllm(args, model, adapter, port, tp, nodes) -> int:
-    if args.four_bit:
-        raise _UsageError("--4bit is for the default engine; vLLM serves the model in its own precision")
     from . import serve_vllm
     gpus_per_copy = (tp or _gpus_on_node()) if nodes > 1 else (tp or 1)
+    _check_replicas(args.replicas, gpus_per_copy, nodes)
     return serve_vllm.run(model, adapter, port, tensor_parallel=gpus_per_copy, pipeline_parallel=nodes,
-                          max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap)
+                          max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
+                          four_bit=args.four_bit, replicas=args.replicas)
 
 
 def _run_sglang(args, model, adapter, port, tp, nodes) -> int:
-    if args.four_bit:
-        raise _UsageError("--4bit is for the default engine; SGLang serves the model in its own precision")
     from . import serve_sglang
     per_node = tp or _gpus_on_node()
+    _check_replicas(args.replicas, tp or 1, nodes)
     return serve_sglang.run(model, adapter, port, tensor_parallel=per_node * nodes if nodes > 1 else (tp or 1), nodes=nodes,
-                            max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap)
+                            max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
+                            four_bit=args.four_bit, replicas=args.replicas)
+
+
+def _check_replicas(replicas: int, gpus_per_copy: int, nodes: int) -> None:
+    """vLLM and SGLang run replicas as data parallel copies on one node: they must fit on its GPUs."""
+    if replicas and replicas > 1:
+        if nodes > 1:
+            raise _UsageError("replicas with vLLM or SGLang run on one node; use --nodes 1, or Ray Serve to spread replicas over nodes")
+        have = _gpus_on_node()
+        if have and replicas * gpus_per_copy > have:
+            raise _UsageError(f"{replicas} replicas of {gpus_per_copy} GPU each need {replicas * gpus_per_copy} GPUs; this node has {have}")
 
 
 def _run_plain_server(args, model, adapter, port) -> int:
     """The transformers engine: one plain copy of the model in this process, one answer at a time."""
+    if args.replicas and args.replicas > 1:
+        raise _UsageError("the transformers engine runs one replica; Ray Serve runs the same model as several replicas (--engine ray)")
+    if args.tp and args.tp > 0:                      # GPUs for the one copy: the first N this job was given
+        have = [d for d in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if d.strip()] or [str(i) for i in range(_gpus_on_node() or args.tp)]
+        os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(have[:args.tp])
     print(f"loading {model}" + (f" with adapter {adapter}" if adapter else "") + " ...", flush=True)
-    host = ModelHost(model, adapter, args.dtype, args.four_bit, args.trust)
+    host = ModelHost(model, adapter, args.dtype, args.four_bit, args.trust, max_len=args.max_len)
     info = {"model": os.path.basename(model.rstrip("/")), "adapter": adapter_label(adapter),
             "host": socket.gethostname(), "modalities": ["text"] + list(getattr(host, "media", []))}
     srv = serve(host, info, port, args.cap)
@@ -700,6 +727,7 @@ def _serve(args) -> int:
         choice = serve_pick.pick_for(model, adapter, args.context_len, args.users, args.shared_prefix)
         print(serve_pick.render(choice, os.path.basename(model.rstrip("/"))), flush=True)
         engine, tp, nodes = choice["engine"], choice["tensor_parallel"], max(nodes, choice["nodes"])
+        args.max_len = args.max_len or args.context_len
     if engine in ("vllm", "sglang"):
         _check_gpu_split(engine, model, tp, nodes)
     if engine == "ray":

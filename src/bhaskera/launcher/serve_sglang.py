@@ -77,7 +77,8 @@ def cxx_env(python: str, env: Optional[dict] = None) -> dict:
 
 
 def build_command(python: str, model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, nodes: int = 1, node_rank: int = 0,
-                  dist_addr: str = "", max_model_len: int = 0, dtype: str = "bfloat16", trust_remote_code: bool = False, extra: Optional[list] = None) -> list[str]:
+                  dist_addr: str = "", max_model_len: int = 0, dtype: str = "bfloat16", trust_remote_code: bool = False, extra: Optional[list] = None,
+                  four_bit: bool = False, replicas: int = 0) -> list[str]:
     """The SGLang server command for one node. ``tensor_parallel`` is the total number of GPUs over all nodes."""
     if tensor_parallel < 1 or nodes < 1:
         raise VllmError("--tensor-parallel and --nodes must be at least 1")
@@ -85,6 +86,10 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
            "--dtype", dtype, "--tp-size", str(tensor_parallel)]
     if max_model_len:
         cmd += ["--context-length", str(max_model_len)]
+    if four_bit:                                   # 4-bit weights loaded with bitsandbytes, as the other engines do
+        cmd += ["--quantization", "bitsandbytes"]
+    if replicas and replicas > 1:                  # data parallel copies of the model on this node
+        cmd += ["--dp-size", str(replicas)]
     if nodes > 1:
         if not dist_addr:
             raise VllmError("several nodes need the address of the first node (--dist-init-addr)")
@@ -97,7 +102,8 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
 
 
 def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, nodes: int = 1, max_model_len: int = 0, dtype: str = "bfloat16",
-        trust_remote_code: bool = False, cap: int = 4096, env: Optional[dict] = None, spawn: Callable = subprocess.Popen) -> int:
+        trust_remote_code: bool = False, cap: int = 4096, env: Optional[dict] = None, spawn: Callable = subprocess.Popen,
+        four_bit: bool = False, replicas: int = 0) -> int:
     from . import serve as serve_mod
     python = sglang_python(env)
     if not python:
@@ -114,7 +120,8 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
         first = (subprocess.run(["scontrol", "show", "hostnames", nodelist], capture_output=True, text=True).stdout.split() or [socket.gethostname()])[0]
         dist_addr = f"{first}:{int(source.get('BHASKERA_SGLANG_DIST_PORT', '5000')) + int(source.get('SLURM_JOB_ID', '0') or 0) % 1000}"
     cmd = build_command(python, model, adapter, backend_port, tensor_parallel=tensor_parallel, nodes=nodes, node_rank=rank, dist_addr=dist_addr,
-                        max_model_len=max_model_len, dtype=dtype, trust_remote_code=trust_remote_code, extra=shlex.split(source.get("BHASKERA_SGLANG_ARGS", "")))
+                        max_model_len=max_model_len, dtype=dtype, trust_remote_code=trust_remote_code, extra=shlex.split(source.get("BHASKERA_SGLANG_ARGS", "")),
+                        four_bit=four_bit, replicas=replicas)
     print(f"starting SGLang (node {rank + 1} of {nodes}): " + " ".join(cmd), flush=True)
     proc = spawn(cmd, env=cxx_env(python, env), start_new_session=True)
 

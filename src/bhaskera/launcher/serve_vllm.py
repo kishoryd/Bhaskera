@@ -109,7 +109,7 @@ def free_port() -> int:
 
 def build_command(python: str, model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, max_model_len: int = 0,
                   dtype: str = "bfloat16", gpu_memory: float = 0.90, trust_remote_code: bool = False, extra: Optional[list] = None,
-                  pipeline_parallel: int = 1, media: Optional[list] = None) -> list[str]:
+                  pipeline_parallel: int = 1, media: Optional[list] = None, four_bit: bool = False, replicas: int = 0) -> list[str]:
     """The vLLM server command: the base model under the name ``base`` and, with an adapter, the adapter as ``tuned``."""
     if tensor_parallel < 1:
         raise VllmError("--tensor-parallel must be at least 1")
@@ -120,6 +120,10 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
         cmd += ["--pipeline-parallel-size", str(pipeline_parallel), "--distributed-executor-backend", "ray"]
     if max_model_len:
         cmd += ["--max-model-len", str(max_model_len)]
+    if four_bit:                                   # 4-bit weights loaded with bitsandbytes, as the other engines do
+        cmd += ["--quantization", "bitsandbytes"]
+    if replicas and replicas > 1:                  # data parallel copies of the model on this node
+        cmd += ["--data-parallel-size", str(replicas)]
     if adapter:
         cmd += ["--enable-lora", "--lora-modules", f"{TUNED_NAME}={adapter}", "--max-lora-rank", str(max(8, adapter_rank(adapter)))]
     if trust_remote_code:
@@ -229,7 +233,7 @@ def compiler_env(python: str, env: Optional[dict] = None, system_headers: Option
 
 
 def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, pipeline_parallel: int = 1, max_model_len: int = 0, dtype: str = "bfloat16",
-        gpu_memory: float = 0.90, trust_remote_code: bool = False, cap: int = 4096, label: Optional[str] = None,
+        gpu_memory: float = 0.90, trust_remote_code: bool = False, cap: int = 4096, label: Optional[str] = None, four_bit: bool = False, replicas: int = 0,
         env: Optional[dict] = None, spawn: Callable = subprocess.Popen) -> int:
     from . import serve as serve_mod
     python = vllm_python(env)
@@ -241,7 +245,8 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     source = os.environ if env is None else env
     media = model_media(model, trust_remote_code)
     cmd = build_command(python, model, adapter, backend_port, tensor_parallel=tensor_parallel, pipeline_parallel=pipeline_parallel, max_model_len=max_model_len, dtype=dtype,
-                        gpu_memory=gpu_memory, trust_remote_code=trust_remote_code, extra=shlex.split(source.get("BHASKERA_VLLM_ARGS", "")), media=media)
+                        gpu_memory=gpu_memory, trust_remote_code=trust_remote_code, extra=shlex.split(source.get("BHASKERA_VLLM_ARGS", "")), media=media,
+                        four_bit=four_bit, replicas=replicas)
     print("starting vLLM: " + " ".join(cmd), flush=True)
     proc = spawn(cmd, env=compiler_env(python, env), start_new_session=True)       # its own process group: it and its worker processes stop together
 

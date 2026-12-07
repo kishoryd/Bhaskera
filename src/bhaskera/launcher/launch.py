@@ -922,8 +922,6 @@ class Launcher:
         engine = given or "ray"                                   # nothing chosen: the job's default, Ray Serve
         if engine not in ("ray", "vllm", "sglang", "auto", "transformers"):
             raise LaunchError("the chat engine is ray, vllm, sglang, auto or transformers")
-        if engine in ("vllm", "sglang") and form.get("four_bit") is True:
-            raise LaunchError("4-bit loading is for the Ray Serve and plain engines; vLLM and SGLang serve the model in its own precision")
         if engine == "vllm":
             from . import serve_vllm
             if not serve_vllm.available(self._env):
@@ -937,7 +935,9 @@ class Launcher:
         if nodes and nodes > 1:
             args += ["--nodes", str(nodes)]
         copies = _int(form.get("replicas"), "copies", 1, 256, required=False)
-        if copies and engine == "ray":
+        if copies and engine == "transformers" and copies > 1:
+            raise LaunchError("the Transformers engine runs one replica; choose Ray Serve for several replicas of the same model")
+        if copies:
             args += ["--replicas", str(copies)]
         gpus = _int(form.get("tensor_parallel"), "GPUs", 1, 64, required=False)
         if gpus and gpus > 1:
@@ -952,10 +952,9 @@ class Launcher:
             args += ["--max-new-tokens-cap", str(cap)]
         if form.get("trust_remote_code") is True:
             args.append("--trust-remote-code")
-        if engine in ("vllm", "sglang"):
-            max_len = _int(form.get("context_len"), "longest conversation", 128, 4_000_000, required=False)
-            if max_len:
-                args += ["--max-model-len", str(max_len)]
+        max_len = _int(form.get("context_len"), "max context length", 128, 4_000_000, required=False)
+        if max_len and engine != "auto":
+            args += ["--max-model-len", str(max_len)]
         if engine == "auto":
             context_len = _int(form.get("context_len"), "conversation length", 128, 4_000_000, required=False)
             if context_len:

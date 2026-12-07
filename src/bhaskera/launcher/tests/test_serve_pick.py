@@ -152,3 +152,21 @@ def test_resolve_refuses_when_the_needed_engine_is_missing(tmp_path, monkeypatch
     with pytest.raises(recommend.RecommendError, match="not installed"):
         serve_pick.resolve_args(["--model", str(model), "--engine", "auto"])
     assert "not installed" in capsys.readouterr().err
+
+
+def test_every_engine_takes_4bit_replicas_and_a_context_limit():
+    from bhaskera.launcher import serve_vllm, serve_sglang
+    v = serve_vllm.build_command("py", "/m", None, 9001, four_bit=True, replicas=2, max_model_len=8192)
+    assert v[v.index("--quantization") + 1] == "bitsandbytes" and v[v.index("--data-parallel-size") + 1] == "2" and "--max-model-len" in v
+    g = serve_sglang.build_command("py", "/m", None, 9100, four_bit=True, replicas=3, max_model_len=8192)
+    assert g[g.index("--quantization") + 1] == "bitsandbytes" and g[g.index("--dp-size") + 1] == "3" and "--context-length" in g
+    plain = serve_vllm.build_command("py", "/m", None, 9001)
+    assert "--quantization" not in plain and "--data-parallel-size" not in plain
+
+
+def test_the_context_limit_keeps_the_newest_part_of_the_prompt():
+    from bhaskera.launcher.serve import fit_context
+    assert fit_context(5000, 1024, 0) == (5000, 1024)              # no limit
+    assert fit_context(100, 1024, 4096) == (100, 1024)             # fits
+    assert fit_context(5000, 1024, 4096) == (3072, 1024)           # too long: the oldest 1928 tokens are left out
+    assert fit_context(10, 9000, 4096) == (10, 4086)               # the answer is shortened to fit
