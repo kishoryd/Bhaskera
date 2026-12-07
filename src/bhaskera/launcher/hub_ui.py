@@ -2019,7 +2019,7 @@ function renderMenus(){
   $("#home-runs").innerHTML=recent.length?'<table class="htable"><thead><tr><th>Run</th><th>Status</th><th>Started</th>'+(anyEval?'<th class="num">Eval loss</th>':'')+'</tr></thead><tbody>'+recent.map(function(r){
       var nm=(PROXY&&!(s.portal&&s.portal.mlflow))?esc(r.name):'<a href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>';
       return '<tr><td>'+nm+'</td><td>'+runBadge(r)+'</td><td class="muted">'+ago(r.started)+'</td>'+(anyEval?'<td class="num">'+formatNumber(r.eval_loss,3)+'</td>':'')+'</tr>'; }).join("")+'</tbody></table>'
-    :'<div class="hempty">No runs yet. Start one from Quick start.</div>';
+    :'<div class="hempty">No runs yet.</div>';
 }
 var MENUS={docs:"",user:""};
 function closeMenus(){ closePop(); }
