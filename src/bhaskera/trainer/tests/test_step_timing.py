@@ -58,3 +58,13 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def test_short_runs_read_system_stats_often_enough_for_a_curve():
+    from bhaskera.trainer.loop import _for_short_runs
+    assert _for_short_runs(10, 10) == 1          # a 10-step job gets a point every step
+    assert _for_short_runs(10, 100) == 5
+    assert _for_short_runs(10, 200) == 10        # long runs keep their interval
+    assert _for_short_runs(10, 5000) == 10
+    assert _for_short_runs(0, 10) == 0           # off stays off
+    assert _for_short_runs(3, 10) == 1
