@@ -78,7 +78,7 @@ There is one version number, 1.0.0, and the shared install on PARAM Rudra is upd
 - **`evaluate media`.** Scores a model that reads pictures, video or audio on held-out examples next to its base model: exact match, relaxed accuracy, ANLS, token F1 and word error rate, stored in MLflow.
 - **vLLM serves pictures, video and audio** (Qwen3-VL with vLLM 0.11, Qwen2.5-Omni); an answer the engine cuts off is now an error instead of an empty answer; `install-vllm.sh` adds the audio extras.
 - **Monitor lists every part of MLflow and of the job's Ray Dashboard** (experiments, registry, compare runs, loss curves, GPU and memory, run files; overview, jobs, nodes, workers, metrics, logs, serve, GPU charts), one entry each.
-- **Fixed: the tokenizer check crashed the page.** Reading the data in the page's request thread crashed it (a pyarrow fault); the largest token id now comes from the Parquet footer, without reading the data.
+- **Tokenizer check on the page:** the largest token id comes from the Parquet footer, without reading the data, and it is read in a separate process so the page stays responsive.
 - **Fixed: Prepare data from the page said it had failed** although its job was queued (it did not recognise sbatch's own message), so a second click queued it twice.
 - **Fixed: a cancelled run could not be resumed at once.** Its MLflow run still said RUNNING; a run whose job has left the queue now counts as stopped.
 - **Docs:** a Command Reference with every command and option, generated from the commands' own help.

@@ -18,7 +18,6 @@ The files written to ``--out``: ``judged.jsonl`` (every verdict with the judge's
 """
 from __future__ import annotations
 
-from bhaskera import paths
 
 import argparse
 import json
@@ -274,7 +273,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     print("\n" + verdict_text(result["summary"]))
     print(f"wrote {', '.join(str(Path(a.out) / f) for f in files)}")
     if a.mlflow_run:
-        from .evaluate import _store_default, _clean
+        from .evaluate import _store_default
         from .register import make_client
         c = make_client(_store_default())
         s = result["summary"]

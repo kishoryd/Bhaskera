@@ -460,236 +460,303 @@ def _as_str_list(value) -> list[str]:
     return [str(v).lower() for v in value]
 
 
+def _model_config(model_raw) -> ModelConfig:
+    """The model: which one, its precision, quantization and kind."""
+    return ModelConfig(
+        name=model_raw.get("name", "tiiuae/falcon-7b"),
+        dtype=model_raw.get("dtype", "bfloat16"),
+        attn_impl=model_raw.get("attn_impl"),
+        trust_remote_code=model_raw.get("trust_remote_code", False),
+        use_liger_kernel=bool(model_raw.get("use_liger_kernel", True)),
+        quantization=str(model_raw.get("quantization", "none") or "none").lower(),
+        kind=str(model_raw.get("kind", "auto") or "auto").lower(),
+        freeze_encoders=_as_str_list(model_raw.get("freeze_encoders", ["all"])),
+    )
+
+
+def _data_config(data_raw) -> DataConfig:
+    """The training data and how it is read."""
+    return DataConfig(
+        name=data_raw.get("name", "ultrachat"),
+        seq_len=int(data_raw.get("seq_len", 2048)),
+        num_workers=int(data_raw.get("num_workers", 4)),
+
+        tokenized_path=data_raw.get("tokenized_path"),
+        cache_dir=data_raw.get("cache_dir"),
+        overwrite_cache=bool(data_raw.get("overwrite_cache", False)),
+        tokenize_batch_size=int(data_raw.get("tokenize_batch_size", 128)),
+        tokenize_compression=str(data_raw.get("tokenize_compression", "snappy")),
+        prefetch_batches=int(data_raw.get("prefetch_batches", 2)),
+        local_shuffle_buffer_multiplier=int(
+            data_raw.get("local_shuffle_buffer_multiplier", 10)
+        ),
+        pack_sequences=bool(data_raw.get("pack_sequences", False)),
+        runtime_packing=bool(data_raw.get("runtime_packing", False)),
+        packing_window_rows=int(data_raw.get("packing_window_rows", 2048)),
+        modalities=_as_str_list(data_raw.get("modalities", ["text"])) or ["text"],
+        media_root=data_raw.get("media_root"),
+        image_root=data_raw.get("image_root"),
+        loss_on=str(data_raw.get("loss_on", "assistant") or "assistant").lower(),
+        video_fps=(float(data_raw["video_fps"]) if data_raw.get("video_fps") else None),
+        video_max_frames=(int(data_raw["video_max_frames"]) if data_raw.get("video_max_frames") else None),
+        video_max_pixels=(int(data_raw["video_max_pixels"]) if data_raw.get("video_max_pixels") else None),
+        audio_max_seconds=(float(data_raw["audio_max_seconds"]) if data_raw.get("audio_max_seconds") else None),
+        image_min_pixels=(int(data_raw["image_min_pixels"]) if data_raw.get("image_min_pixels") else None),
+        image_max_pixels=(int(data_raw["image_max_pixels"]) if data_raw.get("image_max_pixels") else None),
+        image_workers=int(data_raw.get("image_workers", 4)),
+        image_prefetch_batches=int(data_raw.get("image_prefetch_batches", 2)),
+
+        format=data_raw.get("format"),
+        format_options=dict(data_raw.get("format_options", {}) or {}),
+        path=data_raw.get("path"),
+        train_path=data_raw.get("train_path"),
+        val_path=data_raw.get("val_path"),
+        class_names=_as_str_list(data_raw.get("class_names", [])),
+        val_tokenized_path=data_raw.get("val_tokenized_path"),
+        column_map=dict(data_raw.get("column_map", {}) or {}),
+    )
+
+
+def _lora_config(lora_raw) -> LoraConfig:
+    """The LoRA add-on."""
+    return LoraConfig(
+        enabled=bool(lora_raw.get("enabled", False)),
+        r=int(lora_raw.get("r", 16)),
+        alpha=int(lora_raw.get("alpha", 32)),
+        dropout=float(lora_raw.get("dropout", 0.05)),
+        target_modules=list(lora_raw.get("target_modules", ["auto"])),
+        include_experts=bool(lora_raw.get("include_experts", False)),
+        freeze_router=bool(lora_raw.get("freeze_router", True)),
+        modules_to_save=list(lora_raw.get("modules_to_save", [])),
+        encoders=_as_str_list(lora_raw.get("encoders", [])),
+    )
+
+
+def _moe_config(moe_raw) -> MoEConfig:
+    """Mixture-of-experts settings."""
+    return MoEConfig(
+        aux_loss_weight=float(moe_raw.get("aux_loss_weight", 0.01)),
+        router_z_loss_weight=float(moe_raw.get("router_z_loss_weight", 0.001)),
+        freeze_router=bool(moe_raw.get("freeze_router", True)),
+        log_expert_utilization=bool(moe_raw.get("log_expert_utilization", True)),
+        log_every_n_steps=int(moe_raw.get("log_every_n_steps", 10)),
+    )
+
+
+def _fsdp_config(fsdp_raw) -> FSDPConfig:
+    """FSDP2 settings."""
+    return FSDPConfig(
+        sharding_strategy=fsdp_raw.get("sharding_strategy", "FULL_SHARD"),
+        transformer_layer_cls=list(fsdp_raw.get("transformer_layer_cls", [])),
+        param_dtype=fsdp_raw.get("param_dtype", "bfloat16"),
+        reduce_dtype=fsdp_raw.get("reduce_dtype", "bfloat16"),
+        buffer_dtype=fsdp_raw.get("buffer_dtype", "bfloat16"),
+        activation_checkpointing=bool(fsdp_raw.get("activation_checkpointing", True)),
+        cpu_offload=bool(fsdp_raw.get("cpu_offload", False)),
+        shard_experts_individually=bool(
+            fsdp_raw.get("shard_experts_individually", True)
+        ),
+        shard_encoder_blocks=bool(fsdp_raw.get("shard_encoder_blocks", True)),
+        checkpoint_encoders=bool(fsdp_raw.get("checkpoint_encoders", False)),
+        root_reshard_after_forward=bool(
+            fsdp_raw.get("root_reshard_after_forward", False)
+        ),
+        sharded_load=bool(fsdp_raw.get("sharded_load", True)),
+        reshard_after_forward_group=int(fsdp_raw.get("reshard_after_forward_group", 0) or 0),
+        keep_gathered_layers=int(fsdp_raw.get("keep_gathered_layers", 0) or 0),
+        forward_prefetch=bool(fsdp_raw.get("forward_prefetch", False)),
+        backward_prefetch=bool(fsdp_raw.get("backward_prefetch", False)),
+        prefetch_depth=max(1, int(fsdp_raw.get("prefetch_depth", 1) or 1)),
+        hsdp_shard_size=int(fsdp_raw.get("hsdp_shard_size", 0) or 0),
+    )
+
+
+def _ddp_config(ddp_raw) -> DDPConfig:
+    """DDP settings."""
+    return DDPConfig(
+        find_unused_parameters=bool(ddp_raw.get("find_unused_parameters", False)),
+        gradient_as_bucket_view=bool(ddp_raw.get("gradient_as_bucket_view", True)),
+        broadcast_buffers=bool(ddp_raw.get("broadcast_buffers", False)),
+        # ── DDP-parity additions ──
+        activation_checkpointing=bool(ddp_raw.get("activation_checkpointing", False)),
+        static_graph=bool(ddp_raw.get("static_graph", False)),
+    )
+
+
+def _pipeline_config(pp_raw) -> PipelineConfig:
+    """Pipeline-parallel settings."""
+    return PipelineConfig(
+        stages=int(pp_raw.get("stages", 4)),
+        microbatches=int(pp_raw.get("microbatches", 16)),
+        schedule=str(pp_raw.get("schedule", "1f1b")).lower(),
+        activation_checkpointing=bool(pp_raw.get("activation_checkpointing", True)),
+        eval_micro_batches=int(pp_raw.get("eval_micro_batches", 16)),
+        moe_experts=str(pp_raw.get("moe_experts", "auto")),
+    )
+
+
+def _distributed_config(dist_raw, fsdp_raw, ddp_raw, pp_raw) -> DistributedConfig:
+    """How the model is spread over the GPUs."""
+    return DistributedConfig(
+        strategy=str(dist_raw.get("strategy", "fsdp")),
+        expert_parallel=max(1, int(dist_raw.get("expert_parallel", 1) or 1)),
+        context_parallel=max(1, int(dist_raw.get("context_parallel", 1) or 1)),
+        fsdp=_fsdp_config(fsdp_raw),
+        ddp=_ddp_config(ddp_raw),
+        pipeline=_pipeline_config(pp_raw),
+    )
+
+
+def _training_config(train_raw, dist_raw, fsdp_raw, ddp_raw, pp_raw) -> TrainingConfig:
+    """The optimizer, the schedule and the distributed method."""
+    return TrainingConfig(
+        batch_size=int(train_raw.get("batch_size", 2)),
+        grad_accum=int(train_raw.get("grad_accum", 4)),
+        lr=float(train_raw.get("lr", 2e-4)),
+        weight_decay=float(train_raw.get("weight_decay", 0.01)),
+        max_steps=int(train_raw.get("max_steps", 1000)),
+        num_epochs=int(train_raw.get("num_epochs", 1)),
+        warmup_steps=int(train_raw.get("warmup_steps", 100)),
+        max_grad_norm=float(train_raw.get("max_grad_norm", 1.0)),
+        seed=int(train_raw.get("seed", 42)),
+        deterministic=bool(train_raw.get("deterministic", False)),
+        grad_clip=train_raw.get("grad_clip", 1.0),
+        max_grad_skip_steps=int(train_raw.get("max_grad_skip_steps", 100)),
+        startup_timeout_s=int(train_raw.get("startup_timeout_s", 3600) or 0),
+        eval_steps=int(train_raw.get("eval_steps", 0)),
+        eval_batch_size=int(train_raw.get("eval_batch_size", 0)),
+        eval_max_rows=int(train_raw.get("eval_max_rows", 0)),
+        target_eval_loss=(
+            float(train_raw["target_eval_loss"])
+            if train_raw.get("target_eval_loss") is not None
+            else None
+        ),
+        distributed=_distributed_config(dist_raw, fsdp_raw, ddp_raw, pp_raw),
+    )
+
+
+def _checkpoint_config(ckpt_raw) -> CheckpointConfig:
+    """Saving and resuming."""
+    return CheckpointConfig(
+        enabled=bool(ckpt_raw.get("enabled", True)),
+        save_dir=str(ckpt_raw.get("save_dir", "./checkpoints")),
+        save_interval=int(ckpt_raw.get("save_interval", 1)),
+        save_every_steps=int(ckpt_raw.get("save_every_steps", 500)),
+        keep_last_n=int(ckpt_raw.get("keep_last_n", 2)),
+        resume_step=int(ckpt_raw.get("resume_step", 0)),
+        resume_skip_data=bool(ckpt_raw.get("resume_skip_data", True)),
+    )
+
+
+def _logging_config(log_raw) -> LoggingConfig:
+    """Where metrics go and what is stored with the run."""
+    return LoggingConfig(
+        tracker=log_raw.get("tracker"),
+        project=str(log_raw.get("project", "bhaskera")),
+        run_name=str(log_raw.get("run_name", "run")),
+        mlflow_tracking_uri=log_raw.get("mlflow_tracking_uri"),
+        log_gpu_every_n_steps=int(log_raw.get("log_gpu_every_n_steps", 10)),
+        mlflow_metrics=str(log_raw.get("mlflow_metrics", "essential")),
+        mlflow_experiment=(str(log_raw["mlflow_experiment"]) if log_raw.get("mlflow_experiment") else None),
+        mlflow_log_all_ranks=bool(log_raw.get("mlflow_log_all_ranks", False)),
+        mlflow_log_artifacts_every=int(log_raw.get("mlflow_log_artifacts_every", 50)),
+        mlflow_log_adapter=bool(log_raw.get("mlflow_log_adapter", False)),
+        mlflow_tracing=bool(log_raw.get("mlflow_tracing", False)),
+        mlflow_eval_report=bool(log_raw.get("mlflow_eval_report", True)),
+        mlflow_eval_samples=int(log_raw.get("mlflow_eval_samples", 0) or 0),
+        mlflow_register_model=(str(log_raw["mlflow_register_model"]) if log_raw.get("mlflow_register_model") else None),
+        tags=list(log_raw.get("tags", []) or []),
+        group=log_raw.get("group"),
+    )
+
+
+def _turboquant_config(tq_raw) -> TurboQuantConfig:
+    """Compressed key-value cache settings."""
+    return TurboQuantConfig(
+        enabled=bool(tq_raw.get("enabled", False)),
+        key_bits=int(tq_raw.get("key_bits", 4)),
+        value_bits=int(tq_raw.get("value_bits", 2)),
+        residual_window=int(tq_raw.get("residual_window", 128)),
+        protected_layers=int(tq_raw.get("protected_layers", 2)),
+    )
+
+
+def _speculative_config(spec_raw) -> SpeculativeConfig:
+    """Speculative decoding settings."""
+    return SpeculativeConfig(
+        enabled=bool(spec_raw.get("enabled", False)),
+        draft_model_name=str(spec_raw.get("draft_model_name", "")),
+        num_draft_tokens=int(spec_raw.get("num_draft_tokens", 5)),
+    )
+
+
+def _inference_config(infer_raw, tq_raw, spec_raw) -> InferenceConfig:
+    """Text generation settings."""
+    return InferenceConfig(
+        max_new_tokens=int(infer_raw.get("max_new_tokens", 512)),
+        temperature=float(infer_raw.get("temperature", 1.0)),
+        top_p=float(infer_raw.get("top_p", 0.9)),
+        top_k=int(infer_raw.get("top_k", 50)),
+        do_sample=bool(infer_raw.get("do_sample", True)),
+        batch_size=int(infer_raw.get("batch_size", 1)),
+        kv_cache=str(infer_raw.get("kv_cache", "static")),
+        device=str(infer_raw.get("device", "auto")),
+        torch_compile=bool(infer_raw.get("torch_compile", False)),
+        turboquant=_turboquant_config(tq_raw),
+        speculative=_speculative_config(spec_raw),
+    )
+
+
+def _metrics_config(metrics_raw) -> MetricsConfig:
+    """What is measured during training, and how often."""
+    return MetricsConfig(
+        enabled=bool(metrics_raw.get("enabled", True)),
+        system_every_n_steps=int(metrics_raw.get("system_every_n_steps", 10)),
+        cuda_every_n_steps=int(metrics_raw.get("cuda_every_n_steps", 10)),
+        gpu=bool(metrics_raw.get("gpu", True)),
+        cpu=bool(metrics_raw.get("cpu", True)),
+        cuda_memory=bool(metrics_raw.get("cuda_memory", True)),
+        throughput=bool(metrics_raw.get("throughput", True)),
+        peak_tflops_per_gpu=float(metrics_raw.get("peak_tflops_per_gpu", 312.0)),
+        throughput_window=int(metrics_raw.get("throughput_window", 50)),
+        throughput_warmup=int(metrics_raw.get("throughput_warmup", 5)),
+        step_timing=bool(metrics_raw.get("step_timing", True)),
+        straggler_every_n_steps=int(metrics_raw.get("straggler_every_n_steps", 10)),
+        node_stats_every_n_steps=int(metrics_raw.get("node_stats_every_n_steps", 10)),
+        node_stats_per_node_max=int(metrics_raw.get("node_stats_per_node_max", 16)),
+    )
+
+
+def _monitoring_config(mon_raw, metrics_raw) -> MonitoringConfig:
+    """The Ray Dashboard and the system metrics."""
+    return MonitoringConfig(
+        dashboard=bool(mon_raw.get("dashboard", True)),
+        dashboard_host=str(mon_raw.get("dashboard_host", "127.0.0.1")),
+        dashboard_port=int(mon_raw.get("dashboard_port", 8265)),
+        metrics_export_port=int(mon_raw.get("metrics_export_port", 8080)),
+        metrics=_metrics_config(metrics_raw),
+    )
+
+
 def _dict_to_config(raw: dict) -> Config:
-    fsdp_raw    = _get(raw, "training", "distributed", "fsdp", default={}) or {}
-    ddp_raw     = _get(raw, "training", "distributed", "ddp",  default={}) or {}
-    pp_raw      = _get(raw, "training", "distributed", "pipeline", default={}) or {}
-    dist_raw    = _get(raw, "training", "distributed", default={}) or {}
-    train_raw   = _get(raw, "training", default={}) or {}
-    log_raw     = _get(raw, "logging",  default={}) or {}
-    ckpt_raw    = _get(raw, "checkpoint", default={}) or {}
-    model_raw   = _get(raw, "model",    default={}) or {}
-    data_raw    = _get(raw, "data",     default={}) or {}
-    model_raw, data_raw = _multimodal_defaults(model_raw, data_raw)
-    lora_raw    = _get(raw, "lora",     default={}) or {}
-    moe_raw     = _get(raw, "moe",      default={}) or {}
-    infer_raw   = _get(raw, "inference", default={}) or {}
-    tq_raw      = _get(raw, "inference", "turboquant", default={}) or {}
-    spec_raw    = _get(raw, "inference", "speculative", default={}) or {}
+    """The recipe (a dict read from YAML) as a Config. Every section has its own function above; a missing section or key
+    takes the default written there."""
+    def section(*keys):
+        return _get(raw, *keys, default={}) or {}
 
-    mon_raw     = _get(raw, "monitoring", default={}) or {}
-    prom_raw    = _get(raw, "monitoring", "prometheus", default={}) or {}
-    graf_raw    = _get(raw, "monitoring", "grafana",    default={}) or {}
-    metrics_raw = _get(raw, "monitoring", "metrics",    default={}) or {}
-
+    model_raw, data_raw = _multimodal_defaults(section("model"), section("data"))
+    section("monitoring", "prometheus"), section("monitoring", "grafana")    # no settings are read from these, but they are valid keys
     return Config(
-        model=ModelConfig(
-            name=model_raw.get("name", "tiiuae/falcon-7b"),
-            dtype=model_raw.get("dtype", "bfloat16"),
-            attn_impl=model_raw.get("attn_impl"),
-            trust_remote_code=model_raw.get("trust_remote_code", False),
-            use_liger_kernel=bool(model_raw.get("use_liger_kernel", True)),
-            quantization=str(model_raw.get("quantization", "none") or "none").lower(),
-            kind=str(model_raw.get("kind", "auto") or "auto").lower(),
-            freeze_encoders=_as_str_list(model_raw.get("freeze_encoders", ["all"])),
-        ),
-        data=DataConfig(
-            name=data_raw.get("name", "ultrachat"),
-            seq_len=int(data_raw.get("seq_len", 2048)),
-            num_workers=int(data_raw.get("num_workers", 4)),
-
-            tokenized_path=data_raw.get("tokenized_path"),
-            cache_dir=data_raw.get("cache_dir"),
-            overwrite_cache=bool(data_raw.get("overwrite_cache", False)),
-            tokenize_batch_size=int(data_raw.get("tokenize_batch_size", 128)),
-            tokenize_compression=str(data_raw.get("tokenize_compression", "snappy")),
-            prefetch_batches=int(data_raw.get("prefetch_batches", 2)),
-            local_shuffle_buffer_multiplier=int(
-                data_raw.get("local_shuffle_buffer_multiplier", 10)
-            ),
-            pack_sequences=bool(data_raw.get("pack_sequences", False)),
-            runtime_packing=bool(data_raw.get("runtime_packing", False)),
-            packing_window_rows=int(data_raw.get("packing_window_rows", 2048)),
-            modalities=_as_str_list(data_raw.get("modalities", ["text"])) or ["text"],
-            media_root=data_raw.get("media_root"),
-            image_root=data_raw.get("image_root"),
-            loss_on=str(data_raw.get("loss_on", "assistant") or "assistant").lower(),
-            video_fps=(float(data_raw["video_fps"]) if data_raw.get("video_fps") else None),
-            video_max_frames=(int(data_raw["video_max_frames"]) if data_raw.get("video_max_frames") else None),
-            video_max_pixels=(int(data_raw["video_max_pixels"]) if data_raw.get("video_max_pixels") else None),
-            audio_max_seconds=(float(data_raw["audio_max_seconds"]) if data_raw.get("audio_max_seconds") else None),
-            image_min_pixels=(int(data_raw["image_min_pixels"]) if data_raw.get("image_min_pixels") else None),
-            image_max_pixels=(int(data_raw["image_max_pixels"]) if data_raw.get("image_max_pixels") else None),
-            image_workers=int(data_raw.get("image_workers", 4)),
-            image_prefetch_batches=int(data_raw.get("image_prefetch_batches", 2)),
-
-            format=data_raw.get("format"),
-            format_options=dict(data_raw.get("format_options", {}) or {}),
-            path=data_raw.get("path"),
-            train_path=data_raw.get("train_path"),
-            val_path=data_raw.get("val_path"),
-            class_names=_as_str_list(data_raw.get("class_names", [])),
-            val_tokenized_path=data_raw.get("val_tokenized_path"),
-            column_map=dict(data_raw.get("column_map", {}) or {}),
-        ),
-        lora=LoraConfig(
-            enabled=bool(lora_raw.get("enabled", False)),
-            r=int(lora_raw.get("r", 16)),
-            alpha=int(lora_raw.get("alpha", 32)),
-            dropout=float(lora_raw.get("dropout", 0.05)),
-            target_modules=list(lora_raw.get("target_modules", ["auto"])),
-            include_experts=bool(lora_raw.get("include_experts", False)),
-            freeze_router=bool(lora_raw.get("freeze_router", True)),
-            modules_to_save=list(lora_raw.get("modules_to_save", [])),
-            encoders=_as_str_list(lora_raw.get("encoders", [])),
-        ),
-        moe=MoEConfig(
-            aux_loss_weight=float(moe_raw.get("aux_loss_weight", 0.01)),
-            router_z_loss_weight=float(moe_raw.get("router_z_loss_weight", 0.001)),
-            freeze_router=bool(moe_raw.get("freeze_router", True)),
-            log_expert_utilization=bool(moe_raw.get("log_expert_utilization", True)),
-            log_every_n_steps=int(moe_raw.get("log_every_n_steps", 10)),
-        ),
-        training=TrainingConfig(
-            batch_size=int(train_raw.get("batch_size", 2)),
-            grad_accum=int(train_raw.get("grad_accum", 4)),
-            lr=float(train_raw.get("lr", 2e-4)),
-            weight_decay=float(train_raw.get("weight_decay", 0.01)),
-            max_steps=int(train_raw.get("max_steps", 1000)),
-            num_epochs=int(train_raw.get("num_epochs", 1)),
-            warmup_steps=int(train_raw.get("warmup_steps", 100)),
-            max_grad_norm=float(train_raw.get("max_grad_norm", 1.0)),
-            seed=int(train_raw.get("seed", 42)),
-            deterministic=bool(train_raw.get("deterministic", False)),
-            grad_clip=train_raw.get("grad_clip", 1.0),
-            max_grad_skip_steps=int(train_raw.get("max_grad_skip_steps", 100)),
-            startup_timeout_s=int(train_raw.get("startup_timeout_s", 3600) or 0),
-            eval_steps=int(train_raw.get("eval_steps", 0)),
-            eval_batch_size=int(train_raw.get("eval_batch_size", 0)),
-            eval_max_rows=int(train_raw.get("eval_max_rows", 0)),
-            target_eval_loss=(
-                float(train_raw["target_eval_loss"])
-                if train_raw.get("target_eval_loss") is not None
-                else None
-            ),
-            distributed=DistributedConfig(
-                strategy=str(dist_raw.get("strategy", "fsdp")),
-                expert_parallel=max(1, int(dist_raw.get("expert_parallel", 1) or 1)),
-                context_parallel=max(1, int(dist_raw.get("context_parallel", 1) or 1)),
-                fsdp=FSDPConfig(
-                    sharding_strategy=fsdp_raw.get("sharding_strategy", "FULL_SHARD"),
-                    transformer_layer_cls=list(fsdp_raw.get("transformer_layer_cls", [])),
-                    param_dtype=fsdp_raw.get("param_dtype", "bfloat16"),
-                    reduce_dtype=fsdp_raw.get("reduce_dtype", "bfloat16"),
-                    buffer_dtype=fsdp_raw.get("buffer_dtype", "bfloat16"),
-                    activation_checkpointing=bool(fsdp_raw.get("activation_checkpointing", True)),
-                    cpu_offload=bool(fsdp_raw.get("cpu_offload", False)),
-                    shard_experts_individually=bool(
-                        fsdp_raw.get("shard_experts_individually", True)
-                    ),
-                    shard_encoder_blocks=bool(fsdp_raw.get("shard_encoder_blocks", True)),
-                    checkpoint_encoders=bool(fsdp_raw.get("checkpoint_encoders", False)),
-                    root_reshard_after_forward=bool(
-                        fsdp_raw.get("root_reshard_after_forward", False)
-                    ),
-                    sharded_load=bool(fsdp_raw.get("sharded_load", True)),
-                    reshard_after_forward_group=int(fsdp_raw.get("reshard_after_forward_group", 0) or 0),
-                    keep_gathered_layers=int(fsdp_raw.get("keep_gathered_layers", 0) or 0),
-                    forward_prefetch=bool(fsdp_raw.get("forward_prefetch", False)),
-                    backward_prefetch=bool(fsdp_raw.get("backward_prefetch", False)),
-                    prefetch_depth=max(1, int(fsdp_raw.get("prefetch_depth", 1) or 1)),
-                    hsdp_shard_size=int(fsdp_raw.get("hsdp_shard_size", 0) or 0),
-                ),
-                ddp=DDPConfig(
-                    find_unused_parameters=bool(ddp_raw.get("find_unused_parameters", False)),
-                    gradient_as_bucket_view=bool(ddp_raw.get("gradient_as_bucket_view", True)),
-                    broadcast_buffers=bool(ddp_raw.get("broadcast_buffers", False)),
-                    # ── DDP-parity additions ──
-                    activation_checkpointing=bool(ddp_raw.get("activation_checkpointing", False)),
-                    static_graph=bool(ddp_raw.get("static_graph", False)),
-                ),
-                pipeline=PipelineConfig(
-                    stages=int(pp_raw.get("stages", 4)),
-                    microbatches=int(pp_raw.get("microbatches", 16)),
-                    schedule=str(pp_raw.get("schedule", "1f1b")).lower(),
-                    activation_checkpointing=bool(pp_raw.get("activation_checkpointing", True)),
-                    eval_micro_batches=int(pp_raw.get("eval_micro_batches", 16)),
-                    moe_experts=str(pp_raw.get("moe_experts", "auto")),
-                ),
-            ),
-        ),
-        checkpoint=CheckpointConfig(
-            enabled=bool(ckpt_raw.get("enabled", True)),
-            save_dir=str(ckpt_raw.get("save_dir", "./checkpoints")),
-            save_interval=int(ckpt_raw.get("save_interval", 1)),
-            save_every_steps=int(ckpt_raw.get("save_every_steps", 500)),
-            keep_last_n=int(ckpt_raw.get("keep_last_n", 2)),
-            resume_step=int(ckpt_raw.get("resume_step", 0)),
-            resume_skip_data=bool(ckpt_raw.get("resume_skip_data", True)),
-        ),
-        logging=LoggingConfig(
-            tracker=log_raw.get("tracker"),
-            project=str(log_raw.get("project", "bhaskera")),
-            run_name=str(log_raw.get("run_name", "run")),
-            mlflow_tracking_uri=log_raw.get("mlflow_tracking_uri"),
-            log_gpu_every_n_steps=int(log_raw.get("log_gpu_every_n_steps", 10)),
-            mlflow_metrics=str(log_raw.get("mlflow_metrics", "essential")),
-            mlflow_experiment=(str(log_raw["mlflow_experiment"]) if log_raw.get("mlflow_experiment") else None),
-            mlflow_log_all_ranks=bool(log_raw.get("mlflow_log_all_ranks", False)),
-            mlflow_log_artifacts_every=int(log_raw.get("mlflow_log_artifacts_every", 50)),
-            mlflow_log_adapter=bool(log_raw.get("mlflow_log_adapter", False)),
-            mlflow_tracing=bool(log_raw.get("mlflow_tracing", False)),
-            mlflow_eval_report=bool(log_raw.get("mlflow_eval_report", True)),
-            mlflow_eval_samples=int(log_raw.get("mlflow_eval_samples", 0) or 0),
-            mlflow_register_model=(str(log_raw["mlflow_register_model"]) if log_raw.get("mlflow_register_model") else None),
-            tags=list(log_raw.get("tags", []) or []),
-            group=log_raw.get("group"),
-        ),
-        inference=InferenceConfig(
-            max_new_tokens=int(infer_raw.get("max_new_tokens", 512)),
-            temperature=float(infer_raw.get("temperature", 1.0)),
-            top_p=float(infer_raw.get("top_p", 0.9)),
-            top_k=int(infer_raw.get("top_k", 50)),
-            do_sample=bool(infer_raw.get("do_sample", True)),
-            batch_size=int(infer_raw.get("batch_size", 1)),
-            kv_cache=str(infer_raw.get("kv_cache", "static")),
-            device=str(infer_raw.get("device", "auto")),
-            torch_compile=bool(infer_raw.get("torch_compile", False)),
-            turboquant=TurboQuantConfig(
-                enabled=bool(tq_raw.get("enabled", False)),
-                key_bits=int(tq_raw.get("key_bits", 4)),
-                value_bits=int(tq_raw.get("value_bits", 2)),
-                residual_window=int(tq_raw.get("residual_window", 128)),
-                protected_layers=int(tq_raw.get("protected_layers", 2)),
-            ),
-            speculative=SpeculativeConfig(
-                enabled=bool(spec_raw.get("enabled", False)),
-                draft_model_name=str(spec_raw.get("draft_model_name", "")),
-                num_draft_tokens=int(spec_raw.get("num_draft_tokens", 5)),
-            ),
-        ),
-        monitoring=MonitoringConfig(
-            dashboard=bool(mon_raw.get("dashboard", True)),
-            dashboard_host=str(mon_raw.get("dashboard_host", "127.0.0.1")),
-            dashboard_port=int(mon_raw.get("dashboard_port", 8265)),
-            metrics_export_port=int(mon_raw.get("metrics_export_port", 8080)),
-            metrics=MetricsConfig(
-                enabled=bool(metrics_raw.get("enabled", True)),
-                system_every_n_steps=int(metrics_raw.get("system_every_n_steps", 10)),
-                cuda_every_n_steps=int(metrics_raw.get("cuda_every_n_steps", 10)),
-                gpu=bool(metrics_raw.get("gpu", True)),
-                cpu=bool(metrics_raw.get("cpu", True)),
-                cuda_memory=bool(metrics_raw.get("cuda_memory", True)),
-                throughput=bool(metrics_raw.get("throughput", True)),
-                peak_tflops_per_gpu=float(metrics_raw.get("peak_tflops_per_gpu", 312.0)),
-                throughput_window=int(metrics_raw.get("throughput_window", 50)),
-                throughput_warmup=int(metrics_raw.get("throughput_warmup", 5)),
-                step_timing=bool(metrics_raw.get("step_timing", True)),
-                straggler_every_n_steps=int(metrics_raw.get("straggler_every_n_steps", 10)),
-                node_stats_every_n_steps=int(metrics_raw.get("node_stats_every_n_steps", 10)),
-                node_stats_per_node_max=int(metrics_raw.get("node_stats_per_node_max", 16)),
-            ),
-        ),
+        model=_model_config(model_raw),
+        data=_data_config(data_raw),
+        lora=_lora_config(section("lora")),
+        moe=_moe_config(section("moe")),
+        training=_training_config(section("training"), section("training", "distributed"), section("training", "distributed", "fsdp"),
+                                  section("training", "distributed", "ddp"), section("training", "distributed", "pipeline")),
+        checkpoint=_checkpoint_config(section("checkpoint")),
+        logging=_logging_config(section("logging")),
+        inference=_inference_config(section("inference"), section("inference", "turboquant"), section("inference", "speculative")),
+        monitoring=_monitoring_config(section("monitoring"), section("monitoring", "metrics")),
     )
 
 

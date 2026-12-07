@@ -141,6 +141,15 @@ def _warn_if_dequantizing(name: str, model_config, rank: int) -> None:
         )
 
 
+def _checkpoint_dtype(model_config) -> torch.dtype:
+    """The dtype a checkpoint was saved in, as its config records it (float32 when it records none), which is what
+    `dtype: auto` loads."""
+    saved = getattr(model_config, "dtype", None) or getattr(model_config, "torch_dtype", None)
+    if isinstance(saved, str):
+        saved = getattr(torch, saved, None)
+    return saved if isinstance(saved, torch.dtype) else torch.float32
+
+
 def _build_empty_model(model_config, kwargs: dict, auto_cls=None):
     """Architecture only (meta device, no weights), with the same tied-embedding structure as rank 0's
     real model.
@@ -189,115 +198,111 @@ def _share_experts(model, cfg) -> None:
         logger.info(f"expert parallelism: experts of {n} MoE layers shared out over groups of {ep.size} GPUs")
 
 
-def build_model(
-    cfg, device: torch.device, rank: int = 0
-) -> Tuple[torch.nn.Module, ModelProfile]:
-    """
-    Load model, introspect it, optionally apply LoRA.
-
-    For FSDP2, callers should pass device=torch.device("cpu") — the FSDP
-    wrap step will shard and migrate the params to the correct GPU.
-    For DDP, pass the target CUDA device directly.
-
-    `rank` (the GLOBAL torch.distributed rank, not local_rank) matters only
-    under FSDP: every non-zero rank builds the model on the `meta` device
-    (architecture only, zero real weights, zero host RAM) instead of
-    redundantly loading a full real copy. Rank 0 still loads real weights
-    exactly as before. distributed.fsdp.wrap_fsdp2() shards all ranks'
-    (real or meta) local models identically, then broadcasts rank 0's real
-    values into every other rank's shard via
-    torch.distributed.checkpoint.state_dict.set_model_state_dict(...,
-    broadcast_from_rank0=True).
-
-    Why this matters: previously every GPU worker independently loaded a
-    full model copy before FSDP sharded it. Measured on the real
-    Qwen3-30B-A3B checkpoint (57GB, mmap'd via low_cpu_mem_usage=True):
-    this saves ~6.5GB of host RSS per 2-GPU node (11.0GB -> 4.5GB) --
-    real, but not large, because mmap'd weights are file-backed pages,
-    not anonymous RAM, regardless of how many workers open the file.
-    This is NOT the cause of the multi-hundred-GB MoE OOMs seen in
-    production -- see _warn_if_dequantizing() below for that (a
-    dequantized-to-bf16 MXFP4 checkpoint IS fully anonymous RAM, and
-    that is what actually exhausts a node).
-    """
-    name = cfg.model.name
-    if int(getattr(cfg.training.distributed, "expert_parallel", 1) or 1) > 1:
-        _check_expert_parallel(cfg)
-    trust_remote_code = getattr(cfg.model, "trust_remote_code", False)
-    if trust_remote_code:
-        from .compat import patch_transformers_for_remote_code
-        patch_transformers_for_remote_code()
-    strategy = cfg.training.distributed.strategy.lower()
-    meta_build = strategy == "fsdp" and rank != 0
-
+def _load_kwargs(cfg) -> tuple[dict, str]:
+    """The keyword arguments for from_pretrained, and the dtype the recipe asked for ("auto" or a name)."""
     raw_dtype = getattr(cfg.model, "dtype", "bfloat16")
-    if raw_dtype == "auto":
-        load_dtype: "str | torch.dtype" = "auto"
-    else:
-        load_dtype = _DTYPE_MAP.get(raw_dtype, torch.bfloat16)
-
+    load_dtype: "str | torch.dtype" = "auto" if raw_dtype == "auto" else _DTYPE_MAP.get(raw_dtype, torch.bfloat16)
     kwargs: dict = dict(
         low_cpu_mem_usage=True,
-        trust_remote_code=trust_remote_code,
+        trust_remote_code=getattr(cfg.model, "trust_remote_code", False),
         torch_dtype=load_dtype,
     )
     if cfg.model.attn_impl:
         kwargs["attn_implementation"] = cfg.model.attn_impl
+    return kwargs, raw_dtype
 
-    # ── Load model ──────────────────────────────────────────────────
+
+def _load_weights(cfg, device: torch.device, rank: int, kwargs: dict, meta_build: bool):
+    """Load the model; returns (model, model_config, share_experts). A registered custom loader has no model_config."""
+    name = cfg.model.name
     if name in _CUSTOM_REGISTRY:
-        model = _CUSTOM_REGISTRY[name](cfg, device)
+        return _CUSTOM_REGISTRY[name](cfg, device), None, False
+
+    trust_remote_code = kwargs["trust_remote_code"]
+    model_config = AutoConfig.from_pretrained(name, trust_remote_code=trust_remote_code)
+    _warn_if_dequantizing(name, model_config, rank)
+    # Text-only models load through AutoModelForCausalLM; image-text models (Qwen3-VL and similar, which have a
+    # vision_config) through the image-text class.
+    model_kind = resolve_kind(getattr(cfg.model, "kind", "auto"), model_config)
+    auto_cls, build_config = model_class_and_config(model_kind, model_config)
+    if rank == 0:
+        logger.info(f"Model kind: {model_kind} ({auto_cls.__name__})")
+    # max_position_embeddings and output_router_logits are deliberately not set here: the tokenizer truncates to
+    # seq_len, and the training loop asks for router logits per forward when the MoE aux loss needs them.
+    if meta_build:
+        # Same arguments as from_pretrained (minus low_cpu_mem_usage, meaningless with no checkpoint to read): any
+        # structural difference, such as attn_implementation picking another attention class, would make this rank's
+        # module tree differ from rank 0's, and fully_shard()'s collectives assume it never does.
+        meta_kwargs = {k: v for k, v in kwargs.items() if k != "low_cpu_mem_usage"}
+        if meta_kwargs["torch_dtype"] == "auto":   # from_pretrained reads the checkpoint's dtype; an empty model needs it spelled out
+            meta_kwargs["torch_dtype"] = _checkpoint_dtype(build_config)
+        model = _build_empty_model(build_config, meta_kwargs, auto_cls)
     else:
-        model_config = AutoConfig.from_pretrained(
-            name, trust_remote_code=trust_remote_code
-        )
-        _warn_if_dequantizing(name, model_config, rank)
-        # Text-only models load through AutoModelForCausalLM (unchanged); image-text models
-        # (Qwen3-VL and similar, which have a vision_config) through the image-text class.
-        model_kind = resolve_kind(getattr(cfg.model, "kind", "auto"), model_config)
-        auto_cls, build_config = model_class_and_config(model_kind, model_config)
-        if rank == 0:
-            logger.info(f"Model kind: {model_kind} ({auto_cls.__name__})")
-        # NOTE: we deliberately do NOT set max_position_embeddings nor
-        # output_router_logits here.  Truncation to seq_len is the
-        # tokenizer's job, and router logits are requested per-forward
-        # by the training loop when MoE aux loss is needed.
-        if meta_build:
-            # Must mirror from_pretrained's kwargs exactly (minus
-            # low_cpu_mem_usage, meaningless with no checkpoint to read) —
-            # any structural difference (e.g. attn_implementation choosing
-            # a different attention module class) would make this rank's
-            # module tree diverge from rank 0's, which fully_shard()'s
-            # collectives assume never happens.
-            meta_kwargs = {
-                k: v for k, v in kwargs.items() if k != "low_cpu_mem_usage"
-            }
-            model = _build_empty_model(build_config, meta_kwargs, auto_cls)
-        else:
-            quant_cfg = build_quantization_config(cfg)   # raises under FSDP
-            if quant_cfg is not None:
-                # Quantize shard by shard straight onto this rank's GPU. Loading to
-                # CPU first (the bf16 DDP path) would need the whole bf16 model in
-                # host RAM per rank: ~141 GB for a 70B model, two ranks per node.
-                kwargs["quantization_config"] = quant_cfg
-                kwargs["device_map"] = {"": device}
-            model = auto_cls.from_pretrained(
-                name, config=build_config, **kwargs
-            )
-        share_experts = int(getattr(cfg.training.distributed, "expert_parallel", 1) or 1) > 1
-        if device.type != "cpu" and "quantization_config" not in kwargs and not share_experts:
-            model = model.to(device)
+        quant_cfg = build_quantization_config(cfg)   # raises under FSDP
+        if quant_cfg is not None:
+            # Quantize shard by shard straight onto this rank's GPU. Loading to CPU first (the bf16 DDP path) would
+            # need the whole bf16 model in host RAM per rank: ~141 GB for a 70B model, two ranks per node.
+            kwargs["quantization_config"] = quant_cfg
+            kwargs["device_map"] = {"": device}
+        model = auto_cls.from_pretrained(name, config=build_config, **kwargs)
+    share_experts = int(getattr(cfg.training.distributed, "expert_parallel", 1) or 1) > 1
+    if device.type != "cpu" and "quantization_config" not in kwargs and not share_experts:
+        model = model.to(device)
+    return model, model_config, share_experts
+
+
+def _train_encoders_alongside_lora(model, cfg) -> None:
+    """get_peft_model freezes every parameter outside the adapters, including encoders that freeze_encoders left
+    trainable (freeze_encoders: [] would silently train nothing but the LoRA weights). Give those encoders their
+    gradients back."""
+    frozen = set(getattr(cfg.model, "freeze_encoders", ["all"]) or [])
+    if "all" in frozen:
+        return
+    for enc in find_encoders(model):
+        if enc.modality not in frozen:
+            for p in enc.tower.parameters():
+                p.requires_grad_(True)
+            logger.info(f"Encoder {enc.modality} trainable alongside LoRA "
+                        f"({sum(p.numel() for p in enc.tower.parameters()):,} parameters)")
+
+
+def build_model(
+    cfg, device: torch.device, rank: int = 0
+) -> Tuple[torch.nn.Module, ModelProfile]:
+    """Load the model, introspect it, and apply LoRA when the recipe asks for it.
+
+    For FSDP2 pass device=cpu: the wrap step shards the model and moves the pieces to the GPUs. For DDP pass the
+    target CUDA device.
+
+    `rank` is the global torch.distributed rank, not local_rank. It matters only under FSDP: every non-zero rank
+    builds the model on the `meta` device (the architecture, with no weights and no host RAM), while rank 0 loads the
+    real weights. wrap_fsdp2() shards every rank's model the same way and then broadcasts rank 0's values into the
+    other ranks' shards. This saves about 6.5 GB of host RAM per 2-GPU node on Qwen3-30B-A3B. It is not what causes the
+    very large MoE out-of-memory failures: see _warn_if_dequantizing(), since a checkpoint dequantized from MXFP4 to
+    bf16 sits entirely in anonymous RAM.
+    """
+    name = cfg.model.name
+    if int(getattr(cfg.training.distributed, "expert_parallel", 1) or 1) > 1:
+        _check_expert_parallel(cfg)
+    if getattr(cfg.model, "trust_remote_code", False):
+        from .compat import patch_transformers_for_remote_code
+        patch_transformers_for_remote_code()
+    meta_build = cfg.training.distributed.strategy.lower() == "fsdp" and rank != 0
+
+    kwargs, raw_dtype = _load_kwargs(cfg)
+    model, model_config, share_experts = _load_weights(cfg, device, rank, kwargs, meta_build)
+    custom = name in _CUSTOM_REGISTRY
 
     # Multimodal MoE outputs can carry keys their output class does not declare (router_logits),
     # which breaks FSDP2's post-forward hook; see strip_undeclared_output_keys.
-    if name not in _CUSTOM_REGISTRY and resolve_kind(getattr(cfg.model, "kind", "auto"), model_config) == "multimodal":
+    if not custom and resolve_kind(getattr(cfg.model, "kind", "auto"), model_config) == "multimodal":
         strip_undeclared_output_keys(model)
 
-    # ── Introspect (never hardcode layer classes) ───────────────────
+    # Introspect: layer classes are never hardcoded.
     profile = introspect_model(model)
     if raw_dtype != "auto":
         profile.model_dtype = _DTYPE_MAP.get(raw_dtype, torch.bfloat16)
-    if name not in _CUSTOM_REGISTRY and share_experts and not meta_build:
+    if not custom and share_experts and not meta_build:
         # Expert parallelism: the model is still on the CPU. Keep this rank's slice of every MoE layer's experts (the profile above was read from the
         # full model), then move only that to the GPU.
         _share_experts(model, cfg)
@@ -310,51 +315,30 @@ def build_model(
         f"dtype={profile.model_dtype} | moe={profile.is_moe}"
     )
 
-    # ── Encoders (multimodal models) ────────────────────────────────
     if profile.is_multimodal:
-        to_freeze = getattr(cfg.model, "freeze_encoders", ["all"])
-        freeze_encoders(model, to_freeze)
+        freeze_encoders(model, getattr(cfg.model, "freeze_encoders", ["all"]))
         for modality, (total, trainable) in encoder_param_counts(model).items():
             logger.info(f"Encoder {modality}: {total:,} parameters, "
                         f"{'frozen' if trainable == 0 else f'{trainable:,} trainable'}")
 
-    # ── Liger Kernel patching ───────────────────────────────────────
-    # Done BEFORE LoRA so PEFT wraps the already-fused modules (LoRA
-    # adapters attach to Linear children, which Liger does not touch).
-    # Done BEFORE FSDP wrap (handled later by distributed.wrap_model)
-    # so that sharding sees the final module classes.
+    # Liger patching comes before LoRA (PEFT then wraps the fused modules; adapters attach to Linear children, which
+    # Liger leaves alone) and before the FSDP wrap (so sharding sees the final module classes).
     _maybe_apply_liger_kernel(model, cfg)
 
-    # ── LoRA ────────────────────────────────────────────────────────
     if cfg.lora.enabled:
         from .lora import apply_lora
         if meta_build:
-            # New LoRA A/B parameters must also land on meta here, or this
-            # rank would materialize real (random, per-rank-inconsistent)
-            # adapter weights while rank 0 materializes its own — two
-            # different random draws for what fully_shard() must treat as
-            # one coherent parameter. Rank 0's actual values, LoRA included,
-            # get broadcast into every rank's shard right after wrap_fsdp2()
-            # (see distributed/fsdp.py), so what happens here is irrelevant
-            # data-wise — it only needs to produce the right shapes/names.
+            # The new LoRA A/B parameters must land on meta too. Otherwise this rank would create real, randomly
+            # initialised adapter weights that differ from rank 0's, for what fully_shard() treats as one parameter.
+            # Rank 0's values, LoRA included, are broadcast into every shard right after wrap_fsdp2(), so only the
+            # shapes and names matter here.
             from accelerate import init_empty_weights
             with init_empty_weights():
                 model = apply_lora(model, cfg, profile)
         else:
             model = apply_lora(model, cfg, profile)
-
-        # get_peft_model freezes every parameter outside the adapters, including encoders that
-        # model.freeze_encoders left trainable (freeze_encoders: [] would silently train nothing
-        # but the LoRA weights). Give those encoders their gradients back.
         if profile.is_multimodal:
-            frozen = set(getattr(cfg.model, "freeze_encoders", ["all"]) or [])
-            if "all" not in frozen:
-                for enc in find_encoders(model):
-                    if enc.modality not in frozen:
-                        for p in enc.tower.parameters():
-                            p.requires_grad_(True)
-                        logger.info(f"Encoder {enc.modality} trainable alongside LoRA "
-                                    f"({sum(p.numel() for p in enc.tower.parameters()):,} parameters)")
+            _train_encoders_alongside_lora(model, cfg)
 
     n_train = sum(param_numel(p) for p in model.parameters() if p.requires_grad)
     logger.info(f"Trainable parameters after setup: {n_train:,}")

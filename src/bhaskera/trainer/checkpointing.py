@@ -9,18 +9,14 @@ from __future__ import annotations
 
 import logging
 import os
-import re
-import shutil
 from pathlib import Path
 
-import torch
 import torch.distributed as dist
 
 from bhaskera.distributed import load_checkpoint, save_checkpoint
 
 logger = logging.getLogger(__name__)
 
-_STEP_RE = re.compile(r"step_(\d+)")
 
 
 def save_and_prune(
@@ -135,15 +131,3 @@ def build_resumed_scheduler(optimizer, train_cfg, step: int):
     return scheduler
 
 
-def _step_of(p: Path) -> int:
-    m = _STEP_RE.search(p.name)
-    return int(m.group(1)) if m else -1
-
-
-def _safe_rmtree(path: str) -> None:
-    try:
-        shutil.rmtree(path)
-    except FileNotFoundError:
-        pass
-    except Exception as e:
-        logger.warning(f"Failed to remove old checkpoint {path}: {e}")

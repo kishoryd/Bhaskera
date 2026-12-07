@@ -414,3 +414,33 @@ def test_a_context_parallel_recipe_starts_with_the_experimental_switch(world, mo
         monkeypatch.setattr(L, name, lambda *a: None)
     _, extra = L.build({"kind": "train", "recipe": "cp.yaml", "nodes": 1})
     assert extra.get("BHASKERA_EXPERIMENTAL") == "1"
+
+
+def _fake_model(folder, arch="Qwen3ForCausalLM"):
+    folder.mkdir(parents=True)
+    (folder / "config.json").write_text(json.dumps({"architectures": [arch]}))
+    (folder / "model.safetensors").write_bytes(b"x" * 10)
+
+
+def test_shared_models_grouped_into_text_and_multimodal_are_all_listed(tmp_path):
+    models = tmp_path / "models"
+    _fake_model(models / "text" / "Qwen3-14B")
+    _fake_model(models / "multimodal" / "Qwen3-VL-8B-Instruct", "Qwen3VLForConditionalGeneration")
+    found = recipes.model_catalog([models], [])
+    assert sorted((m["name"], m["kind"]) for m in found) == [("Qwen3-14B", "text"), ("Qwen3-VL-8B-Instruct", "multimodal")]
+    assert all("/text/" in m["path"] or "/multimodal/" in m["path"] for m in found)
+
+
+def test_shared_models_in_one_flat_folder_are_still_listed(tmp_path):
+    models = tmp_path / "models"
+    _fake_model(models / "Qwen3-14B")
+    assert [m["name"] for m in recipes.model_catalog([models], [])] == ["Qwen3-14B"]
+
+
+def test_shared_data_grouped_into_text_and_multimodal_is_found(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    (data / "text" / "nemotron-chat_qwen3-14b_seq4096_train").mkdir(parents=True)
+    (data / "multimodal" / "multimodal-bench").mkdir(parents=True)
+    monkeypatch.setattr(recipes, "cache_info", lambda p: {"path": str(p), "name": p.name})
+    assert sorted(c["name"] for c in recipes.find_caches([data])) == ["multimodal-bench", "nemotron-chat_qwen3-14b_seq4096_train"]
+    assert all("/text/" in c["path"] or "/multimodal/" in c["path"] for c in recipes.find_caches([data]))

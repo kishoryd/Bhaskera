@@ -247,6 +247,116 @@ def _sync_lora_init(lora: list, info: PipelineInfo) -> None:
             dist.broadcast(p.data, src=info.stage, group=info.dp_group)
 
 
+def _check_pipeline_run(cfg, val_dataset, rank: int) -> None:
+    """Warn about, or refuse, settings that do not work with the pipeline loop."""
+    attn = cfg.model.attn_impl or "flash_attention_2"
+    if attn != "flash_attention_2" and rank == 0:
+        logger.warning("pipeline: padding is kept apart from real tokens through position ids, which "
+                       "only flash_attention_2 honours; with another attention the padding is attended")
+    if int(cfg.training.batch_size) > 1 and attn != "flash_attention_2":
+        raise ValueError("pipeline with batch_size > 1 flattens each micro-batch into one row and "
+                         "needs flash_attention_2 to keep its sequences apart")
+    eval_steps = int(getattr(cfg.training, "eval_steps", 0) or 0)
+    if eval_steps > 0 and val_dataset is None and rank == 0:
+        logger.warning("pipeline: eval_steps set but data.val_tokenized_path is not; eval skipped")
+
+
+def _average_lora_grads(lora: list, info: PipelineInfo, step: int, rank: int) -> None:
+    """Give a zero gradient to LoRA tensors no token reached, then average the gradients over the pipeline copies."""
+    unused = [p for p in lora if p.grad is None]
+    if unused:     # e.g. MoE: LoRA weights on modules no token reached this step
+        for p in unused:
+            p.grad = torch.zeros_like(p)
+        if step == 0:
+            logger.warning(f"[rank {rank}] {len(unused)} of {len(lora)} LoRA tensors got no "
+                           "gradient this step; treated as zero")
+    if info.copies > 1:
+        flat = torch._utils._flatten_dense_tensors([p.grad for p in lora])
+        dist.all_reduce(flat, group=info.dp_group)
+        flat /= info.copies
+        for p, g in zip(lora, torch._utils._unflatten_dense_tensors(flat, [p.grad for p in lora])):
+            p.grad.copy_(g)
+
+
+def _clip_and_step(lora: list, optimizer, scheduler, grad_clip: float, info: PipelineInfo, step: int, rank: int) -> float:
+    """Clip the gradient over all stages and step; a non-finite norm skips the update. Returns the gradient norm."""
+    sq = torch.stack([p.grad.float().pow(2).sum() for p in lora]).sum()
+    dist.all_reduce(sq, group=info.pp_group)
+    grad_norm = float(sq.sqrt().item())
+    if math.isfinite(grad_norm):
+        if grad_norm > grad_clip:
+            torch._foreach_mul_([p.grad for p in lora], grad_clip / (grad_norm + 1e-6))
+        optimizer.step()
+    elif rank == 0:
+        logger.warning(f"[step {step}] non-finite grad norm; update skipped")
+    scheduler.step()
+    optimizer.zero_grad(set_to_none=True)
+    return grad_norm
+
+
+def _moe_aux_values(stage: Stage, info: PipelineInfo, microbatches: int):
+    """The mean per-layer load-balancing and z losses over micro-batches, all stages and copies; (None, None) without MoE."""
+    if not (info.is_moe and stage._aux is not None):
+        return None, None
+    aux = torch.stack([stage.aux_acc, stage.z_acc.to(stage.aux_acc.device)])
+    stage.aux_acc.zero_()
+    stage.z_acc.zero_()
+    dist.all_reduce(aux, group=info.pp_group)
+    dist.all_reduce(aux, group=info.dp_group)
+    aux_val, z_val = (aux / (info.copies * microbatches * max(1, info.moe_layers))).tolist()
+    return aux_val, z_val
+
+
+def _log_step(tracker, epoch: int, step: int, loss_val: float, lr: float, grad_norm: float, tm: dict, aux_val, z_val,
+              mem: tuple[float, float], t0: float, t1: float, t2: float) -> None:
+    """The step line in the log, and the same numbers to the tracker (rank 0 only)."""
+    mem_alloc, mem_res = mem
+    msg = f"[epoch {epoch}][step {step}] loss={loss_val:.4f} lr={lr:.2e} grad_norm={grad_norm:.4f}"
+    for key, label, fmt in (("throughput/tokens_per_sec", "tok/s", ".0f"),
+                            ("throughput/mfu_pct", "MFU", ".1f"),
+                            ("throughput/hfu_pct", "HFU", ".1f"),
+                            ("throughput/padding_pct", "pad", ".0f"),
+                            ("throughput/step_time_s", "step_s", ".2f"),
+                            ("throughput/mfu_step_pct", "MFU_step", ".1f")):
+        if key in tm:
+            unit = "%" if label in ("MFU", "HFU", "pad", "MFU_step") else ""
+            msg += f" {label}={tm[key]:{fmt}}{unit}"
+    if aux_val is not None:
+        msg += f" aux_loss={aux_val:.4f}"
+        if z_val:
+            msg += f" z_loss={z_val:.3f}"
+    msg += f" mem={mem_alloc:.1f}/{mem_res:.1f}GiB"
+    msg += f" | pipeline={t1 - t0:.2f}s dp_sync={t2 - t1:.2f}s"
+    logger.info(msg)
+    if tracker:
+        tracker.log({"loss": loss_val, "lr": lr, "grad_norm": grad_norm, "epoch": float(epoch),
+                     **({"aux_loss": aux_val, "z_loss": z_val} if aux_val is not None else {}),
+                     "time/pipeline_s": t1 - t0, "time/dp_sync_s": t2 - t1,
+                     "cuda/max_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
+                     **tm}, step=step)
+
+
+def _evaluate(stage: Stage, info: PipelineInfo, val_dataset, cfg, device, rank: int, act_dtype, tracker,
+              epoch: int, step: int) -> None:
+    """Run the validation pass and report it (rank 0 logs; every rank takes part in the pass)."""
+    te = time.perf_counter()
+    with phase_span(tracker if rank == 0 else None, "evaluation", step=step, epoch=epoch) as span:
+        eval_loss, eval_acc = _run_eval_pipeline(stage, info, val_dataset, cfg, device, rank, act_dtype)
+        if eval_loss is not None:
+            span.set_outputs({"eval_loss": eval_loss, "eval_accuracy": eval_acc})
+    if rank != 0:
+        return
+    if eval_loss is None:
+        logger.warning(f"[epoch {epoch}][step {step}] eval skipped: no validation batches")
+        return
+    acc_txt = f" eval_acc={eval_acc:.4f}" if eval_acc is not None else ""
+    logger.info(f"[epoch {epoch}][step {step}] eval_loss={eval_loss:.4f}{acc_txt} "
+                f"({time.perf_counter() - te:.1f}s)")
+    if tracker:
+        tracker.log({"eval/loss": eval_loss, "eval/perplexity": math.exp(min(eval_loss, 30.0)),
+                     **({"eval/accuracy": eval_acc} if eval_acc is not None else {})}, step=step)
+
+
 def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_dataset=None, rank: int, local_rank: int,
                    tracker=None, world_size: int = 1, startup_watchdog=None) -> None:
     device = torch.device(f"cuda:{local_rank}")
@@ -255,15 +365,8 @@ def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_datase
     rows = m * rows_mb
     seq_len = int(cfg.data.seq_len)
     packed = bool(getattr(cfg.data, "runtime_packing", False))
-    if (cfg.model.attn_impl or "flash_attention_2") != "flash_attention_2" and rank == 0:
-        logger.warning("pipeline: padding is kept apart from real tokens through position ids, which "
-                       "only flash_attention_2 honours; with another attention the padding is attended")
-    if rows_mb > 1 and (cfg.model.attn_impl or "flash_attention_2") != "flash_attention_2":
-        raise ValueError("pipeline with batch_size > 1 flattens each micro-batch into one row and "
-                         "needs flash_attention_2 to keep its sequences apart")
+    _check_pipeline_run(cfg, val_dataset, rank)
     eval_steps = int(getattr(train_cfg, "eval_steps", 0) or 0)
-    if eval_steps > 0 and val_dataset is None and rank == 0:
-        logger.warning("pipeline: eval_steps set but data.val_tokenized_path is not; eval skipped")
     act_dtype = _DTYPES.get(getattr(cfg.model, "dtype", "bfloat16"), torch.bfloat16)
 
     optimizer = build_optimizer(stage, train_cfg)
@@ -338,45 +441,15 @@ def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_datase
                 sched.step()
             t1 = time.perf_counter()
             # 4. average LoRA grads across copies, clip over all stages, step
-            unused = [p for p in lora if p.grad is None]
-            if unused:     # e.g. MoE: LoRA weights on modules no token reached this step
-                for p in unused:
-                    p.grad = torch.zeros_like(p)
-                if step == 0:
-                    logger.warning(f"[rank {rank}] {len(unused)} of {len(lora)} LoRA tensors got no "
-                                   "gradient this step; treated as zero")
-            if info.copies > 1:
-                flat = torch._utils._flatten_dense_tensors([p.grad for p in lora])
-                dist.all_reduce(flat, group=info.dp_group)
-                flat /= info.copies
-                for p, g in zip(lora, torch._utils._unflatten_dense_tensors(flat, [p.grad for p in lora])):
-                    p.grad.copy_(g)
+            _average_lora_grads(lora, info, step, rank)
             t2 = time.perf_counter()
-            sq = torch.stack([p.grad.float().pow(2).sum() for p in lora]).sum()
-            dist.all_reduce(sq, group=info.pp_group)
-            grad_norm = float(sq.sqrt().item())
-            if math.isfinite(grad_norm):
-                if grad_norm > grad_clip:
-                    torch._foreach_mul_([p.grad for p in lora], grad_clip / (grad_norm + 1e-6))
-                optimizer.step()
-            elif rank == 0:
-                logger.warning(f"[step {step}] non-finite grad norm; update skipped")
-            scheduler.step()
-            optimizer.zero_grad(set_to_none=True)
+            grad_norm = _clip_and_step(lora, optimizer, scheduler, grad_clip, info, step, rank)
 
             loss = torch.tensor(sum(float(v) for v in losses) if info.last else 0.0, device=device)
             dist.all_reduce(loss, group=info.pp_group)
             dist.all_reduce(loss, group=info.dp_group)
             loss_val = loss.item() / info.copies
-            aux_val = z_val = None
-            if info.is_moe and stage._aux is not None:
-                # mean per-layer load-balancing loss over micro-batches, all stages and copies
-                aux = torch.stack([stage.aux_acc, stage.z_acc.to(stage.aux_acc.device)])
-                stage.aux_acc.zero_()
-                stage.z_acc.zero_()
-                dist.all_reduce(aux, group=info.pp_group)
-                dist.all_reduce(aux, group=info.dp_group)
-                aux_val, z_val = (aux / (info.copies * m * max(1, info.moe_layers))).tolist()
+            aux_val, z_val = _moe_aux_values(stage, info, m)
             step += 1
             # Throughput counts per GPU: a pipeline's tokens are shared by its `stages` GPUs.
             tm = throughput.step(
@@ -387,32 +460,10 @@ def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_datase
             )
             if startup_watchdog is not None and step == 1:
                 startup_watchdog.done()
-            mem_alloc, mem_res = peak_mem_gib(device)          # collective: every rank (max over all stages)
+            mem = peak_mem_gib(device)          # collective: every rank (max over all stages)
             if rank == 0:
-                lr = scheduler.get_last_lr()[0]
-                msg = f"[epoch {epoch}][step {step}] loss={loss_val:.4f} lr={lr:.2e} grad_norm={grad_norm:.4f}"
-                for key, label, fmt in (("throughput/tokens_per_sec", "tok/s", ".0f"),
-                                        ("throughput/mfu_pct", "MFU", ".1f"),
-                                        ("throughput/hfu_pct", "HFU", ".1f"),
-                                        ("throughput/padding_pct", "pad", ".0f"),
-                                        ("throughput/step_time_s", "step_s", ".2f"),
-                                        ("throughput/mfu_step_pct", "MFU_step", ".1f")):
-                    if key in tm:
-                        unit = "%" if label in ("MFU", "HFU", "pad", "MFU_step") else ""
-                        msg += f" {label}={tm[key]:{fmt}}{unit}"
-                if aux_val is not None:
-                    msg += f" aux_loss={aux_val:.4f}"
-                    if z_val:
-                        msg += f" z_loss={z_val:.3f}"
-                msg += f" mem={mem_alloc:.1f}/{mem_res:.1f}GiB"
-                msg += f" | pipeline={t1 - t0:.2f}s dp_sync={t2 - t1:.2f}s"
-                logger.info(msg)
-                if tracker:
-                    tracker.log({"loss": loss_val, "lr": lr, "grad_norm": grad_norm, "epoch": float(epoch),
-                                 **({"aux_loss": aux_val, "z_loss": z_val} if aux_val is not None else {}),
-                                 "time/pipeline_s": t1 - t0, "time/dp_sync_s": t2 - t1,
-                                 "cuda/max_allocated_mib": torch.cuda.max_memory_allocated() / 2**20,
-                                 **tm}, step=step)
+                _log_step(tracker, epoch, step, loss_val, scheduler.get_last_lr()[0], grad_norm, tm, aux_val, z_val,
+                          mem, t0, t1, t2)
             # GPU and host readings of every node, gathered to rank 0 (all ranks take part in the gather)
             if node_every > 0 and step % node_every == 0:
                 node_reports = gather_node_reports(
@@ -426,22 +477,7 @@ def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_datase
                     if tracker:
                         tracker.log(node_metrics, step=step)
             if val_dataset is not None and eval_steps > 0 and step % eval_steps == 0:
-                te = time.perf_counter()
-                with phase_span(tracker if rank == 0 else None, "evaluation", step=step, epoch=epoch) as span:
-                    eval_loss, eval_acc = _run_eval_pipeline(stage, info, val_dataset, cfg, device, rank, act_dtype)
-                    if eval_loss is not None:
-                        span.set_outputs({"eval_loss": eval_loss, "eval_accuracy": eval_acc})
-                if rank == 0:
-                    if eval_loss is None:
-                        logger.warning(f"[epoch {epoch}][step {step}] eval skipped: no validation batches")
-                    else:
-                        acc_txt = f" eval_acc={eval_acc:.4f}" if eval_acc is not None else ""
-                        logger.info(f"[epoch {epoch}][step {step}] eval_loss={eval_loss:.4f}{acc_txt} "
-                                    f"({time.perf_counter() - te:.1f}s)")
-                        if tracker:
-                            tracker.log({"eval/loss": eval_loss, "eval/perplexity": math.exp(min(eval_loss, 30.0)),
-                                         **({"eval/accuracy": eval_acc} if eval_acc is not None else {})},
-                                        step=step)
+                _evaluate(stage, info, val_dataset, cfg, device, rank, act_dtype, tracker, epoch, step)
                 throughput.reset_step_clock()
             if ckpt.enabled and ckpt.save_interval > 0 and step % ckpt.save_interval == 0:
                 with phase_span(tracker if rank == 0 else None, "checkpoint", step=step):

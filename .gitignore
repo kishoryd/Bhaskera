@@ -39,3 +39,4 @@ bhaskera-activate.sh
 
 # local assistant notes, never committed
 CLAUDE.md
+.hypothesis/

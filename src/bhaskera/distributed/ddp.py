@@ -19,13 +19,9 @@ from .activation_ckpt import apply_activation_checkpointing
 logger = logging.getLogger(__name__)
 
 
-def wrap_ddp(model: nn.Module, cfg, local_rank: int, profile: ModelProfile) -> nn.Module:
-    ddp_cfg = cfg.training.distributed.ddp
-
-    # ── Resolve find_unused_parameters ──────────────────────────────
-    # MoE forces this on because expert routing means a different
-    # subset of params is touched on every forward pass. Dense models
-    # use the configured value (default False).
+def _ddp_flags(ddp_cfg, profile: ModelProfile) -> tuple[bool, bool]:
+    """(find_unused_parameters, static_graph) as they will be used."""
+    # MoE forces find_unused_parameters on: expert routing touches a different subset of parameters on every forward.
     find_unused = ddp_cfg.find_unused_parameters
     if profile.is_moe and not find_unused:
         logger.warning(
@@ -34,9 +30,7 @@ def wrap_ddp(model: nn.Module, cfg, local_rank: int, profile: ModelProfile) -> n
         )
         find_unused = True
 
-    # ── Resolve static_graph ────────────────────────────────────────
-    # DDP requires find_unused_parameters=False for static_graph=True.
-    # Don't crash — log and disable.
+    # DDP needs find_unused_parameters=False for static_graph=True: log it and turn static_graph off instead of crashing.
     static_graph = ddp_cfg.static_graph
     if static_graph and find_unused:
         logger.warning(
@@ -45,14 +39,15 @@ def wrap_ddp(model: nn.Module, cfg, local_rank: int, profile: ModelProfile) -> n
             "Disabling static_graph for this run."
         )
         static_graph = False
+    return find_unused, static_graph
 
-    # ── Activation checkpointing (BEFORE the DDP wrap) ──────────────
-    # apply_activation_checkpointing dispatches to:
-    #   * MoE  → per-expert checkpointing (profile.expert_modules)
-    #   * Dense → per-decoder-layer checkpointing
-    # using torch's composable AC (>=2.4) with a legacy NO_REENTRANT
-    # fallback. Both paths are safe with DDP because non-reentrant
-    # checkpointing is gradient-correct under collective communications.
+
+def wrap_ddp(model: nn.Module, cfg, local_rank: int, profile: ModelProfile) -> nn.Module:
+    ddp_cfg = cfg.training.distributed.ddp
+    find_unused, static_graph = _ddp_flags(ddp_cfg, profile)
+
+    # Activation checkpointing goes in BEFORE the DDP wrap: per expert on MoE models, per decoder layer on dense ones.
+    # Non-reentrant checkpointing is gradient-correct under DDP's collectives.
     if ddp_cfg.activation_checkpointing:
         apply_activation_checkpointing(
             model, profile, profile.decoder_layer_cls
@@ -62,10 +57,7 @@ def wrap_ddp(model: nn.Module, cfg, local_rank: int, profile: ModelProfile) -> n
             f"({'per-expert' if profile.is_moe else 'per-decoder-layer'})"
         )
 
-    # ── Move and wrap ───────────────────────────────────────────────
-    # NB: split the .to(local_rank) and DDP() onto separate statements
-    # so AC's hook installation has already completed on the CPU/GPU
-    # module before DDP snapshots the param graph.
+    # .to() and DDP() are separate statements so the checkpointing hooks are installed before DDP snapshots the parameter graph.
     model = model.to(local_rank)
 
     wrapped = DDP(
@@ -78,10 +70,7 @@ def wrap_ddp(model: nn.Module, cfg, local_rank: int, profile: ModelProfile) -> n
         static_graph=static_graph,
     )
 
-    # Stash the effective static_graph flag on the wrapper so the
-    # training loop can detect it without re-reading cfg. PyTorch's
-    # DDP exposes this via .static_graph in recent versions, but we
-    # set a stable attribute name for cross-version compatibility.
+    # The training loop reads the effective static_graph from here, under a name that is the same on every PyTorch version.
     try:
         wrapped._bhaskera_static_graph = static_graph
     except Exception:

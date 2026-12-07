@@ -482,14 +482,3 @@ class MultimodalCollator:
         if v.is_floating_point() and self.media_dtype is not None:
             v = v.to(self.media_dtype)
         return v.to(self.device, non_blocking=True)
-
-
-def batch_media_count(batch: dict) -> int:
-    """Number of images + videos + audio clips encoded in a collated batch (fakes included)."""
-    n = 0
-    for key in ("image_grid_thw", "video_grid_thw"):
-        if key in batch:
-            n += int(batch[key].shape[0])
-    if "feature_attention_mask" in batch:
-        n += int(batch["feature_attention_mask"].shape[0])
-    return n

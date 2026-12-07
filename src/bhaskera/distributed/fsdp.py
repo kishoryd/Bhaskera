@@ -57,6 +57,27 @@ def shard_encoder_blocks(model: nn.Module, profile: ModelProfile, fully_shard, *
     return len(blocks)
 
 
+def _reshard_group_size(fsdp_cfg, mesh, world_size: int) -> int:
+    """The size of the rank block a layer's backward all-gather runs in; 0 means all ranks (full resharding).
+
+    A setting that cannot work (not a divisor of the world size, or with HYBRID_SHARD) is reported and dropped.
+    """
+    group = int(getattr(fsdp_cfg, "reshard_after_forward_group", 0) or 0)
+    if group and not (1 < group < world_size and world_size % group == 0):
+        logger.warning(
+            f"fsdp.reshard_after_forward_group={group} must divide world size "
+            f"{world_size} and lie strictly between 1 and it; using full resharding"
+        )
+        return 0
+    if group and mesh is not None:
+        logger.warning(
+            "fsdp.reshard_after_forward_group has no effect with HYBRID_SHARD "
+            "(the shard group is already the small group); ignoring it"
+        )
+        return 0
+    return group
+
+
 def wrap_fsdp2(
     model: nn.Module,
     cfg,
@@ -77,30 +98,18 @@ def wrap_fsdp2(
     mp_policy = _build_mp_policy(fsdp_cfg, profile, MixedPrecisionPolicy)
     decoder_cls = _resolve_decoder_cls(model, fsdp_cfg, profile)
 
-    # Snapshot rank 0's real weights BEFORE any sharding/AC transformation
-    # touches the module tree, so these FQNs match the model's natural
-    # (pre-FSDP) parameter names. model.state_dict() detaches views, it
-    # does not clone storage, so this costs no extra host RAM on rank 0 —
-    # it's the same tensors `model` already holds, just referenced from a
-    # second dict so they survive fully_shard() reassigning `model`'s own
-    # attributes to sharded DTensor storage. Every other rank's local
-    # model is a `meta`-device build (see models/loader.py) with zero real
-    # data — this is what actually fixes the redundant-per-worker-CPU-load
-    # problem behind the MoE host-RAM OOMs: at most rank 0 ever holds a
-    # full real copy.
+    # Keep rank 0's real weights before sharding changes the module tree, so the names still match the unsharded model.
+    # state_dict() holds the same tensors, not copies, so this costs no extra host RAM. Every other rank built its model
+    # on the meta device (models/loader.py), so only rank 0 ever holds a full real copy.
     rank = dist.get_rank()
     _pretrained_state_dict = model.state_dict() if rank == 0 else None
 
-    # None for FULL_SHARD (fully_shard's default 1D mesh over the whole
-    # world); a 2D (replicate, shard) mesh for HYBRID_SHARD. Passed to every
-    # fully_shard() below -- mixing meshes across units is not allowed.
+    # None for FULL_SHARD (the default 1D mesh over all ranks); a 2D (replicate, shard) mesh for HYBRID_SHARD.
+    # Every fully_shard() call below gets the same mesh, since units cannot mix meshes.
     mesh = _build_device_mesh(fsdp_cfg)
 
-    # fsdp_cfg.cpu_offload: offloads sharded params/grads/optimizer state to
-    # host RAM between uses, trading step time for a lower GPU memory floor.
-    # Applied uniformly across all three fully_shard() calls below — mixing
-    # offload and non-offload units in one model is allowed by the API but
-    # not something this config exposes a reason to do.
+    # cpu_offload moves sharded params, grads and optimizer state to host RAM between uses: slower steps, a lower
+    # GPU memory floor. It applies to every unit.
     offload_policy = CPUOffloadPolicy() if fsdp_cfg.cpu_offload else OffloadPolicy()
 
     # Step 1 — per-expert sharding (MoE only).
@@ -123,37 +132,26 @@ def wrap_fsdp2(
     #             a much shorter ring (fsdp.reshard_after_forward_group).
     #   False  -> keep the whole layer; no backward gather at all. Used for the
     #             last fsdp.keep_gathered_layers layers, which backward needs first.
-    rank_world = dist.get_world_size()
-    group = int(getattr(fsdp_cfg, "reshard_after_forward_group", 0) or 0)
-    if group and not (1 < group < rank_world and rank_world % group == 0):
-        logger.warning(
-            f"fsdp.reshard_after_forward_group={group} must divide world size "
-            f"{rank_world} and lie strictly between 1 and it; using full resharding"
-        )
-        group = 0
-    if group and mesh is not None:
-        logger.warning(
-            "fsdp.reshard_after_forward_group has no effect with HYBRID_SHARD "
-            "(the shard group is already the small group); ignoring it"
-        )
-        group = 0
+    world_size = dist.get_world_size()
+    group = _reshard_group_size(fsdp_cfg, mesh, world_size)
     keep_last = max(0, int(getattr(fsdp_cfg, "keep_gathered_layers", 0) or 0))
-    decoder_layers = (
-        [m for m in model.modules() if isinstance(m, decoder_cls)] if decoder_cls is not None else []
-    )
-    layers: list[nn.Module] = []
-    if decoder_cls is not None:
-        for i, module in enumerate(decoder_layers):
-            if i >= len(decoder_layers) - keep_last:
+    if decoder_cls is None:
+        logger.warning(
+            "No decoder layer class found — applying fully_shard to root only. "
+            "Memory use will be suboptimal."
+        )
+    else:
+        layers = [m for m in model.modules() if isinstance(m, decoder_cls)]
+        for i, module in enumerate(layers):
+            if i >= len(layers) - keep_last:
                 raf = False
             else:
                 raf = group if group else True
             fully_shard(module, mesh=mesh, mp_policy=mp_policy, offload_policy=offload_policy,
                         reshard_after_forward=raf)
-            layers.append(module)
         if group or keep_last:
             logger.info(
-                f"FSDP2: backward all-gather over blocks of {group or rank_world} ranks; "
+                f"FSDP2: backward all-gather over blocks of {group or world_size} ranks; "
                 f"last {min(keep_last, len(layers))} layers kept gathered between forward and backward"
             )
         logger.info(
@@ -161,11 +159,6 @@ def wrap_fsdp2(
             f"{decoder_cls.__name__} layers"
         )
         _apply_prefetch_hints(layers, fsdp_cfg)
-    else:
-        logger.warning(
-            "No decoder layer class found — applying fully_shard to root only. "
-            "Memory use will be suboptimal."
-        )
 
     # Step 2b — encoder blocks (multimodal models). Every block of every encoder tower
     # (vision, audio) is its own unit, like a decoder layer: gathered just before it runs and
@@ -364,141 +357,123 @@ def _log_shard_group_placement(mesh) -> None:
     )
 
 
+def _local_slices(tensor: torch.Tensor, full_shape) -> tuple:
+    """For a sharded (DTensor) parameter: the slices of the full tensor this rank holds."""
+    from torch.distributed.tensor._utils import compute_local_shape_and_global_offset
+
+    shape, offset = compute_local_shape_and_global_offset(full_shape, tensor.device_mesh, tensor.placements)
+    return tuple(slice(o, o + s) for s, o in zip(shape, offset))
+
+
+def _flush_bucket(bucket: list, pg, bucket_bytes: int) -> None:
+    """Broadcast the full tensors of one bucket from rank 0, then copy each rank's own slice into its parameter."""
+    from torch.distributed.tensor import DTensor
+
+    if not bucket:
+        return
+    dist._broadcast_coalesced(pg, [full for _, _, full in bucket], bucket_bytes, 0)
+    # .detach() is required, not cosmetic: DTensor.to_local() hands back a view produced by an autograd custom
+    # Function (_ToTorchTensorBackward), and writing into that view raises "view is being modified inplace ...
+    # forbidden". detach() shares the same storage with no autograd edge, so the write lands on the real shard.
+    with torch.no_grad():
+        for _, tensor, full in bucket:
+            if isinstance(tensor, DTensor):
+                tensor.to_local().detach().copy_(full[_local_slices(tensor, full.shape)])
+            else:
+                tensor.detach().copy_(full)
+    bucket.clear()
+
+
+def _read_shard_from_checkpoint(tensor: torch.Tensor, open_files: dict, fname: str, key: str, device: torch.device) -> None:
+    """Read just this rank's slice of one tensor straight from the safetensors file into the parameter."""
+    from safetensors import safe_open
+    from torch.distributed.tensor import DTensor
+
+    if fname not in open_files:
+        open_files[fname] = safe_open(fname, framework="pt", device="cpu")
+    if isinstance(tensor, DTensor):
+        slices, dst = _local_slices(tensor, tensor.shape), tensor.to_local().detach()
+    else:
+        slices, dst = tuple(slice(None) for _ in tensor.shape), tensor.detach()
+    if dst.numel():
+        with torch.no_grad():
+            dst.copy_(open_files[fname].get_slice(key)[slices].to(device=device, dtype=dst.dtype))
+
+
+def _full_tensor_for_broadcast(name: str, tensor: torch.Tensor, rank0_state: dict, rank: int, device: torch.device,
+                               missing: list):
+    """The full tensor this rank puts into a broadcast: rank 0's real value, an empty buffer on every other rank."""
+    from torch.distributed.tensor import DTensor
+
+    if rank != 0:
+        return torch.empty(tensor.shape, dtype=tensor.dtype, device=device)
+    src = rank0_state.get(name)
+    # Non-persistent buffers (e.g. rotary_emb.inv_freq) are absent from state_dict(), but rank 0 built the model for
+    # real, so its live value is correct. Broadcasting torch.empty() here instead overwrote the RoPE frequencies on
+    # every rank, including rank 0, and FSDP runs started at loss ~9-15 against ~1.4 under DDP.
+    if src is None and not isinstance(tensor, DTensor) and not tensor.is_meta:
+        src = tensor
+    if src is None:
+        missing.append(name)
+        return torch.empty(tensor.shape, dtype=tensor.dtype, device=device)
+    return src.detach().to(device=device, dtype=tensor.dtype, copy=True)
+
+
 def _broadcast_pretrained_weights(
     model: nn.Module, rank0_state_dict: Optional[dict], device: torch.device,
     ckpt_dir: Optional[str] = None,
 ) -> None:
+    """Fill every rank's sharded (DTensor) parameters with the pretrained values, with bounded GPU memory.
+
+    Not torch.distributed.checkpoint's set_model_state_dict(..., broadcast_from_rank0=True): its peak GPU cost is the
+    whole unsharded model on every rank, which ran Qwen3-30B-A3B (60 GB in bf16) out of memory on an 80 GB A100. Its
+    local shard is a view that keeps the full tensor's storage alive until the whole loop ends. Here each full tensor is
+    broadcast, the local shard is copied so it owns its storage, and the full tensor is dropped at once: peak GPU is
+    this rank's shard plus the single largest tensor.
+
+    Sharded load (fsdp.sharded_load, on by default): tensors found in the checkpoint's safetensors files are not
+    broadcast. Every rank reads its own slice from disk, in parallel. Having rank 0 read the whole checkpoint and push
+    it through one GPU took 600 s of wrap time for Llama-3.3-70B on 8 nodes. Only tensors without a checkpoint entry
+    (LoRA adapters, non-persistent buffers such as RoPE inv_freq, tied weights) still come from rank 0.
     """
-    Fill every rank's sharded (DTensor) parameters from rank 0's real values,
-    one tensor at a time, with bounded GPU memory.
-
-    Do NOT use torch.distributed.checkpoint's
-    set_model_state_dict(..., broadcast_from_rank0=True) here. It is correct
-    but its peak GPU cost is the size of the WHOLE unsharded model on EVERY
-    rank, regardless of world_size, which OOMs any model bigger than one GPU
-    (measured: Qwen3-30B-A3B, 60GB in bf16, OOM'd at 74.35GiB on an 80GB
-    A100). The reason is in torch/distributed/_state_dict_utils.py:
-    _broadcast_tensors() moves each full tensor to the GPU, then
-    _distribute_tensors() takes the local shard as `full_tensor[slices]` --
-    a VIEW, which pins the full tensor's entire storage -- and stores the
-    resulting DTensor in a dict that accumulates across every key. So each
-    parameter's full GPU tensor stays alive until the whole loop finishes.
-
-    Here each full tensor is broadcast, the local shard is `.clone()`d so it
-    owns its own storage, and the full tensor is dropped immediately. Peak
-    GPU is therefore (this rank's shard) + (the single largest tensor),
-    not the whole model.
-
-    Sharded load (fsdp.sharded_load, default on): tensors present in the
-    checkpoint's safetensors files are not broadcast at all -- every rank reads
-    only its own slice straight from disk, in parallel. The broadcast made rank 0
-    read the whole checkpoint alone and push it through one GPU: 600 s of wrap
-    time for Llama-3.3-70B on 8 nodes. Only tensors with no checkpoint entry
-    (LoRA adapters, non-persistent buffers such as RoPE inv_freq, tied weights)
-    still come from rank 0.
-    """
-    from torch.distributed.tensor import DTensor
-    from torch.distributed.tensor._utils import compute_local_shape_and_global_offset
-
     rank = dist.get_rank()
     sd = rank0_state_dict if rank0_state_dict is not None else {}
 
-    # Ranks that built on `meta` have correctly-shaped shards with no real
-    # storage. to_empty() materializes them through nn.Module._apply, which
-    # is the sanctioned path: it keeps FSDP2's internal FSDPParam references
-    # pointing at the same objects. Assigning fresh parameters instead leaks
-    # the shards FSDP still holds (measured: a rank that built real ended at
-    # 64.30GB GPU, exactly 2x its 30GB shard, while a meta-built rank sat at
-    # 32.13GB) and desyncs FSDP's bookkeeping.
+    # Ranks that built on `meta` have correctly shaped shards with no storage. to_empty() fills them through
+    # nn.Module._apply, which keeps FSDP2's internal FSDPParam references pointing at the same objects. Assigning fresh
+    # parameters instead leaks the shards FSDP still holds (a real-built rank ended at 64.30 GB, twice its 30 GB shard).
     if any(p.is_meta for p in model.parameters()):
         model.to_empty(device=device, recurse=True)
 
-    # Every rank has the identical module structure, so this iteration order
-    # and every shape/dtype below is the same on all ranks -- no metadata
-    # exchange needed, and the broadcasts stay in lockstep.
+    # Every rank has the same module structure, so this order and every shape and dtype below are the same everywhere:
+    # no metadata exchange, and the broadcasts stay in lockstep.
     named = list(model.named_parameters()) + list(model.named_buffers())
     _check_same_tensors_on_all_ranks(named)
 
-    # One collective per tensor is unusable at MoE scale: Qwen3-30B-A3B has
-    # 18,867 tensors and measured 478s of wrap time, almost all of it
-    # per-collective latency on tiny payloads (each expert's weights are a
-    # separate tensor). Bucket them instead -- peak extra GPU memory is the
-    # bucket, not the model, and the collective count drops by ~3 orders of
-    # magnitude.
+    # One collective per tensor is unusable at MoE scale (Qwen3-30B-A3B: 18,867 tensors, 478 s of wrap time, nearly all
+    # of it latency on tiny payloads), so tensors go in buckets: peak extra GPU memory is one bucket, not the model.
     bucket_bytes = _BROADCAST_BUCKET_BYTES
     pg = dist.distributed_c10d._get_default_group()
 
     missing: list[str] = []
     bucket: list[tuple[str, torch.Tensor, torch.Tensor]] = []
     bucket_size = 0
-
-    def _flush(bucket):
-        if not bucket:
-            return
-        dist._broadcast_coalesced(pg, [full for _, _, full in bucket], bucket_bytes, 0)
-        # .detach() is required, not cosmetic: DTensor.to_local() hands back a
-        # view produced by an autograd custom Function
-        # (_ToTorchTensorBackward), and writing into that view raises "view is
-        # being modified inplace ... forbidden". detach() shares the same
-        # storage with no autograd edge, so the write lands on the real shard.
-        with torch.no_grad():
-            for _, tensor, full in bucket:
-                if isinstance(tensor, DTensor):
-                    shape, offset = compute_local_shape_and_global_offset(
-                        full.shape, tensor.device_mesh, tensor.placements
-                    )
-                    slices = tuple(slice(o, o + s) for s, o in zip(shape, offset))
-                    tensor.to_local().detach().copy_(full[slices])
-                else:
-                    tensor.detach().copy_(full)
-        bucket.clear()
-
     plan = _sharded_load_plan(named, ckpt_dir)
     open_files: dict = {}
-    if plan:
-        from safetensors import safe_open
 
     for name, tensor in named:
         if name in plan:
             fname, key = plan[name]
-            if fname not in open_files:
-                open_files[fname] = safe_open(fname, framework="pt", device="cpu")
-            if isinstance(tensor, DTensor):
-                shape, offset = compute_local_shape_and_global_offset(
-                    tensor.shape, tensor.device_mesh, tensor.placements
-                )
-                slices = tuple(slice(o, o + s) for s, o in zip(shape, offset))
-                dst = tensor.to_local().detach()
-            else:
-                slices, dst = tuple(slice(None) for _ in tensor.shape), tensor.detach()
-            if dst.numel():
-                with torch.no_grad():
-                    dst.copy_(open_files[fname].get_slice(key)[slices].to(device=device, dtype=dst.dtype))
+            _read_shard_from_checkpoint(tensor, open_files, fname, key, device)
             continue
-        if rank == 0:
-            src = sd.get(name)
-            # Non-persistent buffers (e.g. rotary_emb.inv_freq) are absent
-            # from state_dict(), but rank 0 built the model for real, so its
-            # live value is correct. Broadcasting torch.empty() here instead
-            # overwrote RoPE frequencies with garbage on every rank, including
-            # rank 0, and FSDP runs started at loss ~9-15 vs ~1.4 under DDP.
-            if src is None and not isinstance(tensor, DTensor) and not tensor.is_meta:
-                src = tensor
-            if src is None:
-                missing.append(name)
-                full = torch.empty(tensor.shape, dtype=tensor.dtype, device=device)
-            else:
-                full = src.detach().to(device=device, dtype=tensor.dtype, copy=True)
-        else:
-            full = torch.empty(tensor.shape, dtype=tensor.dtype, device=device)
-
+        full = _full_tensor_for_broadcast(name, tensor, sd, rank, device, missing)
         bucket.append((name, tensor, full))
         bucket_size += full.numel() * full.element_size()
         if bucket_size >= bucket_bytes:
-            _flush(bucket)
+            _flush_bucket(bucket, pg, bucket_bytes)
             bucket_size = 0
 
-    _flush(bucket)
+    _flush_bucket(bucket, pg, bucket_bytes)
     open_files.clear()
 
     if rank == 0 and plan:

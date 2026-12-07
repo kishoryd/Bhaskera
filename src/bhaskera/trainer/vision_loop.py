@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import math
 import os
 import queue
 import threading
@@ -220,6 +219,40 @@ def _save(model, cfg, processor, names, mode: str, rank: int, step: int) -> Opti
     return out
 
 
+def _train_micro_batches(model, feed, mode: str, accum: int):
+    """Forward and backward over `accum` batches. Returns this rank's summed loss, correct predictions and picture count."""
+    loss_sum = correct = seen = 0.0
+    for micro in range(accum):
+        px, y = feed.next()
+        sync = micro == accum - 1
+        if mode == "ddp":
+            ctx = contextlib.nullcontext() if sync else model.no_sync()
+        else:
+            ctx = contextlib.nullcontext()
+            if mode in ("fsdp", "hsdp"):
+                model.set_requires_gradient_sync(sync)
+        with ctx, torch.autocast("cuda", dtype=torch.bfloat16, enabled=mode in ("ddp", "single")):
+            out = model(pixel_values=px, labels=y)
+            loss = out.loss / accum
+        loss.backward()
+        loss_sum += float(out.loss.detach()) * len(y)
+        correct += float((out.logits.detach().argmax(-1) == y).sum())
+        seen += len(y)
+    return loss_sum, correct, seen
+
+
+def _step_metrics(loss_sum, correct, seen, dt, tpi, flops_per_token, world_size, device, scheduler) -> tuple[dict, float]:
+    """The numbers of one step (summed over all ranks), and the peak reserved memory in GiB."""
+    ips = seen / dt
+    tps = ips * tpi
+    mfu = 100.0 * flops_per_token * tps / (world_size * PEAK_FLOPS)
+    mem = torch.cuda.max_memory_allocated(device) / 2**30
+    mem_res = torch.cuda.max_memory_reserved(device) / 2**30
+    metrics = {"loss": loss_sum / seen, "train_accuracy": correct / seen, "throughput/images_per_s": ips, "throughput/tokens_per_s": tps,
+               "throughput/mfu": mfu, "perf/step_s": dt, "lr": scheduler.get_last_lr()[0], "memory/peak_gib": mem}
+    return metrics, mem_res
+
+
 def train_vision(*, cfg, dataset, val_dataset, rank: int, local_rank: int, world_size: int, tracker=None, startup_watchdog=None) -> dict:
     from bhaskera.trainer.optim import build_optimizer, build_scheduler
     problems = check_settings(cfg)
@@ -254,23 +287,7 @@ def train_vision(*, cfg, dataset, val_dataset, rank: int, local_rank: int, world
     for step in range(1, int(t.max_steps) + 1):
         torch.cuda.synchronize(device)
         t0 = time.perf_counter()
-        loss_sum = correct = seen = 0.0
-        for micro in range(accum):
-            px, y = feed.next()
-            sync = micro == accum - 1
-            if mode == "ddp":
-                ctx = contextlib.nullcontext() if sync else model.no_sync()
-            else:
-                ctx = contextlib.nullcontext()
-                if mode in ("fsdp", "hsdp"):
-                    model.set_requires_gradient_sync(sync)
-            with ctx, torch.autocast("cuda", dtype=torch.bfloat16, enabled=mode in ("ddp", "single")):
-                out = model(pixel_values=px, labels=y)
-                loss = out.loss / accum
-            loss.backward()
-            loss_sum += float(out.loss.detach()) * len(y)
-            correct += float((out.logits.detach().argmax(-1) == y).sum())
-            seen += len(y)
+        loss_sum, correct, seen = _train_micro_batches(model, feed, mode, accum)
         if clip > 0:
             torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.grad is not None], clip)
         optimizer.step()
@@ -281,17 +298,12 @@ def train_vision(*, cfg, dataset, val_dataset, rank: int, local_rank: int, world
         torch.cuda.synchronize(device)
         dt = time.perf_counter() - t0
         loss_sum, correct, seen = _all_sum([loss_sum, correct, seen], device)
-        ips = seen / dt
-        tps = ips * tpi
-        mfu = 100.0 * flops_per_token * tps / (world_size * PEAK_FLOPS)
-        mem = torch.cuda.max_memory_allocated(device) / 2**30
-        mem_res = torch.cuda.max_memory_reserved(device) / 2**30
-        lr = scheduler.get_last_lr()[0]
-        last = {"loss": loss_sum / seen, "train_accuracy": correct / seen, "throughput/images_per_s": ips, "throughput/tokens_per_s": tps,
-                "throughput/mfu": mfu, "perf/step_s": dt, "lr": lr, "memory/peak_gib": mem}
+        last, mem_res = _step_metrics(loss_sum, correct, seen, dt, tpi, flops_per_token, world_size, device, scheduler)
         if rank == 0:
-            logger.info(f"[epoch {feed.epoch}][step {step}] loss={last['loss']:.4f} acc={last['train_accuracy']:.3f} img/s={ips:.0f} "
-                        f"tok/s={tps:.0f} MFU={mfu:.1f}% lr={lr:.2e} step_s={dt:.2f} mem={mem:.1f}/{mem_res:.1f}GiB")      # peak allocated / peak reserved, as the text loop
+            logger.info(f"[epoch {feed.epoch}][step {step}] loss={last['loss']:.4f} acc={last['train_accuracy']:.3f} "
+                        f"img/s={last['throughput/images_per_s']:.0f} tok/s={last['throughput/tokens_per_s']:.0f} "
+                        f"MFU={last['throughput/mfu']:.1f}% lr={last['lr']:.2e} step_s={dt:.2f} "
+                        f"mem={last['memory/peak_gib']:.1f}/{mem_res:.1f}GiB")      # peak allocated / peak reserved, as the text loop
         if tracker:
             tracker.log(last, step)
         eval_every = int(getattr(t, "eval_steps", 0) or 0)

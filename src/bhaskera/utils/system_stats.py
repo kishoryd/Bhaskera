@@ -123,226 +123,226 @@ def _rate(key: str, value: float, now: float) -> float:
 
 # GPU sub-collector
 
+MIB = 1024 * 1024
+MAX_NVLINKS = 18  # a generous upper bound; the loop stops at the first link that errors
+
+
+# Each reader below asks the driver one question about one GPU and writes the answers into `out`.
+# `prefix` is "gpu/<index>/". A reader may raise: the caller drops that question and goes on.
+
+def _read_utilization(nvml, handle, prefix: str, out: dict) -> None:
+    rates = nvml.nvmlDeviceGetUtilizationRates(handle)
+    out[prefix + "util_pct"] = float(rates.gpu)
+    out[prefix + "mem_util_pct"] = float(rates.memory)
+
+
+def _read_memory(nvml, handle, prefix: str, out: dict) -> None:
+    info = nvml.nvmlDeviceGetMemoryInfo(handle)
+    out[prefix + "mem_used_mib"] = float(info.used) / MIB
+    out[prefix + "mem_free_mib"] = float(info.free) / MIB
+    out[prefix + "mem_total_mib"] = float(info.total) / MIB
+    if info.total > 0:
+        out[prefix + "mem_used_pct"] = 100.0 * float(info.used) / float(info.total)
+
+
+def _read_temperature(nvml, handle, prefix: str, out: dict) -> None:
+    out[prefix + "temp_c"] = float(nvml.nvmlDeviceGetTemperature(handle, nvml.NVML_TEMPERATURE_GPU))
+
+
+def _read_power(nvml, handle, prefix: str, out: dict) -> None:
+    out[prefix + "power_w"] = nvml.nvmlDeviceGetPowerUsage(handle) / 1000.0
+
+
+def _read_power_limit(nvml, handle, prefix: str, out: dict) -> None:
+    out[prefix + "power_limit_w"] = float(nvml.nvmlDeviceGetPowerManagementLimit(handle) / 1000.0)
+
+
+def _read_fan(nvml, handle, prefix: str, out: dict) -> None:
+    out[prefix + "fan_pct"] = float(nvml.nvmlDeviceGetFanSpeed(handle))
+
+
+def _read_clocks(nvml, handle, prefix: str, out: dict) -> None:
+    out[prefix + "clock_sm_mhz"] = float(nvml.nvmlDeviceGetClockInfo(handle, nvml.NVML_CLOCK_SM))
+    out[prefix + "clock_mem_mhz"] = float(nvml.nvmlDeviceGetClockInfo(handle, nvml.NVML_CLOCK_MEM))
+
+
+def _read_performance_state(nvml, handle, prefix: str, out: dict) -> None:
+    """P0 is the highest performance state, P15 the lowest."""
+    out[prefix + "perf_state"] = float(nvml.nvmlDeviceGetPerformanceState(handle))
+
+
+def _read_pcie(nvml, handle, prefix: str, out: dict) -> None:
+    """PCIe throughput in KB/s. These are already rates, not counters."""
+    sent = nvml.nvmlDeviceGetPcieThroughput(handle, nvml.NVML_PCIE_UTIL_TX_BYTES)
+    received = nvml.nvmlDeviceGetPcieThroughput(handle, nvml.NVML_PCIE_UTIL_RX_BYTES)
+    out[prefix + "pcie_tx_kbs"] = float(sent)
+    out[prefix + "pcie_rx_kbs"] = float(received)
+
+
+def _nvlink_byte_totals(nvml, handle) -> tuple:
+    """(bytes sent, bytes received, any link enabled) added up over all NVLink links of one GPU."""
+    sent_total = 0
+    received_total = 0
+    any_link = False
+    for link in range(0, MAX_NVLINKS):
+        try:
+            state = nvml.nvmlDeviceGetNvLinkState(handle, link)
+        except Exception:
+            break
+        if state != nvml.NVML_FEATURE_ENABLED:
+            continue
+        any_link = True
+        try:
+            counter = nvml.nvmlDeviceGetNvLinkUtilizationCounter(handle, link, 0)
+            sent_total += int(counter["tx"])
+            received_total += int(counter["rx"])
+        except Exception:
+            pass  # some driver/pynvml combinations don't expose this counter
+    return sent_total, received_total, any_link
+
+
+def _read_nvlink(nvml, handle, prefix: str, out: dict, gpu_index: int, now: float) -> None:
+    """NVLink traffic summed over links. The driver gives byte counters; we report MiB per second."""
+    sent_total, received_total, any_link = _nvlink_byte_totals(nvml, handle)
+    if any_link:
+        out[prefix + "nvlink_tx_mibs"] = _rate(f"nvlink_tx_{gpu_index}", float(sent_total), now) / MIB
+        out[prefix + "nvlink_rx_mibs"] = _rate(f"nvlink_rx_{gpu_index}", float(received_total), now) / MIB
+
+
+def _read_ecc_errors(nvml, handle, prefix: str, out: dict) -> None:
+    """Volatile counts are errors since the last reset (an aggregate count would be the device's lifetime)."""
+    single_bit = nvml.nvmlDeviceGetTotalEccErrors(handle, nvml.NVML_MEMORY_ERROR_TYPE_CORRECTED, nvml.NVML_VOLATILE_ECC)
+    double_bit = nvml.nvmlDeviceGetTotalEccErrors(handle, nvml.NVML_MEMORY_ERROR_TYPE_UNCORRECTED, nvml.NVML_VOLATILE_ECC)
+    out[prefix + "ecc_sbe_volatile"] = float(single_bit)
+    out[prefix + "ecc_dbe_volatile"] = float(double_bit)
+
+
+def _read_throttle_reasons(nvml, handle, prefix: str, out: dict) -> None:
+    """One 0/1 value per known reason the GPU is slowing itself down."""
+    mask = nvml.nvmlDeviceGetCurrentClocksThrottleReasons(handle)
+    for bit, label in _THROTTLE_BITS:
+        out[prefix + f"throttle_{label}"] = 1.0 if (mask & bit) else 0.0
+
+
+_SIMPLE_GPU_READERS = (_read_utilization, _read_memory, _read_temperature, _read_power, _read_power_limit,
+                       _read_fan, _read_clocks, _read_performance_state, _read_pcie)
+
+
+def _one_gpu_metrics(nvml, handle, gpu_index: int, now: float, out: dict) -> None:
+    prefix = f"gpu/{gpu_index}/"
+    for read in _SIMPLE_GPU_READERS:
+        try:
+            read(nvml, handle, prefix, out)
+        except Exception:
+            pass
+    try:
+        _read_nvlink(nvml, handle, prefix, out, gpu_index, now)
+    except Exception:
+        pass
+    for read in (_read_ecc_errors, _read_throttle_reasons):
+        try:
+            read(nvml, handle, prefix, out)
+        except Exception:
+            pass
+
+
 def _gpu_metrics(now: float) -> dict[str, float]:
+    """Readings for every GPU on this node. A question the driver cannot answer is left out, never an error."""
     if not _init_nvml():
         return {}
     out: dict[str, float] = {}
     nvml = _NVML
     try:
-        n = nvml.nvmlDeviceGetCount()
+        count = nvml.nvmlDeviceGetCount()
     except Exception as e:
         logger.debug(f"nvmlDeviceGetCount failed: {e}")
         return out
-
-    out["gpu/count"] = float(n)
-
-    for i in range(n):
+    out["gpu/count"] = float(count)
+    for gpu_index in range(count):
         try:
-            h = nvml.nvmlDeviceGetHandleByIndex(i)
+            handle = nvml.nvmlDeviceGetHandleByIndex(gpu_index)
         except Exception:
             continue
-        prefix = f"gpu/{i}/"
-
-        try:
-            u = nvml.nvmlDeviceGetUtilizationRates(h)
-            out[prefix + "util_pct"] = float(u.gpu)
-            out[prefix + "mem_util_pct"] = float(u.memory)
-        except Exception:
-            pass
-
-        try:
-            m = nvml.nvmlDeviceGetMemoryInfo(h)
-            out[prefix + "mem_used_mib"] = float(m.used) / (1024 * 1024)
-            out[prefix + "mem_free_mib"] = float(m.free) / (1024 * 1024)
-            out[prefix + "mem_total_mib"] = float(m.total) / (1024 * 1024)
-            if m.total > 0:
-                out[prefix + "mem_used_pct"] = 100.0 * float(m.used) / float(m.total)
-        except Exception:
-            pass
-
-        try:
-            out[prefix + "temp_c"] = float(
-                nvml.nvmlDeviceGetTemperature(h, nvml.NVML_TEMPERATURE_GPU)
-            )
-        except Exception:
-            pass
-
-        try:
-            out[prefix + "power_w"] = nvml.nvmlDeviceGetPowerUsage(h) / 1000.0
-        except Exception:
-            pass
-        try:
-            cap = nvml.nvmlDeviceGetPowerManagementLimit(h) / 1000.0
-            out[prefix + "power_limit_w"] = float(cap)
-        except Exception:
-            pass
-
-        try:
-            out[prefix + "fan_pct"] = float(nvml.nvmlDeviceGetFanSpeed(h))
-        except Exception:
-            pass
-
-        try:
-            out[prefix + "clock_sm_mhz"] = float(
-                nvml.nvmlDeviceGetClockInfo(h, nvml.NVML_CLOCK_SM)
-            )
-            out[prefix + "clock_mem_mhz"] = float(
-                nvml.nvmlDeviceGetClockInfo(h, nvml.NVML_CLOCK_MEM)
-            )
-        except Exception:
-            pass
-
-        # Performance state (P0=highest, P15=lowest)
-        try:
-            out[prefix + "perf_state"] = float(nvml.nvmlDeviceGetPerformanceState(h))
-        except Exception:
-            pass
-
-        # PCIe throughput (KB/s) — these *are* rates, not counters
-        try:
-            tx = nvml.nvmlDeviceGetPcieThroughput(h, nvml.NVML_PCIE_UTIL_TX_BYTES)
-            rx = nvml.nvmlDeviceGetPcieThroughput(h, nvml.NVML_PCIE_UTIL_RX_BYTES)
-            out[prefix + "pcie_tx_kbs"] = float(tx)
-            out[prefix + "pcie_rx_kbs"] = float(rx)
-        except Exception:
-            pass
-
-        # NVLink (sum across links) — counter values in bytes, exposed as MiB/s
-        try:
-            tx_total = 0
-            rx_total = 0
-            seen = False
-            for link in range(0, 18):  # generous upper bound; break on error
-                try:
-                    state = nvml.nvmlDeviceGetNvLinkState(h, link)
-                except Exception:
-                    break
-                if state != nvml.NVML_FEATURE_ENABLED:
-                    continue
-                seen = True
-                try:
-                    counter = nvml.nvmlDeviceGetNvLinkUtilizationCounter(h, link, 0)
-                    tx_total += int(counter["tx"])
-                    rx_total += int(counter["rx"])
-                except Exception:
-                    # Some driver/pynvml combos don't expose this counter.
-                    pass
-            if seen:
-                # NVLink util counters report bytes — convert to MiB/s rate.
-                tx_rate = _rate(
-                    f"nvlink_tx_{i}", float(tx_total), now
-                ) / (1024 * 1024)
-                rx_rate = _rate(
-                    f"nvlink_rx_{i}", float(rx_total), now
-                ) / (1024 * 1024)
-                out[prefix + "nvlink_tx_mibs"] = tx_rate
-                out[prefix + "nvlink_rx_mibs"] = rx_rate
-        except Exception:
-            pass
-
-        # ECC errors (volatile → since last reset; aggregate → device lifetime)
-        try:
-            sb_vol = nvml.nvmlDeviceGetTotalEccErrors(
-                h, nvml.NVML_MEMORY_ERROR_TYPE_CORRECTED, nvml.NVML_VOLATILE_ECC
-            )
-            db_vol = nvml.nvmlDeviceGetTotalEccErrors(
-                h, nvml.NVML_MEMORY_ERROR_TYPE_UNCORRECTED, nvml.NVML_VOLATILE_ECC
-            )
-            out[prefix + "ecc_sbe_volatile"] = float(sb_vol)
-            out[prefix + "ecc_dbe_volatile"] = float(db_vol)
-        except Exception:
-            pass
-
-        # Throttle reasons — emit a 0/1 gauge per known reason
-        try:
-            mask = nvml.nvmlDeviceGetCurrentClocksThrottleReasons(h)
-            for bit, label in _THROTTLE_BITS:
-                out[prefix + f"throttle_{label}"] = 1.0 if (mask & bit) else 0.0
-        except Exception:
-            pass
-
+        _one_gpu_metrics(nvml, handle, gpu_index, now, out)
     return out
 
 
 # CPU / host sub-collector
 
+# Each reader below takes one measurement and writes it into `out`. It may raise: the caller drops that measurement.
+
+def _read_process_cpu(psutil, out: dict, now: float) -> None:
+    out["proc/cpu_pct"] = float(_PROC.cpu_percent(interval=None))
+
+
+def _read_process_memory(psutil, out: dict, now: float) -> None:
+    info = _PROC.memory_info()
+    out["proc/rss_mib"] = float(info.rss) / MIB
+    out["proc/vms_mib"] = float(info.vms) / MIB
+
+
+def _read_process_threads(psutil, out: dict, now: float) -> None:
+    out["proc/num_threads"] = float(_PROC.num_threads())
+
+
+def _read_process_file_handles(psutil, out: dict, now: float) -> None:
+    out["proc/num_fds"] = float(_PROC.num_fds())
+
+
+def _read_system_cpu(psutil, out: dict, now: float) -> None:
+    out["sys/cpu_pct"] = float(psutil.cpu_percent(interval=None))
+
+
+def _read_load_average(psutil, out: dict, now: float) -> None:
+    one_minute, five_minutes, fifteen_minutes = os.getloadavg()
+    out["sys/loadavg_1m"] = float(one_minute)
+    out["sys/loadavg_5m"] = float(five_minutes)
+    out["sys/loadavg_15m"] = float(fifteen_minutes)
+
+
+def _read_system_memory(psutil, out: dict, now: float) -> None:
+    memory = psutil.virtual_memory()
+    out["sys/mem_used_mib"] = float(memory.used) / MIB
+    out["sys/mem_available_mib"] = float(memory.available) / MIB
+    out["sys/mem_total_mib"] = float(memory.total) / MIB
+    out["sys/mem_used_pct"] = float(memory.percent)
+
+
+def _read_swap(psutil, out: dict, now: float) -> None:
+    swap = psutil.swap_memory()
+    out["sys/swap_used_mib"] = float(swap.used) / MIB
+    out["sys/swap_used_pct"] = float(swap.percent)
+
+
+def _read_disk_rates(psutil, out: dict, now: float) -> None:
+    """Disk speed, worked out from the cumulative byte counters."""
+    counters = psutil.disk_io_counters()
+    if counters:
+        out["sys/disk_read_mibs"] = _rate("disk_read", float(counters.read_bytes), now) / MIB
+        out["sys/disk_write_mibs"] = _rate("disk_write", float(counters.write_bytes), now) / MIB
+
+
+def _read_network_rates(psutil, out: dict, now: float) -> None:
+    counters = psutil.net_io_counters()
+    if counters:
+        out["sys/net_recv_mibs"] = _rate("net_recv", float(counters.bytes_recv), now) / MIB
+        out["sys/net_sent_mibs"] = _rate("net_sent", float(counters.bytes_sent), now) / MIB
+
+
+_CPU_READERS = (_read_process_cpu, _read_process_memory, _read_process_threads, _read_process_file_handles,
+                _read_system_cpu, _read_load_average, _read_system_memory, _read_swap, _read_disk_rates, _read_network_rates)
+
+
 def _cpu_metrics(now: float) -> dict[str, float]:
+    """Readings for this process and the whole host. A reading that cannot be taken is left out, never an error."""
     if not _init_psutil():
         return {}
-    psutil = _PSUTIL
     out: dict[str, float] = {}
-
-    try:
-        out["proc/cpu_pct"] = float(_PROC.cpu_percent(interval=None))
-    except Exception:
-        pass
-    try:
-        m = _PROC.memory_info()
-        out["proc/rss_mib"] = float(m.rss) / (1024 * 1024)
-        out["proc/vms_mib"] = float(m.vms) / (1024 * 1024)
-    except Exception:
-        pass
-    try:
-        out["proc/num_threads"] = float(_PROC.num_threads())
-    except Exception:
-        pass
-    try:
-        out["proc/num_fds"] = float(_PROC.num_fds())
-    except Exception:
-        pass
-
-    try:
-        out["sys/cpu_pct"] = float(psutil.cpu_percent(interval=None))
-    except Exception:
-        pass
-    try:
-        la1, la5, la15 = os.getloadavg()
-        out["sys/loadavg_1m"] = float(la1)
-        out["sys/loadavg_5m"] = float(la5)
-        out["sys/loadavg_15m"] = float(la15)
-    except Exception:
-        pass
-
-    try:
-        vm = psutil.virtual_memory()
-        out["sys/mem_used_mib"] = float(vm.used) / (1024 * 1024)
-        out["sys/mem_available_mib"] = float(vm.available) / (1024 * 1024)
-        out["sys/mem_total_mib"] = float(vm.total) / (1024 * 1024)
-        out["sys/mem_used_pct"] = float(vm.percent)
-    except Exception:
-        pass
-    try:
-        sw = psutil.swap_memory()
-        out["sys/swap_used_mib"] = float(sw.used) / (1024 * 1024)
-        out["sys/swap_used_pct"] = float(sw.percent)
-    except Exception:
-        pass
-
-    # Disk I/O — derive rates from the cumulative counters
-    try:
-        d = psutil.disk_io_counters()
-        if d:
-            out["sys/disk_read_mibs"] = (
-                _rate("disk_read", float(d.read_bytes), now) / (1024 * 1024)
-            )
-            out["sys/disk_write_mibs"] = (
-                _rate("disk_write", float(d.write_bytes), now) / (1024 * 1024)
-            )
-    except Exception:
-        pass
-
-    try:
-        nio = psutil.net_io_counters()
-        if nio:
-            out["sys/net_recv_mibs"] = (
-                _rate("net_recv", float(nio.bytes_recv), now) / (1024 * 1024)
-            )
-            out["sys/net_sent_mibs"] = (
-                _rate("net_sent", float(nio.bytes_sent), now) / (1024 * 1024)
-            )
-    except Exception:
-        pass
-
+    for read in _CPU_READERS:
+        try:
+            read(_PSUTIL, out, now)
+        except Exception:
+            pass
     return out
 
 

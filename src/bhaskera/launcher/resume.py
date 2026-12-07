@@ -184,7 +184,6 @@ def _summary(info: dict) -> str:
 
 
 def _store_default() -> str:
-    import os
     return paths.mlflow_store()
 
 

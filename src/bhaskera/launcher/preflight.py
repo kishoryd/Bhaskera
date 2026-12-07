@@ -205,8 +205,53 @@ def _check_config(cfg, model_cfg: dict, rep: _Report) -> None:
         rep.add("INFO", "lora.include_experts", "true: LoRA on every expert multiplies adapter count")
 
 
+def _expert_parallel_problems(cfg, ep: int, experts: int, strategy: str, num_gpus: int) -> list[str]:
+    problems = []
+    if strategy != "ddp":
+        problems.append("expert_parallel works with strategy: ddp")
+    if str(getattr(cfg.model, "quantization", "none") or "none").lower() != "none":
+        problems.append("expert_parallel needs the experts in 16-bit: it cannot be combined with QLoRA (model.quantization)")
+    if not cfg.lora.enabled or getattr(cfg.lora, "include_experts", False):
+        problems.append("expert_parallel keeps the experts frozen: it needs lora.enabled and lora.include_experts: false")
+    if not experts:
+        problems.append("expert_parallel is for mixture-of-experts models, and this model has no experts")
+    elif experts % ep:
+        problems.append(f"the model's {experts} experts cannot be shared out evenly over expert_parallel={ep} GPUs")
+    if num_gpus and num_gpus % ep:
+        problems.append(f"expert_parallel={ep} must divide the {num_gpus} GPUs of the job")
+    return problems
+
+
+def _context_parallel_problems(cfg, cp: int, experts: int, multimodal: bool, strategy: str, num_gpus: int) -> list[str]:
+    problems = []
+    if os.environ.get("BHASKERA_EXPERIMENTAL") != "1":
+        problems.append("context_parallel is experimental: set BHASKERA_EXPERIMENTAL=1 to use it")
+    if strategy != "ddp":
+        problems.append("context_parallel works with strategy: ddp")
+    if str(getattr(cfg.model, "attn_impl", "") or "").lower() != "sdpa":
+        problems.append("context_parallel needs model.attn_impl: sdpa")
+    if getattr(cfg.data, "runtime_packing", False):
+        problems.append("context_parallel cannot be combined with data.runtime_packing yet")
+    if experts or multimodal:
+        problems.append("context_parallel is for dense text models for now (not mixture-of-experts or multimodal models)")
+    if getattr(cfg.data, "seq_len", 0) and int(cfg.data.seq_len) % cp:
+        problems.append(f"context_parallel={cp} needs data.seq_len divisible by {cp}; it is {cfg.data.seq_len}")
+    if num_gpus and num_gpus % cp:
+        problems.append(f"context_parallel={cp} must divide the {num_gpus} GPUs of the job")
+    return problems
+
+
+def _pipeline_problems(d, num_gpus: int) -> list[str]:
+    stages = int(getattr(getattr(d, "pipeline", None), "stages", 0) or 0)
+    if stages and stages < 2:
+        return [f"pipeline.stages={stages}: a pipeline needs at least 2 stages"]
+    if stages and num_gpus and num_gpus % stages:
+        return [f"pipeline.stages={stages} must divide the {num_gpus} GPUs of the job: use a node count that gives a multiple of {stages} GPUs, or change pipeline.stages"]
+    return []
+
+
 def _check_parallel(cfg, model_cfg: dict, num_gpus: int, rep: _Report) -> None:
-    """Expert and context parallelism: the combinations the training job would refuse at model load, refused here before the job waits in the queue."""
+    """Expert, context and pipeline parallelism: the combinations the training job would refuse at model load, refused here before the job waits in the queue."""
     d = cfg.training.distributed
     ep = int(getattr(d, "expert_parallel", 1) or 1)
     cp = int(getattr(d, "context_parallel", 1) or 1)
@@ -216,123 +261,121 @@ def _check_parallel(cfg, model_cfg: dict, num_gpus: int, rep: _Report) -> None:
     strategy = d.strategy.lower()
     problems = []
     if ep > 1:
-        if strategy != "ddp":
-            problems.append("expert_parallel works with strategy: ddp")
-        if str(getattr(cfg.model, "quantization", "none") or "none").lower() != "none":
-            problems.append("expert_parallel needs the experts in 16-bit: it cannot be combined with QLoRA (model.quantization)")
-        if not cfg.lora.enabled or getattr(cfg.lora, "include_experts", False):
-            problems.append("expert_parallel keeps the experts frozen: it needs lora.enabled and lora.include_experts: false")
-        if not experts:
-            problems.append("expert_parallel is for mixture-of-experts models, and this model has no experts")
-        elif experts % ep:
-            problems.append(f"the model's {experts} experts cannot be shared out evenly over expert_parallel={ep} GPUs")
-        if num_gpus and num_gpus % ep:
-            problems.append(f"expert_parallel={ep} must divide the {num_gpus} GPUs of the job")
+        problems += _expert_parallel_problems(cfg, ep, experts, strategy, num_gpus)
     if cp > 1:
-        if os.environ.get("BHASKERA_EXPERIMENTAL") != "1":
-            problems.append("context_parallel is experimental: set BHASKERA_EXPERIMENTAL=1 to use it")
-        if strategy != "ddp":
-            problems.append("context_parallel works with strategy: ddp")
-        if str(getattr(cfg.model, "attn_impl", "") or "").lower() != "sdpa":
-            problems.append("context_parallel needs model.attn_impl: sdpa")
-        if getattr(cfg.data, "runtime_packing", False):
-            problems.append("context_parallel cannot be combined with data.runtime_packing yet")
-        if experts or multimodal:
-            problems.append("context_parallel is for dense text models for now (not mixture-of-experts or multimodal models)")
-        if getattr(cfg.data, "seq_len", 0) and int(cfg.data.seq_len) % cp:
-            problems.append(f"context_parallel={cp} needs data.seq_len divisible by {cp}; it is {cfg.data.seq_len}")
-        if num_gpus and num_gpus % cp:
-            problems.append(f"context_parallel={cp} must divide the {num_gpus} GPUs of the job")
+        problems += _context_parallel_problems(cfg, cp, experts, multimodal, strategy, num_gpus)
     if ep > 1 and cp > 1:
         problems.append("expert_parallel and context_parallel cannot be used together yet")
     if strategy == "pipeline":
-        stages = int(getattr(getattr(d, "pipeline", None), "stages", 0) or 0)
-        if stages and stages < 2:
-            problems.append(f"pipeline.stages={stages}: a pipeline needs at least 2 stages")
-        elif stages and num_gpus and num_gpus % stages:
-            problems.append(f"pipeline.stages={stages} must divide the {num_gpus} GPUs of the job: use a node count that gives a multiple of {stages} GPUs, or change pipeline.stages")
-    for text_ in problems:
-        rep.add("FAIL", "parallelism", text_)
+        problems += _pipeline_problems(d, num_gpus)
+    for problem in problems:
+        rep.add("FAIL", "parallelism", problem)
     if (ep > 1 or cp > 1 or strategy == "pipeline") and not problems:
         rep.add("PASS", "parallelism", (f"expert_parallel={ep} " if ep > 1 else "") + (f"context_parallel={cp} " if cp > 1 else "") + ("pipeline" if strategy == "pipeline" else ""))
 
 
-def _estimate_memory(cfg, model_cfg: dict, args, rep: _Report) -> None:
-    index = os.path.join(cfg.model.name, "model.safetensors.index.json")
+def _checkpoint_bytes(model_folder: str) -> int:
+    """Size of the stored weights: from the safetensors index if there is one, else the file sizes."""
+    index = os.path.join(model_folder, "model.safetensors.index.json")
     if os.path.isfile(index):
         with open(index) as f:
-            stored = int(json.load(f).get("metadata", {}).get("total_size", 0))
-    else:
-        stored = sum(os.path.getsize(p) for p in glob.glob(os.path.join(cfg.model.name, "*.safetensors")))
-    if stored <= 0:
-        rep.add("WARN", "memory estimate", "could not determine checkpoint size")
-        return
-    stored_elem = _DTYPE_BYTES.get(str(model_cfg.get("torch_dtype", "bfloat16")), 2)
-    train_elem = _DTYPE_BYTES.get(str(cfg.training.distributed.fsdp.param_dtype), 2)
-    weights = stored / stored_elem * train_elem
+            return int(json.load(f).get("metadata", {}).get("total_size", 0))
+    return sum(os.path.getsize(p) for p in glob.glob(os.path.join(model_folder, "*.safetensors")))
 
-    hidden = int(model_cfg.get("hidden_size", 0))
-    layers = max(1, int(model_cfg.get("num_hidden_layers", 1)))
-    vocab = int(model_cfg.get("vocab_size", 0))
-    seq = int(cfg.data.seq_len)
-    batch = int(cfg.training.batch_size)
+
+def _mlp_sizes(model_cfg: dict, hidden: int) -> tuple:
+    """(width of the MLP the token passes through, extra bytes-per-token factor for expert dispatch)."""
     top_k = int(model_cfg.get("num_experts_per_tok", 0) or 0)
     moe_inter = int(model_cfg.get("moe_intermediate_size", 0) or 0)
     inter = int(model_cfg.get("intermediate_size", 0) or 0)
     if top_k and moe_inter:
-        mlp_width, dispatch = top_k * moe_inter, 2 * top_k * hidden
-    elif top_k:  # Mixtral-style: intermediate_size is per expert
-        mlp_width, dispatch = top_k * inter, 2 * top_k * hidden
-    else:
-        mlp_width, dispatch = inter, 0
+        return top_k * moe_inter, 2 * top_k * hidden
+    if top_k:  # Mixtral-style: intermediate_size is per expert
+        return top_k * inter, 2 * top_k * hidden
+    return inter, 0
 
-    embed = vocab * hidden * train_elem * (1 if model_cfg.get("tie_word_embeddings") else 2)
-    qlora = str(getattr(cfg.model, "quantization", "none") or "none").lower() == "qlora"
-    if qlora:  # NF4: 0.5 byte/param + double-quantised scales; embeddings and lm_head stay in bf16
-        weights = (weights - embed) * (0.516 / train_elem) + embed
-    unit = max(0.0, (weights - embed) / layers)  # one decoder layer's weights
-    act_ckpt = layers * batch * seq * hidden * train_elem
-    act_layer = batch * seq * train_elem * (12 * hidden + 3 * mlp_width + dispatch)
-    logits = 0 if cfg.model.use_liger_kernel else batch * seq * vocab * 4
-    overhead = 3.5 * _GIB  # CUDA context, NCCL buffers, LoRA params + AdamW state
-    strategy = cfg.training.distributed.strategy.lower()
-    fsdp = cfg.training.distributed.fsdp
 
-    stages = int(getattr(getattr(cfg.training.distributed, "pipeline", None), "stages", 1) or 1)
+class _MemoryModel:
+    """Everything needed to estimate one GPU's memory use, worked out once from the config."""
 
-    def per_gpu(n: int) -> float:
-        if strategy == "ddp":
-            w = weights
-        elif strategy == "pipeline":  # each GPU holds one stage; first/last stage also holds embeddings
-            w = (weights - embed) / stages + embed
+    def __init__(self, cfg, model_cfg: dict, stored_bytes: int):
+        dist = cfg.training.distributed
+        self.strategy = dist.strategy.lower()
+        self.fsdp = dist.fsdp
+        self.stages = int(getattr(getattr(dist, "pipeline", None), "stages", 1) or 1)
+
+        stored_elem = _DTYPE_BYTES.get(str(model_cfg.get("torch_dtype", "bfloat16")), 2)
+        train_elem = _DTYPE_BYTES.get(str(dist.fsdp.param_dtype), 2)
+        self.weights = stored_bytes / stored_elem * train_elem
+
+        hidden = int(model_cfg.get("hidden_size", 0))
+        self.layers = max(1, int(model_cfg.get("num_hidden_layers", 1)))
+        vocab = int(model_cfg.get("vocab_size", 0))
+        seq = int(cfg.data.seq_len)
+        batch = int(cfg.training.batch_size)
+        mlp_width, dispatch = _mlp_sizes(model_cfg, hidden)
+
+        tied = 1 if model_cfg.get("tie_word_embeddings") else 2
+        self.embed = vocab * hidden * train_elem * tied
+        self.qlora = str(getattr(cfg.model, "quantization", "none") or "none").lower() == "qlora"
+        if self.qlora:  # NF4: 0.5 byte/param + double-quantised scales; embeddings and lm_head stay in bf16
+            self.weights = (self.weights - self.embed) * (0.516 / train_elem) + self.embed
+        self.layer_unit = max(0.0, (self.weights - self.embed) / self.layers)  # one decoder layer's weights
+
+        self.activations_checkpointed = self.layers * batch * seq * hidden * train_elem
+        self.activations_one_layer = batch * seq * train_elem * (12 * hidden + 3 * mlp_width + dispatch)
+        self.logits = 0 if cfg.model.use_liger_kernel else batch * seq * vocab * 4
+        self.overhead = 3.5 * _GIB  # CUDA context, NCCL buffers, LoRA params + AdamW state
+
+    def per_gpu(self, num_gpus: int) -> float:
+        """Estimated bytes one GPU needs when the job runs on num_gpus."""
+        if self.strategy == "ddp":
+            weights_here = self.weights
+        elif self.strategy == "pipeline":  # each GPU holds one stage; first/last stage also holds embeddings
+            weights_here = (self.weights - self.embed) / self.stages + self.embed
         else:
-            gathered = 2 * unit  # current layer + prefetched/next
-            root = embed if not fsdp.root_reshard_after_forward else 0
-            w = weights / n + gathered + root
-        return w + act_ckpt + act_layer + logits + overhead
+            gathered = 2 * self.layer_unit  # current layer + prefetched/next
+            root = self.embed if not self.fsdp.root_reshard_after_forward else 0
+            weights_here = self.weights / num_gpus + gathered + root
+        # Same order of addition as always, so the printed numbers never change in the last digit.
+        return (weights_here + self.activations_checkpointed + self.activations_one_layer
+                + self.logits + self.overhead)
 
-    budget = 0.92 * args.gpu_mem_gb * _GIB
-    rep.add("INFO", "weights", f"{weights / 1e9:.1f} GB in "
-            f"{'4-bit NF4 (QLoRA)' if qlora else cfg.training.distributed.fsdp.param_dtype} "
-            f"({layers} layers, ~{unit / 1e9:.2f} GB per layer unit)")
-    counts = [args.num_gpus] if args.num_gpus else [8, 16, 32, 64, 128, 256]
-    for n in counts:
-        need = per_gpu(n)
-        status = "PASS" if need <= budget else "FAIL" if args.num_gpus else "INFO"
-        rep.add(status, f"est. per-GPU @ {n} GPUs", f"{need / _GIB:.1f} GiB of {args.gpu_mem_gb} GiB")
-    if strategy == "ddp":
-        fits = per_gpu(1) <= budget
+
+def _report_min_gpus(model: _MemoryModel, budget: float, rep: _Report) -> None:
+    """Say how few GPUs the job needs, in the words that fit the strategy."""
+    if model.strategy == "ddp":
+        fits = model.per_gpu(1) <= budget
         rep.add("PASS" if fits else "FAIL", "min GPUs (DDP)",
                 "any count (full replica fits)" if fits
                 else "full replica does not fit one GPU; use model.quantization: qlora or strategy: pipeline")
-    elif strategy == "pipeline":
-        rep.add("PASS" if per_gpu(stages) <= budget else "FAIL", f"pipeline ({stages} stages)",
-                f"GPU count must be a multiple of {stages}")
+    elif model.strategy == "pipeline":
+        fits = model.per_gpu(model.stages) <= budget
+        rep.add("PASS" if fits else "FAIL", f"pipeline ({model.stages} stages)",
+                f"GPU count must be a multiple of {model.stages}")
     else:
-        fixed = per_gpu(1) - weights
-        min_n = math.inf if budget <= fixed else math.ceil(weights / (budget - fixed))
+        fixed = model.per_gpu(1) - model.weights
+        min_n = math.inf if budget <= fixed else math.ceil(model.weights / (budget - fixed))
         rep.add("INFO", "min GPUs (FSDP est.)", "does not fit at any scale" if min_n == math.inf
                 else f"{min_n} (round up to a multiple of GPUs/node)")
+
+
+def _estimate_memory(cfg, model_cfg: dict, args, rep: _Report) -> None:
+    stored = _checkpoint_bytes(cfg.model.name)
+    if stored <= 0:
+        rep.add("WARN", "memory estimate", "could not determine checkpoint size")
+        return
+    model = _MemoryModel(cfg, model_cfg, stored)
+    budget = 0.92 * args.gpu_mem_gb * _GIB
+    dtype_name = "4-bit NF4 (QLoRA)" if model.qlora else cfg.training.distributed.fsdp.param_dtype
+    rep.add("INFO", "weights", f"{model.weights / 1e9:.1f} GB in {dtype_name} "
+            f"({model.layers} layers, ~{model.layer_unit / 1e9:.2f} GB per layer unit)")
+    gpu_counts = [args.num_gpus] if args.num_gpus else [8, 16, 32, 64, 128, 256]
+    for n in gpu_counts:
+        need = model.per_gpu(n)
+        status = "PASS" if need <= budget else "FAIL" if args.num_gpus else "INFO"
+        rep.add(status, f"est. per-GPU @ {n} GPUs", f"{need / _GIB:.1f} GiB of {args.gpu_mem_gb} GiB")
+    _report_min_gpus(model, budget, rep)
 
 
 def main() -> None:

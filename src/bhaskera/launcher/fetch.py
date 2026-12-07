@@ -132,64 +132,104 @@ def make_splits(dest: Path) -> tuple[Path, Optional[Path]]:
     return out / "train", (out / "val") if val else None
 
 
-def resolve(config: str, say=print, fetch=fetch_repo, plan_only: bool = False) -> tuple[str, list[str]]:
-    """(path of the recipe to use, what was resolved). The path is the recipe itself when it names nothing to download."""
-    raw = yaml.safe_load(Path(config).read_text()) or {}
-    model, data = raw.get("model") or {}, raw.get("data") or {}
-    jobs: list[tuple[str, str, str]] = []                      # (what, repo, revision)
+_DATASET_PATH_KEYS = ("train_path", "val_path", "path")
+
+
+def _is_hf_path(value) -> bool:
+    return isinstance(value, str) and value.startswith("hf://")
+
+
+def _dataset_is_named_repo(data: dict) -> bool:
+    """True when data.name is "owner/repo" and no path is given, so the repo is the training data."""
+    named = str(data.get("name", "")).count("/") == 1 and looks_like_repo(data.get("name"))
+    return named and not any(data.get(k) for k in ("train_path", "path"))
+
+
+def _downloads_wanted(model: dict, data: dict) -> tuple[list, Optional[str]]:
+    """The (what, repo, revision) downloads a recipe asks for, and which key holds the training data."""
+    jobs: list[tuple[str, str, str]] = []
     if looks_like_repo(model.get("name")):
         jobs.append(("model", *parse_ref(model["name"])))
-    train_key = None
-    if str(data.get("name", "")).count("/") == 1 and looks_like_repo(data.get("name")) and not any(data.get(k) for k in ("train_path", "path")):
-        train_key = "name"
-    for key in ("train_path", "val_path", "path"):
-        if isinstance(data.get(key), str) and data[key].startswith("hf://"):
+    train_key = "name" if _dataset_is_named_repo(data) else None
+    for key in _DATASET_PATH_KEYS:
+        if _is_hf_path(data.get(key)):
             train_key = train_key or key
             jobs.append(("dataset", *parse_ref(data[key])))
     if train_key == "name":
         jobs.append(("dataset", *parse_ref(data["name"])))
-    if not jobs:
-        return config, []
-    if plan_only:
-        pending = [j for j in dict.fromkeys(jobs) if not _fetched(_dest(*j[:1], j[1], j[2]), j[1], j[2])]
-        for kind, repo, rev in dict.fromkeys(jobs):
-            say(f"would download {kind} {repo} ({rev})" if (kind, repo, rev) in pending else f"already downloaded: {repo}")
-        if pending:                                             # something is still to be downloaded: only say so
-            return config, ["plan"]
-        # everything is on disk already: resolve for real (no network is used), so that the dry run can go on to check the rest
-    changes: list[str] = []
-    if looks_like_repo(model.get("name")):
-        repo, rev = parse_ref(model["name"])
-        model["name"] = str(fetch("model", repo, rev, say))
-        changes.append(f"model.name -> {model['name']}")
+    return jobs, train_key
+
+
+def _say_what_would_download(jobs: list, say) -> bool:
+    """Dry run: print one line per download. Returns True when something is still to be downloaded."""
+    pending = [j for j in dict.fromkeys(jobs) if not _fetched(_dest(*j[:1], j[1], j[2]), j[1], j[2])]
+    for kind, repo, rev in dict.fromkeys(jobs):
+        say(f"would download {kind} {repo} ({rev})" if (kind, repo, rev) in pending else f"already downloaded: {repo}")
+    return bool(pending)
+
+
+def _replace_model_name(model: dict, fetch, say, changes: list) -> None:
+    if not looks_like_repo(model.get("name")):
+        return
+    repo, rev = parse_ref(model["name"])
+    model["name"] = str(fetch("model", repo, rev, say))
+    changes.append(f"model.name -> {model['name']}")
+
+
+def _replace_dataset_paths(data: dict, fetch, say, changes: list) -> None:
+    """Swap each hf:// path for the downloaded folder; a found validation folder fills in val_path."""
     explicit_val = bool(data.get("val_path"))
-    for key in ("train_path", "val_path", "path"):
-        v = data.get(key)
-        if isinstance(v, str) and v.startswith("hf://"):
-            repo, rev = parse_ref(v)
-            folder = fetch("dataset", repo, rev, say)
-            train, val = make_splits(Path(folder))
-            if key == "val_path":
-                data[key] = str(val or train)
-            else:
-                data[key] = str(train)
-                if val and not explicit_val and key == "train_path":
-                    data["val_path"] = str(val)
-                    changes.append(f"data.val_path -> {val}")
-            changes.append(f"data.{key} -> {data[key]}")
-    if train_key == "name":
-        repo, rev = parse_ref(data["name"])
-        folder = fetch("dataset", repo, rev, say)
-        train, val = make_splits(Path(folder))
-        data["name"], data["train_path"] = "local", str(train)
-        changes.append(f"data.name {repo} -> local, data.train_path -> {train}")
-        if val and not data.get("val_path"):
-            data["val_path"] = str(val)
-            changes.append(f"data.val_path -> {val}")
-    raw["model"], raw["data"] = model, data
+    for key in _DATASET_PATH_KEYS:
+        if not _is_hf_path(data.get(key)):
+            continue
+        repo, rev = parse_ref(data[key])
+        train, val = make_splits(Path(fetch("dataset", repo, rev, say)))
+        if key == "val_path":
+            data[key] = str(val or train)
+        else:
+            data[key] = str(train)
+            if val and not explicit_val and key == "train_path":
+                data["val_path"] = str(val)
+                changes.append(f"data.val_path -> {val}")
+        changes.append(f"data.{key} -> {data[key]}")
+
+
+def _replace_dataset_name(data: dict, fetch, say, changes: list) -> None:
+    """data.name was an "owner/repo": download it and turn the recipe into a local dataset."""
+    repo, rev = parse_ref(data["name"])
+    train, val = make_splits(Path(fetch("dataset", repo, rev, say)))
+    data["name"], data["train_path"] = "local", str(train)
+    changes.append(f"data.name {repo} -> local, data.train_path -> {train}")
+    if val and not data.get("val_path"):
+        data["val_path"] = str(val)
+        changes.append(f"data.val_path -> {val}")
+
+
+def _write_resolved_recipe(config: str, raw: dict) -> Path:
     out = _root() / ".bhaskera" / "resolved" / Path(config).name
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("# A copy of " + str(Path(config).resolve()) + " with the Hugging Face names replaced by the folders they were downloaded to.\n" + yaml.safe_dump(raw, sort_keys=False))
+    header = "# A copy of " + str(Path(config).resolve()) + " with the Hugging Face names replaced by the folders they were downloaded to.\n"
+    out.write_text(header + yaml.safe_dump(raw, sort_keys=False))
+    return out
+
+
+def resolve(config: str, say=print, fetch=fetch_repo, plan_only: bool = False) -> tuple[str, list[str]]:
+    """(path of the recipe to use, what was resolved). The path is the recipe itself when it names nothing to download."""
+    raw = yaml.safe_load(Path(config).read_text()) or {}
+    model, data = raw.get("model") or {}, raw.get("data") or {}
+    jobs, train_key = _downloads_wanted(model, data)
+    if not jobs:
+        return config, []
+    if plan_only and _say_what_would_download(jobs, say):
+        return config, ["plan"]  # something is still to be downloaded: only say so
+    # Otherwise everything is on disk already, so resolve for real (no network is used) and the dry run can check the rest.
+    changes: list[str] = []
+    _replace_model_name(model, fetch, say, changes)
+    _replace_dataset_paths(data, fetch, say, changes)
+    if train_key == "name":
+        _replace_dataset_name(data, fetch, say, changes)
+    raw["model"], raw["data"] = model, data
+    out = _write_resolved_recipe(config, raw)
     say("resolved: " + "; ".join(changes))
     return str(out), changes
 

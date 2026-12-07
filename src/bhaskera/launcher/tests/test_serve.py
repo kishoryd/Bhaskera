@@ -87,7 +87,10 @@ def test_health_and_models(host):
     srv = _run(host)
     try:
         status, body = _call(srv, "GET", "/health")
-        assert status == 200 and json.loads(body) == {"status": "ready", "model": "tiny", "adapter": "tiny-adapter"}
+        health = json.loads(body)
+        assert status == 200
+        assert {k: health[k] for k in ("status", "model", "adapter")} == {"status": "ready", "model": "tiny", "adapter": "tiny-adapter"}
+        assert "metrics" in health            # the chat server card shows these live
         assert json.loads(_call(srv, "GET", "/v1/models")[1])["data"][0]["id"] == "tiny"
         assert _call(srv, "GET", "/nothing")[0] == 404
     finally:

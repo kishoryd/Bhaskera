@@ -26,7 +26,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import Any, Optional
 
 WEIGHT_FILES = re.compile(r"\.(safetensors|bin|pt|pth)$|\.index\.json$")
 SHARD = re.compile(r"\.safetensors$")

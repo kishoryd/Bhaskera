@@ -48,7 +48,7 @@ def test_classifier_gets_a_new_head_and_lora_finds_the_attention(tmp_path):
     assert len(vl.blocks(m)) == 3 and vl.tokens_per_image(m) == 17
     lm = vl.build_classifier(_cfg(path, lora=True), ["a", "b"])
     trained = [n for n, p in lm.named_parameters() if p.requires_grad]
-    assert any("lora_A" in n and "query" in n for n in trained) and any("classifier" in n for n in trained)
+    assert any("lora_A" in n and ("q_proj" in n or "query" in n) for n in trained) and any("classifier" in n for n in trained)
     assert sum(p.numel() for p in lm.parameters() if p.requires_grad) < sum(p.numel() for p in lm.parameters()) / 2
 
 

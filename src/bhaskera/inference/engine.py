@@ -137,7 +137,6 @@ class _HFBackend:
     """
 
     def __init__(self, model_name: str, cfg, device: torch.device):
-        from transformers import AutoModelForCausalLM, AutoTokenizer
         from bhaskera.introspect import introspect_model
 
         logger.info(f"[Engine] HF backend, loading: {model_name}")
@@ -149,63 +148,24 @@ class _HFBackend:
         self._cfg    = cfg
         infer_cfg    = cfg.inference
 
-        # ── Tokenizer ────────────────────────────────────────────────
-        self._tok = AutoTokenizer.from_pretrained(
-            model_name, trust_remote_code=cfg.model.trust_remote_code
-        )
-        if self._tok.pad_token is None:
-            self._tok.pad_token = self._tok.eos_token
-
-        # ── Model ────────────────────────────────────────────────────
-        model_kwargs: dict = dict(
-            torch_dtype=self._dtype or "auto",
-            trust_remote_code=cfg.model.trust_remote_code,
-        )
-        # Multi-GPU: device_map=auto lets HF shard across all visible GPUs
-        if device.type == "cuda" and torch.cuda.device_count() > 1:
-            model_kwargs["device_map"] = "auto"
-            logger.info(f"[Engine] Multi-GPU detected ({torch.cuda.device_count()} GPUs), using device_map=auto")
-        else:
-            model_kwargs["device_map"] = str(device)
-
-        if cfg.model.attn_impl:
-            model_kwargs["attn_implementation"] = cfg.model.attn_impl
-
-        self._model = AutoModelForCausalLM.from_pretrained(model_name, **model_kwargs)
-        self._model.eval()
-
+        self._tok = self._load_tokenizer(model_name, cfg)
+        self._model = self._load_model(model_name, cfg, device)
         if self._dtype is None:
             self._dtype = next(self._model.parameters()).dtype
 
-        # ── Param2 / thinking-model detection ────────────────────────
+        # Param2 / thinking-model detection
         self._is_param2   = _is_param2_model(model_name)
         self._is_thinking = self._is_param2
         if self._is_param2:
             logger.info("[Engine] Param2-Thinking model detected — "
                         "enabling thinking parser and MoE-aware KV sizing")
 
-        # ── ModelProfile ─────────────────────────────────────────────
-        from bhaskera.introspect import introspect_model
         self._profile = introspect_model(self._model)
-
-        # ── KV Cache ─────────────────────────────────────────────────
         self._kv_cache = self._build_kv_cache()
 
-        # ── torch.compile ─────────────────────────────────────────────
         if infer_cfg.torch_compile and device.type == "cuda":
-            logger.info("[Engine] Applying torch.compile (reduce-overhead)...")
-            try:
-                # compile only the forward; the generate() wrapper stays Python
-                self._model.forward = torch.compile(
-                    self._model.forward,
-                    mode="reduce-overhead",
-                    fullgraph=False,
-                )
-                logger.info("[Engine] torch.compile applied ✓")
-            except Exception as e:
-                logger.warning(f"torch.compile failed (skipping): {e}")
+            self._compile_forward()
 
-        # ── Speculative decoding ──────────────────────────────────────
         self._spec_dec = None
         if infer_cfg.speculative.enabled:
             from bhaskera.inference.speculative import build_speculative_decoder
@@ -217,6 +177,41 @@ class _HFBackend:
             )
 
         logger.info(f"[Engine] Ready in {time.time() - t0:.1f}s on {device}")
+
+    @staticmethod
+    def _load_tokenizer(model_name: str, cfg):
+        from transformers import AutoTokenizer
+        tok = AutoTokenizer.from_pretrained(model_name, trust_remote_code=cfg.model.trust_remote_code)
+        if tok.pad_token is None:
+            tok.pad_token = tok.eos_token
+        return tok
+
+    def _load_model(self, model_name: str, cfg, device: torch.device):
+        from transformers import AutoModelForCausalLM
+        model_kwargs: dict = dict(
+            torch_dtype=self._dtype or "auto",
+            trust_remote_code=cfg.model.trust_remote_code,
+        )
+        # Several GPUs: device_map=auto lets HF shard the model across all visible ones
+        if device.type == "cuda" and torch.cuda.device_count() > 1:
+            model_kwargs["device_map"] = "auto"
+            logger.info(f"[Engine] Multi-GPU detected ({torch.cuda.device_count()} GPUs), using device_map=auto")
+        else:
+            model_kwargs["device_map"] = str(device)
+        if cfg.model.attn_impl:
+            model_kwargs["attn_implementation"] = cfg.model.attn_impl
+        model = AutoModelForCausalLM.from_pretrained(model_name, **model_kwargs)
+        model.eval()
+        return model
+
+    def _compile_forward(self) -> None:
+        """torch.compile the forward only; the generate() wrapper stays Python. A failure is logged and skipped."""
+        logger.info("[Engine] Applying torch.compile (reduce-overhead)...")
+        try:
+            self._model.forward = torch.compile(self._model.forward, mode="reduce-overhead", fullgraph=False)
+            logger.info("[Engine] torch.compile applied ✓")
+        except Exception as e:
+            logger.warning(f"torch.compile failed (skipping): {e}")
 
     def _build_kv_cache(self):
         from bhaskera.inference.kv_cache import build_kv_cache
@@ -260,6 +255,35 @@ class _HFBackend:
             tq_cfg=tq_cfg,
         )
 
+    def _encode_prompts(self, prompts: List[str]):
+        """(input_ids, attention_mask, prompt length) on the engine's device."""
+        if getattr(self, "_is_thinking", False):
+            # Param2/thinking models use apply_chat_template, which does not batch easily: encode each prompt on
+            # its own, then left-pad to one length so generation lines up.
+            all_ids = []
+            for p in prompts:
+                ids = self._tok.apply_chat_template(
+                    [{"role": "user", "content": p}],
+                    return_tensors="pt",
+                    add_generation_prompt=True,
+                )
+                all_ids.append(ids[0])
+            max_len = max(t.shape[0] for t in all_ids)
+            pad_id  = self._tok.pad_token_id or self._tok.eos_token_id
+            padded  = [
+                torch.cat([torch.full((max_len - t.shape[0],), pad_id, dtype=torch.long), t])
+                for t in all_ids
+            ]
+            input_ids      = torch.stack(padded).to(self._device)
+            attention_mask = (input_ids != pad_id).long()
+        else:
+            enc = _TOKENIZER_POOL.submit(
+                self._tok, prompts, return_tensors="pt", padding=True, truncation=True
+            ).result()
+            input_ids      = enc["input_ids"].to(self._device)
+            attention_mask = enc["attention_mask"].to(self._device)
+        return input_ids, attention_mask, input_ids.shape[1]
+
     @torch.inference_mode()
     def generate(
         self,
@@ -271,47 +295,13 @@ class _HFBackend:
         do_sample: bool,
         return_full_text: bool = False,
     ) -> List[str]:
-        infer_cfg = self._cfg.inference
-
-        # Tokenize — Param2/thinking models use apply_chat_template
-        if getattr(self, "_is_thinking", False):
-            # apply_chat_template doesn't support batching easily, so process
-            # prompts individually and pad to same length for batched generate
-            all_ids = []
-            for p in prompts:
-                ids = self._tok.apply_chat_template(
-                    [{"role": "user", "content": p}],
-                    return_tensors="pt",
-                    add_generation_prompt=True,
-                )
-                all_ids.append(ids[0])
-            # Pad to max length (left-pad so generation aligns)
-            max_len = max(t.shape[0] for t in all_ids)
-            pad_id  = self._tok.pad_token_id or self._tok.eos_token_id
-            padded  = [
-                torch.cat([torch.full((max_len - t.shape[0],), pad_id, dtype=torch.long), t])
-                for t in all_ids
-            ]
-            input_ids      = torch.stack(padded).to(self._device)
-            attention_mask = (input_ids != pad_id).long()
-            prompt_len     = input_ids.shape[1]
-        else:
-            enc_future = _TOKENIZER_POOL.submit(
-                self._tok, prompts,
-                return_tensors="pt", padding=True, truncation=True
-            )
-            enc = enc_future.result()
-            input_ids      = enc["input_ids"].to(self._device)
-            attention_mask = enc["attention_mask"].to(self._device)
-            prompt_len     = input_ids.shape[1]
+        input_ids, attention_mask, prompt_len = self._encode_prompts(prompts)
 
         # Reset KV cache between requests
         if self._kv_cache is not None:
             self._kv_cache.reset()
 
-        # ── Generation ───────────────────────────────────────────────
-        # Use HF model.generate() — it calls the C++/CUDA generate loop,
-        # not a Python for-loop.  Our custom cache plugs in via past_key_values.
+        # HF model.generate() runs the generate loop below Python; our cache plugs in through past_key_values.
         gen_kwargs: dict = dict(
             input_ids=input_ids,
             attention_mask=attention_mask,
@@ -320,19 +310,16 @@ class _HFBackend:
             pad_token_id=self._tok.eos_token_id,
             eos_token_id=self._tok.eos_token_id,
         )
-
         if do_sample:
             gen_kwargs["temperature"] = temperature
             gen_kwargs["top_p"]       = top_p
             if top_k > 0:
                 gen_kwargs["top_k"]   = top_k
 
-        # Param2: use model's internal cache — custom Cache object causes
-        # degenerate repetition due to incompatibility with param2moe forward.
+        # Param2 uses the model's own cache: a custom Cache object makes it repeat itself (param2moe's forward is incompatible).
         if self._kv_cache is not None and not getattr(self, "_is_param2", False):
             gen_kwargs["past_key_values"] = self._kv_cache
 
-        # Use CUDA autocast for AMP
         ctx = (
             torch.autocast(self._device.type, dtype=self._dtype)
             if self._device.type in ("cuda", "cpu")
@@ -347,23 +334,16 @@ class _HFBackend:
             else:
                 output_ids = self._model.generate(**gen_kwargs)
 
-        # Decode — thinking models need skip_special_tokens=False to preserve <think> tags
+        # Thinking models need skip_special_tokens=False to keep the <think> tags.
         skip_sp = not getattr(self, "_is_thinking", False)
-        outputs = []
-        for i, ids in enumerate(output_ids):
-            if return_full_text:
-                text = self._tok.decode(ids, skip_special_tokens=skip_sp)
-            else:
-                text = self._tok.decode(ids[prompt_len:], skip_special_tokens=skip_sp)
-            outputs.append(text)
-        return outputs
+        return [self._tok.decode(ids if return_full_text else ids[prompt_len:], skip_special_tokens=skip_sp)
+                for ids in output_ids]
 
     def _generate_speculative(
         self, input_ids, attention_mask, max_new_tokens,
         temperature, top_p, top_k
     ) -> torch.Tensor:
         """Speculative decoding outer loop (unchanged logic, just moved here)."""
-        from bhaskera.inference.sampling import sample_from_logits
         batch_size  = input_ids.shape[0]
         eos_id      = self._tok.eos_token_id
         generated   = input_ids.clone()
@@ -401,29 +381,6 @@ class _HFBackend:
         if hasattr(self._kv_cache, "compression_stats"):
             return self._kv_cache.compression_stats()
         return {"bytes": self._kv_cache.memory_bytes()}
-
-
-# Ray Actor wrapper — optional, zero-cost if Ray not available
-
-def _make_ray_actor(engine_cls, model_name, cfg, device):
-    """Wrap InferenceEngine as a Ray actor for non-blocking inference from
-    a training driver.  Returns None if Ray is not available."""
-    try:
-        import ray  # type: ignore
-        if not ray.is_initialized():
-            return None
-
-        @ray.remote(num_gpus=1 if device.type == "cuda" else 0)
-        class _RemoteEngine:
-            def __init__(self):
-                self._engine = engine_cls(cfg, model_name=model_name)
-
-            def generate(self, prompts, **kwargs):
-                return self._engine.generate(prompts, **kwargs)
-
-        return _RemoteEngine.remote()
-    except ImportError:
-        return None
 
 
 # Public InferenceEngine — backwards compatible with v1 API
@@ -519,6 +476,41 @@ class InferenceEngine:
 
     # Param2-Thinking interface
 
+    def _param2_raw_answer(self, backend, prompt, system_prompt, max_new_tokens, temperature, top_p, top_k, do_sample,
+                           apply_param2_chat_template) -> str:
+        """One prompt through Param2-Thinking; the text keeps its <think> tags."""
+        tok = backend._tok
+        g   = self.infer_cfg
+        input_ids = apply_param2_chat_template(
+            tok, [{"role": "user", "content": prompt}], system_prompt
+        ).to(backend._device)
+
+        gen_kwargs: dict = dict(
+            input_ids      = input_ids,
+            max_new_tokens = max_new_tokens or g.max_new_tokens,
+            do_sample      = do_sample if do_sample is not None else g.do_sample,
+            temperature    = temperature or g.temperature,
+            top_p          = top_p or g.top_p,
+            eos_token_id   = tok.eos_token_id,
+            pad_token_id   = tok.eos_token_id,
+        )
+        _k = top_k if top_k is not None else (g.top_k if g.top_k > 0 else None)
+        if _k:
+            gen_kwargs["top_k"] = _k
+
+        if backend._kv_cache is not None:
+            backend._kv_cache.reset()
+            gen_kwargs["past_key_values"] = backend._kv_cache
+
+        ctx = (torch.autocast(backend._device.type, dtype=backend._dtype)
+               if backend._device.type in ("cuda", "cpu")
+               else torch.autocast("cpu", dtype=backend._dtype))
+        with ctx:
+            output_ids = backend._model.generate(**gen_kwargs)
+
+        # skip_special_tokens=False keeps the <think> tags
+        return tok.decode(output_ids[0][input_ids.shape[1]:], skip_special_tokens=False)
+
     @torch.inference_mode()
     def generate_param2(
         self,
@@ -574,43 +566,11 @@ class InferenceEngine:
                 "Set BHASKERA_BACKEND=hf to force it."
             )
 
-        tok = backend._tok
-        g   = self.infer_cfg
-        raw_outputs = []
-
-        for prompt in prompts:
-            input_ids = apply_param2_chat_template(
-                tok, [{"role": "user", "content": prompt}], system_prompt
-            ).to(backend._device)
-
-            gen_kwargs: dict = dict(
-                input_ids      = input_ids,
-                max_new_tokens = max_new_tokens or g.max_new_tokens,
-                do_sample      = do_sample if do_sample is not None else g.do_sample,
-                temperature    = temperature or g.temperature,
-                top_p          = top_p or g.top_p,
-                eos_token_id   = tok.eos_token_id,
-                pad_token_id   = tok.eos_token_id,
-            )
-            _k = top_k if top_k is not None else (g.top_k if g.top_k > 0 else None)
-            if _k:
-                gen_kwargs["top_k"] = _k
-
-            if backend._kv_cache is not None:
-                backend._kv_cache.reset()
-                gen_kwargs["past_key_values"] = backend._kv_cache
-
-            ctx = (torch.autocast(backend._device.type, dtype=backend._dtype)
-                   if backend._device.type in ("cuda", "cpu")
-                   else torch.autocast("cpu", dtype=backend._dtype))
-
-            with ctx:
-                output_ids = backend._model.generate(**gen_kwargs)
-
-            prompt_len = input_ids.shape[1]
-            # CRITICAL: skip_special_tokens=False to keep <think> tags
-            raw_text = tok.decode(output_ids[0][prompt_len:], skip_special_tokens=False)
-            raw_outputs.append(raw_text)
+        raw_outputs = [
+            self._param2_raw_answer(backend, prompt, system_prompt, max_new_tokens, temperature, top_p, top_k, do_sample,
+                                    apply_param2_chat_template)
+            for prompt in prompts
+        ]
 
         return [parse_model_output(raw) for raw in raw_outputs]
 

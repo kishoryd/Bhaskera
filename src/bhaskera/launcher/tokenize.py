@@ -114,13 +114,8 @@ def _tokenize_one_split(cfg, dataset_name: str, split: str | None) -> str:
     return cache_path
 
 
-def main() -> None:
-    args = _parse_args()
-
-    # ── Load config ─────────────────────────────────────────────────────
-    from bhaskera.config import load_config
-    cfg = load_config(args.config)
-
+def _apply_command_line_overrides(cfg, args) -> None:
+    """Options given on the command line win over the recipe."""
     if args.dataset:
         cfg.data.name = args.dataset
     if args.storage_path:
@@ -136,6 +131,67 @@ def main() -> None:
     if args.val_path:
         cfg.data.val_path = args.val_path
 
+
+def _start_ray(cfg) -> None:
+    """Start Ray for the tokenizing pass, with its spill folder moved off the small local /tmp.
+
+    When the object store overflows, Ray spills to disk, and its default place is the node's local /tmp, which is far
+    smaller than scratch on the compute nodes. A real seq_len=16384 pass produced blocks large enough to fill it
+    ("OSError: [Errno 28] No space left on device", hit tokenizing Nemotron chat at 2.3M rows).
+
+    Only the spill folder is moved (object_spilling_config), not Ray's whole temp dir (`_temp_dir=`): that would also
+    move Ray's Unix sockets under a long session path, and a scratch-rooted path is long enough to break the 107-byte
+    AF_UNIX path limit ("validate_socket_filename failed"). Sockets are tiny and fine on /tmp; only the large spilled
+    data needs to move.
+    """
+    import json
+    import ray
+    default_spill_dir = os.path.join(os.path.dirname(cfg.data.cache_dir.rstrip("/")) or ".", ".ray_spill")
+    spill_dir = os.environ.get("RAY_TMPDIR", default_spill_dir)
+    os.makedirs(spill_dir, exist_ok=True)
+    ray.init(
+        num_cpus=os.cpu_count(),
+        include_dashboard=False,
+        ignore_reinit_error=True,
+        _system_config={
+            "object_spilling_config": json.dumps({
+                "type": "filesystem",
+                "params": {"directory_path": spill_dir},
+            }),
+        },
+    )
+    logger.info(f"Ray initialized for tokenization (spill dir: {spill_dir}).")
+
+
+def _stop_with_error(message: str, exit_code: int) -> None:
+    """Log the problem, shut Ray down and leave with the given exit code."""
+    import ray
+    logger.error(message)
+    ray.shutdown()
+    sys.exit(exit_code)
+
+
+def _tokenize_all_splits(cfg, dataset_name: str, splits: list) -> dict[str, str]:
+    """Tokenize each split and return {split name: cache folder}."""
+    cache_paths: dict[str, str] = {}
+    for split in splits:
+        try:
+            cache_paths[split or "default"] = _tokenize_one_split(cfg, dataset_name, split)
+        except Exception as e:
+            logger.error(f"Tokenization failed for split={split!r}: {e}", exc_info=True)
+            import ray
+            ray.shutdown()
+            sys.exit(2)
+    return cache_paths
+
+
+def main() -> None:
+    args = _parse_args()
+
+    from bhaskera.config import load_config
+    cfg = load_config(args.config)
+    _apply_command_line_overrides(cfg, args)
+
     if not cfg.data.cache_dir:
         logger.error(
             "cfg.data.cache_dir is not set. "
@@ -144,77 +200,24 @@ def main() -> None:
         sys.exit(1)
 
     dataset_name = cfg.data.name
-    splits       = _resolve_splits(args.split, cfg)
-
+    splits = _resolve_splits(args.split, cfg)
     logger.info(
         f"bhaskera-tokenize | dataset={dataset_name!r} | format={cfg.data.format!r} | "
         f"splits={splits} | config={args.config!r}"
     )
 
-    # ── Prefetch tokenizer BEFORE Ray init (fix #29) ────────────────────
-    _prefetch_tokenizer(cfg)
+    _prefetch_tokenizer(cfg)  # before Ray starts (fix #29)
+    _start_ray(cfg)
 
-    # ── Init Ray ────────────────────────────────────────────────────────
-    # Object-store overflow spills to disk, and Ray's default spill
-    # location is the node's local /tmp — far smaller than scratch on this
-    # cluster's compute nodes. A real seq_len=16384 tokenize pass produces
-    # intermediate blocks large enough to fill it ("OSError: [Errno 28]
-    # No space left on device", hit tokenizing Nemotron chat at 2.3M rows).
-    #
-    # Fixed via object_spilling_config rather than `_temp_dir=`: `_temp_dir`
-    # also relocates Ray's own Unix-domain sockets (plasma_store, raylet),
-    # and nests a long auto-generated `session_<timestamp>_<pid>/sockets/...`
-    # path underneath whatever base you give it — a scratch-rooted path here
-    # is long enough on its own to blow AF_UNIX's 107-byte path limit
-    # (confirmed: `validate_socket_filename failed: AF_UNIX path length
-    # cannot exceed 107 bytes`). Sockets are tiny and fine on local /tmp;
-    # only the potentially-large spilled *data* needs to move to scratch,
-    # so only object_spilling_config's directory_path is redirected.
-    import json
-    import ray
-    _spill_dir = os.environ.get(
-        "RAY_TMPDIR",
-        os.path.join(os.path.dirname(cfg.data.cache_dir.rstrip("/")) or ".", ".ray_spill"),
-    )
-    os.makedirs(_spill_dir, exist_ok=True)
-    ray.init(
-        num_cpus=os.cpu_count(),
-        include_dashboard=False,
-        ignore_reinit_error=True,
-        _system_config={
-            "object_spilling_config": json.dumps({
-                "type": "filesystem",
-                "params": {"directory_path": _spill_dir},
-            }),
-        },
-    )
-    logger.info(f"Ray initialized for tokenization (spill dir: {_spill_dir}).")
-
-    # Side-effect: populate REGISTRY / RAW_REGISTRY with all builders,
-    # including local_chat which registers the "local" dataset.
-    import bhaskera.data.datasets  # noqa: F401
-
+    import bhaskera.data.datasets  # noqa: F401  (registers every dataset builder, including "local")
     from bhaskera.data.registry import RAW_REGISTRY
     if dataset_name not in RAW_REGISTRY:
-        logger.error(
-            f"Dataset '{dataset_name}' is not registered in RAW_REGISTRY. "
-            f"Available: {sorted(RAW_REGISTRY)}."
-        )
-        ray.shutdown()
-        sys.exit(1)
+        _stop_with_error(
+            f"Dataset '{dataset_name}' is not registered in RAW_REGISTRY. Available: {sorted(RAW_REGISTRY)}.", 1)
 
-    # ── Tokenize each requested split ───────────────────────────────────
-    cache_paths: dict[str, str] = {}
-    for split in splits:
-        try:
-            cache_paths[split or "default"] = _tokenize_one_split(cfg, dataset_name, split)
-        except Exception as e:
-            logger.error(f"Tokenization failed for split={split!r}: {e}", exc_info=True)
-            ray.shutdown()
-            sys.exit(2)
-
+    cache_paths = _tokenize_all_splits(cfg, dataset_name, splits)
+    import ray
     ray.shutdown()
-
     _print_result_box(cache_paths, dataset_name, cfg)
 
 

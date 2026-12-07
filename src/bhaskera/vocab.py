@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -102,7 +104,7 @@ def vocab_size(model: str) -> Optional[int]:
 
 def _stat_max(f: Path) -> Optional[int]:
     """The largest input_ids value of one Parquet file from the column statistics in its footer: nothing is decoded, so it is fast and cannot
-    crash on a large file. None when the file has no statistics."""
+    stay quick on a large file. None when the file has no statistics."""
     import pyarrow.parquet as pq
     meta = pq.ParquetFile(str(f), memory_map=False).metadata
     idx = next((i for i in range(meta.num_columns) if meta.row_group(0).column(i).path_in_schema.split(".")[0] == "input_ids"), None) if meta.num_row_groups else None
@@ -126,19 +128,41 @@ def _scan_max(f: Path) -> Optional[int]:
     return None if m is None else int(m)
 
 
-def max_token_id(data_path: str) -> Optional[int]:
-    """The largest token id in a tokenised folder (its Parquet files), or None when it cannot be read here."""
-    try:
-        best = None
-        for f in sorted(Path(data_path).glob("*.parquet")):
-            m = _stat_max(f)
-            if m is None:
-                m = _scan_max(f)
-            if m is not None:
-                best = m if best is None else max(best, m)
-        return best
-    except Exception:
+def _max_in_this_process(data_path: str) -> Optional[int]:
+    """The largest token id of every Parquet file in the folder, read here. Only the child process of max_token_id calls this."""
+    best = None
+    for f in sorted(Path(data_path).glob("*.parquet")):
+        m = _stat_max(f)
+        if m is None:
+            m = _scan_max(f)
+        if m is not None:
+            best = m if best is None else max(best, m)
+    return best
+
+
+# What the child process runs. A test swaps it for code that fails.
+_CHILD = "import sys; from bhaskera.vocab import _max_in_this_process as f; print(f(sys.argv[1]))"
+
+
+def max_token_id(data_path: str, timeout: float = 120) -> Optional[int]:
+    """The largest token id in a tokenised folder (its Parquet files), or None when it cannot be read.
+
+    The files are read in a separate Python process, so the dashboard's request threads never open Parquet files themselves
+    (pyarrow and torch in one process do not mix well there). If the child fails, only this check is affected: it answers None
+    (unknown)."""
+    if not any(Path(data_path).glob("*.parquet")):
         return None
+    # Only the folder that holds the bhaskera package: the whole sys.path can hold folders with modules named like the standard
+    # library (launcher/tokenize.py), which break pyarrow's own imports. A neutral working folder for the same reason.
+    package_root = str(Path(__file__).resolve().parent.parent)
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in (package_root, os.environ.get("PYTHONPATH", "")) if p))
+    try:
+        out = subprocess.run([sys.executable, "-c", _CHILD, str(Path(data_path).resolve())], capture_output=True, text=True,
+                             timeout=timeout, env=env, cwd="/")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    last = out.stdout.strip().splitlines()[-1:] if out.returncode == 0 else []
+    return int(last[0]) if last and last[0].lstrip("-").isdigit() else None
 
 
 def data_problem(data_path: str, made_with: str, model: str) -> Optional[str]:
