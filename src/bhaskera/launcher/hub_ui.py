@@ -2660,7 +2660,7 @@ function renderStart(){
     '<label>Longest conversation in tokens <input id="f-sctx" type="number" min="128" placeholder="4096" style="width:110px"> <span class="muted">used by Choose for me</span></label>':"")+(k==="eval"?'<label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label>':"")+'</details></div>';
   }
   $("#startfields").innerHTML=h; tipify($("#startfields")); fillInfo(); showSum();
-  var none = k==="recipe" ? false : k==="tools" ? ((launchForm.tl.tool==="export"||launchForm.tl.tool==="judge")&&!(o.runs||[]).length) : k==="sweep" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : !(o.runs||[]).length;
+  var none = k==="recipe" ? false : k==="tools" ? ((launchForm.tl.tool==="export"||launchForm.tl.tool==="judge")&&!(o.runs||[]).length) : k==="sweep" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : k==="eval" ? !launchForm.evalSel.length : k==="serve" ? !launchForm.pick : !(o.runs||[]).length;
   $("#startcheck").disabled=$("#startgo").disabled=!o.enabled||launchForm.busy||none;
   if(k==="resume") loadResume();
 }
