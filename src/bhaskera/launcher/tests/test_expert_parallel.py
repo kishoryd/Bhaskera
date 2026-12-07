@@ -89,8 +89,46 @@ def _free_port():
         return s.getsockname()[1]
 
 
+@pytest.mark.parametrize("world,ep_size", [(2, 2), (4, 2), (2, 1)])
+def test_same_loss_and_gradients_as_one_process(world, ep_size):
+    # Each rank is a fresh Python process. Forking this one is not safe: after earlier tests ran autograd here, PyTorch cannot fork
+    # ("Unable to handle autograd's threading in combination with fork-based multiprocessing"), and in the full suite that hung the workers.
+    import subprocess
+    import sys
+    src = str(Path(__file__).resolve().parents[3])
+    port = _free_port()
+    with tempfile.TemporaryDirectory() as d:
+        env = {**os.environ, "PYTHONPATH": src + os.pathsep + os.environ.get("PYTHONPATH", ""), "OMP_NUM_THREADS": "1"}
+        code = ("from bhaskera.launcher.tests.test_expert_parallel import _run; "
+                f"_run(int(__import__('sys').argv[1]), {world}, {port}, {ep_size}, {d!r}, 8)")
+        procs = [subprocess.Popen([sys.executable, "-c", code, str(r)], cwd=d, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                 for r in range(world)]
+        try:
+            outs = [p.communicate(timeout=300)[0] for p in procs]           # never let a stuck worker stall the whole suite
+        except subprocess.TimeoutExpired:
+            pytest.fail("expert-parallel workers did not finish in 300 s")
+        finally:
+            for p in procs:
+                if p.poll() is None:
+                    p.kill()
+        bad = [(r, o[-1500:]) for r, (p, o) in enumerate(zip(procs, outs)) if p.returncode]
+        assert not bad, bad
+        assert sorted(f for f in os.listdir(d) if f.startswith("ok")) == [f"ok{r}" for r in range(world)]
 
 
+def test_groups_and_errors():
+    with pytest.raises(ValueError, match="must divide"):
+        xp.make_ep_group(3, world_size=4, rank=0)
+    assert xp.make_ep_group(1, world_size=4, rank=2).size == 1
+    cfg = _config(6)
+    model = transformers.Qwen3MoeForCausalLM(cfg)
+    ep = xp.EPGroup(None, 4, 0)
+    with pytest.raises(ValueError, match="evenly"):
+        xp.apply_expert_parallel(model, ep, "loop")
+    dense = transformers.LlamaForCausalLM(transformers.LlamaConfig(vocab_size=32, hidden_size=16, intermediate_size=32, num_hidden_layers=1,
+                                                                    num_attention_heads=2))
+    with pytest.raises(ValueError, match="no routed MoE block"):
+        xp.apply_expert_parallel(dense, xp.EPGroup(None, 2, 0))
 
 
 def test_loader_refuses_unsupported_combinations():

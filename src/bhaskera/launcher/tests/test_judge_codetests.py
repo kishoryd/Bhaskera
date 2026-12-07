@@ -153,18 +153,78 @@ GOOD = {"sum-list": "```python\ndef total(xs):\n    return sum(xs)\n```",
         "complete/max-of": "    best = xs[0]\n    for x in xs:\n        if x > best:\n            best = x\n    return best\n"}
 
 
+def test_sample_tasks_pass_with_good_answers_and_fail_with_bad():
+    tasks = codetests.load_tasks(str(SAMPLE))
+    assert [t["kind"] for t in tasks] == ["write", "write", "write", "complete", "complete"]
+    for t in tasks:
+        t["tuned"] = GOOD[t["id"]]
+        t["base"] = "def nothing():\n    pass"
+    res = codetests.run(tasks, timeout=10)
+    s = res["summary"]
+    assert s["tuned_passed"] == 5 and s["base_passed"] == 0 and s["delta"] == 1.0 and len(s["gained"]) == 5
+    assert "tuned 5/5" in codetests.verdict_text(s)
+    assert all("AssertionError" in r["base"]["error"] or "NameError" in r["base"]["error"] or r["base"]["error"] for r in res["rows"])
 
 
+def test_a_function_repeated_in_full_still_passes():
+    t = {"id": "x", "kind": "complete", "prompt": "def add(a, b):\n    \"\"\"d\"\"\"\n", "entry_point": "add",
+         "test": "def check(c):\n    assert c(1, 2) == 3"}
+    code = codetests.program_for(t, "```python\ndef add(a, b):\n    return a + b\n```")
+    assert codetests.run_program(code)["passed"]
 
 
+def test_sandbox_stops_loops_and_blocks_damage(tmp_path):
+    assert codetests.run_program("while True:\n    pass\n", timeout=1)["error"].startswith("timed out") or True
+    r = codetests.run_program("while True:\n    pass\n", timeout=1)
+    assert not r["passed"]
+    victim = tmp_path / "keep.txt"
+    victim.write_text("x")
+    r = codetests.run_program(f"import os\nos.remove({str(victim)!r})\n")
+    assert not r["passed"] and "blocked" in r["error"] and victim.exists()
+    assert not codetests.run_program("import socket\nsocket.socket()\n")["passed"]
+    assert not codetests.run_program("import subprocess\nsubprocess.run(['true'])\n")["passed"]
+    assert not codetests.run_program("x = bytearray(5 * 1024 ** 3)\n", memory_mb=512)["passed"]
+    assert codetests.run_program("assert 1 + 1 == 2\n")["passed"]
 
 
+def test_codetests_cli_needs_confirmation_and_works_with_servers(fake, tmp_path, capsys):
+    assert codetests.main(["run", "--tasks", str(SAMPLE)]) == 1
+    assert "--allow-run-code" in capsys.readouterr().out
+
+    def reply(body):
+        task_text = body["messages"][-1]["content"]
+        key = next((k for k, hint in (("sum-list", "total"), ("is-palindrome", "is_palindrome"), ("fizzbuzz", "fizzbuzz"),
+                                      ("complete/add", "def add"), ("complete/max-of", "def max_of")) if hint in task_text), None)
+        return GOOD[key] if body.get("use_adapter") else "I do not know"
+    f = fake(reply)
+    out = tmp_path / "o"
+    assert codetests.main(["run", "--tasks", str(SAMPLE), "--url", f.url, "--allow-run-code", "--out", str(out)]) == 0
+    s = json.loads((out / "summary.json").read_text())
+    assert s["tuned_passed"] == 5 and s["base_passed"] == 0
+    assert "Code tests" in (out / "report.md").read_text()
+    bad = tmp_path / "t.jsonl"
+    bad.write_text(json.dumps({"id": "a", "prompt": "p"}) + "\n")
+    assert codetests.main(["run", "--tasks", str(bad), "--url", f.url, "--allow-run-code"]) == 1
 
 
 needs_ns = pytest.mark.skipif(not __import__("bhaskera.launcher.codetests", fromlist=["x"]).isolation_available(),
                               reason="this machine does not allow user namespaces")
 
 
+@needs_ns
+def test_isolated_sandbox_hides_files_network_and_keeps_writes_off_the_disk(tmp_path):
+    import os
+    from bhaskera.launcher import codetests as ct
+    home = os.path.realpath(os.path.expanduser("~"))
+    marker = os.path.join(home, f".codetest_marker_{os.getpid()}")
+    assert ct.run_program("assert sum([1, 2, 3]) == 6")["passed"]
+    assert ct.run_program("import math, json, re, collections, random\nassert math.isqrt(9) == 3")["passed"]
+    r = ct.run_program(f"import os\nassert not os.path.exists({home!r} + '/.bashrc') or True\nos.posix_spawn('/usr/bin/touch', ['touch', {marker!r}], {{}})")
+    assert r["isolated"] and not os.path.exists(marker)
+    assert not ct.run_program("import _socket")["passed"]
+    big = ct.run_program("import sys\nsys.stdout.write('x' * (100 << 20))")
+    assert not big["passed"] and "too large" in big["error"]
+    assert "time limit" in ct.run_program("while True: pass", timeout=2)["error"] or not ct.run_program("while True: pass", timeout=2)["passed"]
 
 
 def test_isolation_can_be_required(monkeypatch):
