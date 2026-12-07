@@ -134,11 +134,33 @@ def cache_folders(kit: Optional[Path], recipe_files: list[Path], extra: Optional
     return found
 
 
+GROUP_FOLDERS = ("text", "multimodal")   # a shared models or data folder may sort what it holds into these two
+
+
+def items_in_shared_folder(folder: Path) -> list[Path]:
+    """The model or data folders inside a shared folder, looking one level into ``text`` and ``multimodal``.
+
+    A link left at an old, ungrouped path (models/Qwen3-14B -> models/text/Qwen3-14B) is skipped, so nothing is listed twice
+    and the grouped path is the one shown.
+    """
+    root = folder.resolve()
+    items: list[Path] = []
+    for child in sorted(p for p in folder.iterdir() if p.is_dir()):
+        if child.name in GROUP_FOLDERS and not child.is_symlink():
+            items += sorted(p for p in child.iterdir() if p.is_dir())
+            continue
+        target = child.resolve()
+        if child.is_symlink() and target.parent.name in GROUP_FOLDERS and target.parent.parent == root:
+            continue
+        items.append(child)
+    return items
+
+
 def find_caches(folders: list[Path]) -> list[dict]:
     out = []
     for folder in folders:
         try:
-            children = sorted(p for p in folder.iterdir() if p.is_dir())
+            children = items_in_shared_folder(folder)
         except OSError:
             continue
         for p in children:
@@ -195,7 +217,7 @@ def model_catalog(shared: list[Path], mine: list[str]) -> list[dict]:
     candidates: list[tuple[str, Path]] = []
     for folder in shared:
         try:
-            candidates += [("shared", c) for c in sorted(folder.iterdir()) if c.is_dir()]
+            candidates += [("shared", c) for c in items_in_shared_folder(folder)]
         except OSError:
             continue
     candidates += [("yours", Path(m)) for m in mine]
