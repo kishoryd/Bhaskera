@@ -37,3 +37,4 @@ tmp*/
 # Written by setup.sh for each checkout (the path of this installation); never commit it
 bhaskera-activate.sh
 .hypothesis/
+CLAUDE.md
