@@ -58,102 +58,70 @@ from bhaskera.introspect import _EXPERT_LEAF_NAMES, ModelProfile
 logger = logging.getLogger(__name__)
 
 
-def apply_lora(model: nn.Module, cfg, profile: ModelProfile) -> nn.Module:
-    try:
-        from peft import LoraConfig as PeftLoraConfig
-        from peft import TaskType, get_peft_model
-    except ImportError as e:
-        raise ImportError("pip install peft  # required for LoRA") from e
+def _auto_targets(cfg) -> bool:
+    return cfg.lora.target_modules == ["auto"] or cfg.lora.target_modules == "auto"
 
-    # ── Resolve target modules ──────────────────────────────────────
-    configured_targets = cfg.lora.target_modules
-    if configured_targets == ["auto"] or configured_targets == "auto":
-        target_modules: Optional[list[str]] = (
-            list(profile.lora_targets) if profile.lora_targets else None
-        )
-        if target_modules is None:
-            logger.warning(
-                "Auto LoRA targets: introspection found nothing, "
-                "falling back to PEFT defaults"
-            )
+
+def _lora_targets(model: nn.Module, cfg, profile: ModelProfile) -> Optional[list[str]]:
+    """The module names that get an adapter; None leaves the choice to PEFT's defaults."""
+    configured = cfg.lora.target_modules
+    if _auto_targets(cfg):
+        targets: Optional[list[str]] = list(profile.lora_targets) if profile.lora_targets else None
+        if targets is None:
+            logger.warning("Auto LoRA targets: introspection found nothing, falling back to PEFT defaults")
     else:
-        target_modules = list(configured_targets)
+        targets = list(configured)
 
-    # ── Encoders listed in lora.encoders: auto targets must reach them too ──
-    # Auto-detection samples one language-model decoder layer, whose linear names (q_proj, ...)
-    # differ from an encoder block's (qkv, proj, linear_fc1, ...). Without this, listing an
-    # encoder in lora.encoders would create no adapter on it.
-    if profile.is_multimodal and (configured_targets == ["auto"] or configured_targets == "auto"):
+    # Auto-detection samples one language-model decoder layer, whose linear names (q_proj, ...) differ from an encoder
+    # block's (qkv, proj, linear_fc1, ...). Without this, listing an encoder in lora.encoders would create no adapter on it.
+    if profile.is_multimodal and _auto_targets(cfg):
         wanted = set(getattr(cfg.lora, "encoders", []) or [])
         extra: set[str] = set()
         for enc in profile.encoders:
             if enc.modality in wanted and enc.blocks:
                 extra |= {n.split(".")[-1] for n, m in enc.blocks[0].named_modules() if isinstance(m, nn.Linear)}
         if extra:
-            target_modules = sorted(set(target_modules or []) | extra)
+            targets = sorted(set(targets or []) | extra)
             logger.info(f"LoRA: auto targets extended with encoder linears {sorted(extra)}")
 
-    # ── MoE: optionally include expert FFN linears ──────────────────
+    # MoE with include_experts: add the experts' own linears to a hand-written list.
     if profile.is_moe and getattr(cfg.lora, "include_experts", False):
-        if target_modules and configured_targets != ["auto"]:
+        if targets and configured != ["auto"]:
             expert_linears = _find_expert_linear_names(model, profile)
             for short_name in expert_linears:
-                if short_name not in target_modules:
-                    target_modules.append(short_name)
+                if short_name not in targets:
+                    targets.append(short_name)
             logger.info(f"Added expert LoRA targets: {expert_linears}")
+    return targets
 
-    # ── MoE: keep experts out unless include_experts ────────────────
-    # PEFT matches target_modules by module *name*, so "gate_proj"/"up_proj"/
-    # "down_proj" (auto targets for the attention+MLP of a dense layer) also
-    # hit every expert's linears of the same names. include_experts: false
-    # used to only skip *adding* expert names, so every Qwen3-MoE run silently
-    # trained LoRA on all experts (12,032 x 3 adapters on Qwen3-235B-A22B).
-    # PEFT full-matches a string exclude_modules against each module path.
-    exclude_modules: str | None = None
+
+def _lora_exclude_pattern(cfg, profile: ModelProfile) -> str | None:
+    """A regular expression for the modules that must not get an adapter (PEFT full-matches it against each module path)."""
+    exclude: str | None = None
+
+    # PEFT matches target_modules by module *name*, so "gate_proj"/"up_proj"/"down_proj" (the auto targets of a dense
+    # layer's MLP) also hit every expert's linears of the same names. Without this, include_experts: false only skipped
+    # *adding* expert names, and every Qwen3-MoE run silently trained LoRA on all experts (12,032 x 3 adapters on Qwen3-235B-A22B).
     if profile.is_moe and profile.expert_modules and not getattr(cfg.lora, "include_experts", False):
         containers = "|".join(sorted(_EXPERT_LEAF_NAMES))
-        exclude_modules = rf"(.*\.)?({containers})\.\d+\..*"
-        logger.info(f"LoRA: excluding expert modules (include_experts=false): {exclude_modules}")
+        exclude = rf"(.*\.)?({containers})\.\d+\..*"
+        logger.info(f"LoRA: excluding expert modules (include_experts=false): {exclude}")
 
-    # ── Multimodal models: adapters on the language model only ──────
-    # Encoder linears use other names (qkv, proj, linear_fc1) than the language
-    # model's, but a name match must never reach an encoder by accident. Encoders
-    # listed in lora.encoders are the exception.
+    # Multimodal models: adapters go on the language model only. Encoder linears use other names (qkv, proj,
+    # linear_fc1), but a name match must never reach an encoder by accident. Encoders listed in lora.encoders are the exception.
     if profile.is_multimodal:
         from .multimodal import encoder_exclude_regex
         allowed = set(getattr(cfg.lora, "encoders", []) or [])
         skipped = [e.modality for e in profile.encoders if e.modality not in allowed]
         encoder_exclude = encoder_exclude_regex(skipped)
         if encoder_exclude:
-            exclude_modules = (encoder_exclude if exclude_modules is None
-                               else f"(?:{exclude_modules})|(?:{encoder_exclude})")
+            exclude = encoder_exclude if exclude is None else f"(?:{exclude})|(?:{encoder_exclude})"
             logger.info(f"LoRA: excluding encoders {skipped} (add to lora.encoders to train them)")
+    return exclude
 
-    # ── Build PEFT config ───────────────────────────────────────────
-    peft_kwargs = dict(
-        task_type=TaskType.CAUSAL_LM,
-        r=cfg.lora.r,
-        lora_alpha=cfg.lora.alpha,
-        lora_dropout=cfg.lora.dropout,
-        bias="none",
-    )
-    if target_modules is not None:
-        peft_kwargs["target_modules"] = target_modules
-    if exclude_modules is not None:
-        peft_kwargs["exclude_modules"] = exclude_modules
 
-    modules_to_save = getattr(cfg.lora, "modules_to_save", [])
-    if modules_to_save:
-        peft_kwargs["modules_to_save"] = list(modules_to_save)
-
-    lora_cfg = PeftLoraConfig(**peft_kwargs)
-    model = get_peft_model(model, lora_cfg)
-
-    # ── Strategy-gated LoRA dtype cast ──────────────────────────────
-    # FSDP2 path: cast LoRA (the only trainable) params to base dtype
-    # to satisfy uniform-dtype shard-init.
-    # DDP / single-GPU path: keep PEFT's fp32 default for clean AdamW
-    # master weights and autocast compatibility.
+def _set_lora_dtype(model: nn.Module, cfg, profile: ModelProfile) -> None:
+    """Under FSDP, cast the LoRA weights to the base model's dtype (see the note at the top of this file); under DDP, leave them in fp32."""
     strategy = cfg.training.distributed.strategy.lower()
     if strategy == "fsdp":
         target_dtype = profile.model_dtype
@@ -168,17 +136,43 @@ def apply_lora(model: nn.Module, cfg, profile: ModelProfile) -> nn.Module:
                 "(FSDP2 requires uniform param dtype within a shard group)"
             )
     else:
-        # Verify and report: PEFT should have left A/B in fp32.
-        fp32_count = sum(
-            1 for _, p in model.named_parameters()
-            if p.requires_grad and p.dtype == torch.float32
-        )
+        fp32_count = sum(1 for _, p in model.named_parameters() if p.requires_grad and p.dtype == torch.float32)
         logger.info(
             f"{strategy.upper()}: keeping {fp32_count} LoRA parameter tensors in fp32 "
             "(autocast handles forward-time bf16; AdamW master weights stay fp32)"
         )
 
-    # ── Freeze router / gate weights (critical for MoE stability) ───
+
+def apply_lora(model: nn.Module, cfg, profile: ModelProfile) -> nn.Module:
+    """Wrap the model with LoRA adapters; on MoE models the router is then frozen."""
+    try:
+        from peft import LoraConfig as PeftLoraConfig
+        from peft import TaskType, get_peft_model
+    except ImportError as e:
+        raise ImportError("pip install peft  # required for LoRA") from e
+
+    target_modules = _lora_targets(model, cfg, profile)
+    exclude_modules = _lora_exclude_pattern(cfg, profile)
+
+    peft_kwargs = dict(
+        task_type=TaskType.CAUSAL_LM,
+        r=cfg.lora.r,
+        lora_alpha=cfg.lora.alpha,
+        lora_dropout=cfg.lora.dropout,
+        bias="none",
+    )
+    if target_modules is not None:
+        peft_kwargs["target_modules"] = target_modules
+    if exclude_modules is not None:
+        peft_kwargs["exclude_modules"] = exclude_modules
+    modules_to_save = getattr(cfg.lora, "modules_to_save", [])
+    if modules_to_save:
+        peft_kwargs["modules_to_save"] = list(modules_to_save)
+
+    model = get_peft_model(model, PeftLoraConfig(**peft_kwargs))
+    _set_lora_dtype(model, cfg, profile)
+
+    # Freeze router / gate weights: critical for MoE stability.
     if profile.is_moe and router_frozen(cfg):
         _freeze_router_weights(model, profile)
 

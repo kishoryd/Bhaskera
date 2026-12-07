@@ -256,11 +256,8 @@ def _log_placement(pp_group, info_rank: int, stages: int) -> None:
                        "(ranks of a node are not consecutive)")
 
 
-def build_stage(cfg, rank: int, world_size: int, device: torch.device) -> tuple[Stage, PipelineInfo]:
-    """Build this rank's stage: real weights for its slice only, LoRA, activation checkpointing."""
-    from peft import LoraConfig, inject_adapter_in_model
-    from transformers import AutoConfig, AutoModelForCausalLM
-
+def _pipeline_layout(cfg, rank: int, world_size: int) -> tuple[int, int, int, int]:
+    """Check the pipeline settings; returns (stages, copies, this rank's stage, this rank's copy)."""
     pcfg = cfg.training.distributed.pipeline
     if str(getattr(cfg.model, "quantization", "none") or "none").lower() != "none":
         raise ValueError("strategy: pipeline keeps the base model in bf16 and does not support "
@@ -270,8 +267,79 @@ def build_stage(cfg, rank: int, world_size: int, device: torch.device) -> tuple[
         raise ValueError(f"pipeline.stages={stages} must be >= 2 and divide world size {world_size}")
     if int(pcfg.microbatches) < stages:
         raise ValueError(f"pipeline.microbatches={pcfg.microbatches} must be >= stages={stages}")
-    copies = world_size // stages
-    stage_idx, copy_idx = rank % stages, rank // stages
+    return stages, world_size // stages, rank % stages, rank // stages
+
+
+def _meta_model(cfg, mcfg, dtype):
+    """The whole model on the meta device (shapes only, no memory), refused if it is not a Llama/Mistral-style decoder."""
+    from transformers import AutoModelForCausalLM
+
+    attn = cfg.model.attn_impl or "flash_attention_2"
+    with torch.device("meta"):
+        full = AutoModelForCausalLM.from_config(mcfg, attn_implementation=attn, dtype=dtype,
+                                                trust_remote_code=cfg.model.trust_remote_code)
+    for attr in ("embed_tokens", "layers", "norm", "rotary_emb"):
+        if not hasattr(getattr(full, "model", None), attr):
+            raise ValueError(f"pipeline strategy supports Llama/Mistral-style decoders; "
+                             f"{type(full).__name__}.model has no '{attr}'")
+    return full
+
+
+def _stack_frozen_experts(stage: Stage, cfg, is_moe: bool, rank: int) -> None:
+    """Keep the experts frozen, re-stored stacked so they run without a host sync per expert."""
+    pcfg = cfg.training.distributed.pipeline
+    mode = getattr(pcfg, "moe_experts", "auto")
+    if mode not in ("auto", "loop", "bmm", "hf"):
+        raise ValueError(f"pipeline.moe_experts={mode!r}: use auto, loop, bmm or hf")
+    if is_moe and mode != "hf" and not getattr(cfg.lora, "include_experts", False):
+        for p in stage.parameters():
+            p.requires_grad = False
+        blocks = routed_moe_blocks(stage)[0]
+        n = sum(stack_frozen_experts(b, a, mode) for _, b, a in blocks)
+        if rank == 0:
+            logger.info(f"pipeline: frozen experts stacked in {n}/{len(blocks)} MoE blocks (mode {mode})")
+
+
+def _add_lora(stage: Stage, cfg, targets: list[str], is_moe: bool, prof, rank: int):
+    """Inject the LoRA adapters; only they (and the router, if it is to be trained) stay trainable."""
+    from peft import LoraConfig, inject_adapter_in_model
+
+    if not cfg.lora.enabled:
+        raise ValueError("pipeline strategy is LoRA-only (it keeps the base frozen and resident)")
+    lkw = {}
+    if is_moe and not getattr(cfg.lora, "include_experts", False):
+        # PEFT matches by module name, so gate_proj/up_proj/down_proj would also hit every
+        # expert; keep experts frozen like the FSDP path (models/lora.py).
+        lkw["exclude_modules"] = rf"(.*\.)?({'|'.join(sorted(_EXPERT_LEAF_NAMES))})\.\d+\..*"
+    lcfg = LoraConfig(r=cfg.lora.r, lora_alpha=cfg.lora.alpha, lora_dropout=cfg.lora.dropout,
+                      target_modules=targets, bias="none", **lkw)
+    stage = inject_adapter_in_model(lcfg, stage)
+    train_router = is_moe and not router_frozen(cfg)
+    for n, p in stage.named_parameters():
+        p.requires_grad = "lora_" in n or (train_router and is_router_param(n, prof))
+    if train_router and rank == 0:
+        logger.info("pipeline: router weights are trained (freeze_router: false)")
+    return stage
+
+
+def _enable_moe_aux_loss(stage: Stage, cfg, prof, is_gate, moe_layers: int, device: torch.device) -> None:
+    """Switch on the router's balance (and z) loss for this stage, scaled per microbatch and MoE layer."""
+    pcfg = cfg.training.distributed.pipeline
+    moe_cfg = getattr(cfg, "moe", None)
+    weight = float(getattr(moe_cfg, "aux_loss_weight", 0.01)) if moe_cfg else 0.01
+    zw = float(getattr(moe_cfg, "router_z_loss_weight", 0.0) or 0.0) if moe_cfg else 0.0
+    gates = [m for n, m in stage.named_modules() if is_gate(n, m)]
+    if weight > 0 or zw > 0:   # on every stage, even one without MoE layers: the loop all-reduces the metric
+        per = int(pcfg.microbatches) * max(1, moe_layers)
+        stage.enable_aux(gates, prof.experts_per_token, weight / per, device, z_scale=zw / per)
+
+
+def build_stage(cfg, rank: int, world_size: int, device: torch.device) -> tuple[Stage, PipelineInfo]:
+    """Build this rank's stage: real weights for its slice only, LoRA, activation checkpointing."""
+    from transformers import AutoConfig
+
+    pcfg = cfg.training.distributed.pipeline
+    stages, copies, stage_idx, copy_idx = _pipeline_layout(cfg, rank, world_size)
     first, last = stage_idx == 0, stage_idx == stages - 1
 
     name = cfg.model.name
@@ -281,14 +349,8 @@ def build_stage(cfg, rank: int, world_size: int, device: torch.device) -> tuple[
                          f"{_UNSUPPORTED_TYPES[mcfg.model_type]}; use strategy: fsdp")
     mesh = init_device_mesh("cuda", (copies, stages), mesh_dim_names=("dp", "pp"))
     dtype = _DTYPES.get(getattr(cfg.model, "dtype", "bfloat16"), torch.bfloat16)
-    attn = cfg.model.attn_impl or "flash_attention_2"
-    with torch.device("meta"):
-        full = AutoModelForCausalLM.from_config(mcfg, attn_implementation=attn, dtype=dtype,
-                                                trust_remote_code=cfg.model.trust_remote_code)
-    for attr in ("embed_tokens", "layers", "norm", "rotary_emb"):
-        if not hasattr(getattr(full, "model", None), attr):
-            raise ValueError(f"pipeline strategy supports Llama/Mistral-style decoders; "
-                             f"{type(full).__name__}.model has no '{attr}'")
+    full = _meta_model(cfg, mcfg, dtype)
+
     total = sum(p.numel() for p in full.parameters())
     prof = introspect_model(full)
     from bhaskera.trainer.loop import _flops_params
@@ -309,41 +371,11 @@ def build_stage(cfg, rank: int, world_size: int, device: torch.device) -> tuple[
     stage.to_empty(device=device)
     _load_stage_weights(stage, name, layer_ids, bool(getattr(mcfg, "tie_word_embeddings", False)))
     stage.rotary = rotary_cls(config=mcfg, device=device)
-    mode = getattr(pcfg, "moe_experts", "auto")
-    if mode not in ("auto", "loop", "bmm", "hf"):
-        raise ValueError(f"pipeline.moe_experts={mode!r}: use auto, loop, bmm or hf")
-    if is_moe and mode != "hf" and not getattr(cfg.lora, "include_experts", False):
-        # experts stay frozen: re-store them stacked and compute them without per-expert host syncs
-        for p in stage.parameters():
-            p.requires_grad = False
-        blocks = routed_moe_blocks(stage)[0]
-        n = sum(stack_frozen_experts(b, a, mode) for _, b, a in blocks)
-        if rank == 0:
-            logger.info(f"pipeline: frozen experts stacked in {n}/{len(blocks)} MoE blocks (mode {mode})")
+    _stack_frozen_experts(stage, cfg, is_moe, rank)
 
-    if not cfg.lora.enabled:
-        raise ValueError("pipeline strategy is LoRA-only (it keeps the base frozen and resident)")
-    lkw = {}
-    if is_moe and not getattr(cfg.lora, "include_experts", False):
-        # PEFT matches by module name, so gate_proj/up_proj/down_proj would also hit every
-        # expert; keep experts frozen like the FSDP path (models/lora.py).
-        lkw["exclude_modules"] = rf"(.*\.)?({'|'.join(sorted(_EXPERT_LEAF_NAMES))})\.\d+\..*"
-    lcfg = LoraConfig(r=cfg.lora.r, lora_alpha=cfg.lora.alpha, lora_dropout=cfg.lora.dropout,
-                      target_modules=targets, bias="none", **lkw)
-    stage = inject_adapter_in_model(lcfg, stage)
-    train_router = is_moe and not router_frozen(cfg)
-    for n, p in stage.named_parameters():
-        p.requires_grad = "lora_" in n or (train_router and is_router_param(n, prof))
-    if train_router and rank == 0:
-        logger.info("pipeline: router weights are trained (freeze_router: false)")
+    stage = _add_lora(stage, cfg, targets, is_moe, prof, rank)
     if is_moe and int(getattr(prof, "experts_per_token", 0)) > 0:
-        moe_cfg = getattr(cfg, "moe", None)
-        weight = float(getattr(moe_cfg, "aux_loss_weight", 0.01)) if moe_cfg else 0.01
-        zw = float(getattr(moe_cfg, "router_z_loss_weight", 0.0) or 0.0) if moe_cfg else 0.0
-        gates = [m for n, m in stage.named_modules() if is_gate(n, m)]
-        if weight > 0 or zw > 0:   # on every stage, even one without MoE layers: the loop all-reduces the metric
-            per = int(pcfg.microbatches) * max(1, moe_layers)
-            stage.enable_aux(gates, prof.experts_per_token, weight / per, device, z_scale=zw / per)
+        _enable_moe_aux_loss(stage, cfg, prof, is_gate, moe_layers, device)
     if pcfg.activation_checkpointing:
         ckw = {"context_fn": recompute_contexts} if is_moe else {}
         for j in range(len(stage.layers)):

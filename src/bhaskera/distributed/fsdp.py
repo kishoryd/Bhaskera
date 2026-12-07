@@ -357,141 +357,123 @@ def _log_shard_group_placement(mesh) -> None:
     )
 
 
+def _local_slices(tensor: torch.Tensor, full_shape) -> tuple:
+    """For a sharded (DTensor) parameter: the slices of the full tensor this rank holds."""
+    from torch.distributed.tensor._utils import compute_local_shape_and_global_offset
+
+    shape, offset = compute_local_shape_and_global_offset(full_shape, tensor.device_mesh, tensor.placements)
+    return tuple(slice(o, o + s) for s, o in zip(shape, offset))
+
+
+def _flush_bucket(bucket: list, pg, bucket_bytes: int) -> None:
+    """Broadcast the full tensors of one bucket from rank 0, then copy each rank's own slice into its parameter."""
+    from torch.distributed.tensor import DTensor
+
+    if not bucket:
+        return
+    dist._broadcast_coalesced(pg, [full for _, _, full in bucket], bucket_bytes, 0)
+    # .detach() is required, not cosmetic: DTensor.to_local() hands back a view produced by an autograd custom
+    # Function (_ToTorchTensorBackward), and writing into that view raises "view is being modified inplace ...
+    # forbidden". detach() shares the same storage with no autograd edge, so the write lands on the real shard.
+    with torch.no_grad():
+        for _, tensor, full in bucket:
+            if isinstance(tensor, DTensor):
+                tensor.to_local().detach().copy_(full[_local_slices(tensor, full.shape)])
+            else:
+                tensor.detach().copy_(full)
+    bucket.clear()
+
+
+def _read_shard_from_checkpoint(tensor: torch.Tensor, open_files: dict, fname: str, key: str, device: torch.device) -> None:
+    """Read just this rank's slice of one tensor straight from the safetensors file into the parameter."""
+    from safetensors import safe_open
+    from torch.distributed.tensor import DTensor
+
+    if fname not in open_files:
+        open_files[fname] = safe_open(fname, framework="pt", device="cpu")
+    if isinstance(tensor, DTensor):
+        slices, dst = _local_slices(tensor, tensor.shape), tensor.to_local().detach()
+    else:
+        slices, dst = tuple(slice(None) for _ in tensor.shape), tensor.detach()
+    if dst.numel():
+        with torch.no_grad():
+            dst.copy_(open_files[fname].get_slice(key)[slices].to(device=device, dtype=dst.dtype))
+
+
+def _full_tensor_for_broadcast(name: str, tensor: torch.Tensor, rank0_state: dict, rank: int, device: torch.device,
+                               missing: list):
+    """The full tensor this rank puts into a broadcast: rank 0's real value, an empty buffer on every other rank."""
+    from torch.distributed.tensor import DTensor
+
+    if rank != 0:
+        return torch.empty(tensor.shape, dtype=tensor.dtype, device=device)
+    src = rank0_state.get(name)
+    # Non-persistent buffers (e.g. rotary_emb.inv_freq) are absent from state_dict(), but rank 0 built the model for
+    # real, so its live value is correct. Broadcasting torch.empty() here instead overwrote the RoPE frequencies on
+    # every rank, including rank 0, and FSDP runs started at loss ~9-15 against ~1.4 under DDP.
+    if src is None and not isinstance(tensor, DTensor) and not tensor.is_meta:
+        src = tensor
+    if src is None:
+        missing.append(name)
+        return torch.empty(tensor.shape, dtype=tensor.dtype, device=device)
+    return src.detach().to(device=device, dtype=tensor.dtype, copy=True)
+
+
 def _broadcast_pretrained_weights(
     model: nn.Module, rank0_state_dict: Optional[dict], device: torch.device,
     ckpt_dir: Optional[str] = None,
 ) -> None:
+    """Fill every rank's sharded (DTensor) parameters with the pretrained values, with bounded GPU memory.
+
+    Not torch.distributed.checkpoint's set_model_state_dict(..., broadcast_from_rank0=True): its peak GPU cost is the
+    whole unsharded model on every rank, which ran Qwen3-30B-A3B (60 GB in bf16) out of memory on an 80 GB A100. Its
+    local shard is a view that keeps the full tensor's storage alive until the whole loop ends. Here each full tensor is
+    broadcast, the local shard is copied so it owns its storage, and the full tensor is dropped at once: peak GPU is
+    this rank's shard plus the single largest tensor.
+
+    Sharded load (fsdp.sharded_load, on by default): tensors found in the checkpoint's safetensors files are not
+    broadcast. Every rank reads its own slice from disk, in parallel. Having rank 0 read the whole checkpoint and push
+    it through one GPU took 600 s of wrap time for Llama-3.3-70B on 8 nodes. Only tensors without a checkpoint entry
+    (LoRA adapters, non-persistent buffers such as RoPE inv_freq, tied weights) still come from rank 0.
     """
-    Fill every rank's sharded (DTensor) parameters from rank 0's real values,
-    one tensor at a time, with bounded GPU memory.
-
-    Do NOT use torch.distributed.checkpoint's
-    set_model_state_dict(..., broadcast_from_rank0=True) here. It is correct
-    but its peak GPU cost is the size of the WHOLE unsharded model on EVERY
-    rank, regardless of world_size, which OOMs any model bigger than one GPU
-    (measured: Qwen3-30B-A3B, 60GB in bf16, OOM'd at 74.35GiB on an 80GB
-    A100). The reason is in torch/distributed/_state_dict_utils.py:
-    _broadcast_tensors() moves each full tensor to the GPU, then
-    _distribute_tensors() takes the local shard as `full_tensor[slices]` --
-    a VIEW, which pins the full tensor's entire storage -- and stores the
-    resulting DTensor in a dict that accumulates across every key. So each
-    parameter's full GPU tensor stays alive until the whole loop finishes.
-
-    Here each full tensor is broadcast, the local shard is `.clone()`d so it
-    owns its own storage, and the full tensor is dropped immediately. Peak
-    GPU is therefore (this rank's shard) + (the single largest tensor),
-    not the whole model.
-
-    Sharded load (fsdp.sharded_load, default on): tensors present in the
-    checkpoint's safetensors files are not broadcast at all -- every rank reads
-    only its own slice straight from disk, in parallel. The broadcast made rank 0
-    read the whole checkpoint alone and push it through one GPU: 600 s of wrap
-    time for Llama-3.3-70B on 8 nodes. Only tensors with no checkpoint entry
-    (LoRA adapters, non-persistent buffers such as RoPE inv_freq, tied weights)
-    still come from rank 0.
-    """
-    from torch.distributed.tensor import DTensor
-    from torch.distributed.tensor._utils import compute_local_shape_and_global_offset
-
     rank = dist.get_rank()
     sd = rank0_state_dict if rank0_state_dict is not None else {}
 
-    # Ranks that built on `meta` have correctly-shaped shards with no real
-    # storage. to_empty() materializes them through nn.Module._apply, which
-    # is the sanctioned path: it keeps FSDP2's internal FSDPParam references
-    # pointing at the same objects. Assigning fresh parameters instead leaks
-    # the shards FSDP still holds (measured: a rank that built real ended at
-    # 64.30GB GPU, exactly 2x its 30GB shard, while a meta-built rank sat at
-    # 32.13GB) and desyncs FSDP's bookkeeping.
+    # Ranks that built on `meta` have correctly shaped shards with no storage. to_empty() fills them through
+    # nn.Module._apply, which keeps FSDP2's internal FSDPParam references pointing at the same objects. Assigning fresh
+    # parameters instead leaks the shards FSDP still holds (a real-built rank ended at 64.30 GB, twice its 30 GB shard).
     if any(p.is_meta for p in model.parameters()):
         model.to_empty(device=device, recurse=True)
 
-    # Every rank has the identical module structure, so this iteration order
-    # and every shape/dtype below is the same on all ranks -- no metadata
-    # exchange needed, and the broadcasts stay in lockstep.
+    # Every rank has the same module structure, so this order and every shape and dtype below are the same everywhere:
+    # no metadata exchange, and the broadcasts stay in lockstep.
     named = list(model.named_parameters()) + list(model.named_buffers())
     _check_same_tensors_on_all_ranks(named)
 
-    # One collective per tensor is unusable at MoE scale: Qwen3-30B-A3B has
-    # 18,867 tensors and measured 478s of wrap time, almost all of it
-    # per-collective latency on tiny payloads (each expert's weights are a
-    # separate tensor). Bucket them instead -- peak extra GPU memory is the
-    # bucket, not the model, and the collective count drops by ~3 orders of
-    # magnitude.
+    # One collective per tensor is unusable at MoE scale (Qwen3-30B-A3B: 18,867 tensors, 478 s of wrap time, nearly all
+    # of it latency on tiny payloads), so tensors go in buckets: peak extra GPU memory is one bucket, not the model.
     bucket_bytes = _BROADCAST_BUCKET_BYTES
     pg = dist.distributed_c10d._get_default_group()
 
     missing: list[str] = []
     bucket: list[tuple[str, torch.Tensor, torch.Tensor]] = []
     bucket_size = 0
-
-    def _flush(bucket):
-        if not bucket:
-            return
-        dist._broadcast_coalesced(pg, [full for _, _, full in bucket], bucket_bytes, 0)
-        # .detach() is required, not cosmetic: DTensor.to_local() hands back a
-        # view produced by an autograd custom Function
-        # (_ToTorchTensorBackward), and writing into that view raises "view is
-        # being modified inplace ... forbidden". detach() shares the same
-        # storage with no autograd edge, so the write lands on the real shard.
-        with torch.no_grad():
-            for _, tensor, full in bucket:
-                if isinstance(tensor, DTensor):
-                    shape, offset = compute_local_shape_and_global_offset(
-                        full.shape, tensor.device_mesh, tensor.placements
-                    )
-                    slices = tuple(slice(o, o + s) for s, o in zip(shape, offset))
-                    tensor.to_local().detach().copy_(full[slices])
-                else:
-                    tensor.detach().copy_(full)
-        bucket.clear()
-
     plan = _sharded_load_plan(named, ckpt_dir)
     open_files: dict = {}
-    if plan:
-        from safetensors import safe_open
 
     for name, tensor in named:
         if name in plan:
             fname, key = plan[name]
-            if fname not in open_files:
-                open_files[fname] = safe_open(fname, framework="pt", device="cpu")
-            if isinstance(tensor, DTensor):
-                shape, offset = compute_local_shape_and_global_offset(
-                    tensor.shape, tensor.device_mesh, tensor.placements
-                )
-                slices = tuple(slice(o, o + s) for s, o in zip(shape, offset))
-                dst = tensor.to_local().detach()
-            else:
-                slices, dst = tuple(slice(None) for _ in tensor.shape), tensor.detach()
-            if dst.numel():
-                with torch.no_grad():
-                    dst.copy_(open_files[fname].get_slice(key)[slices].to(device=device, dtype=dst.dtype))
+            _read_shard_from_checkpoint(tensor, open_files, fname, key, device)
             continue
-        if rank == 0:
-            src = sd.get(name)
-            # Non-persistent buffers (e.g. rotary_emb.inv_freq) are absent
-            # from state_dict(), but rank 0 built the model for real, so its
-            # live value is correct. Broadcasting torch.empty() here instead
-            # overwrote RoPE frequencies with garbage on every rank, including
-            # rank 0, and FSDP runs started at loss ~9-15 vs ~1.4 under DDP.
-            if src is None and not isinstance(tensor, DTensor) and not tensor.is_meta:
-                src = tensor
-            if src is None:
-                missing.append(name)
-                full = torch.empty(tensor.shape, dtype=tensor.dtype, device=device)
-            else:
-                full = src.detach().to(device=device, dtype=tensor.dtype, copy=True)
-        else:
-            full = torch.empty(tensor.shape, dtype=tensor.dtype, device=device)
-
+        full = _full_tensor_for_broadcast(name, tensor, sd, rank, device, missing)
         bucket.append((name, tensor, full))
         bucket_size += full.numel() * full.element_size()
         if bucket_size >= bucket_bytes:
-            _flush(bucket)
+            _flush_bucket(bucket, pg, bucket_bytes)
             bucket_size = 0
 
-    _flush(bucket)
+    _flush_bucket(bucket, pg, bucket_bytes)
     open_files.clear()
 
     if rank == 0 and plan:
