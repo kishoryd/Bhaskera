@@ -386,7 +386,7 @@ body{font:14px/1.43 var(--sans);letter-spacing:.16px}
 .phead p{font-size:14px;color:var(--muted);margin:8px 0 0;max-width:80ch}
 .phead::before{display:block;font-size:12px;letter-spacing:.32px;color:var(--accent)}
 .view[data-view=train] .phead::before{content:"ExaAI  /  Training"}
-.view[data-view=serve] .phead::before{content:"ExaAI  /  Endpoints"}
+.view[data-view=serve] .phead::before{content:"ExaAI  /  Deploy"}
 .view[data-view=evaluate] .phead::before{content:"ExaAI  /  Evaluation"}
 .view[data-view=registry] .phead::before{content:"ExaAI  /  Models"}
 .view[data-view=datasets] .phead::before{content:"ExaAI  /  Datasets"}
@@ -1078,7 +1078,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   <button type="button" class="ni topi" data-go="train" data-nav="train"><svg class="ic"><use href="#i-train"/></svg>Training</button>
   <button type="button" class="ni topi" data-go="evaluate" data-nav="evaluate"><svg class="ic"><use href="#i-eval"/></svg>Evaluation</button>
   <button type="button" class="ni topi" data-go="registry" data-nav="registry"><svg class="ic"><use href="#i-reg"/></svg>Models</button>
-  <button type="button" class="ni topi" data-go="serve" data-nav="serve"><svg class="ic"><use href="#i-deploy"/></svg>Endpoints</button>
+  <button type="button" class="ni topi" data-go="serve" data-nav="serve"><svg class="ic"><use href="#i-deploy"/></svg>Deploy</button>
   <button type="button" class="ni topi off planned" disabled title="Agent builder, tools, traces and agent evaluation"><svg class="ic"><use href="#i-agent"/></svg><span class="nl">Agents</span><span class="tag">Planned</span></button>
   <div class="nsep"></div>
   <button type="button" class="ni topi" data-go="cluster" data-nav="cluster"><svg class="ic"><use href="#i-mon"/></svg>Cluster</button>
@@ -1164,7 +1164,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </section>
   </div>
   <div class="view" data-view="serve" hidden>
-    <div class="phead phbtn"><div><h1>Endpoints</h1><p>Running models you can chat with and test.</p></div><div class="phact"><button class="xbtn" type="button" data-open="serve">Deploy model</button></div></div>
+    <div class="phead phbtn"><div><h1>Deploy</h1><p>Serve a model, then chat with it and test it.</p></div><div class="phact"><button class="xbtn" type="button" data-open="serve">Deploy model</button></div></div>
     <div class="agrid" id="ag-serve"></div>
   <div id="chat">
     <div id="chat-info" class="card note-card" hidden></div>
@@ -1875,11 +1875,11 @@ function renderModels(){
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
     var act='<div class="runact">'+rowMenu("model:"+x.name+":"+v.version,mitems)+'</div>';
     return '<tr'+(v.note?' title="'+esc(v.note)+'"':"")+'><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="muted" title="A hand-off note is kept with this version. Hover over the row to read it.">&#9998;</span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
-  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No model is registered yet. Once a run has finished, register it to keep it under a name. <button class="btn small" data-start="register" style="margin-left:8px">Register model</button>')+'</td></tr>';
+  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No model is registered yet. Once a run has finished, use Register model to keep it under a name.')+'</td></tr>';
 }
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
-var PAGES={home:"Jobs",overview:"Home",train:"Training",datasets:"Datasets",evaluate:"Evaluation",serve:"Endpoints",registry:"Models",cluster:"Cluster",mlflow:"MLflow"}, pendingScroll=null;
+var PAGES={home:"Jobs",overview:"Home",train:"Training",datasets:"Datasets",evaluate:"Evaluation",serve:"Deploy",registry:"Models",cluster:"Cluster",mlflow:"MLflow"}, pendingScroll=null;
 function routeName(){ var m=/^#\/(\w+)/.exec(location.hash||""); return m&&PAGES[m[1]]?m[1]:"home"; }
 function setTitle(){ var r=routeName(); document.title=(state&&state.cluster?"ExaAI · "+state.cluster:"ExaAI")+" · "+PAGES[r]; }
 function route(){
@@ -2220,8 +2220,7 @@ function renderChat(){
   if(!ready.length){
     live.hidden=true; info.hidden=false; chat.loading=chat.loading||{}; sj.forEach(function(j){ chat.loading[j.id]=true; });
     info.innerHTML=sj.length?'Loading the model for chat (job #'+esc(sj[0].id)+'). This takes a few minutes; the chat opens here by itself.':
-      '<b>No endpoint is running.</b> Start one for a model you trained or a shared base model; its chat opens here when the model is loaded. '+
-      '<button class="btn small primary" type="button" data-start="serve">Deploy model</button>';
+      '<b>No model is deployed.</b> Use Deploy model for a model you trained or a shared base model; its chat opens here once it is loaded.';
     return;
   }
   info.hidden=true; live.hidden=false; loadCompareOpts();
