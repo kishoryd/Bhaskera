@@ -138,21 +138,13 @@ GROUP_FOLDERS = ("text", "multimodal")   # a shared models or data folder may so
 
 
 def items_in_shared_folder(folder: Path) -> list[Path]:
-    """The model or data folders inside a shared folder, looking one level into ``text`` and ``multimodal``.
-
-    A link left at an old, ungrouped path (models/Qwen3-14B -> models/text/Qwen3-14B) is skipped, so nothing is listed twice
-    and the grouped path is the one shown.
-    """
-    root = folder.resolve()
+    """The model or data folders inside a shared folder, looking one level into ``text`` and ``multimodal``."""
     items: list[Path] = []
     for child in sorted(p for p in folder.iterdir() if p.is_dir()):
-        if child.name in GROUP_FOLDERS and not child.is_symlink():
+        if child.name in GROUP_FOLDERS:
             items += sorted(p for p in child.iterdir() if p.is_dir())
-            continue
-        target = child.resolve()
-        if child.is_symlink() and target.parent.name in GROUP_FOLDERS and target.parent.parent == root:
-            continue
-        items.append(child)
+        else:
+            items.append(child)
     return items
 
 
