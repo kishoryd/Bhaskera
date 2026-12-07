@@ -385,9 +385,9 @@ body{font:14px/1.43 var(--sans);letter-spacing:.16px}
 .phead h1{font:400 28px/1.29 var(--sans);letter-spacing:0;margin:6px 0 0}
 .phead p{font-size:14px;color:var(--muted);margin:8px 0 0;max-width:80ch}
 .phead::before{display:block;font-size:12px;letter-spacing:.32px;color:var(--accent)}
-.view[data-view=train] .phead::before{content:"ExaAI  /  Runs"}
+.view[data-view=train] .phead::before{content:"ExaAI  /  Training"}
 .view[data-view=serve] .phead::before{content:"ExaAI  /  Endpoints"}
-.view[data-view=evaluate] .phead::before{content:"ExaAI  /  Benchmarks"}
+.view[data-view=evaluate] .phead::before{content:"ExaAI  /  Evaluation"}
 .view[data-view=registry] .phead::before{content:"ExaAI  /  Models"}
 .view[data-view=datasets] .phead::before{content:"ExaAI  /  Datasets"}
 .view[data-view=cluster] .phead::before{content:"ExaAI  /  Cluster"}
@@ -979,6 +979,9 @@ th.num{font-size:inherit;font-weight:600}
 .alist .mi-sub{padding-left:32px}
 [data-view=train] #runsec>h2{display:none}
 .phead.phbtn{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.phead.phbtn{flex-wrap:wrap;row-gap:0}.phead.phbtn::before{flex-basis:100%}
+.phact{display:flex;gap:8px;flex-shrink:0}.phact .ic.chev{width:12px;height:12px;margin-left:6px;vertical-align:-1px}
+.ni.planned{cursor:default}.ni.planned:hover{background:none}.ni.planned .nl{flex:1}
 [data-view=datasets] #datasec>h2{display:none}
 .pathpop{position:fixed;z-index:1000;max-height:280px;overflow:auto;background:var(--l1);border:0;border-radius:var(--r,8px);box-shadow:var(--shadow-2);padding:4px;font:14px var(--sans);margin:0}
 .pathpop .po{display:flex;align-items:baseline;gap:12px;padding:6px 12px;border-radius:4px;color:var(--tx2);line-height:22px}
@@ -1034,6 +1037,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
  <symbol id="i-agent" viewBox="0 0 16 16"><rect x="3" y="5" width="10" height="8"/><path d="M8 2.5V5M6 9h.01M10 9h.01M1.5 8.5v2M14.5 8.5v2"/></symbol>
  <symbol id="i-reg" viewBox="0 0 16 16"><path d="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7zM2.5 4.5L8 7.5l5.5-3M8 7.5v7"/></symbol>
  <symbol id="i-mon" viewBox="0 0 16 16"><path d="M1.5 8.5h3l2-4 3 8 2-4h3"/></symbol>
+ <symbol id="i-chart" viewBox="0 0 16 16"><path d="M2 2v12h12M4.5 10.5l3-3.5 2.5 2 3.5-4.5"/></symbol>
  <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
  <symbol id="i-chevl" viewBox="0 0 16 16"><path d="M10 4L6 8l4 4"/></symbol>
  <symbol id="i-chevr" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
@@ -1070,46 +1074,15 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   <button type="button" class="ni topi" data-go="overview" data-nav="overview"><svg class="ic"><use href="#i-home"/></svg>Home</button>
   <button type="button" class="ni topi" data-go="home" data-nav="home"><svg class="ic"><use href="#i-jobs"/></svg>Jobs</button>
   <div class="nsep"></div>
-  <div class="ng"><button type="button" class="ngh" aria-expanded="true"><svg class="ic"><use href="#i-data"/></svg>Data<svg class="ic chev"><use href="#i-chev"/></svg></button>
-    <div class="items"><div>
-      <button type="button" class="ni" data-go="datasets" data-nav="datasets">Datasets</button>
-      <button type="button" class="ni" data-open="tools" data-tool="clean">Clean data</button>
-      <button type="button" class="ni" data-open="recipe" data-mode="raw">Prepare data</button>
-      <button type="button" class="ni" data-act="dl-dataset">Download a dataset</button>
-    </div></div></div>
-  <div class="ng"><button type="button" class="ngh" aria-expanded="true"><svg class="ic"><use href="#i-train"/></svg>Training<svg class="ic chev"><use href="#i-chev"/></svg></button>
-    <div class="items"><div>
-      <button type="button" class="ni" data-go="train" data-nav="train">Runs</button>
-      <button type="button" class="ni" data-open="recipe" data-ckind="text">Fine-tune a text model</button>
-      <button type="button" class="ni" data-open="recipe" data-ckind="multimodal">Fine-tune a multimodal model</button>
-      <button type="button" class="ni" data-open="train">Train from a recipe</button>
-      <button type="button" class="ni" data-open="sweep">Run a sweep</button>
-      <button type="button" class="ni" data-open="resume">Resume a run</button>
-    </div></div></div>
-  <div class="ng closed"><button type="button" class="ngh" aria-expanded="false"><svg class="ic"><use href="#i-eval"/></svg>Evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button>
-    <div class="items"><div>
-      <button type="button" class="ni" data-go="evaluate" data-nav="evaluate">Benchmarks</button>
-      <button type="button" class="ni" data-open="eval">Run a benchmark</button>
-      <button type="button" class="ni" data-open="tools" data-tool="judge">Judge answers</button>
-    </div></div></div>
-  <div class="ng closed"><button type="button" class="ngh" aria-expanded="false"><svg class="ic"><use href="#i-deploy"/></svg>Deployment<svg class="ic chev"><use href="#i-chev"/></svg></button>
-    <div class="items"><div>
-      <button type="button" class="ni" data-go="serve" data-nav="serve">Endpoints</button>
-      <button type="button" class="ni" data-open="serve">Start an endpoint</button>
-      <button type="button" class="ni" data-open="tools" data-tool="export">Export a merged model</button>
-    </div></div></div>
-  <div class="ng closed"><button type="button" class="ngh" aria-expanded="false"><svg class="ic"><use href="#i-reg"/></svg>Registry<svg class="ic chev"><use href="#i-chev"/></svg></button>
-    <div class="items"><div>
-      <button type="button" class="ni" data-go="registry" data-nav="registry">Models</button>
-      <button type="button" class="ni" data-open="register">Register a model</button>
-      <button type="button" class="ni" data-act="dl-model">Download a model</button>
-    </div></div></div>
-  <div class="ng closed"><button type="button" class="ngh" aria-expanded="false"><svg class="ic"><use href="#i-mon"/></svg>Monitoring<svg class="ic chev"><use href="#i-chev"/></svg></button>
-    <div class="items"><div>
-      <button type="button" class="ni" data-go="cluster" data-nav="cluster">Cluster</button>
-      <button type="button" class="ni" data-go="mlflow" data-nav="mlflow">MLflow</button>
-      <button type="button" class="ni" data-open="tools" data-tool="recommend">Recommend resources</button>
-    </div></div></div>
+  <button type="button" class="ni topi" data-go="datasets" data-nav="datasets"><svg class="ic"><use href="#i-data"/></svg>Datasets</button>
+  <button type="button" class="ni topi" data-go="train" data-nav="train"><svg class="ic"><use href="#i-train"/></svg>Training</button>
+  <button type="button" class="ni topi" data-go="evaluate" data-nav="evaluate"><svg class="ic"><use href="#i-eval"/></svg>Evaluation</button>
+  <button type="button" class="ni topi" data-go="registry" data-nav="registry"><svg class="ic"><use href="#i-reg"/></svg>Models</button>
+  <button type="button" class="ni topi" data-go="serve" data-nav="serve"><svg class="ic"><use href="#i-deploy"/></svg>Endpoints</button>
+  <button type="button" class="ni topi off planned" disabled title="Agent builder, tools, traces and agent evaluation"><svg class="ic"><use href="#i-agent"/></svg><span class="nl">Agents</span><span class="tag">Planned</span></button>
+  <div class="nsep"></div>
+  <button type="button" class="ni topi" data-go="cluster" data-nav="cluster"><svg class="ic"><use href="#i-mon"/></svg>Cluster</button>
+  <button type="button" class="ni topi" data-go="mlflow" data-nav="mlflow"><svg class="ic"><use href="#i-chart"/></svg>MLflow</button>
   <div class="nfoot"><div class="live" title="The page refreshes by itself"><span class="dot" id="dot"></span><span id="updated">connecting…</span></div><span id="nver">ExaAI · powered by Bhaskera</span><br>© 2026 C-DAC · <a id="nav-docs" href="#" target="_blank" rel="noopener">Documentation</a></div>
 </nav>
 <div class="scrim" id="scrim"></div>
@@ -1171,7 +1144,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
   </div>
   <div class="view" data-view="train" hidden>
-    <div class="phead"><h1>Runs</h1><p>Every training run and its results.</p></div>
+    <div class="phead phbtn"><div><h1>Training</h1><p>Training runs and their results.</p></div><div class="phact"><button class="btn" type="button" data-menu="train-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="train-new" aria-haspopup="menu">New training job<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="runsec">
     <h2>Runs <span class="count" id="runcount">0</span></h2>
     <div class="card tablebox">
@@ -1191,7 +1164,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </section>
   </div>
   <div class="view" data-view="serve" hidden>
-    <div class="phead"><h1>Endpoints</h1><p>Chat with a running model, with pictures or sound if it reads them.</p></div>
+    <div class="phead phbtn"><div><h1>Endpoints</h1><p>Running models you can chat with and test.</p></div><div class="phact"><button class="xbtn" type="button" data-open="serve">Deploy model</button></div></div>
     <div class="agrid" id="ag-serve"></div>
   <div id="chat">
     <div id="chat-info" class="card note-card" hidden></div>
@@ -1224,7 +1197,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 
   </div>
   <div class="view" data-view="evaluate" hidden>
-    <div class="phead"><h1>Benchmarks</h1><p>Benchmark results of your models, side by side.</p></div>
+    <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="cmpsec" hidden>
     <h2>Compare models</h2>
     <div class="card" id="cmp" style="padding:14px 16px"></div>
@@ -1232,7 +1205,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div id="cmpempty" class="card note-card">Nothing to compare yet. Benchmark two models and they appear here, side by side.</div>
   </div>
   <div class="view" data-view="registry" hidden>
-    <div class="phead phbtn"><div><h1>Models</h1><p>Trained models you kept under a name. Analyse a row to see how it was made.</p></div><button class="xbtn" type="button" data-open="register">Register a model</button></div>
+    <div class="phead phbtn"><div><h1>Models</h1><p>Registered models and their versions. Open a row to see how it was trained.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-open="register">Register model</button></div></div>
   <section id="modsec">
     <span class="count" id="modcount" hidden>0</span>
     <div class="card tablebox"><div class="scroll"><table>
@@ -1242,7 +1215,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </section>
   </div>
   <div class="view" data-view="datasets" hidden>
-    <div class="phead"><h1>Datasets</h1><p>Every dataset and version, and the runs that used it.</p></div>
+    <div class="phead phbtn"><div><h1>Datasets</h1><p>Dataset versions and the runs that used them. <span id="data-prog" class="muted"></span></p></div><div class="phact"><button class="btn" type="button" data-menu="data-process" aria-haspopup="menu">Process data<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="datasec">
     <span class="count" id="datacount" hidden>0</span>
     <div class="card tablebox">
@@ -1250,12 +1223,11 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
         <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th>Status</th><th></th></tr></thead>
         <tbody id="datarows"></tbody>
       </table></div>
-      <div class="tools" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><button class="btn small" id="data-prep" type="button">Prepare data</button><button class="btn small" id="data-add" type="button">Register dataset</button><button class="btn small" type="button" data-start="tools" data-tool="clean">Data cleaning</button><span id="data-prog" class="muted"></span></div>
     </div>
   </section>
   </div>
   <div class="view" data-view="cluster" hidden>
-    <div class="phead"><h1>Cluster</h1><p>Your job slots per partition and nodes that are not working.</p></div>
+    <div class="phead phbtn"><div><h1>Cluster</h1><p>Your job slots per partition, and nodes that are out of service.</p></div><div class="phact"><button class="btn" type="button" data-open="tools" data-tool="recommend">Estimate resources</button></div></div>
   <details class="more" id="morebox" open><summary>Cluster status <span id="morewarn"></span></summary><div id="cluster"></div></details>
   </div>
   <div class="view" data-view="mlflow" hidden>
@@ -1269,14 +1241,14 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 <dialog id="startbox">
   <div class="dlg-head"><b id="starttitle">Start a job</b><span class="spacer" style="flex:1"></span><button class="btn" id="startclose" type="button">Close</button></div>
   <div class="choices" id="startkind" role="tablist" aria-label="What to start">
-    <button type="button" class="choice" data-k="recipe"><b>Create a recipe</b><span>Describe a training run in a few choices, or write it yourself</span></button>
-    <button type="button" class="choice" data-k="train"><b>Train from a recipe</b><span>Fine-tune with one of your recipes</span></button>
-    <button type="button" class="choice" data-k="sweep"><b>Run a sweep</b><span>Try several values of a few options, one training job each, and compare the runs</span></button>
-    <button type="button" class="choice" data-k="resume"><b>Resume a run</b><span>Continue a stopped run from its last checkpoint</span></button>
-    <button type="button" class="choice" data-k="serve"><b>Start an endpoint</b><span>Talk to the tuned model, the base model, or both</span></button>
-    <button type="button" class="choice" data-k="eval"><b>Run a benchmark</b><span>Test one or more models, with the standard tests or your own</span></button>
-    <button type="button" class="choice" data-k="register"><b>Register a model</b><span>Keep a trained model under a name in the model registry</span></button>
-    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Recommend resources, export a merged model, clean data, or judge answers</span></button>
+    <button type="button" class="choice" data-k="recipe"><b>New training job</b><span>Describe a training run in a few choices, or write it yourself</span></button>
+    <button type="button" class="choice" data-k="train"><b>Train from a saved recipe</b><span>Fine-tune with one of your recipes</span></button>
+    <button type="button" class="choice" data-k="sweep"><b>Hyperparameter sweep</b><span>Try several values of a few options, one training job each, and compare the runs</span></button>
+    <button type="button" class="choice" data-k="resume"><b>Resume from checkpoint</b><span>Continue a stopped run from its last checkpoint</span></button>
+    <button type="button" class="choice" data-k="serve"><b>Deploy model</b><span>Talk to the tuned model, the base model, or both</span></button>
+    <button type="button" class="choice" data-k="eval"><b>Benchmark</b><span>Test one or more models, with the standard tests or your own</span></button>
+    <button type="button" class="choice" data-k="register"><b>Register model</b><span>Keep a trained model under a name in the model registry</span></button>
+    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Estimate resources, export merged weights, clean data, or run an LLM judge</span></button>
   </div>
   <div class="startdesc" id="startdesc"></div>
   <div class="dlgbody">
@@ -1792,8 +1764,6 @@ function renderDataDlg(){
   $("#datago").disabled=false;
 }
 function openData(name,path){ datasetDraft={name:name||"",path:path||"",note:"",msg:""}; renderDataDlg(); $("#databox").showModal(); }
-$("#data-add").addEventListener("click",function(){ openData(); });
-$("#data-prep").addEventListener("click",function(){ launchForm.rc.prepOnly=true; launchForm.rc.dataMode="raw"; openStart("recipe"); });
 $("#dataclose").addEventListener("click",function(){ $("#databox").close(); });
 $("#databody").addEventListener("input",function(e){ var id=e.target.id; if(id==="dv-name") datasetDraft.name=e.target.value; else if(id==="dv-path") datasetDraft.path=e.target.value; else if(id==="dv-note") datasetDraft.note=e.target.value; });
 $("#datago").addEventListener("click",function(){
@@ -1905,11 +1875,11 @@ function renderModels(){
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
     var act='<div class="runact">'+rowMenu("model:"+x.name+":"+v.version,mitems)+'</div>';
     return '<tr'+(v.note?' title="'+esc(v.note)+'"':"")+'><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="muted" title="A hand-off note is kept with this version. Hover over the row to read it.">&#9998;</span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
-  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No model is registered yet. Once a run has finished, register it to keep it under a name. <button class="btn small" data-start="register" style="margin-left:8px">Register a model</button>')+'</td></tr>';
+  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No model is registered yet. Once a run has finished, register it to keep it under a name. <button class="btn small" data-start="register" style="margin-left:8px">Register model</button>')+'</td></tr>';
 }
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
-var PAGES={home:"Jobs",overview:"Home",train:"Runs",datasets:"Datasets",evaluate:"Benchmarks",serve:"Endpoints",registry:"Models",cluster:"Cluster",mlflow:"MLflow"}, pendingScroll=null;
+var PAGES={home:"Jobs",overview:"Home",train:"Training",datasets:"Datasets",evaluate:"Evaluation",serve:"Endpoints",registry:"Models",cluster:"Cluster",mlflow:"MLflow"}, pendingScroll=null;
 function routeName(){ var m=/^#\/(\w+)/.exec(location.hash||""); return m&&PAGES[m[1]]?m[1]:"home"; }
 function setTitle(){ var r=routeName(); document.title=(state&&state.cluster?"ExaAI · "+state.cluster:"ExaAI")+" · "+PAGES[r]; }
 function route(){
@@ -1966,25 +1936,25 @@ function offer(){
   var ready=(o.recipes||[]).filter(function(r){return r.ready||r.shared}).length;
   var run=jobs.filter(function(j){return j.linked&&(j.kind||"train")==="train"})[0];
   var refs=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ refs.push({m:m.name,v:v}); }); });
-  offers.text={ic:"text",t:"Fine-tune a text model",d:"Fine-tune a language model",attrs:'data-open="recipe" data-ckind="text"'};
-  offers.image={ic:"image",t:"Fine-tune a multimodal model",d:"Teach a model to read pictures, clips or speech",attrs:'data-open="recipe" data-ckind="multimodal"'};
-  offers.prep={ic:"data",t:"Prepare data",d:"Tokenize your own files once; every recipe can then use them",attrs:'data-open="recipe" data-mode="raw"'};
-  offers.train={ic:"play",t:"Train from a recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
-  offers.sweep={ic:"list",t:"Run a sweep",d:"Try several learning rates or ranks, compare the runs",attrs:'data-open="sweep"'};
-  offers.resume={ic:"resume",t:"Resume a run",d:"Continue from the last checkpoint",attrs:'data-open="resume"'};
+  offers.text={ic:"text",t:"Language model",d:"Fine-tune an LLM on text",attrs:'data-open="recipe" data-ckind="text"'};
+  offers.image={ic:"image",t:"Vision-language model",d:"Fine-tune on images, video or audio with text",attrs:'data-open="recipe" data-ckind="multimodal"'};
+  offers.prep={ic:"data",t:"Tokenize data",d:"Turn raw files into training data once, for every recipe to reuse",attrs:'data-open="recipe" data-mode="raw"'};
+  offers.train={ic:"play",t:"From a saved recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
+  offers.sweep={ic:"list",t:"Hyperparameter sweep",d:"One run per learning rate or rank, compared side by side",attrs:'data-open="sweep"'};
+  offers.resume={ic:"resume",t:"Resume from checkpoint",d:"Continue a stopped run where it left off",attrs:'data-open="resume"'};
   var chatReady=jobs.some(function(j){return j.kind==="serve"&&j.state==="RUNNING"&&j.serve&&j.serve.ready});   /* an endpoint is up: its chat; else start one */
   offers.serving=jobs.filter(function(j){return j.kind==="serve"&&j.state==="RUNNING"}).map(function(j){ return {ic:"chat",t:"Endpoint #"+j.id,d:"Running now: open the chat",attrs:'data-go="serve" data-scroll="#chat-live"'}; });
   offers.saved=refs.slice(0,5).map(function(x){
     var base=(x.v.base_model||"").split("/").filter(Boolean).pop()||"", al=(x.v.aliases||[]).join(", ");
     return {ic:"box",t:x.m+":"+x.v.version,d:[base,al].filter(Boolean).join(" · ")||"saved model",attrs:'data-open="serve" data-run="'+esc(x.v.run_id)+'"'};
   });
-  offers.dataadd={ic:"save",t:"Register dataset",d:"Give a folder a name and a version",attrs:'data-act="data-register"'};
-  offers.bench={ic:"bench",t:"Run a benchmark",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
-  offers.register={ic:"save",t:"Register a model",d:"Keep a trained model under a name, with a note",attrs:'data-open="register"'};
-  offers.recommend={ic:"wrench",t:"Recommend resources",d:"Method, GPUs and nodes for a model",attrs:'data-open="tools" data-tool="recommend"'};
-  offers.export={ic:"box",t:"Export a merged model",d:"A Hugging Face folder with the adapter added in",attrs:'data-open="tools" data-tool="export"'};
-  offers.clean={ic:"data",t:"Clean data",d:"Remove bad rows and duplicates, hide personal data",attrs:'data-open="tools" data-tool="clean"'};
-  offers.judge={ic:"compare",t:"Judge answers",d:"A stronger model compares answers (LLM-as-a-judge), or code tests check them",attrs:'data-open="tools" data-tool="judge"'};
+  offers.dataadd={ic:"save",t:"Register a folder",d:"Give files on the cluster a name and a version",attrs:'data-act="data-register"'};
+  offers.bench={ic:"bench",t:"Benchmark",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
+  offers.register={ic:"save",t:"Register model",d:"Keep a trained model under a name and version",attrs:'data-open="register"'};
+  offers.recommend={ic:"wrench",t:"Estimate resources",d:"Method, GPUs and nodes for a model size",attrs:'data-open="tools" data-tool="recommend"'};
+  offers.export={ic:"box",t:"Export merged weights",d:"Fold the adapter into the base model, as a Hugging Face folder",attrs:'data-open="tools" data-tool="export"'};
+  offers.clean={ic:"data",t:"Clean and filter data",d:"Drop broken rows and duplicates, mask personal data",attrs:'data-open="tools" data-tool="clean"'};
+  offers.judge={ic:"compare",t:"LLM judge",d:"A stronger model scores the answers, or code tests check them",attrs:'data-open="tools" data-tool="judge"'};
   offers.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs, the model registry and the GPU charts",href:MLFLOW,off:PROXY&&!pl.mlflow,
     sub:PROXY?null:{t:run?"GPU charts (Grafana) of job #"+run.id:"GPU charts (Grafana): open while a training job runs",href:run?"http://grafana-"+run.id+".localhost:"+PORT+"/":""}};
   /* every part of MLflow, one entry each (the Ray Dashboard and GPU charts of a job are on its card) */
@@ -2164,7 +2134,7 @@ function jobsEnded(s){
     pathOpts=o; regModels=o.models||regModels;
     if($("#startbox").open&&launchForm.opts){ launchForm.opts=o; if(launchForm.kind==="recipe") renderStart(); }
     renderMenus(); renderData();
-    gone.forEach(function(id){ if(/tokeniz/i.test(prev[id])) toast("Prepare data finished (job #"+id+"). The data is now in the training data list of Create recipe.",{ms:9000}); });
+    gone.forEach(function(id){ if(/tokeniz/i.test(prev[id])) toast("Tokenizing finished (job #"+id+"). The data is now in the training data list of New training job.",{ms:9000}); });
   }).catch(function(){});
 }
 function refresh(){
@@ -2251,7 +2221,7 @@ function renderChat(){
     live.hidden=true; info.hidden=false; chat.loading=chat.loading||{}; sj.forEach(function(j){ chat.loading[j.id]=true; });
     info.innerHTML=sj.length?'Loading the model for chat (job #'+esc(sj[0].id)+'). This takes a few minutes; the chat opens here by itself.':
       '<b>No endpoint is running.</b> Start one for a model you trained or a shared base model; its chat opens here when the model is loaded. '+
-      '<button class="btn small primary" type="button" data-start="serve">Start an endpoint</button>';
+      '<button class="btn small primary" type="button" data-start="serve">Deploy model</button>';
     return;
   }
   info.hidden=true; live.hidden=false; loadCompareOpts();
@@ -2569,8 +2539,8 @@ function renderStart(){
   Array.prototype.forEach.call($("#startkind").querySelectorAll(".choice"), function(b){ b.setAttribute("aria-pressed", b.getAttribute("data-k")===k?"true":"false"); });
   var ds=$("#startkind .choice[data-k="+k+"] span"); $("#startdesc").textContent=ds?ds.textContent:"";
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
-  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Recommend resources",export:"Export a merged model",clean:"Clean data",judge:"Judge answers"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
-  if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Prepare data"; $("#startdesc").textContent="Tokenize your own files into training data"; }
+  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Estimate resources",export:"Export merged weights",clean:"Clean and filter data",judge:"LLM judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
+  if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Tokenize data"; $("#startdesc").textContent="Turn raw files into training data"; }
   $("#startcheck").hidden=(k==="recipe"&&!!launchForm.rc.prepOnly); $("#startgo").hidden=false;      /* Tokenization has no separate check */
   var note=$("#startnote"); note.hidden=o.enabled; note.textContent=o.reason||"";
   $("#startout").hidden=true; $("#startgo").classList.remove("confirm"); $("#startgo").textContent=goLabel(k);
@@ -2899,7 +2869,7 @@ function showSum(){
   if(launchForm.kind==="recipe"){
     var rc=launchForm.rc; el.className="ssum"; var lab=(o.methods&&o.methods[rc.method]?o.methods[rc.method].label:"")+(rc.kind==="multimodal"?" · multimodal":"");
     var tc=(o.caches||[]).filter(function(c){return c.path===rc.train})[0], mname=(rc.model||"").split("/").filter(Boolean).pop()||"the model";
-    el.textContent=rc.method==="custom"?"Saves the recipe exactly as you wrote it. Nothing runs until you start it with Train from a recipe.":"Saves a recipe that teaches "+mname+(tc&&tc.rows!=null?" with "+Number(tc.rows).toLocaleString()+" examples":"")+" for "+rc.steps+" steps ("+lab+(rc.tuning==="full"?", all weights":"")+"). Nothing runs yet: start it with Train from a recipe."; return;
+    el.textContent=rc.method==="custom"?"Saves the recipe exactly as you wrote it. Nothing runs until you start it with Train from a saved recipe.":"Saves a recipe that teaches "+mname+(tc&&tc.rows!=null?" with "+Number(tc.rows).toLocaleString()+" examples":"")+" for "+rc.steps+" steps ("+lab+(rc.tuning==="full"?", all weights":"")+"). Nothing runs yet: start it with Train from a saved recipe."; return;
   }
   if(launchForm.kind==="sweep"){
     var nt=sweepCount(), sn=parseInt(val("f-nodes"),10)||launchForm.nodes, cap=o.starts_per_hour||12; el.className="ssum"+(nt>cap?" warn":"");
@@ -3525,11 +3495,30 @@ function popItem(o){
   return '<button type="button" class="two xmi'+(o.off?" off":"")+'" role="menuitem" '+(o.attrs||"")+(o.off?" disabled":"")+'>'+inner+'</button>';
 }
 function popGroup(title,items){ items=items.filter(Boolean); return items.length?(title?'<div class="pmh">'+esc(title)+'</div>':'')+items.map(popItem).join(""):""; }
+var DL={data:{ic:"data",t:"From Hugging Face",d:"Download a dataset and keep it as a version",attrs:'data-act="dl-dataset"'},
+        model:{ic:"box",t:"Download from Hugging Face",d:"A base model, into a folder you choose",attrs:'data-act="dl-model"'}},
+    DEPLOY={ic:"chat",t:"Deploy model",d:"Serve a model for chat and testing",attrs:'data-open="serve"'};
+function planned(t,d){ return {ic:"play",t:t,d:d,tag:"Planned",off:true}; }   /* on the roadmap: shown, not yet usable */
+var PLANNED={synth:planned("Synthetic data","Generate training examples with a larger model"),
+  cpt:planned("Continued pretraining","Keep pretraining a base model on new text"),
+  distil:planned("Distillation","Train a small model from a large one"),
+  pref:planned("Preference tuning","DPO on chosen and rejected answers"),
+  agent:planned("Agent evaluation","Run a model on tool-use tasks and keep the traces")};
+function pageMenu(name){
+  var o=offer(), P=PLANNED;
+  return ({"data-add":popGroup("",[DL.data,o.dataadd]),
+    "data-process":popGroup("",[o.clean,o.prep,P.synth]),
+    "train-new":popGroup("Fine-tune",[o.text,o.image])+"<hr>"+popGroup("",[o.train,o.sweep])+"<hr>"+popGroup("",[P.cpt,P.distil,P.pref]),
+    "train-more":popGroup("",[o.resume,o.recommend]),
+    "eval-new":popGroup("",[o.bench,o.judge,P.agent]),
+    "model-more":popGroup("",[DL.model,o.export])})[name]||"";
+}
 function newJobMenu(){
-  var o=offer();
-  return [popGroup("Data",[o.clean,o.prep,{ic:"box",t:"Download a model",d:"From Hugging Face into a folder you choose",attrs:'data-act="dl-model"'},{ic:"data",t:"Download a dataset",d:"From Hugging Face, kept as a dataset version",attrs:'data-act="dl-dataset"'}]),
-    popGroup("Training",[o.text,o.image,o.train,o.sweep,o.resume]),
-    popGroup("Evaluate and deploy",[o.bench,o.judge,{ic:"chat",t:"Start an endpoint",d:"Serve a model for chat and testing",attrs:'data-open="serve"'},o.register,o.export,o.recommend])].join("<hr>");
+  var o=offer(), P=PLANNED;
+  return [popGroup("Data",[o.clean,o.prep,P.synth]),
+    popGroup("Training",[o.text,o.image,o.train,o.sweep,o.resume,P.cpt,P.distil,P.pref]),
+    popGroup("Evaluation",[o.bench,o.judge,P.agent]),
+    popGroup("Deployment",[DEPLOY,o.export])].join("<hr>");
 }
 function rowPop(r){
   var L=jlinks(r), live=/running|serving|queued/.test(r.st);
@@ -3577,6 +3566,7 @@ document.addEventListener("click",function(e){
   }
   if(popFor&&!t.closest("[aria-haspopup]")) closePop();
   if((b=t.closest("#b-new"))){ popFor===b?closePop():openPop(b,newJobMenu(),"pwide"); return; }
+  if((b=t.closest("[data-menu]"))){ popFor===b?closePop():openPop(b,pageMenu(b.getAttribute("data-menu")),"pwide"); return; }
   if((b=t.closest("#b-kind"))){ popFor===b?closePop():openPop(b,kindPop()); return; }
   if((b=t.closest("#helpbtn"))){ popFor===b?closePop():openPop(b,MENUS.docs,"pwide"); return; }
   if((b=t.closest("#who"))){ popFor===b?closePop():openPop(b,MENUS.user,"pwide"); return; }
