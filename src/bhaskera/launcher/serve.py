@@ -378,106 +378,147 @@ class Stats:
                     "tokens_per_s": round(self.tokens / self.busy_s, 1) if self.busy_s > 0 else None}
 
 
+class _Progress:
+    """How far one request got, so the statistics are right even when the answer stops half way."""
+
+    def __init__(self) -> None:
+        self.tokens = 0
+        self.ok = False
+
+
+class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
+    """One chat request. make_handler gives it the model host, the info for /health, the token cap and the statistics."""
+
+    host = None
+    info: dict = {}
+    cap = MAX_NEW_TOKENS_CAP
+    stats: Optional[Stats] = None
+    peer_check = None
+    server_version = "bhaskera-serve"
+
+    def log_message(self, *args):
+        pass
+
+    def _json(self, code: int, payload: dict) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _allowed(self) -> bool:
+        if not self.peer_check(self.client_address, self.server.server_address):
+            self._json(403, {"error": "private to the user who started this server"})
+            return False
+        if (self.headers.get("Host") or "").split(":")[0] not in ("localhost", "127.0.0.1"):
+            self._json(421, {"error": "use localhost"})
+            return False
+        return True
+
+    def do_GET(self):
+        if not self._allowed():
+            return
+        if self.path == "/health":
+            out = {"status": "ready", **self.info, "metrics": self.stats.snapshot()}
+            if hasattr(self.host, "replicas"):
+                try:
+                    out["replicas_state"] = self.host.replicas()
+                except Exception:
+                    pass
+            return self._json(200, out)
+        if self.path == "/v1/models":
+            return self._json(200, {"object": "list", "data": [{"id": self.info.get("model", "model"), "object": "model"}]})
+        self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self._allowed():
+            return
+        if self.path != "/v1/chat/completions":
+            return self._json(404, {"error": "not found"})
+        req = self._read_chat_request()
+        if req is None or self._refuse_unreadable_media(req):
+            return
+        started = self.stats.begin()
+        progress = _Progress()
+        try:
+            if req["stream"]:
+                self._answer_streaming(req, started, progress)
+            else:
+                self._answer_whole(req, started, progress)
+        finally:
+            self.stats.end(started, progress.tokens, progress.ok)
+
+    def _read_chat_request(self) -> Optional[dict]:
+        """The checked request, or None after an error answer has been sent."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                self._json(413, {"error": "request too large"})
+                return None
+            return parse_request(json.loads(self.rfile.read(length) or b"{}"), self.cap)
+        except (ValueError, RequestError) as e:
+            self._json(400, {"error": str(e)})
+            return None
+
+    def _refuse_unreadable_media(self, req: dict) -> bool:
+        """Answer 400 and return True when the request has files this model cannot read."""
+        accepted = set(self.info.get("modalities", ["text"]))
+        missing = [k for k in req["media"] if k not in accepted]
+        if not missing:
+            return False
+        if len(accepted) > 1:
+            reads = f" (it reads: {', '.join(sorted(accepted - {'text'}))})"
+        else:
+            reads = " (it reads text only)"
+        self._json(400, {"error": f"this model cannot read {', '.join(missing)} files" + reads})
+        return True
+
+    def _answer_streaming(self, req: dict, started: float, progress: "_Progress") -> None:
+        """Send the answer piece by piece as server-sent events."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            for piece in self.host.generate(req):
+                if not progress.tokens:
+                    self.stats.first_token(started)
+                progress.tokens += 1
+                self.wfile.write(_chunk(piece))
+                self.wfile.flush()
+            self.wfile.write(_chunk("", "stop") + b"data: [DONE]\n\n")
+            progress.ok = True
+        except (BrokenPipeError, ConnectionResetError):
+            progress.ok = True  # the caller closed the page
+        except Exception as e:
+            self.wfile.write(("data: " + json.dumps({"error": str(e)}) + "\n\n").encode())
+
+    def _answer_whole(self, req: dict, started: float, progress: "_Progress") -> None:
+        """Collect the whole answer, then send it in one piece."""
+        pieces = []
+        try:
+            for piece in self.host.generate(req):
+                if not progress.tokens:
+                    self.stats.first_token(started)
+                progress.tokens += 1
+                pieces.append(piece)
+        except Exception as e:
+            return self._json(500, {"error": str(e)})
+        progress.ok = True
+        self._json(200, {"object": "chat.completion", "model": self.info.get("model"),
+                         "choices": [{"index": 0, "message": {"role": "assistant", "content": "".join(pieces)}, "finish_reason": "stop"}],
+                         "bhaskera": {"adapter": req["use_adapter"] and bool(self.info.get("adapter")),
+                                      "seconds": round(time.monotonic() - started, 2)}})
+
+
+
 def make_handler(host, info: dict, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub_guard.same_user_peer, stats: Optional[Stats] = None):
     """Request handler. ``host`` needs ``generate(req)`` yielding text pieces (see ModelHost); ``info`` is shown by /health.
     /health also carries ``metrics`` (see Stats) and, when ``host`` has ``replicas()``, the state of each model copy."""
-    stats = stats or Stats()
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        server_version = "bhaskera-serve"
-
-        def log_message(self, *args):
-            pass
-
-        def _json(self, code: int, payload: dict) -> None:
-            body = json.dumps(payload).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def _allowed(self) -> bool:
-            if not peer_check(self.client_address, self.server.server_address):
-                self._json(403, {"error": "private to the user who started this server"})
-                return False
-            if (self.headers.get("Host") or "").split(":")[0] not in ("localhost", "127.0.0.1"):
-                self._json(421, {"error": "use localhost"})
-                return False
-            return True
-
-        def do_GET(self):
-            if not self._allowed():
-                return
-            if self.path == "/health":
-                out = {"status": "ready", **info, "metrics": stats.snapshot()}
-                if hasattr(host, "replicas"):
-                    try:
-                        out["replicas_state"] = host.replicas()
-                    except Exception:
-                        pass
-                return self._json(200, out)
-            if self.path == "/v1/models":
-                return self._json(200, {"object": "list", "data": [{"id": info.get("model", "model"), "object": "model"}]})
-            self._json(404, {"error": "not found"})
-
-        def do_POST(self):
-            if not self._allowed():
-                return
-            if self.path != "/v1/chat/completions":
-                return self._json(404, {"error": "not found"})
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-                if length > MAX_BODY:
-                    return self._json(413, {"error": "request too large"})
-                req = parse_request(json.loads(self.rfile.read(length) or b"{}"), cap)
-            except (ValueError, RequestError) as e:
-                return self._json(400, {"error": str(e)})
-            accepted = set(info.get("modalities", ["text"]))
-            missing = [k for k in req["media"] if k not in accepted]
-            if missing:
-                return self._json(400, {"error": f"this model cannot read {', '.join(missing)} files"
-                                                 + (f" (it reads: {', '.join(sorted(accepted - {'text'}))})" if len(accepted) > 1 else " (it reads text only)")})
-            started, tokens, ok = stats.begin(), 0, False
-            try:
-                if req["stream"]:
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/event-stream")
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-                    try:
-                        for piece in host.generate(req):
-                            if not tokens:
-                                stats.first_token(started)
-                            tokens += 1
-                            self.wfile.write(_chunk(piece))
-                            self.wfile.flush()
-                        self.wfile.write(_chunk("", "stop") + b"data: [DONE]\n\n")
-                        ok = True
-                    except (BrokenPipeError, ConnectionResetError):
-                        ok = True                                     # the caller closed the page
-                    except Exception as e:
-                        self.wfile.write(("data: " + json.dumps({"error": str(e)}) + "\n\n").encode())
-                    return
-                pieces = []
-                try:
-                    for piece in host.generate(req):
-                        if not tokens:
-                            stats.first_token(started)
-                        tokens += 1
-                        pieces.append(piece)
-                except Exception as e:
-                    return self._json(500, {"error": str(e)})
-                ok = True
-                self._json(200, {"object": "chat.completion", "model": info.get("model"),
-                                 "choices": [{"index": 0, "message": {"role": "assistant", "content": "".join(pieces)}, "finish_reason": "stop"}],
-                                 "bhaskera": {"adapter": req["use_adapter"] and bool(info.get("adapter")),
-                                              "seconds": round(time.monotonic() - started, 2)}})
-            finally:
-                stats.end(started, tokens, ok)
-
-    return Handler
+    return type("Handler", (ChatRequestHandler,), {"host": host, "info": info, "cap": cap, "peer_check": staticmethod(peer_check),
+                                                   "stats": stats or Stats()})
 
 
 def serve(host, info: dict, port: int, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub_guard.same_user_peer) -> http.server.ThreadingHTTPServer:
