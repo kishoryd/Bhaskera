@@ -385,11 +385,13 @@ body{font:14px/1.43 var(--sans);letter-spacing:.16px}
 .phead h1{font:400 28px/1.29 var(--sans);letter-spacing:0;margin:6px 0 0}
 .phead p{font-size:14px;color:var(--muted);margin:8px 0 0;max-width:80ch}
 .phead::before{display:block;font-size:12px;letter-spacing:.32px;color:var(--accent)}
-.view[data-view=train] .phead::before{content:"ExaAI  /  Train"}
-.view[data-view=serve] .phead::before{content:"ExaAI  /  Serve"}
-.view[data-view=evaluate] .phead::before{content:"ExaAI  /  Evaluate"}
-.view[data-view=registry] .phead::before{content:"ExaAI  /  Registry"}
-.view[data-view=monitor] .phead::before{content:"ExaAI  /  Monitor"}
+.view[data-view=train] .phead::before{content:"ExaAI  /  Runs"}
+.view[data-view=serve] .phead::before{content:"ExaAI  /  Endpoints"}
+.view[data-view=evaluate] .phead::before{content:"ExaAI  /  Benchmarks"}
+.view[data-view=registry] .phead::before{content:"ExaAI  /  Models"}
+.view[data-view=datasets] .phead::before{content:"ExaAI  /  Datasets"}
+.view[data-view=cluster] .phead::before{content:"ExaAI  /  Cluster"}
+.view[data-view=mlflow] .phead::before{content:"ExaAI  /  MLflow"}
 .view[data-view=overview] .phead::before{content:"ExaAI  /  Home"}
 #home-sub{display:none!important}
 /* metric strip: one bordered band split by 1px rules */
@@ -447,7 +449,6 @@ body{font:14px/20px var(--sans);letter-spacing:.16px;font-feature-settings:"tnum
 .ic.f{fill:currentColor;stroke:none}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .tag{display:inline-flex;align-items:center;height:18px;padding:0 8px;font-size:12px;letter-spacing:.32px;border-radius:9px;background:var(--l3);color:var(--tx2);vertical-align:1px;font-weight:400}
-.tag.preview{background:#e8daff;color:#491d8b}:root[data-theme=dark] .tag.preview{background:#491d8b;color:#e8daff}
 @keyframes cfade{from{opacity:0;transform:translateY(4px)}}
 @keyframes cgrow{from{transform:scaleX(0)}}
 @keyframes cfadeonly{from{opacity:0}}
@@ -487,9 +488,7 @@ header.shell{grid-column:1/-1;grid-row:1;min-width:0;display:flex;align-items:st
 .ni:hover{background:var(--hov);color:var(--tx)}
 .ni.on{background:var(--sel);color:var(--tx);font-weight:600;border-left-color:var(--ac)}
 .ni .tag{margin-left:auto;flex:none}
-.ni .nl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ni{white-space:nowrap}
-.ni.planned{cursor:default}.ni.planned:hover{background:none;color:var(--tx2)}
 .ni.topi{padding-left:13px;gap:16px;color:var(--tx)}
 .nsep{height:1px;background:var(--bd);margin:8px 16px}
 .nfoot{margin-top:auto;padding:12px 16px;font-size:12px;letter-spacing:.32px;color:var(--tx3);border-top:1px solid var(--bd);line-height:18px}
@@ -794,7 +793,6 @@ header.shell{background:var(--hdr);color:var(--hdr-tx);border-bottom:1px solid v
 .ni:hover{background:none;color:#fff}
 .ni.on{background:#1677ff;color:#fff;font-weight:400}
 .ni.topi{padding-left:24px;color:var(--sider-tx)}.ni.topi.on{color:#fff}
-.ni.planned:hover{color:var(--sider-tx)}
 .ni .tag,.ngh .tag{background:rgba(255,255,255,.12);color:rgba(255,255,255,.75);border:0}
 .nsep{background:rgba(255,255,255,.1)}
 .nfoot{border-top:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.45);font-size:12px}
@@ -911,8 +909,6 @@ body.open #panel{box-shadow:-6px 0 16px rgba(0,0,0,.08),-3px 0 6px -4px rgba(0,0
 .pfoot .xbtn.danger.confirm{background:#ff4d4f;color:#fff}
 dialog,.dlg,.modal{border-radius:var(--r)}
 .tag{border-radius:4px;height:22px;padding:0 7px;border:1px solid var(--bdi);background:var(--l2);font-size:12px;letter-spacing:0}
-.tag.preview{border-color:#d3adf7;background:#f9f0ff;color:#531dab}
-:root[data-theme=dark] .tag.preview{border-color:#3e2069;background:#1a1325;color:#cda8f0}
 
 /* the other pages */
 .mi.acard,.sumtile,.card,.card.stat{border-radius:var(--r)}
@@ -981,6 +977,44 @@ th.num{font-size:inherit;font-weight:600}
 .hstats .s,.hstats .v+.s{margin-top:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .alist .mi-two{flex-direction:column!important;align-items:stretch!important;gap:2px}
 .alist .mi-sub{padding-left:32px}
+[data-view=train] #runsec>h2{display:none}
+.phead.phbtn{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+[data-view=datasets] #datasec>h2{display:none}
+.pathpop{position:fixed;z-index:1000;max-height:280px;overflow:auto;background:var(--l1);border:0;border-radius:var(--r,8px);box-shadow:var(--shadow-2);padding:4px;font:14px var(--sans);margin:0}
+.pathpop .po{display:flex;align-items:baseline;gap:12px;padding:6px 12px;border-radius:4px;color:var(--tx2);line-height:22px}
+.pathpop .po b{color:var(--tx);font-weight:600}
+.pathpop .po .pt{margin-left:auto;font-size:12px;color:var(--tx3);overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+.pathpop .po:hover{background:var(--l2);color:var(--tx)}
+.pathpop .po.on{background:var(--sel);color:var(--tx)}
+.pathpop.mono{font:13px var(--mono)}
+/* side menu: Ant Design's light menu (white, thin line, the current page in light blue); dark theme keeps a dark menu */
+:root{--sider:#fff;--sider-tx:rgba(0,0,0,.88);--sider-hi:#1677ff;--sider-sub:#fff;--sider-hov:rgba(0,0,0,.04);--sider-on:#e6f4ff;--sider-ontx:#1677ff;--sider-bd:#f0f0f0;--sider-dim:rgba(0,0,0,.45)}
+:root[data-theme=dark]{--sider:#141414;--sider-tx:rgba(255,255,255,.75);--sider-hi:#fff;--sider-sub:#141414;--sider-hov:rgba(255,255,255,.06);--sider-on:#111a2c;--sider-ontx:#3c89e8;--sider-bd:#303030;--sider-dim:rgba(255,255,255,.45)}
+#sidenav{background:var(--sider);color:var(--sider-tx);border-right:1px solid var(--sider-bd)}
+.ngh,.ni,.ni.topi{color:var(--sider-tx)}
+.ngh:hover,.ni:hover{background:var(--sider-hov);color:var(--sider-tx)}
+.items>div{background:var(--sider-sub)}
+.ni.on,.ni.topi.on{background:var(--sider-on);color:var(--sider-ontx);font-weight:500}
+.ngh{font-weight:500}
+.nsep{background:var(--sider-bd)}
+.nfoot{border-top:1px solid var(--sider-bd);color:var(--sider-dim)}
+.nfoot a{color:var(--link)}
+.ni .tag,.ngh .tag{background:var(--l2);color:var(--tx3);border:1px solid var(--bdi)}
+/* every text box, list and note in the page and the dialogs: one size, one border, one focus ring (Ant Design inputs) */
+dialog :is(input[type=text],input[type=password],input[type=number],input[type=search],input[type=url],input:not([type]),select,textarea),
+.view :is(.srow,.fld,.dlrow,.tools,.composer) :is(input[type=text],input[type=password],input[type=number],input:not([type]),select,textarea){
+  box-sizing:border-box;min-height:32px;padding:4px 11px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);
+  font:14px/22px var(--sans);box-shadow:none;transition:border-color .2s,box-shadow .2s;vertical-align:middle}
+dialog :is(input,select,textarea):hover{border-color:#4096ff}
+dialog :is(input,select,textarea):focus,.view :is(.srow,.fld,.dlrow,.tools,.composer) :is(input,select,textarea):focus{outline:0;border-color:#4096ff;box-shadow:0 0 0 2px rgba(5,145,255,.1)}
+dialog textarea{min-height:76px;resize:vertical}
+dialog input::placeholder,dialog textarea::placeholder{color:var(--tx3)}
+dialog .dlrow{display:flex;flex-direction:column;gap:6px;margin:0 0 16px}
+dialog .dlrow input{width:100%}
+dialog .dlrow label,dialog label.lbl{font-weight:500}
+dialog .chips{gap:8px}
+dialog .chips label.muted{display:flex;align-items:center;gap:8px}
+dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -1038,55 +1072,43 @@ th.num{font-size:inherit;font-weight:600}
   <div class="nsep"></div>
   <div class="ng"><button type="button" class="ngh" aria-expanded="true"><svg class="ic"><use href="#i-data"/></svg>Data<svg class="ic chev"><use href="#i-chev"/></svg></button>
     <div class="items"><div>
-      <button type="button" class="ni" data-go="registry" data-scroll="#datasec">Datasets</button>
-      <button type="button" class="ni" data-open="tools" data-tool="clean">Data cleaning</button>
+      <button type="button" class="ni" data-go="datasets" data-nav="datasets">Datasets</button>
+      <button type="button" class="ni" data-open="tools" data-tool="clean">Clean data</button>
       <button type="button" class="ni" data-open="recipe" data-mode="raw">Prepare data</button>
       <button type="button" class="ni" data-act="dl-dataset">Download a dataset</button>
-      <button type="button" class="ni off planned" disabled><span class="nl" title="Synthetic data">Synthetic data</span><span class="tag">Planned</span></button>
     </div></div></div>
   <div class="ng"><button type="button" class="ngh" aria-expanded="true"><svg class="ic"><use href="#i-train"/></svg>Training<svg class="ic chev"><use href="#i-chev"/></svg></button>
     <div class="items"><div>
-      <button type="button" class="ni" data-open="recipe" data-ckind="text">Fine-tuning</button>
-      <button type="button" class="ni" data-open="recipe" data-ckind="multimodal">Multimodal fine-tuning</button>
-      <button type="button" class="ni" data-open="sweep">Hyperparameter sweeps</button>
+      <button type="button" class="ni" data-go="train" data-nav="train">Runs</button>
+      <button type="button" class="ni" data-open="recipe" data-ckind="text">Fine-tune a text model</button>
+      <button type="button" class="ni" data-open="recipe" data-ckind="multimodal">Fine-tune a multimodal model</button>
+      <button type="button" class="ni" data-open="train">Train from a recipe</button>
+      <button type="button" class="ni" data-open="sweep">Run a sweep</button>
       <button type="button" class="ni" data-open="resume">Resume a run</button>
-      <button type="button" class="ni" data-go="train" data-nav="train">Recipes and runs</button>
-      <button type="button" class="ni off planned" disabled><span class="nl" title="Continued pretraining">Continued pretraining</span><span class="tag">Planned</span></button>
-      <button type="button" class="ni off planned" disabled><span class="nl" title="Distillation">Distillation</span><span class="tag">Planned</span></button>
-      <button type="button" class="ni off planned" disabled><span class="nl" title="Preference tuning">Preference tuning</span><span class="tag">Planned</span></button>
     </div></div></div>
   <div class="ng closed"><button type="button" class="ngh" aria-expanded="false"><svg class="ic"><use href="#i-eval"/></svg>Evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button>
     <div class="items"><div>
-      <button type="button" class="ni" data-open="eval">Benchmarks</button>
-      <button type="button" class="ni" data-open="tools" data-tool="judge">LLM-as-a-judge</button>
-      <button type="button" class="ni" data-go="evaluate" data-nav="evaluate">Compare models</button>
+      <button type="button" class="ni" data-go="evaluate" data-nav="evaluate">Benchmarks</button>
+      <button type="button" class="ni" data-open="eval">Run a benchmark</button>
+      <button type="button" class="ni" data-open="tools" data-tool="judge">Judge answers</button>
     </div></div></div>
   <div class="ng closed"><button type="button" class="ngh" aria-expanded="false"><svg class="ic"><use href="#i-deploy"/></svg>Deployment<svg class="ic chev"><use href="#i-chev"/></svg></button>
     <div class="items"><div>
-      <button type="button" class="ni" data-open="serve">Start endpoint</button>
-      <button type="button" class="ni" data-go="serve" data-nav="serve">Chat playground</button>
-      <button type="button" class="ni" data-open="tools" data-tool="export">Export merged model</button>
-    </div></div></div>
-  <div class="ng closed"><button type="button" class="ngh" aria-expanded="false"><svg class="ic"><use href="#i-agent"/></svg>Agents<span class="tag preview" style="margin-left:-8px">Preview</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
-    <div class="items"><div>
-      <button type="button" class="ni off planned" disabled><span class="nl" title="Agent builder">Agent builder</span><span class="tag">Planned</span></button>
-      <button type="button" class="ni off planned" disabled><span class="nl" title="Tools">Tools</span><span class="tag">Planned</span></button>
-      <button type="button" class="ni off planned" disabled><span class="nl" title="Traces">Traces</span><span class="tag">Planned</span></button>
-      <button type="button" class="ni off planned" disabled><span class="nl" title="Agent evaluation">Agent evaluation</span><span class="tag">Planned</span></button>
+      <button type="button" class="ni" data-go="serve" data-nav="serve">Endpoints</button>
+      <button type="button" class="ni" data-open="serve">Start an endpoint</button>
+      <button type="button" class="ni" data-open="tools" data-tool="export">Export a merged model</button>
     </div></div></div>
   <div class="ng closed"><button type="button" class="ngh" aria-expanded="false"><svg class="ic"><use href="#i-reg"/></svg>Registry<svg class="ic chev"><use href="#i-chev"/></svg></button>
     <div class="items"><div>
-      <button type="button" class="ni" data-go="registry" data-scroll="#modsec" data-nav="registry">Models</button>
+      <button type="button" class="ni" data-go="registry" data-nav="registry">Models</button>
       <button type="button" class="ni" data-open="register">Register a model</button>
-      <button type="button" class="ni" data-go="registry" data-scroll="#datasec">Data versions</button>
       <button type="button" class="ni" data-act="dl-model">Download a model</button>
     </div></div></div>
   <div class="ng closed"><button type="button" class="ngh" aria-expanded="false"><svg class="ic"><use href="#i-mon"/></svg>Monitoring<svg class="ic chev"><use href="#i-chev"/></svg></button>
     <div class="items"><div>
-      <a class="ni" id="nav-mlflow" href="#" target="_blank" rel="noopener">MLflow</a>
-      <button type="button" class="ni" data-go="monitor" data-scroll="#morebox" data-nav="monitor">Cluster status</button>
-      <button type="button" class="ni" data-go="overview">Usage and allocation</button>
-      <button type="button" class="ni" data-open="tools" data-tool="recommend">Resource recommendation</button>
+      <button type="button" class="ni" data-go="cluster" data-nav="cluster">Cluster</button>
+      <button type="button" class="ni" data-go="mlflow" data-nav="mlflow">MLflow</button>
+      <button type="button" class="ni" data-open="tools" data-tool="recommend">Recommend resources</button>
     </div></div></div>
   <div class="nfoot"><div class="live" title="The page refreshes by itself"><span class="dot" id="dot"></span><span id="updated">connecting…</span></div><span id="nver">ExaAI · powered by Bhaskera</span><br>© 2026 C-DAC · <a id="nav-docs" href="#" target="_blank" rel="noopener">Documentation</a></div>
 </nav>
@@ -1146,14 +1168,10 @@ th.num{font-size:inherit;font-weight:600}
   <div class="view" data-view="overview" hidden>
     <div class="phead"><h1 id="home-title">Home</h1><p id="home-sub"></p></div>
     <div class="sumrow hstats" id="sumrow"></div>
-    <div class="hgrid">
-      <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
-      <section class="hcard"><div class="hch"><h2>Quick start</h2></div><div class="alist" id="ag-home"></div></section>
-    </div>
+    <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
   </div>
   <div class="view" data-view="train" hidden>
-    <div class="phead"><h1>Train a model</h1><p>Create a recipe, run it on the cluster, and continue a run that stopped.</p></div>
-    <div class="agrid" id="ag-train"></div>
+    <div class="phead"><h1>Runs</h1><p>Every training run and its results.</p></div>
   <section id="runsec">
     <h2>Runs <span class="count" id="runcount">0</span></h2>
     <div class="card tablebox">
@@ -1173,7 +1191,7 @@ th.num{font-size:inherit;font-weight:600}
   </section>
   </div>
   <div class="view" data-view="serve" hidden>
-    <div class="phead"><h1>Serve and chat</h1><p>Talk to a trained model, with pictures or sound if it reads them, and keep the ones you like under a name.</p></div>
+    <div class="phead"><h1>Endpoints</h1><p>Chat with a running model, with pictures or sound if it reads them.</p></div>
     <div class="agrid" id="ag-serve"></div>
   <div id="chat">
     <div id="chat-info" class="card note-card" hidden></div>
@@ -1206,8 +1224,7 @@ th.num{font-size:inherit;font-weight:600}
 
   </div>
   <div class="view" data-view="evaluate" hidden>
-    <div class="phead"><h1>Evaluate</h1><p>Test models on standard benchmarks or on your own questions, and put the results side by side.</p></div>
-    <div class="agrid" id="ag-evaluate"></div>
+    <div class="phead"><h1>Benchmarks</h1><p>Benchmark results of your models, side by side.</p></div>
   <section id="cmpsec" hidden>
     <h2>Compare models</h2>
     <div class="card" id="cmp" style="padding:14px 16px"></div>
@@ -1215,32 +1232,36 @@ th.num{font-size:inherit;font-weight:600}
     <div id="cmpempty" class="card note-card">Nothing to compare yet. Benchmark two models and they appear here, side by side.</div>
   </div>
   <div class="view" data-view="registry" hidden>
-    <div class="phead"><h1>Model and data registry</h1><p>The models you saved and the data versions every run trained on. Open Analyse on a row to see how a model was made and how a dataset was used.</p></div>
-    <div class="sumrow" id="regsum"></div>
+    <div class="phead phbtn"><div><h1>Models</h1><p>Trained models you kept under a name. Analyse a row to see how it was made.</p></div><button class="xbtn" type="button" data-open="register">Register a model</button></div>
   <section id="modsec">
-    <div class="h2row"><h2>Models <span class="count" id="modcount">0</span></h2><button class="btn small" type="button" data-open="register">Register model</button></div>
+    <span class="count" id="modcount" hidden>0</span>
     <div class="card tablebox"><div class="scroll"><table>
       <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th class="num">Eval loss</th><th></th></tr></thead>
       <tbody id="models"></tbody>
     </table></div></div>
   </section>
+  </div>
+  <div class="view" data-view="datasets" hidden>
+    <div class="phead"><h1>Datasets</h1><p>Every dataset and version, and the runs that used it.</p></div>
   <section id="datasec">
-    <h2>Data <span class="count" id="datacount">0</span></h2>
+    <span class="count" id="datacount" hidden>0</span>
     <div class="card tablebox">
       <div class="scroll"><table>
         <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th>Status</th><th></th></tr></thead>
         <tbody id="datarows"></tbody>
       </table></div>
-      <div class="tools" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><button class="btn small" id="data-prep" type="button">Tokenization</button><button class="btn small" id="data-add" type="button">Register dataset</button><button class="btn small" type="button" data-start="tools" data-tool="clean">Data cleaning</button><span id="data-prog" class="muted"></span></div>
+      <div class="tools" style="display:flex;align-items:center;gap:12px;padding:10px 14px"><button class="btn small" id="data-prep" type="button">Prepare data</button><button class="btn small" id="data-add" type="button">Register dataset</button><button class="btn small" type="button" data-start="tools" data-tool="clean">Data cleaning</button><span id="data-prog" class="muted"></span></div>
     </div>
   </section>
   </div>
-  <div class="view" data-view="monitor" hidden>
-    <div class="phead"><h1>Monitor</h1><p>Open MLflow, look at jobs and runs, and check the cluster. A job's Ray Dashboard is on its card.</p></div>
-    <div class="agrid" id="ag-monitor"></div>
+  <div class="view" data-view="cluster" hidden>
+    <div class="phead"><h1>Cluster</h1><p>Your job slots per partition and nodes that are not working.</p></div>
   <details class="more" id="morebox" open><summary>Cluster status <span id="morewarn"></span></summary><div id="cluster"></div></details>
   </div>
-  <footer id="foot"></footer>
+  <div class="view" data-view="mlflow" hidden>
+    <div class="phead"><h1>MLflow</h1><p>Open MLflow at the page you need.</p></div>
+    <div class="agrid" id="ag-monitor"></div>
+  </div>
   </div></div>
 </main>
 <div class="pop" id="pop" role="menu"></div>
@@ -1248,14 +1269,14 @@ th.num{font-size:inherit;font-weight:600}
 <dialog id="startbox">
   <div class="dlg-head"><b id="starttitle">Start a job</b><span class="spacer" style="flex:1"></span><button class="btn" id="startclose" type="button">Close</button></div>
   <div class="choices" id="startkind" role="tablist" aria-label="What to start">
-    <button type="button" class="choice" data-k="recipe"><b>Create recipe</b><span>Describe a training run in a few choices, or write it yourself</span></button>
-    <button type="button" class="choice" data-k="train"><b>Train</b><span>Fine-tune with one of your recipes</span></button>
-    <button type="button" class="choice" data-k="sweep"><b>Sweep</b><span>Try several values of a few options, one training job each, and compare the runs</span></button>
-    <button type="button" class="choice" data-k="resume"><b>Resume</b><span>Continue a stopped run from its last checkpoint</span></button>
-    <button type="button" class="choice" data-k="serve"><b>Chat</b><span>Talk to the tuned model, the base model, or both</span></button>
-    <button type="button" class="choice" data-k="eval"><b>Benchmark</b><span>Test one or more models, with the standard tests or your own</span></button>
-    <button type="button" class="choice" data-k="register"><b>Register</b><span>Keep a trained model under a name in the model registry</span></button>
-    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Resource recommendation, model export, data cleaning, or LLM-as-a-judge evaluation</span></button>
+    <button type="button" class="choice" data-k="recipe"><b>Create a recipe</b><span>Describe a training run in a few choices, or write it yourself</span></button>
+    <button type="button" class="choice" data-k="train"><b>Train from a recipe</b><span>Fine-tune with one of your recipes</span></button>
+    <button type="button" class="choice" data-k="sweep"><b>Run a sweep</b><span>Try several values of a few options, one training job each, and compare the runs</span></button>
+    <button type="button" class="choice" data-k="resume"><b>Resume a run</b><span>Continue a stopped run from its last checkpoint</span></button>
+    <button type="button" class="choice" data-k="serve"><b>Start an endpoint</b><span>Talk to the tuned model, the base model, or both</span></button>
+    <button type="button" class="choice" data-k="eval"><b>Run a benchmark</b><span>Test one or more models, with the standard tests or your own</span></button>
+    <button type="button" class="choice" data-k="register"><b>Register a model</b><span>Keep a trained model under a name in the model registry</span></button>
+    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Recommend resources, export a merged model, clean data, or judge answers</span></button>
   </div>
   <div class="startdesc" id="startdesc"></div>
   <div class="dlgbody">
@@ -1860,7 +1881,8 @@ document.addEventListener("click",function(e){
   if(b.getAttribute("data-ana")==="model") analyseModel(n,v); else analyseData(n,v);
 });
 
-function renderRegSum(rows){
+function renderRegSum(){ return; }
+function renderRegSumOld(rows){
   var ds=(pathOpts&&pathOpts.datasets)||[], nv=0; ds.forEach(function(d){ nv+=d.versions.length; });
   var nm=(regModels||[]).length, mv=0; (regModels||[]).forEach(function(m){ mv+=(m.refs||[]).length; });
   var used=0; (state&&state.runs||[]).forEach(function(r){ if(r.dataset&&r.dataset.name) used++; });
@@ -1887,7 +1909,7 @@ function renderModels(){
 }
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
-var PAGES={home:"Jobs",overview:"Home",train:"Train",serve:"Serve",evaluate:"Evaluate",registry:"Registry",monitor:"Monitor"}, pendingScroll=null;
+var PAGES={home:"Jobs",overview:"Home",train:"Runs",datasets:"Datasets",evaluate:"Benchmarks",serve:"Endpoints",registry:"Models",cluster:"Cluster",mlflow:"MLflow"}, pendingScroll=null;
 function routeName(){ var m=/^#\/(\w+)/.exec(location.hash||""); return m&&PAGES[m[1]]?m[1]:"home"; }
 function setTitle(){ var r=routeName(); document.title=(state&&state.cluster?"ExaAI · "+state.cluster:"ExaAI")+" · "+PAGES[r]; }
 function route(){
@@ -1944,29 +1966,25 @@ function offer(){
   var ready=(o.recipes||[]).filter(function(r){return r.ready||r.shared}).length;
   var run=jobs.filter(function(j){return j.linked&&(j.kind||"train")==="train"})[0];
   var refs=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ refs.push({m:m.name,v:v}); }); });
-  offers.text={ic:"text",t:"Text model",d:"Fine-tune a language model",attrs:'data-open="recipe" data-ckind="text"'};
-  offers.image={ic:"image",t:"Multimodal model",d:"Teach a model to read pictures, clips or speech",attrs:'data-open="recipe" data-ckind="multimodal"'};
-  offers.prep={ic:"data",t:"Tokenization",d:"Tokenize your own files once; every recipe can then use them",attrs:'data-open="recipe" data-mode="raw"'};
+  offers.text={ic:"text",t:"Fine-tune a text model",d:"Fine-tune a language model",attrs:'data-open="recipe" data-ckind="text"'};
+  offers.image={ic:"image",t:"Fine-tune a multimodal model",d:"Teach a model to read pictures, clips or speech",attrs:'data-open="recipe" data-ckind="multimodal"'};
+  offers.prep={ic:"data",t:"Prepare data",d:"Tokenize your own files once; every recipe can then use them",attrs:'data-open="recipe" data-mode="raw"'};
   offers.train={ic:"play",t:"Train from a recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
-  offers.sweep={ic:"list",t:"Hyperparameter sweep",d:"Try several learning rates or ranks, compare the runs",attrs:'data-open="sweep"'};
-  offers.resume={ic:"resume",t:"Resume training",d:"Continue from the last checkpoint",attrs:'data-open="resume"'};
+  offers.sweep={ic:"list",t:"Run a sweep",d:"Try several learning rates or ranks, compare the runs",attrs:'data-open="sweep"'};
+  offers.resume={ic:"resume",t:"Resume a run",d:"Continue from the last checkpoint",attrs:'data-open="resume"'};
   var chatReady=jobs.some(function(j){return j.kind==="serve"&&j.state==="RUNNING"&&j.serve&&j.serve.ready});   /* an endpoint is up: its chat; else start one */
-  offers.chat={ic:"chat",t:"Chat playground",d:"Ask a trained model; attach pictures or audio",attrs:chatReady?'data-go="serve" data-scroll="#chat-live"':'data-open="serve"'};
   offers.serving=jobs.filter(function(j){return j.kind==="serve"&&j.state==="RUNNING"}).map(function(j){ return {ic:"chat",t:"Endpoint #"+j.id,d:"Running now: open the chat",attrs:'data-go="serve" data-scroll="#chat-live"'}; });
   offers.saved=refs.slice(0,5).map(function(x){
     var base=(x.v.base_model||"").split("/").filter(Boolean).pop()||"", al=(x.v.aliases||[]).join(", ");
     return {ic:"box",t:x.m+":"+x.v.version,d:[base,al].filter(Boolean).join(" · ")||"saved model",attrs:'data-open="serve" data-run="'+esc(x.v.run_id)+'"'};
   });
-  offers.models={ic:"list",t:"Model registry",d:"Versions, aliases and notes; register a trained run here",attrs:'data-go="registry" data-scroll="#modsec"'};
-  offers.dataver={ic:"data",t:"Datasets",d:"Every dataset and version, which runs used it; register a folder",attrs:'data-go="registry" data-scroll="#datasec"'};
   offers.dataadd={ic:"save",t:"Register dataset",d:"Give a folder a name and a version",attrs:'data-act="data-register"'};
-  offers.bench={ic:"bench",t:"Benchmark",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
-  offers.compare={ic:"compare",t:"Compare models",d:"Benchmarked models side by side",attrs:'data-go="evaluate" data-scroll="#cmpsec"'};
-  offers.register={ic:"save",t:"Register model",d:"Keep a trained model under a name, with a note",attrs:'data-open="register"'};
-  offers.recommend={ic:"wrench",t:"Resource recommendation",d:"Method, GPUs and nodes for a model",attrs:'data-open="tools" data-tool="recommend"'};
-  offers.export={ic:"box",t:"Export merged model",d:"A Hugging Face folder with the adapter added in",attrs:'data-open="tools" data-tool="export"'};
-  offers.clean={ic:"data",t:"Data cleaning",d:"Remove bad rows and duplicates, hide personal data",attrs:'data-open="tools" data-tool="clean"'};
-  offers.judge={ic:"compare",t:"LLM-as-a-judge",d:"A stronger model compares answers; or code tests",attrs:'data-open="tools" data-tool="judge"'};
+  offers.bench={ic:"bench",t:"Run a benchmark",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
+  offers.register={ic:"save",t:"Register a model",d:"Keep a trained model under a name, with a note",attrs:'data-open="register"'};
+  offers.recommend={ic:"wrench",t:"Recommend resources",d:"Method, GPUs and nodes for a model",attrs:'data-open="tools" data-tool="recommend"'};
+  offers.export={ic:"box",t:"Export a merged model",d:"A Hugging Face folder with the adapter added in",attrs:'data-open="tools" data-tool="export"'};
+  offers.clean={ic:"data",t:"Clean data",d:"Remove bad rows and duplicates, hide personal data",attrs:'data-open="tools" data-tool="clean"'};
+  offers.judge={ic:"compare",t:"Judge answers",d:"A stronger model compares answers (LLM-as-a-judge), or code tests check them",attrs:'data-open="tools" data-tool="judge"'};
   offers.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs, the model registry and the GPU charts",href:MLFLOW,off:PROXY&&!pl.mlflow,
     sub:PROXY?null:{t:run?"GPU charts (Grafana) of job #"+run.id:"GPU charts (Grafana): open while a training job runs",href:run?"http://grafana-"+run.id+".localhost:"+PORT+"/":""}};
   /* every part of MLflow, one entry each (the Ray Dashboard and GPU charts of a job are on its card) */
@@ -1978,9 +1996,6 @@ function offer(){
     last.length?{ic:"chart",t:"Loss curves",d:"Latest run: "+last[0].name,href:mlRun(last[0],"model-metrics")}:null,
     last.length?{ic:"chip",t:"GPU and memory",d:"Latest run: system metrics while it trained",href:mlRun(last[0],"system-metrics")}:null,
     last.length?{ic:"folder",t:"Artifacts",d:"Latest run: recipe, logs and saved adapter",href:mlRun(last[0],"artifacts")}:null].filter(Boolean);
-  offers.jobs={ic:"list",t:"Jobs",d:"Running and queued, with live numbers",attrs:'data-go="home" data-scroll="#jobs"'};
-  offers.runs={ic:"chart",t:"Runs",d:"Every training run and its results",attrs:'data-go="train" data-scroll="#runsec"'};
-  offers.cluster={ic:"wrench",t:"Cluster status",d:"Your job slots and faulty nodes",attrs:'data-go="monitor" data-scroll="#morebox"'};
   offers.files=PROXY&&pl.files?{ic:"folder",t:"Files",d:"Your run folder in the portal",href:pl.files}:null;
   offers.active=PROXY&&pl.jobs?{ic:"list",t:"Active jobs",d:"The portal's own job list",href:pl.jobs}:null;
   offers.refs=refs.length;
@@ -1998,7 +2013,7 @@ function renderMenus(){
       {ic:"box",t:"Models and registry",d:"Save, name and find your models",href:base?base+"registry/":"#",off:!base},
       {ic:"wrench",t:"Troubleshooting",d:"Where it breaks and what to do",href:base?base+"troubleshooting/":"#",off:!base},
       {ic:"code",t:"Source code",d:"The project on GitHub",href:DOCS_SOURCE}]);
-  var pl=s.portal||{}, ml=$("#nav-mlflow"); ml.href=MLFLOW; ml.classList.toggle("off",!!(PROXY&&!pl.mlflow));
+  var pl=s.portal||{};
   $("#nav-docs").href=base||"#"; $("#nver").textContent="ExaAI "+(s.version||"")+" · powered by Bhaskera";
   var wd=s.workdir||"", others=(s.workdirs||[]).filter(function(p){return p!==wd}).slice(0,4), base_=function(p){ return p.split("/").filter(Boolean).pop()||p; };
   var folders=wd?popGroup("Run folder",[{ic:"folder",t:base_(wd),d:wd,attrs:'data-act="wd-copy" data-path="'+esc(wd)+'" title="Copy the path"'}].concat(
@@ -2006,16 +2021,13 @@ function renderMenus(){
   MENUS.user='<div class="who"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+folders+(folders?"<hr>":"")+popGroup("",[
     {ic:"save",t:"Hugging Face access",d:"Your key, for private and gated repositories",attrs:'data-act="dl-access"'},
     {ic:"logout",t:"Log out",d:PROXY?"Sign out of the portal":"Stop this page; your jobs keep running",attrs:'data-act="logout"'}]);
-  $("#ag-home").innerHTML=cards(ok([offers.mlflow,offers.image,offers.chat,offers.bench,offers.register]));
-  $("#ag-train").innerHTML=cards([offers.prep,offers.text,offers.image,offers.train,offers.sweep,offers.resume]);
-  $("#ag-serve").innerHTML=cards([offers.chat].concat(offers.serving));
-  $("#ag-evaluate").innerHTML=cards([offers.bench,offers.judge,offers.compare]);
+  $("#ag-serve").innerHTML=cards(offers.serving);
   var groupHeading=function(t){ return '<div class="agh">'+esc(t)+'</div>'; };
-  $("#ag-monitor").innerHTML=(offers.mlpages.length?groupHeading("MLflow")+cards(offers.mlpages):"")+
-    groupHeading("On this page")+cards(ok([offers.files,offers.active,offers.jobs,offers.runs]));
+  $("#ag-monitor").innerHTML=(offers.mlpages.length?cards(offers.mlpages):'<p class="muted">MLflow is not available in this session.</p>')+
+    (offers.files||offers.active?groupHeading("Portal")+cards(ok([offers.files,offers.active])):"");
   // Home: who, and four numbers that lead to the pages
   $("#home-title").textContent="Home";
-  $("#home-sub").textContent=[s.user?"Account "+s.user:"",s.cluster||"",s.version?"ExaAI "+s.version:""].filter(Boolean).join(" · ");
+  $("#home-sub").textContent=[s.user?"Account "+s.user:"",s.cluster||""].filter(Boolean).join(" · ");
   var jobs=s.jobs||[], running=jobs.filter(function(j){return j.state==="RUNNING"}).length, queued=jobs.filter(function(j){return j.state==="PENDING"}).length;
   var runs=s.runs||[], benched=runs.filter(function(r){return r.lm_scores&&Object.keys(r.lm_scores).length}).length;
   var dk=s.disk, dw=$("#diskwarn");
@@ -2026,7 +2038,7 @@ function renderMenus(){
   var nver=0; (regModels||[]).forEach(function(m){ nver+=(m.refs||[]).length; });
   $("#sumrow").innerHTML=tile("Running now",running,queued?queued+" queued":"Nothing waiting",'data-go="home" data-scroll="#jobs"')+
     tile("Training runs",runs.length,fin+" finished"+(bad?" · "+bad+" stopped":""),'data-go="train" data-scroll="#runsec"')+
-    tile("Registered models",(regModels||[]).length,nver?nver+(nver===1?" version":" versions"):"None yet",'data-go="registry" data-scroll="#modsec"')+
+    tile("Registered models",(regModels||[]).length,nver?nver+(nver===1?" version":" versions"):"None yet",'data-go="registry"')+
     tile("Benchmarked",benched,"of "+runs.length+" runs",'data-go="evaluate"')+
     (energyTotal!=null?tile("GPU energy used",formatEnergy(energyTotal),"All runs together",'data-go="train" data-scroll="#runsec"'):"")+creditTile(s.credits);
   var recent=runs.slice().sort(function(a,b){ return (Date.parse(b.started)||0)-(Date.parse(a.started)||0); }).slice(0,6), anyEval=recent.some(function(r){return r.eval_loss!=null});
@@ -2039,7 +2051,7 @@ var MENUS={docs:"",user:""};
 function closeMenus(){ closePop(); }
 $("#brand").addEventListener("click",function(e){ e.preventDefault(); closeMenus(); go("home"); });
 document.addEventListener("click",function(e){
-  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.ni,.xmi"); if(!it||it.classList.contains("off")||it.id==="nav-mlflow") return;
+  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.ni,.xmi"); if(!it||it.classList.contains("off")) return;
   closeMenus();
   var kind=it.getAttribute("data-open"), gp=it.getAttribute("data-go"), sc=it.getAttribute("data-scroll"), dg=it.getAttribute("data-dialog"), act=it.getAttribute("data-act");
   if(act==="logout"){ askLogout(); return; }
@@ -2132,7 +2144,7 @@ function render(){
   $("#avatar").textContent=(s.user||"?").charAt(0).toUpperCase(); $("#who").setAttribute("aria-label","Account "+(s.user||""));
   setTitle();
   renderMenus(); renderJobsPage(); renderRuns(); renderCompare(); renderModels(); renderSide(); renderChat();
-  $("#foot").innerHTML='ExaAI, powered by Bhaskera '+esc(s.version||"")+' · <a href="'+esc(safe(s.docs_url)||"#")+'" target="_blank" rel="noopener">documentation</a> · <a href="'+GITHUB+'" target="_blank" rel="noopener">source</a> · \u00a9 2026 C-DAC'+(s.workdir?' · run folder <span class="mono">'+esc(s.workdir)+'</span>':'');
+  if($("#foot")) $("#foot").innerHTML='ExaAI, powered by Bhaskera '+esc(s.version||"")+' · <a href="'+esc(safe(s.docs_url)||"#")+'" target="_blank" rel="noopener">documentation</a> · <a href="'+GITHUB+'" target="_blank" rel="noopener">source</a> · \u00a9 2026 C-DAC'+(s.workdir?' · run folder <span class="mono">'+esc(s.workdir)+'</span>':'');
 }
 function clock(){
   var dot=$("#dot"), el=$("#updated");
@@ -2152,7 +2164,7 @@ function jobsEnded(s){
     pathOpts=o; regModels=o.models||regModels;
     if($("#startbox").open&&launchForm.opts){ launchForm.opts=o; if(launchForm.kind==="recipe") renderStart(); }
     renderMenus(); renderData();
-    gone.forEach(function(id){ if(/tokeniz/i.test(prev[id])) toast("Tokenization finished (job #"+id+"). The data is now in the training data list of Create recipe.",{ms:9000}); });
+    gone.forEach(function(id){ if(/tokeniz/i.test(prev[id])) toast("Prepare data finished (job #"+id+"). The data is now in the training data list of Create recipe.",{ms:9000}); });
   }).catch(function(){});
 }
 function refresh(){
@@ -2480,17 +2492,39 @@ function pathPop(){ var p=$("#pathpop"); if(!p){ p=document.createElement("div")
 function hidePaths(){ var p=$("#pathpop"); if(p) p.hidden=true; pathSel=-1; }
 function pickPath(v){
   if(!pathEl) return; pathEl.value=v; pathEl.focus(); hidePaths();
+  var listBox=pathEl.hasAttribute("data-list");
   pathEl.dispatchEvent(new Event("input",{bubbles:true})); pathEl.dispatchEvent(new Event("change",{bubbles:true}));   /* a folder: its contents come next */
+  if(listBox) hidePaths();
+}
+/* The list is placed from the box's position on the screen, inside the open dialog (or the page), so it sits exactly under the box,
+   as wide as the box, and follows it when the dialog scrolls. Above the box when there is no room below. */
+function placePaths(){
+  var p=$("#pathpop"); if(!p||p.hidden||!pathEl) return;
+  var r=pathEl.getBoundingClientRect(), below=innerHeight-r.bottom-12, above=r.top-12, up=below<160&&above>below;
+  if(r.bottom<0||r.top>innerHeight){ hidePaths(); return; }
+  p.style.left=Math.round(r.left)+"px"; p.style.width=Math.round(r.width)+"px";
+  p.style.maxHeight=Math.max(120,Math.min(280,up?above:below))+"px";
+  if(up){ p.style.top=""; p.style.bottom=Math.round(innerHeight-r.top+4)+"px"; } else { p.style.bottom=""; p.style.top=Math.round(r.bottom+4)+"px"; }
 }
 function showPaths(el,paths){
-  var p=pathPop(), host=el.offsetParent||el.parentNode;
+  var p=pathPop(), host=el.closest("dialog")||document.body;
   if(p.parentNode!==host) host.appendChild(p);
   if(!paths.length||document.activeElement!==el){ hidePaths(); return; }
-  var q=el.value;
-  p.innerHTML=paths.slice(0,200).map(function(v,k){ var m=q&&v.indexOf(q)===0;
-    return '<div class="po'+(k===pathSel?' on':'')+'" role="option" data-pv="'+esc(v)+'">'+(m?'<b>'+esc(q)+'</b>'+esc(v.slice(q.length)):esc(v))+'</div>'; }).join("");
-  p.style.left=el.offsetLeft+"px"; p.style.top=(el.offsetTop+el.offsetHeight+4)+"px"; p.style.width=el.offsetWidth+"px"; p.hidden=false;
+  var q=el.value, ql=q.toLowerCase();
+  p.innerHTML=paths.slice(0,200).map(function(it,k){ var v=typeof it==="string"?it:it.v, t=typeof it==="string"?"":(it.t||""), m=q&&v.toLowerCase().indexOf(ql)===0;
+    return '<div class="po'+(k===pathSel?' on':'')+'" role="option" data-pv="'+esc(v)+'">'+(m?'<b>'+esc(v.slice(0,q.length))+'</b>'+esc(v.slice(q.length)):esc(v))+(t&&t!==v?'<span class="pt">'+esc(t)+'</span>':'')+'</div>'; }).join("");
+  p.classList.toggle("mono",el.hasAttribute("data-path")); p.hidden=false; placePaths();
 }
+/* Boxes with a list of known values (models, dataset names, aliases, sweep options) use the same list as the path boxes, filtered as
+   you type, instead of the browser's own popup. */
+function listHints(el){
+  var id=el.getAttribute("list")||el.getAttribute("data-list"), dl=id&&document.getElementById(id); if(!dl) return;
+  if(el.getAttribute("list")){ el.setAttribute("data-list",id); el.removeAttribute("list"); el.setAttribute("autocomplete","off"); }
+  pathEl=el; pathSel=-1;
+  var q=el.value.toLowerCase(), items=Array.prototype.map.call(dl.options,function(o){ return {v:o.value,t:o.textContent.trim()}; });
+  showPaths(el,items.filter(function(it){ return !q||it.v.toLowerCase().indexOf(q)>=0||it.t.toLowerCase().indexOf(q)>=0; }));
+}
+window.addEventListener("scroll",placePaths,true); window.addEventListener("resize",placePaths);
 function pathHints(el){
   pathEl=el; el.removeAttribute("list"); el.setAttribute("autocomplete","off");
   var q=el.value, kind=el.getAttribute("data-path")||"dir", key=kind+"|"+q; if(key===pathAsked){ return; } pathAsked=key;
@@ -2498,9 +2532,12 @@ function pathHints(el){
     if(pathAsked!==key) return; pathSel=-1; showPaths(el,j.paths||[]);
   }).catch(function(){});
 }
-document.addEventListener("focusin",function(e){ var el=e.target; if(el.matches&&el.matches("input[data-path]")){ pathAsked=""; pathHints(el); } });
+document.addEventListener("focusin",function(e){ var el=e.target; if(!el.matches) return;
+  if(el.matches("input[data-path]")){ pathAsked=""; pathHints(el); } else if(el.matches("input[list],input[data-list]")) listHints(el); });
 document.addEventListener("focusout",function(e){ if(e.target===pathEl) setTimeout(function(){ if(document.activeElement!==pathEl) hidePaths(); },120); });
-document.addEventListener("input",function(e){ var el=e.target; if(el.matches&&el.matches("input[data-path]")){ clearTimeout(pathTimer); pathTimer=setTimeout(function(){ pathHints(el); },180); } });
+document.addEventListener("input",function(e){ var el=e.target; if(!el.matches) return;
+  if(el.matches("input[data-path]")){ clearTimeout(pathTimer); pathTimer=setTimeout(function(){ pathHints(el); },180); }
+  else if(el.matches("input[data-list]")&&el===pathEl&&e.isTrusted) listHints(el); });
 document.addEventListener("keydown",function(e){
   var p=$("#pathpop"); if(!p||p.hidden||e.target!==pathEl) return;
   var os=p.querySelectorAll(".po"); if(!os.length) return;
@@ -2532,8 +2569,8 @@ function renderStart(){
   Array.prototype.forEach.call($("#startkind").querySelectorAll(".choice"), function(b){ b.setAttribute("aria-pressed", b.getAttribute("data-k")===k?"true":"false"); });
   var ds=$("#startkind .choice[data-k="+k+"] span"); $("#startdesc").textContent=ds?ds.textContent:"";
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
-  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Resource recommendation",export:"Export merged model",clean:"Data cleaning",judge:"LLM-as-a-judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
-  if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Tokenization"; $("#startdesc").textContent="Tokenize your own files into training data"; }
+  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Recommend resources",export:"Export a merged model",clean:"Clean data",judge:"Judge answers"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
+  if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Prepare data"; $("#startdesc").textContent="Tokenize your own files into training data"; }
   $("#startcheck").hidden=(k==="recipe"&&!!launchForm.rc.prepOnly); $("#startgo").hidden=false;      /* Tokenization has no separate check */
   var note=$("#startnote"); note.hidden=o.enabled; note.textContent=o.reason||"";
   $("#startout").hidden=true; $("#startgo").classList.remove("confirm"); $("#startgo").textContent=goLabel(k);
@@ -2862,7 +2899,7 @@ function showSum(){
   if(launchForm.kind==="recipe"){
     var rc=launchForm.rc; el.className="ssum"; var lab=(o.methods&&o.methods[rc.method]?o.methods[rc.method].label:"")+(rc.kind==="multimodal"?" · multimodal":"");
     var tc=(o.caches||[]).filter(function(c){return c.path===rc.train})[0], mname=(rc.model||"").split("/").filter(Boolean).pop()||"the model";
-    el.textContent=rc.method==="custom"?"Saves the recipe exactly as you wrote it. Nothing runs until you start it under Train.":"Saves a recipe that teaches "+mname+(tc&&tc.rows!=null?" with "+Number(tc.rows).toLocaleString()+" examples":"")+" for "+rc.steps+" steps ("+lab+(rc.tuning==="full"?", all weights":"")+"). Nothing runs yet: start it afterwards under Train."; return;
+    el.textContent=rc.method==="custom"?"Saves the recipe exactly as you wrote it. Nothing runs until you start it with Train from a recipe.":"Saves a recipe that teaches "+mname+(tc&&tc.rows!=null?" with "+Number(tc.rows).toLocaleString()+" examples":"")+" for "+rc.steps+" steps ("+lab+(rc.tuning==="full"?", all weights":"")+"). Nothing runs yet: start it with Train from a recipe."; return;
   }
   if(launchForm.kind==="sweep"){
     var nt=sweepCount(), sn=parseInt(val("f-nodes"),10)||launchForm.nodes, cap=o.starts_per_hour||12; el.className="ssum"+(nt>cap?" warn":"");
@@ -3174,7 +3211,7 @@ $("#startgo").addEventListener("click", function(){ if(launchForm.kind==="recipe
 /* ---- Jobs page (console design): table of running, queued and ended jobs, a details panel, the node map ---- */
 var JS={tab:"all",q:"",kinds:[],sort:{k:"id",dir:-1},sel:null,checked:{},page:0,ptab:"Summary",gpus:null,logFor:null,logLines:null,logTimer:null,batchArmed:0,dismissed:null};
 var PAGE_SIZE=25;
-var JKIND={train:"Fine-tuning",tokenize:"Prepare data",eval:"Evaluation",judge:"LLM-as-a-judge",serve:"Endpoint",tool:"Tool",other:"Other job"};
+var JKIND={train:"Fine-tuning",tokenize:"Data preparation",eval:"Benchmark",judge:"Judging",serve:"Endpoint",tool:"Tool",other:"Other job"};
 var JSTATE={serving:{t:"Serving",o:0},running:{t:"Running",o:1},queued:{t:"Queued",o:2},failed:{t:"Failed",o:3},completed:{t:"Completed",o:4},cancelled:{t:"Cancelled",o:5}};
 var FAIL_LABEL={TIMEOUT:"Time limit reached",NODE_FAIL:"A node failed",OUT_OF_MEMORY:"Out of memory",BOOT_FAIL:"A node did not start",PREEMPTED:"Preempted",DEADLINE:"Deadline passed"};
 var WAIT_REASON={Resources:"the nodes it needs are busy",Priority:"other jobs are ahead of it",Dependency:"it waits for another job",QOSMaxJobsPerUserLimit:"you already run as many jobs as this partition allows",
@@ -3347,7 +3384,7 @@ function drawNodes(){
 }
 function renderJobsPage(){
   var s=state||{}, rows=jrows();
-  $("#jmeta").innerHTML='Account <b>'+esc(s.user||"")+'</b>'+(s.cluster?' · '+esc(s.cluster):'')+(s.workdir?' · Run folder <b class="mono">'+esc(s.workdir)+'</b>':'')+' · ExaAI '+esc(s.version||"");
+  $("#jmeta").innerHTML='Account <b>'+esc(s.user||"")+'</b>'+(s.cluster?' · '+esc(s.cluster):'')+(s.workdir?' · Run folder <b class="mono">'+esc(s.workdir)+'</b>':'');
   drawKpis(rows); drawNote(rows); drawJobs(false); drawNodes();
   if(JS.sel!=null&&!jrow(JS.sel)) jselect(null); else if(JS.sel!=null) drawPanel(true);
 }
@@ -3489,11 +3526,10 @@ function popItem(o){
 }
 function popGroup(title,items){ items=items.filter(Boolean); return items.length?(title?'<div class="pmh">'+esc(title)+'</div>':'')+items.map(popItem).join(""):""; }
 function newJobMenu(){
-  var o=offer(), P=function(t,d){ return {ic:"play",t:t,d:d,tag:"Planned",off:true}; };
+  var o=offer();
   return [popGroup("Data",[o.clean,o.prep,{ic:"box",t:"Download a model",d:"From Hugging Face into a folder you choose",attrs:'data-act="dl-model"'},{ic:"data",t:"Download a dataset",d:"From Hugging Face, kept as a dataset version",attrs:'data-act="dl-dataset"'}]),
-    popGroup("Training",[o.text,o.image,o.train,o.sweep,o.resume,P("Continued pretraining","Keep pretraining a base model on new text"),P("Distillation","Train a small model from a large one"),P("Preference tuning","DPO on chosen and rejected answers")]),
-    popGroup("Evaluate and deploy",[o.bench,o.judge,{ic:"chat",t:"Start endpoint",d:"Serve a model for chat and testing",attrs:'data-open="serve"'},o.register,o.export,o.recommend]),
-    popGroup("Agents · Preview",[P("Agent evaluation","Run a model on tool-use tasks and keep the traces")])].filter(Boolean).join("<hr>");
+    popGroup("Training",[o.text,o.image,o.train,o.sweep,o.resume]),
+    popGroup("Evaluate and deploy",[o.bench,o.judge,{ic:"chat",t:"Start an endpoint",d:"Serve a model for chat and testing",attrs:'data-open="serve"'},o.register,o.export,o.recommend])].join("<hr>");
 }
 function rowPop(r){
   var L=jlinks(r), live=/running|serving|queued/.test(r.st);
@@ -3585,8 +3621,8 @@ document.addEventListener("keydown",function(e){
 addEventListener("resize",function(){ cink($("#stabs")); cink($("#panel .ptabs")); closePop(); });
 $("#content").addEventListener("scroll",function(){ if(popFor) closePop(); },{passive:true});
 if(document.fonts) document.fonts.ready.then(function(){ cink($("#stabs")); cink($("#panel .ptabs")); });
-function saveNav(){ try{ localStorage.setItem("exaai-nav",JSON.stringify(Array.prototype.map.call(document.querySelectorAll("#sidenav .ng"),function(g){ return g.classList.contains("closed")?0:1; }))); }catch(e){} }
-(function(){ try{ var v=JSON.parse(localStorage.getItem("exaai-nav")||"null"); if(v) document.querySelectorAll("#sidenav .ng").forEach(function(g,i){ if(v[i]!=null){ g.classList.toggle("closed",!v[i]); g.querySelector(".ngh").setAttribute("aria-expanded",!!v[i]); } }); }catch(e){} })();
+function saveNav(){ try{ localStorage.setItem("exaai-nav2",JSON.stringify(Array.prototype.map.call(document.querySelectorAll("#sidenav .ng"),function(g){ return g.classList.contains("closed")?0:1; }))); }catch(e){} }
+(function(){ try{ var v=JSON.parse(localStorage.getItem("exaai-nav2")||"null"); if(v) document.querySelectorAll("#sidenav .ng").forEach(function(g,i){ if(v[i]!=null){ g.classList.toggle("closed",!v[i]); g.querySelector(".ngh").setAttribute("aria-expanded",!!v[i]); } }); }catch(e){} })();
 loadGpus(); setInterval(loadGpus,30000);
 
 route();                                          /* the page opened at an address like #/serve shows that page, not the home page */
