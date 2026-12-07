@@ -269,83 +269,80 @@ def _gpu_metrics(now: float) -> dict[str, float]:
 
 # CPU / host sub-collector
 
+# Each reader below takes one measurement and writes it into `out`. It may raise: the caller drops that measurement.
+
+def _read_process_cpu(psutil, out: dict, now: float) -> None:
+    out["proc/cpu_pct"] = float(_PROC.cpu_percent(interval=None))
+
+
+def _read_process_memory(psutil, out: dict, now: float) -> None:
+    info = _PROC.memory_info()
+    out["proc/rss_mib"] = float(info.rss) / MIB
+    out["proc/vms_mib"] = float(info.vms) / MIB
+
+
+def _read_process_threads(psutil, out: dict, now: float) -> None:
+    out["proc/num_threads"] = float(_PROC.num_threads())
+
+
+def _read_process_file_handles(psutil, out: dict, now: float) -> None:
+    out["proc/num_fds"] = float(_PROC.num_fds())
+
+
+def _read_system_cpu(psutil, out: dict, now: float) -> None:
+    out["sys/cpu_pct"] = float(psutil.cpu_percent(interval=None))
+
+
+def _read_load_average(psutil, out: dict, now: float) -> None:
+    one_minute, five_minutes, fifteen_minutes = os.getloadavg()
+    out["sys/loadavg_1m"] = float(one_minute)
+    out["sys/loadavg_5m"] = float(five_minutes)
+    out["sys/loadavg_15m"] = float(fifteen_minutes)
+
+
+def _read_system_memory(psutil, out: dict, now: float) -> None:
+    memory = psutil.virtual_memory()
+    out["sys/mem_used_mib"] = float(memory.used) / MIB
+    out["sys/mem_available_mib"] = float(memory.available) / MIB
+    out["sys/mem_total_mib"] = float(memory.total) / MIB
+    out["sys/mem_used_pct"] = float(memory.percent)
+
+
+def _read_swap(psutil, out: dict, now: float) -> None:
+    swap = psutil.swap_memory()
+    out["sys/swap_used_mib"] = float(swap.used) / MIB
+    out["sys/swap_used_pct"] = float(swap.percent)
+
+
+def _read_disk_rates(psutil, out: dict, now: float) -> None:
+    """Disk speed, worked out from the cumulative byte counters."""
+    counters = psutil.disk_io_counters()
+    if counters:
+        out["sys/disk_read_mibs"] = _rate("disk_read", float(counters.read_bytes), now) / MIB
+        out["sys/disk_write_mibs"] = _rate("disk_write", float(counters.write_bytes), now) / MIB
+
+
+def _read_network_rates(psutil, out: dict, now: float) -> None:
+    counters = psutil.net_io_counters()
+    if counters:
+        out["sys/net_recv_mibs"] = _rate("net_recv", float(counters.bytes_recv), now) / MIB
+        out["sys/net_sent_mibs"] = _rate("net_sent", float(counters.bytes_sent), now) / MIB
+
+
+_CPU_READERS = (_read_process_cpu, _read_process_memory, _read_process_threads, _read_process_file_handles,
+                _read_system_cpu, _read_load_average, _read_system_memory, _read_swap, _read_disk_rates, _read_network_rates)
+
+
 def _cpu_metrics(now: float) -> dict[str, float]:
+    """Readings for this process and the whole host. A reading that cannot be taken is left out, never an error."""
     if not _init_psutil():
         return {}
-    psutil = _PSUTIL
     out: dict[str, float] = {}
-
-    try:
-        out["proc/cpu_pct"] = float(_PROC.cpu_percent(interval=None))
-    except Exception:
-        pass
-    try:
-        m = _PROC.memory_info()
-        out["proc/rss_mib"] = float(m.rss) / (1024 * 1024)
-        out["proc/vms_mib"] = float(m.vms) / (1024 * 1024)
-    except Exception:
-        pass
-    try:
-        out["proc/num_threads"] = float(_PROC.num_threads())
-    except Exception:
-        pass
-    try:
-        out["proc/num_fds"] = float(_PROC.num_fds())
-    except Exception:
-        pass
-
-    try:
-        out["sys/cpu_pct"] = float(psutil.cpu_percent(interval=None))
-    except Exception:
-        pass
-    try:
-        la1, la5, la15 = os.getloadavg()
-        out["sys/loadavg_1m"] = float(la1)
-        out["sys/loadavg_5m"] = float(la5)
-        out["sys/loadavg_15m"] = float(la15)
-    except Exception:
-        pass
-
-    try:
-        vm = psutil.virtual_memory()
-        out["sys/mem_used_mib"] = float(vm.used) / (1024 * 1024)
-        out["sys/mem_available_mib"] = float(vm.available) / (1024 * 1024)
-        out["sys/mem_total_mib"] = float(vm.total) / (1024 * 1024)
-        out["sys/mem_used_pct"] = float(vm.percent)
-    except Exception:
-        pass
-    try:
-        sw = psutil.swap_memory()
-        out["sys/swap_used_mib"] = float(sw.used) / (1024 * 1024)
-        out["sys/swap_used_pct"] = float(sw.percent)
-    except Exception:
-        pass
-
-    # Disk I/O — derive rates from the cumulative counters
-    try:
-        d = psutil.disk_io_counters()
-        if d:
-            out["sys/disk_read_mibs"] = (
-                _rate("disk_read", float(d.read_bytes), now) / (1024 * 1024)
-            )
-            out["sys/disk_write_mibs"] = (
-                _rate("disk_write", float(d.write_bytes), now) / (1024 * 1024)
-            )
-    except Exception:
-        pass
-
-    try:
-        nio = psutil.net_io_counters()
-        if nio:
-            out["sys/net_recv_mibs"] = (
-                _rate("net_recv", float(nio.bytes_recv), now) / (1024 * 1024)
-            )
-            out["sys/net_sent_mibs"] = (
-                _rate("net_sent", float(nio.bytes_sent), now) / (1024 * 1024)
-            )
-    except Exception:
-        pass
-
+    for read in _CPU_READERS:
+        try:
+            read(_PSUTIL, out, now)
+        except Exception:
+            pass
     return out
 
 
