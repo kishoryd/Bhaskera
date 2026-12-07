@@ -704,7 +704,7 @@ def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow:
     from . import hub_state
     try:
         from importlib.metadata import version as _version
-        _bhaskera_version = _version("bhaskera")
+        _bhaskera_version = os.environ.get("BHASKERA_VERSION") or _version("bhaskera")   # a version that shares another one's environment names itself
     except Exception:
         _bhaskera_version = ""
     builder = hub_state.StateBuilder(

@@ -547,6 +547,7 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .cnodes{background:var(--l1);padding:16px;display:flex;flex-direction:column;gap:10px}
 .cnodes .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;letter-spacing:.32px;color:var(--tx2)}
 .cnodes .hd b{font-weight:400;color:var(--tx2)}
+.cnodes .hd span{white-space:nowrap;margin-right:12px}.cnodes .hd b{text-align:right}
 .ngrid{display:grid;grid-template-columns:repeat(16,14px);gap:3px}
 .nd{aspect-ratio:1;background:var(--l1);box-shadow:inset 0 0 0 1px var(--bdi);animation:cfadeonly var(--slow) var(--std) both}
 .nd.me{background:var(--ac);box-shadow:none}.nd.other{background:var(--bds);box-shadow:none}
@@ -729,6 +730,12 @@ body.open #panel{transform:none;visibility:visible;box-shadow:-2px 0 6px rgba(0,
 .toast{top:64px;z-index:70}
 header.shell .gpupop{margin-top:0;right:0;top:48px}
 body:has(.byepage){display:block;overflow:auto}
+.sumrow:has(.stat){display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1px;background:var(--bd);border:0;margin:0 0 32px}
+.card.stat{background:var(--l1);border:0;padding:16px;margin:0;display:flex;flex-direction:column;min-height:112px}
+.card.stat .k{font-size:12px;letter-spacing:.32px;color:var(--tx2)}
+.card.stat .v{font:300 32px/40px var(--sans);color:var(--tx);margin:8px 0 auto}
+.card.stat .s{font-size:12px;letter-spacing:.32px;color:var(--tx2)}
+th.num{font-family:var(--sans);font-size:14px}
 .c-name{max-width:340px}
 </style>
 </head>
@@ -1245,7 +1252,7 @@ function num(v){ return v>=10000?Math.round(v/1000)+"k":v>=100?String(Math.round
 function creditTile(c){                           /* the allocation as a ring: used (filled) and free, from Slurm or the site's command */
   if(!c||c.error||c.used==null) return "";
   var title='Account '+c.account+(c.source==="slurm"?' (Slurm limit; refreshed every 5 min)':' (refreshed every 5 min)');
-  if(!c.total) return '<div class="sumtile" title="'+esc(title)+'"><span class="k">Used · '+esc(c.account)+'</span><span class="v">'+num(c.used)+' <small>'+esc(c.unit)+', no limit set</small></span></div>';
+  if(!c.total) return '<div class="sumtile" title="'+esc(title)+'"><span class="k">'+esc(c.unit?c.unit.charAt(0).toUpperCase()+c.unit.slice(1):"Used")+' · '+esc(c.account)+'</span><span class="v">'+Math.round(+c.used||0).toLocaleString("en-US")+' <small>used, no limit set</small></span></div>';
   var f=Math.min(1,c.used/c.total), R=22, C=2*Math.PI*R, hot=f>=0.9?"var(--danger,#c0392b)":f>=0.75?"#d08a1d":"var(--accent,#1F4E79)";
   var ring='<svg width="58" height="58" viewBox="0 0 58 58" role="img" aria-label="'+Math.round(100*f)+'% used"><circle cx="29" cy="29" r="'+R+'" fill="none" stroke="var(--border)" stroke-width="7"/>'+
     '<circle cx="29" cy="29" r="'+R+'" fill="none" stroke="'+hot+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="'+(C*f).toFixed(1)+' '+C.toFixed(1)+'" transform="rotate(-90 29 29)"/>'+
@@ -2922,7 +2929,15 @@ function hms(s){ if(s==null) return "–"; s=Math.max(0,Math.round(s)); var h=Ma
 function waitText(r){ return WAIT_REASON[r]||String(r||"").replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase(); }
 function jstate(j,ended){
   if(!ended) return j.state==="PENDING"?"queued":(j.kind==="serve"?"serving":"running");
+  if(j.state==="TIMEOUT"&&j.kind==="serve") return "completed";       /* an endpoint always ends at its time limit: that is its normal end */
   return j.state==="COMPLETED"?"completed":j.state==="CANCELLED"?"cancelled":"failed";
+}
+function plainWhy(x){                                                  /* Slurm's "*** JOB n ON node CANCELLED AT t DUE TO ... ***" as a sentence */
+  x=String(x||""); var m=x.match(/\*\*\*\s*JOB\s+\d+\s+ON\s+(\S+)\s+CANCELLED AT\s+(\S+)\s+DUE TO\s+([A-Z ]+?)\s*\*\*\*/);
+  if(m){ var t=Date.parse(m[2]), w=isNaN(t)?m[2]:when(t);
+    return {"TIME LIMIT":"Slurm stopped it on "+m[1]+" at "+w+" because it reached its time limit.","NODE FAILURE":"Slurm stopped it at "+w+" because node "+m[1]+" failed.",
+            "PREEMPTION":"Slurm stopped it at "+w+" to make room for a higher-priority job."}[m[3]]||("Slurm stopped it on "+m[1]+" at "+w+" ("+m[3].toLowerCase()+")."); }
+  return x.replace(/\bPROBLEM:\s*/g,"").replace(/^\[[^\]]*\]\s*/,"").replace(/^(slurmstepd:\s*)?error:\s*/i,"").replace(/\*\*\*/g,"").trim();
 }
 function runOf(id){ return ((state&&state.runs)||[]).filter(function(r){ return String(r.job)===String(id); })[0]||null; }
 function jrows(){
@@ -2949,7 +2964,7 @@ function jprog(r){
   var t=r.j.train||{};
   if(t.max_steps&&t.step!=null) return {p:Math.min(1,t.step/t.max_steps),t:Number(t.step).toLocaleString("en-US")+" of "+Number(t.max_steps).toLocaleString("en-US")+" steps"};
   if(t.progress!=null) return {p:t.progress,t:Math.round(100*t.progress)+"% done"};
-  if(r.st==="completed") return {p:1,t:"Done"};
+  if(r.st==="completed") return {p:1,t:r.j.state==="TIMEOUT"?"Ended at its time limit":"Done"};
   return null;
 }
 function jstatus(r){
@@ -3041,7 +3056,7 @@ function drawKpis(rows){
       $("#k-a").innerHTML=big(c.used)+' <small>of '+big(c.total)+'</small>';
       $("#k-a-m").hidden=false; $("#k-a-m").setAttribute("aria-valuenow",Math.round(pc)); $("#k-a-m").setAttribute("aria-label",Math.round(pc)+" percent of the allocation used"); $("#k-a-m").firstChild.style.width=pc.toFixed(1)+"%";
       $("#k-a-s").textContent=big(c.free)+" "+(c.unit||"")+" left";
-    } else { $("#k-a").innerHTML=num(c.used)+' <small>'+esc(c.unit||"")+'</small>'; $("#k-a-m").hidden=true; $("#k-a-s").textContent="No limit set"; }
+    } else { $("#k-a").innerHTML=big(c.used)+' <small>used</small>'; $("#k-a-m").hidden=true; $("#k-a-s").textContent="No limit set"; }
   } else {
     $("#k-a-l").textContent="GPUs in use"; $("#k-a").innerHTML=(T.gpus||0)+' <small>GPUs</small>'; $("#k-a-m").hidden=true;
     $("#k-a-s").textContent=T.gpu_util!=null?"Busy "+T.gpu_util+"% on average":"Allocation not reported by this cluster";
@@ -3051,7 +3066,7 @@ function drawKpis(rows){
 function drawNote(rows){
   var f=rows.filter(function(r){return r.st==="failed"}).sort(function(a,b){return b.id-a.id})[0], n=$("#fnote");
   if(!f||String(f.id)===JS.dismissed){ n.classList.add("gone"); return; }
-  var why=(f.j.reason||[])[0]||FAIL_LABEL[f.j.state]||"It stopped with exit code "+String(f.j.exit_code||"?").split(":")[0]+".";
+  var why=((f.j.reason||[])[0]&&plainWhy(f.j.reason[0]))||FAIL_LABEL[f.j.state]||"It stopped with exit code "+String(f.j.exit_code||"?").split(":")[0]+".";
   $("#fnote-t").innerHTML='<b>Job failed</b>'+esc(f.name)+' (#'+f.id+'): '+esc(why);
   $("#fnote-v").setAttribute("data-jopen",f.id); $("#fnote-x").setAttribute("data-id",f.id);
   n.classList.remove("gone");
@@ -3069,7 +3084,7 @@ function drawNodes(){
   [["me","Your jobs"],["other","Other users"],["free","Free"],["down","Down or drained"]].forEach(function(k){ for(var i=0;i<Math.round(m[k[0]]/per);i++) cells.push([k[0],k[1]]); });
   $("#ngrid").innerHTML=cells.map(function(c,i){ return '<div class="nd '+c[0]+'" style="animation-delay:'+(i%16*12+Math.floor(i/16)*30)+'ms" title="'+esc(c[1])+(per>1?" ("+per+" nodes)":"")+'"></div>'; }).join("");
   $("#ngrid").setAttribute("aria-label","Nodes of "+p.partition+": "+m.me+" yours, "+m.other+" other users, "+m.free+" free, "+m.down+" down");
-  $("#nhd").textContent=total+" nodes in "+p.partition+" · "+p.gpus_per_node+" GPUs each"+(per>1?" · one square is "+per+" nodes":"");
+  $("#nhd").textContent=total+" nodes · "+p.partition+(per>1?" · 1 square = "+per:""); $("#nhd").title=p.gpus_per_node+" GPUs per node"+(per>1?"; each square stands for "+per+" nodes":"");
   $("#n-me").textContent=m.me; $("#n-ot").textContent=m.other; $("#n-fr").textContent=m.free; $("#n-dn").textContent=m.down;
   $("#cfree").textContent=p.free_gpus+" of "+p.gpus+" GPUs free";
   $("#gpubtn").title="Free GPUs in "+p.partition+" (whole idle nodes). Click for every partition.";
@@ -3171,8 +3186,9 @@ function jactions(r){
 function jreason(r){
   var j=r.j;
   if(r.st==="queued") return '<div class="reason neutral">Waiting because '+esc(j.reason?waitText(j.reason):"no nodes are free yet")+'.'+(j.start_est&&!isNaN(Date.parse(j.start_est))?' Slurm expects it to start about '+when(Date.parse(j.start_est))+'.':'')+'</div>';
-  if(r.st==="failed"){ var why=(j.reason||[]); return '<div class="reason"><b style="font-weight:600">'+esc(FAIL_LABEL[j.state]||"The job stopped with an error")+'</b>'+(why.length?'<ul>'+why.map(function(x){return '<li>'+esc(x)+'</li>'}).join("")+'</ul>':'')+'</div>'; }
+  if(r.st==="failed"){ var why=(j.reason||[]); return '<div class="reason"><b style="font-weight:600">'+esc(FAIL_LABEL[j.state]||"The job stopped with an error")+'</b>'+(why.length?'<ul>'+why.map(function(x){return '<li>'+esc(plainWhy(x))+'</li>'}).join("")+'</ul>':'')+'</div>'; }
   if(r.st==="cancelled") return '<div class="reason neutral">Cancelled before it finished.</div>';
+  if(r.st==="completed"&&j.state==="TIMEOUT") return '<div class="reason neutral">The endpoint ran until its time limit, which is how endpoints end. Start it again from Serve to chat more.</div>';
   return "";
 }
 function jbody(r){ return JS.ptab==="Nodes"?jnodes(r):JS.ptab==="Logs"?jlogs(r):jsummary(r); }
