@@ -144,6 +144,32 @@ def extract_aux_loss(out, profile: ModelProfile) -> Optional[torch.Tensor]:
 
 # Loss computation
 
+def _balance_term_full(logits: torch.Tensor, profile: ModelProfile) -> torch.Tensor:
+    """One layer whose router scores every expert: softmax, then token fractions from a hard top-k mask."""
+    probs = torch.softmax(logits, dim=-1)           # (T, E)
+    n_experts = logits.shape[-1]
+    k = min(profile.experts_per_token or 1, n_experts)
+    top_idx = probs.topk(k, dim=-1).indices         # (T, k)
+    mask = torch.zeros_like(probs)
+    mask.scatter_(1, top_idx, 1.0)                  # (T, E)
+    fraction = mask.mean(dim=0)                     # (E,) no grad
+    probability = probs.mean(dim=0)                 # (E,) grad
+    return (fraction * probability).sum() * n_experts
+
+
+def _balance_term_topk(logits: torch.Tensor) -> torch.Tensor:
+    """One layer whose router only emits scores for the k experts already chosen.
+
+    Every column is one chosen expert, so the dispatch fraction is the same (1/k) for all columns.
+    The probability term still carries the gradient.
+    """
+    probs = torch.softmax(logits, dim=-1)           # (T, k)
+    n_cols = logits.shape[-1]                       # == k
+    fraction = torch.full((n_cols,), 1.0 / n_cols, dtype=probs.dtype, device=probs.device)
+    probability = probs.mean(dim=0)                 # (k,) grad
+    return (fraction * probability).sum() * n_cols
+
+
 def _load_balancing_loss_from_logits(
     router_logits,
     profile: ModelProfile,
@@ -168,53 +194,52 @@ def _load_balancing_loss_from_logits(
 
     try:
         per_layer: list[torch.Tensor] = []
-
         for logits in normalized:
             kind = _infer_logit_kind(logits, profile)
-
             if kind == _KIND_GATE:
-                # Scalar gate: single expert per token, nothing to balance
-                # across experts — skip contributing to the loss.
-                continue
-
-            elif kind == _KIND_FULL:
-                # Standard case: softmax over all expert logits, then compute
-                # token fractions via a hard top-k mask.
-                probs = torch.softmax(logits, dim=-1)           # (T, E)
-                n_experts = logits.shape[-1]
-                k = min(profile.experts_per_token or 1, n_experts)
-                top_idx = probs.topk(k, dim=-1).indices         # (T, k)
-                mask = torch.zeros_like(probs)
-                mask.scatter_(1, top_idx, 1.0)                  # (T, E)
-                f = mask.mean(dim=0)                            # (E,) no grad
-                p = probs.mean(dim=0)                           # (E,) grad
-                per_layer.append((f * p).sum() * n_experts)
-
+                continue  # one expert per token: nothing to balance across experts
+            if kind == _KIND_FULL:
+                per_layer.append(_balance_term_full(logits, profile))
             elif kind == _KIND_TOPK:
-                # Router only emits scores for the already-selected k experts.
-                # Every column corresponds to one selected expert, so the
-                # "dispatch fraction" is uniform (1/k) across all columns.
-                # We still let the probability term carry the gradient signal.
-                probs = torch.softmax(logits, dim=-1)           # (T, k)
-                n_cols = logits.shape[-1]                       # == k
-                # f_i = 1/k for all i (uniform by construction)
-                f = torch.full(
-                    (n_cols,), 1.0 / n_cols,
-                    dtype=probs.dtype, device=probs.device,
-                )
-                p = probs.mean(dim=0)                           # (k,) grad
-                per_layer.append((f * p).sum() * n_cols)
-
+                per_layer.append(_balance_term_topk(logits))
         if not per_layer:
             return None
         return torch.stack(per_layer).mean()
-
     except Exception as e:
         logger.warning(f"Failed to compute load-balancing loss: {e}")
         return None
 
 
 # Expert utilisation metrics (for W&B / MLflow logging)
+
+def _layer_expert_load(logits: torch.Tensor, kind: str, profile: ModelProfile) -> torch.Tensor:
+    """How many tokens each expert (or chosen column) received in one layer, shape (E,)."""
+    probs = torch.softmax(logits.float(), dim=-1)       # (T, E or k)
+    n_cols = logits.shape[-1]
+    k = min(profile.experts_per_token or 1, n_cols)
+    if kind == _KIND_FULL:
+        top_idx = probs.topk(k, dim=-1).indices
+        mask = torch.zeros_like(probs)
+        mask.scatter_(1, top_idx, 1.0)
+        return mask.sum(dim=0)
+    # top-k scores: every token activates all k columns equally, so each column's count is T
+    return torch.ones(n_cols, dtype=probs.dtype, device=probs.device) * probs.shape[0]
+
+
+def _fill_load_summary(layer_loads: list, metrics: dict) -> None:
+    """Add max, min, spread and max/min ratio of how evenly the experts were used, averaged over layers."""
+    average_load = torch.stack(layer_loads).mean(dim=0)
+    total = average_load.sum()
+    if total <= 0:
+        return
+    share = average_load / total
+    metrics["expert/load_max"] = share.max().item()
+    metrics["expert/load_min"] = share.min().item()
+    metrics["expert/load_std"] = share.std().item()
+    smallest = share.min().item()
+    if smallest > 0:
+        metrics["expert/imbalance_ratio"] = share.max().item() / smallest
+
 
 def compute_expert_utilization(out, profile: ModelProfile) -> dict:
     """
@@ -231,51 +256,16 @@ def compute_expert_utilization(out, profile: ModelProfile) -> dict:
     router_logits = getattr(out, "router_logits", None)
     if router_logits is None:
         return metrics
-
     try:
-        normalized = _normalize_router_logits(router_logits)
-        all_loads: list[torch.Tensor] = []
-
-        for logits in normalized:
+        layer_loads = []
+        for logits in _normalize_router_logits(router_logits):
             kind = _infer_logit_kind(logits, profile)
-            if kind == _KIND_GATE:
-                continue
-
-            probs = torch.softmax(logits.float(), dim=-1)       # (T, E or k)
-            n_cols = logits.shape[-1]
-            k = min(profile.experts_per_token or 1, n_cols)
-
-            if kind == _KIND_FULL:
-                top_idx = probs.topk(k, dim=-1).indices
-                mask = torch.zeros_like(probs)
-                mask.scatter_(1, top_idx, 1.0)
-                all_loads.append(mask.sum(dim=0))               # (E,)
-            else:  # _KIND_TOPK
-                # Every token activates all k columns equally
-                all_loads.append(
-                    torch.ones(n_cols, dtype=probs.dtype, device=probs.device)
-                    * probs.shape[0]                            # count = T
-                )
-
-        if not all_loads:
-            return metrics
-
-        avg_load = torch.stack(all_loads).mean(dim=0)
-        total = avg_load.sum()
-        if total <= 0:
-            return metrics
-
-        util = avg_load / total
-        metrics["expert/load_max"] = util.max().item()
-        metrics["expert/load_min"] = util.min().item()
-        metrics["expert/load_std"] = util.std().item()
-        min_val = util.min().item()
-        if min_val > 0:
-            metrics["expert/imbalance_ratio"] = util.max().item() / min_val
-
+            if kind != _KIND_GATE:
+                layer_loads.append(_layer_expert_load(logits, kind, profile))
+        if layer_loads:
+            _fill_load_summary(layer_loads, metrics)
     except Exception as e:
-        logger.debug(f"Expert utilisation computation failed: {e}")
-
+        logger.debug(f"Expert utilisation computation failed: {e}")  # keep whatever was filled in before the error
     return metrics
 
 
