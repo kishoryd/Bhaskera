@@ -11,6 +11,17 @@ There is one version number, 1.0.0, and the shared install on PARAM Rudra is upd
 
 ### The latest changes
 
+- **The dashboard opens on the folder you work in.** `submit.sh` remembers its folder, and the dashboard uses it when it is started
+  from anywhere else: another folder, the home folder after the move to a login node with internet, or the one-line command from a
+  laptop (which now also passes the folder). `bhaskera-dashboard ray --workdir <folder>` opens a page on any run folder, so separate
+  setups can run side by side; an empty or new folder gets a copy of the kit. The page shows the folder in its footer, and the user menu
+  lists the recent ones with the command that opens a second page on one. The page uses the MLflow store of its run folder. New users
+  on a cluster whose profile sets `runs_folder` (PARAM Rudra: the scratch twin of the home folder) get their first run folder there;
+  anyone who already has `~/bhaskera-runs` keeps it.
+
+- **The end of a multi-node log shows on the page.** After training, Ray prints shutdown messages from every node (1.6 MB on a 32-node
+  multimodal run), which hid the loss and step from the dashboard. The job script now leaves them out, and the page hides them in older logs.
+
 - **Hugging Face access on its own.** The user menu's Hugging Face access opens only the key, not the download form. In the download
   dialog a gated repository now says whether your key already has access; if not, it links to the repository's page to accept its terms
   or request access (Hugging Face lets only the account itself do that) and offers Check again.

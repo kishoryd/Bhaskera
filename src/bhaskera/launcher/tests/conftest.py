@@ -30,3 +30,9 @@ def use_profile(monkeypatch, tmp_path):
 @pytest.fixture
 def param_rudra(use_profile):
     use_profile(PARAM_RUDRA)
+
+
+@pytest.fixture(autouse=True)
+def _no_remembered_run_folders(monkeypatch, tmp_path):
+    """Tests never read or add to the real list of run folders the user worked in (~/.bhaskera/workdirs)."""
+    monkeypatch.setenv("BHASKERA_WORKDIRS", str(tmp_path / "workdirs-of-this-test"))

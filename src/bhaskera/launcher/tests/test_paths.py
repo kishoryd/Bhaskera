@@ -110,3 +110,57 @@ def test_a_folder_the_user_already_has_at_the_default_place_is_left_alone(world,
     assert paths.ensure_default({"BHASKERA_KIT": str(kit)}) is None
     assert (home / "bhaskera-runs" / "notes.txt").read_text() == "keep" and not (home / "bhaskera-runs" / "submit.sh").exists()
     assert paths.default_folder({"BHASKERA_RUNS": "/x/y"}) == Path("/x/y")
+
+
+def _kit(folder):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "submit.sh").write_text("")
+    return folder
+
+
+def test_the_run_folder_used_last_comes_after_the_current_folder(world, tmp_path, monkeypatch):
+    home, run = world
+    elsewhere = tmp_path / "nowhere"
+    elsewhere.mkdir()
+    a, b = _kit(tmp_path / "scratch" / "a"), _kit(tmp_path / "scratch" / "b")
+    paths.remember(a)
+    paths.remember(b)
+    paths.remember(a)                                   # used again: first, and listed once
+    assert paths.remembered() == [a.resolve(), b.resolve()]
+    assert paths.run_folder({"BHASKERA_WORKDIRS": str(tmp_path / "workdirs-of-this-test")}, elsewhere) == a.resolve()
+    assert paths.run_folder(None, run) == run.resolve()  # the current folder still wins
+    (a / "submit.sh").unlink()                          # a folder that is no longer a run folder is skipped
+    assert paths.remembered() == [b.resolve()]
+
+
+def test_a_folder_the_user_cannot_write_to_is_not_remembered(world, tmp_path):
+    kit = _kit(tmp_path / "shared-kit")
+    kit.chmod(0o555)
+    try:
+        paths.remember(kit)
+        assert paths.remembered() == []
+    finally:
+        kit.chmod(0o755)
+
+
+def test_new_users_get_the_profile_folder_and_existing_users_keep_theirs(world, tmp_path):
+    home, run = world
+    scratch = tmp_path / "scratch"
+    (scratch / "grp").mkdir(parents=True)
+    profile = tmp_path / "profile.yaml"
+    profile.write_text(f"name: X\nruns_folder: {scratch}/grp/{{user}}/bhaskera-runs\n")
+    env = {"BHASKERA_CLUSTER_PROFILE": str(profile), "USER": "me"}
+    assert paths.default_folder(env) == home / "bhaskera-runs"          # its parent folder does not exist: home, as before
+    (scratch / "grp" / "me").mkdir()
+    assert paths.default_folder(env) == scratch / "grp" / "me" / "bhaskera-runs"
+    _kit(home / "bhaskera-runs")                                          # someone who started before keeps the home folder
+    assert paths.default_folder(env) == home / "bhaskera-runs"
+    assert paths.default_folder({**env, "BHASKERA_RUNS": "/x/y"}) == Path("/x/y")
+
+
+def test_home_tail_mirrors_the_home_folder(world, tmp_path, monkeypatch):
+    profile = tmp_path / "profile.yaml"
+    profile.write_text(f"runs_folder: {tmp_path}/scratch/{{home_tail}}/bhaskera-runs\n")
+    (tmp_path / "scratch" / "grp" / "me").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: Path("/home/grp/me")))
+    assert paths._profile_runs_folder({"BHASKERA_CLUSTER_PROFILE": str(profile)}) == tmp_path / "scratch" / "grp" / "me" / "bhaskera-runs"

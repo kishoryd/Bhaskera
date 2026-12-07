@@ -22,6 +22,11 @@ cd "$(dirname "$0")"
 # This folder is the user's run folder: everything the user creates stays in it (see src/bhaskera/paths.py). A copy a user already keeps in the
 # home folder (~/mlflow-runs, ~/.cache/huggingface) is used until a copy or a link exists here, so that no run disappears.
 export BHASKERA_WORKDIR="$PWD"
+# Remember this folder (newest first, at most 8), so that the dashboard opens here even when it is started from another folder or node.
+if [[ -w "$PWD" ]] && mkdir -p "$HOME/.bhaskera" 2>/dev/null; then
+    { echo "$PWD"; { grep -vxF "$PWD" "$HOME/.bhaskera/workdirs" 2>/dev/null || true; } | head -7; } > "$HOME/.bhaskera/.workdirs.$$" \
+        && mv -f "$HOME/.bhaskera/.workdirs.$$" "$HOME/.bhaskera/workdirs" || rm -f "$HOME/.bhaskera/.workdirs.$$"
+fi
 if [[ -z "${MLFLOW_TRACKING_URI:-}" ]]; then
     if [[ -e "$PWD/mlflow-runs" || ! -e "$HOME/mlflow-runs" ]]; then export MLFLOW_TRACKING_URI="file://$PWD/mlflow-runs"; else export MLFLOW_TRACKING_URI="file://$HOME/mlflow-runs"; fi
 fi

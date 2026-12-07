@@ -15,6 +15,9 @@ def _no_site_settings(monkeypatch, tmp_path):
     monkeypatch.setattr(dashboard, "_CONFIG_PATH", tmp_path / ".bhaskera" / "mlflow-ui.json")
     monkeypatch.setattr(dashboard.ports.paths, "state_dir", lambda *a, **k: tmp_path)    # nor on the ports a real dashboard of yours remembers
     monkeypatch.setattr(dashboard.ports, "is_free", lambda port: True)                   # nor on which ports are busy on this machine
+    monkeypatch.delenv("BHASKERA_WORKDIR", raising=False)                                # nor on a run folder of the person running them
+    monkeypatch.setattr(dashboard.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.chdir(tmp_path)
 
 
 def _cfg(login_node="paramrudra.cdacb.in", user="dlapp", login_port=4422):
@@ -319,3 +322,32 @@ def test_the_page_listens_before_mlflow_is_ready(monkeypatch, capsys, tmp_path):
             break
         threading.Event().wait(0.01)
     assert order == ["serve", "mlflow"] and hub.mlflow_port == "/home/u/.bhaskera/sockets/n-mlflow.sock"     # a socket file only you can open
+
+
+def test_the_laptop_command_and_the_move_keep_the_run_folder(monkeypatch, tmp_path):
+    run = tmp_path / "work-1"
+    run.mkdir()
+    (run / "submit.sh").write_text("")
+    monkeypatch.setenv("BHASKERA_WORKDIR", str(run))
+    monkeypatch.setenv("BHASKERA_MODULE", "bhaskera/1.0.0")
+    assert dashboard._remote_command(20001) == f"bash -lc 'module load bhaskera/1.0.0 && bhaskera-dashboard ray --hub-port 20001 --workdir {run}'"
+    odd = tmp_path / "it's here"
+    odd.mkdir()
+    (odd / "submit.sh").write_text("")
+    monkeypatch.setenv("BHASKERA_WORKDIR", str(odd))                       # cannot go inside the quotes: left out
+    assert "--workdir" not in dashboard._remote_command(20001)
+
+
+def test_workdir_sets_up_a_new_folder_and_refuses_a_full_one(monkeypatch, tmp_path):
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    (kit / "submit.sh").write_text("#!/bin/bash\n")
+    monkeypatch.setenv("BHASKERA_KIT", str(kit))
+    monkeypatch.delenv("BHASKERA_WORKDIR", raising=False)
+    new = dashboard._use_workdir(str(tmp_path / "fresh"))
+    assert (new / "submit.sh").is_file() and dashboard.os.environ["BHASKERA_WORKDIR"] == str(new)
+    full = tmp_path / "full"
+    full.mkdir()
+    (full / "notes.txt").write_text("mine")
+    with pytest.raises(SystemExit):
+        dashboard._use_workdir(str(full))

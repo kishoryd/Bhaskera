@@ -7,6 +7,7 @@ peak_tflops: 312         # bf16 peak of one GPU (A100 312, H100 989), for the ti
 cpus_per_node: 64         # CPUs asked for on each node
 mem_per_node: 400G        # host memory asked for on each node
 net_interface: ib0        # network interface for NCCL and Ray (check with: ip -4 addr); "" = not checked
+# runs_folder: /scratch/{home_tail}/bhaskera-runs   # optional: where new users get their run folder (default ~/bhaskera-runs)
 # download_hosts: [login1, login2]   # machines with internet, for downloads when the machine running the page has none
 docs_url: https://example.org/bhaskera
 # cuda_home: /usr/local/cuda-12.8   # CUDA toolkit with nvcc, for SGLang (match the CUDA version of its PyTorch)

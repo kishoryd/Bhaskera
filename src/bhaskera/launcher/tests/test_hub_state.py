@@ -257,3 +257,32 @@ def test_gpu_availability_without_sinfo(monkeypatch):
         raise FileNotFoundError("sinfo")
     monkeypatch.setattr(hs.subprocess, "run", boom)
     assert hs.gpu_availability()["partitions"] == []
+
+
+def test_ray_shutdown_messages_do_not_hide_the_end_of_training():
+    # What a 32-node job printed after training (job log from 3 Dec): agent command lines, state dumps, nodes losing touch.
+    step = "\x1b[36m(RayTrainWorker pid=1, ip=10.0.0.1)\x1b[0m [epoch 0][step 10] loss=0.6213 lr=0.00e+00 grad_norm=2.1219 tok/s=107253 step_s=2.28"
+    noise = [
+        "2026-12-03 01:26:44,426\tVINFO scripts.py:1408 -- Send termination request to `ray::RuntimeEnvAgent " + '"" ' * 400,
+        '"" ' * 400 + "` (via SIGTERM)",
+        "2026-12-03 01:26:49,848\tWARN scripts.py:1485 -- Stopped only 0 out of 2 Ray processes within the grace period 16 seconds.",
+        "2026-12-03 01:26:49,848\tWARN scripts.py:1492 -- You can also use `--force` to forcefully terminate processes",
+        "[state-dump] - cumulative published messages: 0",
+        "[2026-12-03 01:26:40,1 I 5 5] (raylet) ray_syncer.cc:400: Connection to the node was broken, reconnecting. node_id=ab",
+        "[2026-12-03 01:26:40,1 W 5 5] (raylet) memory_monitor_utils.cc:30: Got negative used memory for cgroup -1, setting it to zero",
+    ] * 60
+    text = hs.clean("\n".join([step, "INFO Training finished"] + noise))
+    assert text.splitlines() == ["[epoch 0][step 10] loss=0.6213 lr=0.00e+00 grad_norm=2.1219 tok/s=107253 step_s=2.28", "INFO Training finished"]
+    assert hs.parse_training(text)["loss"] == 0.6213
+
+
+def test_the_job_script_drops_ray_shutdown_lines_only_after_training(tmp_path):
+    import re, subprocess
+    from pathlib import Path
+    sbatch = (Path(hs.__file__).resolve().parents[3] / "slurm" / "train.sbatch").read_text()
+    awk = re.search(r"\| awk '(/Training finished/[^']+)'", sbatch).group(1).replace("; fflush()", "")
+    log = "\n".join(["(raylet) startup warning kept", "[epoch 0][step 1] loss=1.0", "Training finished",
+                     "WARN scripts.py:1485 -- Stopped only 0 out of 2", '"" "" ""', "[state-dump] x", "(raylet) ray_syncer.cc:1: broken", "",
+                     "adapter stored with the MLflow run"]) + "\n"
+    out = subprocess.run(["awk", awk], input=log, capture_output=True, text=True).stdout.splitlines()
+    assert out == ["(raylet) startup warning kept", "[epoch 0][step 1] loss=1.0", "Training finished", "adapter stored with the MLflow run"]

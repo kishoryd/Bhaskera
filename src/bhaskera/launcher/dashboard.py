@@ -37,6 +37,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import socket
@@ -487,6 +488,10 @@ def internet_node(env: Optional[dict] = None) -> str:
     return hosts[os.getuid() % len(hosts)] if hosts else ""
 
 
+# A folder name that can go inside the quoted remote commands as it is (anything else is left out; the remembered folder still applies).
+_SAFE_PATH = re.compile(r"/[A-Za-z0-9_./+-]*")
+
+
 def hop_to_internet_node(args: list[str]) -> None:
     """If this login node has no internet, continue on one that has (same command, same terminal). The page needs internet to download
     models and datasets, and the address you log in with may hand out any login node. ``--stay`` turns this off."""
@@ -509,6 +514,9 @@ def hop_to_internet_node(args: list[str]) -> None:
         print(f"Note: {_this_node()} has no internet and {host} could not be reached from here, so downloads will not work. Continuing here.")
         return
     print(f"{_this_node()} has no internet. Moving to {host}, which has ('--stay' keeps you here).", flush=True)
+    run = paths.run_folder()
+    if run and "--workdir" not in args and _SAFE_PATH.fullmatch(str(run)):
+        args = [*args, "--workdir", str(run)]               # the new shell starts in the home folder; keep working in this run folder
     remote = f"bash -lc 'module --ignore_cache load {module} && BHASKERA_HOPPED=1 bhaskera-dashboard {shlex.join(args)}'"
     os.execvp("ssh", ["ssh", "-t", "-t", host, remote])
 
@@ -519,6 +527,10 @@ def _remote_command(port: Optional[int] = None) -> str:
     forwards to: the page is started on exactly that port, so a command typed earlier can never point at a port nobody listens on."""
     module = os.environ.get("BHASKERA_MODULE", "")
     extra = f" --hub-port {port}" if port else ""
+    run = paths.run_folder()
+    if run and _SAFE_PATH.fullmatch(str(run)):
+        extra += f" --workdir {run}"           # the laptop's shell starts in the home folder: open the page on this run folder
+
     if module:
         return f"bash -lc 'module load {module} && bhaskera-dashboard ray{extra}'"
     tool = shutil.which("bhaskera-dashboard") or "bhaskera-dashboard"
@@ -699,7 +711,11 @@ def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow:
         hub, cfg.store, os.environ.get("USER", ""), version=_bhaskera_version,
         docs_url=os.environ.get("BHASKERA_DOCS_URL", "https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/"))
     hub.state_provider, hub.log_provider = builder.build, builder.log
-    hub.launcher = launch.Launcher(launch.find_kit(), runs=lambda: hub_state.recent_runs(cfg.store), store=cfg.store, jobs=my_jobs)
+    kit = launch.find_kit()
+    if kit:
+        os.environ["BHASKERA_WORKDIR"] = str(kit)   # every part of the page (disk check, ended jobs, the Start buttons) uses the same folder
+        paths.remember(kit)                    # the next page, started from anywhere, opens on this folder too
+    hub.launcher = launch.Launcher(kit, runs=lambda: hub_state.recent_runs(cfg.store), store=cfg.store, jobs=my_jobs)
     hub.launcher.after_change = lambda: (builder.forget("runs"), hub.launcher.forget_options())
     # Build the form options now, in the background (this also loads the registry list: importing MLflow takes about 10 s on a busy
     # login node), so the first dialog opened does not wait for them.
@@ -878,6 +894,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="With 'ray': do not move to a login node with internet when this one has none.",
     )
     p.add_argument(
+        "--workdir",
+        default=None,
+        metavar="FOLDER",
+        help="The run folder to work in (one with submit.sh; an empty or new folder gets a copy of the kit). Default: the current folder if it "
+             "has submit.sh, else the run folder you used last, else your default folder. Start one page per folder to keep work apart.",
+    )
+    p.add_argument(
         "--node",
         default="",
         metavar="LOGIN_NODE",
@@ -925,10 +948,26 @@ def _merge_env(cfg: DashboardConfig) -> DashboardConfig:
     return cfg
 
 
+def _use_workdir(folder: str) -> Path:
+    """Work in ``folder`` (``--workdir``): it must hold submit.sh, or be new or empty, in which case it gets a copy of the kit."""
+    path = Path(folder).expanduser().resolve()
+    if not (path / "submit.sh").is_file():
+        if path.exists() and any(path.iterdir()):
+            _die(f"{path} has no submit.sh and is not empty. Give a run folder (one with submit.sh), or a new or empty folder to set one up there.")
+        made = paths.ensure_default(dict(os.environ, BHASKERA_RUNS=str(path)))
+        if not made:
+            _die(f"could not set up a run folder in {path}: the shared kit was not found (load the module first) or the folder is not writable.")
+        print(f"Set up a new run folder in {path}.")
+    os.environ["BHASKERA_WORKDIR"] = str(path)
+    return path
+
+
 def _settings_from_command_line(args) -> tuple:
     """The saved settings, changed by the command line and the module's environment. Returns (settings, learned_something)."""
     cfg = DashboardConfig.load()
     _merge_env(cfg)
+    if args.store is None and not os.environ.get("MLFLOW_TRACKING_URI") and paths.run_folder():
+        cfg.store = paths.mlflow_store()       # the run folder's own store, not the one saved by a page started in another folder
     if args.store is not None:
         cfg.store = args.store
     if args.port is not None:
@@ -985,6 +1024,8 @@ def main() -> None:
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
 
+    if args.workdir:
+        _use_workdir(args.workdir)
     cfg, learned = _settings_from_command_line(args)
     if not args.no_save and (args.action == "start" or learned):
         cfg.save()
