@@ -3433,7 +3433,7 @@ function drawNodes(){
 }
 function renderJobsPage(){
   var s=state||{}, rows=jrows();
-  $("#jmeta").innerHTML='Account <b>'+esc(s.user||"")+'</b>'+(s.cluster?' · '+esc(s.cluster):'')+(s.workdir?' · Run folder <b class="mono">'+esc(s.workdir)+'</b>':'');
+  $("#jmeta").innerHTML='Account <b>'+esc(s.user||"")+'</b>'+(s.cluster?' · '+esc(s.cluster):'');   /* the run folder is in the account menu */
   drawKpis(rows); drawNote(rows); drawJobs(false); drawNodes();
   if(JS.sel!=null&&!jrow(JS.sel)) jselect(null); else if(JS.sel!=null) drawPanel(true);
 }
