@@ -21,7 +21,6 @@ import shlex
 import signal
 import socket
 import subprocess
-import sys
 from pathlib import Path
 from typing import Callable, Optional
 

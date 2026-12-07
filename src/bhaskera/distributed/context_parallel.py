@@ -20,11 +20,9 @@ no sequence packing, no multimodal inputs, no MoE auxiliary loss, bf16/fp16/fp32
 """
 from __future__ import annotations
 
-import contextlib
 import logging
 import os
 from dataclasses import dataclass
-from typing import Optional
 
 import torch
 import torch.distributed as dist

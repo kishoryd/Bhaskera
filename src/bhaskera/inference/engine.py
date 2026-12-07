@@ -363,7 +363,6 @@ class _HFBackend:
         temperature, top_p, top_k
     ) -> torch.Tensor:
         """Speculative decoding outer loop (unchanged logic, just moved here)."""
-        from bhaskera.inference.sampling import sample_from_logits
         batch_size  = input_ids.shape[0]
         eos_id      = self._tok.eos_token_id
         generated   = input_ids.clone()
@@ -401,29 +400,6 @@ class _HFBackend:
         if hasattr(self._kv_cache, "compression_stats"):
             return self._kv_cache.compression_stats()
         return {"bytes": self._kv_cache.memory_bytes()}
-
-
-# Ray Actor wrapper — optional, zero-cost if Ray not available
-
-def _make_ray_actor(engine_cls, model_name, cfg, device):
-    """Wrap InferenceEngine as a Ray actor for non-blocking inference from
-    a training driver.  Returns None if Ray is not available."""
-    try:
-        import ray  # type: ignore
-        if not ray.is_initialized():
-            return None
-
-        @ray.remote(num_gpus=1 if device.type == "cuda" else 0)
-        class _RemoteEngine:
-            def __init__(self):
-                self._engine = engine_cls(cfg, model_name=model_name)
-
-            def generate(self, prompts, **kwargs):
-                return self._engine.generate(prompts, **kwargs)
-
-        return _RemoteEngine.remote()
-    except ImportError:
-        return None
 
 
 # Public InferenceEngine — backwards compatible with v1 API

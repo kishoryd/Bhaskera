@@ -29,10 +29,9 @@ from __future__ import annotations
 
 import argparse
 import logging
-import sys
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import List
 
 logging.basicConfig(
     level=logging.INFO,
@@ -94,9 +93,7 @@ def _build_parser() -> argparse.ArgumentParser:
 # Config assembly
 
 def _build_config(args: argparse.Namespace):
-    from bhaskera.config import (
-        Config, InferenceConfig, TurboQuantConfig, SpeculativeConfig,
-    )
+    from bhaskera.config import Config
     if args.config:
         from bhaskera.config import load_config
         cfg = load_config(args.config)

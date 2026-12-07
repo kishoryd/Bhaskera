@@ -37,12 +37,10 @@ Deployment matrix:
 from __future__ import annotations
 
 import logging
-import math
 from abc import abstractmethod
 from typing import Any, Dict, List, Optional, Tuple
 
 import torch
-import torch.nn.functional as F
 from transformers.cache_utils import Cache
 
 logger = logging.getLogger(__name__)
