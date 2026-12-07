@@ -936,6 +936,51 @@ body *{letter-spacing:0!important}
 label.lbl{font-size:14px;font-weight:400;color:var(--tx);margin-bottom:8px}
 th.num{font-size:inherit;font-weight:600}
 .mi.acard .d,.mi.acard small,.mi.acard p{font-size:14px}
+#home-sub{display:block!important}
+.hstats{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))!important;gap:16px!important;background:none!important;border:0!important;margin:0 0 24px!important}
+.hstats .sumtile{display:flex;flex-direction:column;align-items:stretch;text-align:left;background:var(--l1);border:0;border-radius:var(--r);padding:20px 24px 16px;min-height:0;color:var(--tx);cursor:pointer;font:inherit;transition:box-shadow .2s}
+.hstats .sumtile:hover{background:var(--l1);box-shadow:0 1px 2px -2px rgba(0,0,0,.16),0 3px 6px rgba(0,0,0,.12),0 5px 12px 4px rgba(0,0,0,.09)!important}
+.hstats div.sumtile{cursor:default}.hstats div.sumtile:hover{box-shadow:var(--sh)!important}
+.hstats .k{font-size:14px;color:var(--tx3)}
+.hstats .v{display:block;font:400 30px/38px var(--sans);color:var(--tx);margin-top:4px}
+.hstats .v small{font-size:14px;color:var(--tx2);font-weight:400}
+.hstats .v.ring{display:flex;align-items:center;gap:12px;font-size:14px;line-height:20px}
+.hstats .s{display:block;margin-top:auto;padding-top:12px;border-top:1px solid var(--bd);font-size:14px;color:var(--tx2)}
+.hstats .v+.s{margin-top:16px}
+.hgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);gap:16px;align-items:start}
+.hcard{background:var(--l1);border-radius:var(--r);box-shadow:var(--sh);overflow:hidden}
+.hch{display:flex;align-items:center;justify-content:space-between;padding:16px 24px;border-bottom:1px solid var(--bd)}
+.hch h2{margin:0;font:600 16px/24px var(--sans);color:var(--tx)}
+.hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
+.hcard .mi.hlink:hover{background:none;color:#4096ff}
+.htable{width:100%;border-collapse:collapse}
+.htable th{background:var(--th);text-align:left;font-weight:600;padding:12px 24px;border-bottom:1px solid var(--bd);font-size:14px;color:var(--tx)}
+.htable td{padding:12px 24px;border-bottom:1px solid var(--bd);color:var(--tx);font-size:14px}
+.htable tr:last-child td{border-bottom:0}
+.htable tbody tr:hover td{background:var(--l2)}
+.htable .num{text-align:right;font-family:var(--sans)}
+.htable a{color:var(--link)}.htable .muted{color:var(--tx3)}
+.hempty{padding:32px 24px;color:var(--tx3)}
+.alist{display:block}
+.alist .mi.acard{display:flex;align-items:center;gap:12px;min-height:0;padding:14px 24px;border-radius:0;background:none;box-shadow:none!important;border:0;border-bottom:1px solid var(--bd)}
+.alist .mi.acard:last-child{border-bottom:0}
+.alist .mi.acard:hover{background:var(--l2)}
+.alist .mi.acard::after{content:"\203A";position:static;margin-left:auto;font-size:20px;line-height:1;color:var(--tx3)}
+.alist .mi.acard .mic,.alist .mi-main .mic{display:grid;width:20px;height:20px;background:none;color:var(--tx2);border-radius:0}
+.alist .mic svg{width:18px;height:18px}
+.alist .mt{display:flex;flex-direction:column;min-width:0}
+.alist .mt b{font-size:14px;font-weight:600;color:var(--tx)}
+.alist .mt span{font-size:13px;color:var(--tx3);margin-top:2px;white-space:normal}
+.alist .mi-two{flex-direction:row!important;align-items:center!important}
+.alist .mi-two::after{display:none}
+.alist .mi-main{display:flex;align-items:center;gap:12px;flex:1;min-width:0;color:inherit}
+.alist .mi-sub{font-size:13px;color:var(--link);white-space:nowrap;margin:0}
+@media (max-width:1240px){.hgrid{grid-template-columns:1fr}}
+.hstats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))!important}
+.hstats .v{white-space:nowrap;height:38px}
+.hstats .s,.hstats .v+.s{margin-top:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alist .mi-two{flex-direction:column!important;align-items:stretch!important;gap:2px}
+.alist .mi-sub{padding-left:32px}
 </style>
 </head>
 <body>
@@ -1100,8 +1145,11 @@ th.num{font-size:inherit;font-weight:600}
   </div>
   <div class="view" data-view="overview" hidden>
     <div class="phead"><h1 id="home-title">Home</h1><p id="home-sub"></p></div>
-    <div class="sumrow" id="sumrow"></div>
-    <div class="agrid" id="ag-home"></div>
+    <div class="sumrow hstats" id="sumrow"></div>
+    <div class="hgrid">
+      <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
+      <section class="hcard"><div class="hch"><h2>Quick start</h2></div><div class="alist" id="ag-home"></div></section>
+    </div>
   </div>
   <div class="view" data-view="train" hidden>
     <div class="phead"><h1>Train a model</h1><p>Create a recipe, run it on the cluster, and continue a run that stopped.</p></div>
@@ -1451,7 +1499,7 @@ function num(v){ return v>=10000?Math.round(v/1000)+"k":v>=100?String(Math.round
 function creditTile(c){                           /* the allocation as a ring: used (filled) and free, from Slurm or the site's command */
   if(!c||c.error||c.used==null) return "";
   var title='Account '+c.account+(c.source==="slurm"?' (Slurm limit; refreshed every 5 min)':' (refreshed every 5 min)');
-  if(!c.total) return '<div class="sumtile" title="'+esc(title)+'"><span class="k">'+esc(c.unit?c.unit.charAt(0).toUpperCase()+c.unit.slice(1):"Used")+' · '+esc(c.account)+'</span><span class="v">'+Math.round(+c.used||0).toLocaleString("en-US")+' <small>used</small></span></div>';
+  if(!c.total) return '<div class="sumtile" title="'+esc(title)+'"><span class="k">'+esc(c.unit?c.unit.charAt(0).toUpperCase()+c.unit.slice(1):"Used")+' · '+esc(c.account)+'</span><span class="v">'+Math.round(+c.used||0).toLocaleString("en-US")+' <small>used</small></span><span class="s">No limit set</span></div>';
   var f=Math.min(1,c.used/c.total), R=22, C=2*Math.PI*R, hot=f>=0.9?"var(--danger,#c0392b)":f>=0.75?"#d08a1d":"var(--accent,#1F4E79)";
   var ring='<svg width="58" height="58" viewBox="0 0 58 58" role="img" aria-label="'+Math.round(100*f)+'% used"><circle cx="29" cy="29" r="'+R+'" fill="none" stroke="var(--border)" stroke-width="7"/>'+
     '<circle cx="29" cy="29" r="'+R+'" fill="none" stroke="'+hot+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="'+(C*f).toFixed(1)+' '+C.toFixed(1)+'" transform="rotate(-90 29 29)"/>'+
@@ -1966,17 +2014,26 @@ function renderMenus(){
   $("#ag-monitor").innerHTML=(offers.mlpages.length?groupHeading("MLflow")+cards(offers.mlpages):"")+
     groupHeading("On this page")+cards(ok([offers.files,offers.active,offers.jobs,offers.runs]));
   // Home: who, and four numbers that lead to the pages
-  $("#home-title").textContent=s.user?"Home: "+s.user:"Home";
-  $("#home-sub").textContent="Train, chat with and test models, all in one place.";
+  $("#home-title").textContent="Home";
+  $("#home-sub").textContent=[s.user?"Account "+s.user:"",s.cluster||"",s.version?"ExaAI "+s.version:""].filter(Boolean).join(" · ");
   var jobs=s.jobs||[], running=jobs.filter(function(j){return j.state==="RUNNING"}).length, queued=jobs.filter(function(j){return j.state==="PENDING"}).length;
   var runs=s.runs||[], benched=runs.filter(function(r){return r.lm_scores&&Object.keys(r.lm_scores).length}).length;
   var dk=s.disk, dw=$("#diskwarn");
   if(dk&&dk.low){ dw.hidden=false; dw.textContent="The disk with your run folder ("+dk.path+") has only "+dk.free_gb+" GB free of "+dk.total_gb+" GB. Checkpoints can be large (about 1 GB for a LoRA run of a 14B model, but around 140 GB for a full fine-tune of it): save them on a disk with more room (New run, Create recipe, Checkpoints, Save them in), or clear old runs and checkpoints."; } else { dw.hidden=true; }
   var energyTotal=null; runs.forEach(function(r){ if(r.energy_kwh!=null) energyTotal=(energyTotal||0)+r.energy_kwh; });
-  var tile=function(k,v,attrs){ return '<button type="button" class="sumtile" '+attrs+'><span class="k">'+esc(k)+'</span><span class="v">'+v+'</span></button>'; };
-  $("#sumrow").innerHTML=tile("Running now",running+(queued?' <small>· '+queued+' queued</small>':""),'data-go="home" data-scroll="#jobs"')+tile("Training runs",runs.length,'data-go="train" data-scroll="#runsec"')+
-    tile("Registered models",(regModels||[]).length,'data-go="registry" data-scroll="#modsec"')+tile("Benchmarked",benched,'data-go="evaluate"')+
-    (energyTotal!=null?tile("GPU energy used",formatEnergy(energyTotal),'data-go="train" data-scroll="#runsec"'):"")+creditTile(s.credits);
+  var tile=function(k,v,sub,attrs){ return '<button type="button" class="sumtile" '+attrs+'><span class="k">'+esc(k)+'</span><span class="v">'+v+'</span><span class="s" title="'+esc(sub)+'">'+esc(sub)+'</span></button>'; };
+  var fin=runs.filter(function(r){return r.status==="FINISHED"}).length, bad=runs.filter(function(r){return r.status==="FAILED"||r.status==="KILLED"}).length;
+  var nver=0; (regModels||[]).forEach(function(m){ nver+=(m.refs||[]).length; });
+  $("#sumrow").innerHTML=tile("Running now",running,queued?queued+" queued":"Nothing waiting",'data-go="home" data-scroll="#jobs"')+
+    tile("Training runs",runs.length,fin+" finished"+(bad?" · "+bad+" stopped":""),'data-go="train" data-scroll="#runsec"')+
+    tile("Registered models",(regModels||[]).length,nver?nver+(nver===1?" version":" versions"):"None yet",'data-go="registry" data-scroll="#modsec"')+
+    tile("Benchmarked",benched,"of "+runs.length+" runs",'data-go="evaluate"')+
+    (energyTotal!=null?tile("GPU energy used",formatEnergy(energyTotal),"All runs together",'data-go="train" data-scroll="#runsec"'):"")+creditTile(s.credits);
+  var recent=runs.slice().sort(function(a,b){ return (Date.parse(b.started)||0)-(Date.parse(a.started)||0); }).slice(0,6), anyEval=recent.some(function(r){return r.eval_loss!=null});
+  $("#home-runs").innerHTML=recent.length?'<table class="htable"><thead><tr><th>Run</th><th>Status</th><th>Started</th>'+(anyEval?'<th class="num">Eval loss</th>':'')+'</tr></thead><tbody>'+recent.map(function(r){
+      var nm=(PROXY&&!(s.portal&&s.portal.mlflow))?esc(r.name):'<a href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>';
+      return '<tr><td>'+nm+'</td><td>'+runBadge(r)+'</td><td class="muted">'+ago(r.started)+'</td>'+(anyEval?'<td class="num">'+formatNumber(r.eval_loss,3)+'</td>':'')+'</tr>'; }).join("")+'</tbody></table>'
+    :'<div class="hempty">No runs yet. Start one from Quick start.</div>';
 }
 var MENUS={docs:"",user:""};
 function closeMenus(){ closePop(); }
