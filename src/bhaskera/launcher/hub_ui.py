@@ -2516,6 +2516,7 @@ function serveRows(o,ckpt){
     row("f-engine","Inference engine",'<select id="f-engine" class="svin">'+opt("","Ray Serve")+opt("vllm","vLLM"+(o.vllm?"":" (not installed)"),!o.vllm)+opt("sglang","SGLang"+(o.sglang?"":" (not installed)"),!o.sglang)+opt("transformers","Transformers")+opt("auto","Auto")+'</select>',
       ray?"One replica of the model per GPU. Supports images, video and audio.":eng==="vllm"?"High throughput for text. Splits a large model over GPUs and nodes.":eng==="sglang"?"High throughput for text. Reuses a shared prompt prefix.":eng==="transformers"?"One replica, one request at a time. Use it to check a model loads.":"Chooses the engine from the model, max context length and concurrent users.")+
     row("f-snodes","Nodes",num("f-snodes",sv.nodes,"1",1,64),big?"Number of nodes. More than one splits the model over them.":"Number of nodes. More than one spreads the replicas over them.")+
+    '<div class="srow"><details id="sv-adv"'+(launchForm.svOpen?" open":"")+'><summary>Advanced settings</summary>'+
     row("f-replicas","Replicas",eng==="transformers"?'<input id="f-replicas" type="number" value="1" disabled style="width:160px">':num("f-replicas",sv.replicas,ray?"one per GPU":"1",1,256),
       eng==="transformers"?"Transformers runs one replica. Choose Ray Serve for more.":ray?"Copies of the model that answer requests in parallel.":"Data parallel copies of the model on one node.")+
     row("f-tp","GPUs per replica",num("f-tp",sv.tp,eng==="sglang"?"all GPUs of a node":"1",1,64),big?"Tensor parallel size: GPUs one copy of the model is split over.":"GPUs each replica is loaded on.")+
@@ -2524,7 +2525,7 @@ function serveRows(o,ckpt){
     row("f-sctx","Max context length",num("f-sctx",sv.ctx,auto?"4096":"model default",128,4000000),"Longest prompt plus answer, in tokens. Older turns are left out to fit.")+
     row("f-cap","Max output tokens",num("f-cap",sv.cap,"1024",16,32768),"Longest answer the server returns, in tokens.")+
     (auto?row("f-users","Concurrent users",num("f-users",sv.users,"1",1,100000),"Requests expected at the same time.")+row("f-prefix","Shared prefix",'<label><input id="f-prefix" class="svin" type="checkbox"'+(sv.prefix?" checked":"")+'> Requests start with the same long text</label>',"Favours an engine that caches the shared prefix."):"")+
-    row("f-trust","Trust remote code",'<label><input id="f-trust" class="svin" type="checkbox"'+(sv.trust?" checked":"")+'> Allow the model\'s own Python code</label>',"Needed only for models that ship custom code.");
+    row("f-trust","Trust remote code",'<label><input id="f-trust" class="svin" type="checkbox"'+(sv.trust?" checked":"")+'> Allow the model\'s own Python code</label>',"Needed only for models that ship custom code.")+'</details></div>';
 }
 function svRead(el){ var sv=launchForm.sv; if(!sv) return; var k={"f-engine":"engine","f-snodes":"nodes","f-replicas":"replicas","f-tp":"tp","f-dtype":"dtype","f-sctx":"ctx","f-cap":"cap","f-users":"users","f-prefix":"prefix","f-trust":"trust","f-4bit":"four"}[el.id]; if(k) sv[k]=el.type==="checkbox"?el.checked:el.value.trim(); }
 function hoursRow(opts,def){
@@ -3253,6 +3254,7 @@ function filterSettings(q){
     g.hidden=!any; });
 }
 $("#startfields").addEventListener("toggle", function(e){
+  if(e.target.id==="sv-adv"){ launchForm.svOpen=e.target.open; return; }
   var k=e.target.getAttribute&&e.target.getAttribute("data-od"); if(!k||launchForm.kind!=="recipe") return;
   var was=!!launchForm.rc.open[k]; launchForm.rc.open[k]=e.target.open; if(k==="all"&&e.target.open&&!was) renderStart();
 }, true);
