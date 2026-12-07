@@ -111,57 +111,60 @@ class ThroughputTracker:
             return out
         dt = now - self._last_t
         self._last_t = now
-
         if dt <= 0:
             return out
 
         out["throughput/step_time_s"] = dt
-        if self._steps_seen > self._warmup:
-            self._step_times.append(dt)
-        if self._step_times:
-            ema = sum(self._step_times) / len(self._step_times)
-            out["throughput/step_time_ema_s"] = ema
-            ref_dt = ema
-        else:
-            ref_dt = dt
-
-        # Throughput uses the smoothed dt so the panel doesn't jitter.
-        #
-        # `tokens_in_step` / `samples_in_step` are THIS RANK's counts: the
-        # training loop sums its own attention_mask, and "train" is sharded
-        # per rank, so what arrives here is already a per-GPU quantity.  The
-        # cluster-wide figure is therefore the local rate scaled *up* by
-        # world size — derived rather than all-reduced, because a collective
-        # on every optimizer step would cost more than the metric is worth.
-        tps_per_gpu = tokens_in_step / ref_dt if tokens_in_step > 0 else 0.0
-        if tokens_in_step > 0:
-            out["throughput/tokens_per_sec"] = tps_per_gpu * self._world
-            out["throughput/tokens_per_sec_per_gpu"] = tps_per_gpu
-        if samples_in_step > 0:
-            out["throughput/samples_per_sec"] = samples_in_step / ref_dt * self._world
-
-        # MFU — model FLOPs utilization, per GPU (convention in the module docstring).
-        #
-        # `tps_per_gpu` is one GPU's token rate, so it divides straight into
-        # one GPU's peak: no world-size term belongs in this ratio.
-        #
-        # MFU counts the tokens the GPU processed (padding included); the real-token
-        # rate above is unchanged.  With sequence packing the two coincide.
+        smoothed_dt = self._smoothed_step_time(dt, out)
+        out.update(self._rates(tokens_in_step, samples_in_step, smoothed_dt))
         processed = processed_tokens_in_step if processed_tokens_in_step else tokens_in_step
         if processed > 0:
-            attn = 6.0 * self._layers * self._hidden * max(0, int(seq_len))  # causal, fwd+bwd
-            model_flops_per_token = 4.0 * self._params + 2.0 * self._trainable + attn
-            proc_per_sec = processed / ref_dt
-            out["throughput/mfu_pct"] = 100.0 * model_flops_per_token * proc_per_sec / self._peak
-            # This step alone (raw dt, not the running average above), so one slow
-            # step shows up as one slow step instead of dragging every later value.
-            out["throughput/mfu_step_pct"] = 100.0 * model_flops_per_token * (processed / dt) / self._peak
-            if self._recompute:
-                # activation checkpointing reruns the forward pass inside backward
-                hw_flops_per_token = model_flops_per_token + 2.0 * self._params + attn / 3.0
-            else:
-                hw_flops_per_token = model_flops_per_token
-            out["throughput/hfu_pct"] = 100.0 * hw_flops_per_token * proc_per_sec / self._peak
-            if tokens_in_step > 0:
-                out["throughput/padding_pct"] = 100.0 * max(0.0, 1.0 - tokens_in_step / processed)
+            out.update(self._utilization(tokens_in_step, processed, seq_len, dt, smoothed_dt))
         return out
+
+    def _smoothed_step_time(self, dt: float, out: dict) -> float:
+        """Add this step to the moving average (after warm-up) and return the time rates should be based on."""
+        if self._steps_seen > self._warmup:
+            self._step_times.append(dt)
+        if not self._step_times:
+            return dt
+        average = sum(self._step_times) / len(self._step_times)
+        out["throughput/step_time_ema_s"] = average
+        return average
+
+    def _rates(self, tokens_in_step: int, samples_in_step: int, smoothed_dt: float) -> dict[str, float]:
+        """Tokens and samples per second. Rates use the smoothed time so the panel does not jitter.
+
+        `tokens_in_step` and `samples_in_step` are THIS RANK's counts: the training loop sums its own attention_mask and
+        the train data is sharded per rank. The cluster-wide figure is the local rate scaled *up* by world size. It is
+        worked out, not all-reduced, because a collective on every optimizer step would cost more than the metric is worth.
+        """
+        rates: dict[str, float] = {}
+        tokens_per_sec_per_gpu = tokens_in_step / smoothed_dt if tokens_in_step > 0 else 0.0
+        if tokens_in_step > 0:
+            rates["throughput/tokens_per_sec"] = tokens_per_sec_per_gpu * self._world
+            rates["throughput/tokens_per_sec_per_gpu"] = tokens_per_sec_per_gpu
+        if samples_in_step > 0:
+            rates["throughput/samples_per_sec"] = samples_in_step / smoothed_dt * self._world
+        return rates
+
+    def _utilization(self, tokens_in_step: int, processed: int, seq_len: int, dt: float, smoothed_dt: float) -> dict[str, float]:
+        """MFU, HFU and the padding share, per GPU (convention in the module docstring).
+
+        One GPU's token rate divides straight into one GPU's peak, so no world-size term belongs in these ratios. MFU counts
+        the tokens the GPU processed (padding included); with sequence packing that equals the real-token count.
+        """
+        attention = 6.0 * self._layers * self._hidden * max(0, int(seq_len))  # causal, forward + backward
+        model_flops_per_token = 4.0 * self._params + 2.0 * self._trainable + attention
+        processed_per_sec = processed / smoothed_dt
+        values = {"throughput/mfu_pct": 100.0 * model_flops_per_token * processed_per_sec / self._peak}
+        # This step alone (raw dt, not the running average), so one slow step shows up as one slow step.
+        values["throughput/mfu_step_pct"] = 100.0 * model_flops_per_token * (processed / dt) / self._peak
+        if self._recompute:  # activation checkpointing reruns the forward pass inside backward
+            hardware_flops_per_token = model_flops_per_token + 2.0 * self._params + attention / 3.0
+        else:
+            hardware_flops_per_token = model_flops_per_token
+        values["throughput/hfu_pct"] = 100.0 * hardware_flops_per_token * processed_per_sec / self._peak
+        if tokens_in_step > 0:
+            values["throughput/padding_pct"] = 100.0 * max(0.0, 1.0 - tokens_in_step / processed)
+        return values
