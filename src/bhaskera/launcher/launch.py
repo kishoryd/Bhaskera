@@ -878,8 +878,7 @@ class Launcher:
             args.append("--4bit")
         if kind == "serve":
             args += self._serve_checkpoint_args(form, run)
-            if form.get("engine"):
-                args += self._serve_engine_args(form)
+            args += self._serve_engine_args(form)
         if kind == "eval":
             args += self._eval_args(form)
         extra = {"EVAL_HOURS" if kind == "eval" else "SERVE_HOURS": str(hours)}
@@ -919,7 +918,8 @@ class Launcher:
 
     def _serve_engine_args(self, form: dict) -> list[str]:
         """--engine and the options that belong to it (nodes, copies, GPUs, conversation length, users)."""
-        engine = form.get("engine")
+        given = form.get("engine")
+        engine = given or "ray"                                   # nothing chosen: the job's default, Ray Serve
         if engine not in ("ray", "vllm", "sglang", "auto", "transformers"):
             raise LaunchError("the chat engine is ray, vllm, sglang, auto or transformers")
         if engine in ("vllm", "sglang") and form.get("four_bit") is True:
@@ -932,7 +932,7 @@ class Launcher:
             from . import serve_sglang
             if not serve_sglang.available(self._env):
                 raise LaunchError(serve_sglang.install_hint())
-        args = ["--engine", engine]
+        args = ["--engine", engine] if given else []
         nodes = _int(form.get("nodes"), "nodes", 1, 64, required=False)
         if nodes and nodes > 1:
             args += ["--nodes", str(nodes)]
@@ -942,6 +942,20 @@ class Launcher:
         gpus = _int(form.get("tensor_parallel"), "GPUs", 1, 64, required=False)
         if gpus and gpus > 1:
             args += ["--tensor-parallel", str(gpus)]
+        dtype = form.get("dtype") or ""
+        if dtype not in ("", "bfloat16", "float16", "float32"):
+            raise LaunchError("precision is bfloat16, float16 or float32")
+        if dtype and dtype != "bfloat16":
+            args += ["--dtype", dtype]
+        cap = _int(form.get("max_answer"), "longest answer", 16, 32768, required=False)
+        if cap:
+            args += ["--max-new-tokens-cap", str(cap)]
+        if form.get("trust_remote_code") is True:
+            args.append("--trust-remote-code")
+        if engine in ("vllm", "sglang"):
+            max_len = _int(form.get("context_len"), "longest conversation", 128, 4_000_000, required=False)
+            if max_len:
+                args += ["--max-model-len", str(max_len)]
         if engine == "auto":
             context_len = _int(form.get("context_len"), "conversation length", 128, 4_000_000, required=False)
             if context_len:

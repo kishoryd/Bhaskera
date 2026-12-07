@@ -6,8 +6,9 @@ the dashboard (a login node), as the user, and writes into the folder the user n
 * The repository name is checked against Hugging Face's own format, and only Hugging Face is contacted: the page never takes a web address.
 * The folder must be a full path the user can write to. System folders are refused, and the operating system's permissions still apply.
 * A download is a separate process that can be cancelled, and starting the same download again resumes it (finished files are kept).
-* **Sign in:** a key pasted on the page is checked with Hugging Face, then kept in ``<hf home>/token`` (readable by the user only), the
-  place ``huggingface-cli login`` uses. It is never shown again, never logged and never put in a command line: a download gets it through
+* **Sign in:** a key pasted on the page is checked with Hugging Face when the node has internet, then kept in ``<hf home>/token``
+  (readable by the user only), the place ``huggingface-cli login`` uses, with the time of the sign-in in ``<hf home>/last-login``.
+  Nothing else about the user is kept. It is never shown again, never logged and never put in a command line: a download gets it through
   its environment. Sign out deletes the file.
 * A finished model is remembered (``<settings>/downloads.json``) so that the model lists offer it; a finished dataset is registered as a
   dataset version, with the repository and revision as its source.
@@ -81,40 +82,59 @@ def _whoami(tok: str) -> dict:
     return HfApi(token=tok).whoami()
 
 
+def login_file(env: Optional[dict] = None) -> Path:
+    return _hf_dir(env) / "last-login"
+
+
+def _last_login(env: Optional[dict] = None) -> Optional[float]:
+    try:
+        return float(login_file(env).read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _write_private(f: Path, text: str) -> None:
+    f.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(f), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as out:
+        out.write(text)
+    os.chmod(f, 0o600)
+
+
 def auth_status(env: Optional[dict] = None, whoami: Optional[Callable[[str], dict]] = None) -> dict:
-    """{'signed_in', 'user', 'source'} for the key in use; the key itself is never returned."""
+    """{'signed_in', 'source', 'last_login'}: only whether this user has a key and when they last signed in. The key is never returned."""
     tok = token(env)
     if not tok:
         return {"signed_in": False}
     source = "environment" if ((env or os.environ).get("HF_TOKEN") or (env or os.environ).get("HUGGING_FACE_HUB_TOKEN")) else "saved"
-    try:
-        who = (whoami or _whoami)(tok)
-        return {"signed_in": True, "user": who.get("name") or who.get("fullname") or "", "source": source}
-    except Exception as e:
-        return {"signed_in": False, "problem": _failure(e), "source": source}
+    return {"signed_in": True, "source": source, "last_login": _last_login(env)}
+
+
+def _offline(e: Exception) -> bool:
+    name, text = type(e).__name__, _clean(str(e)).lower()
+    return any(w in name for w in ("Connection", "Timeout", "Offline", "SSL")) or any(w in text for w in ("connection", "timed out", "resolve", "network", "offline", "unreachable"))
 
 
 def sign_in(key, env: Optional[dict] = None, whoami: Optional[Callable[[str], dict]] = None) -> dict:
-    """Check the key with Hugging Face and keep it for this user. Returns the status; raises DownloadError when the key is refused."""
+    """Keep the key for this user (a private file) and note the time. A key Hugging Face refuses is not kept; when this node has no
+    internet the key cannot be checked here and is kept anyway (downloads run on a login node that has internet)."""
     if not isinstance(key, str) or not TOKEN.match(key.strip()):
         raise DownloadError("that does not look like a Hugging Face key: it starts with hf_ and has no spaces (create one at huggingface.co/settings/tokens)")
     key = key.strip()
     try:
-        who = (whoami or _whoami)(key)
+        (whoami or _whoami)(key)
     except Exception as e:
-        raise DownloadError(_failure(e, signing_in=True))
-    f = token_file(env)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(f), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as out:
-        out.write(key)
-    os.chmod(f, 0o600)
-    return {"signed_in": True, "user": who.get("name") or who.get("fullname") or "", "source": "saved"}
+        if not _offline(e):
+            raise DownloadError(_failure(e, signing_in=True))
+    _write_private(token_file(env), key)
+    now = time.time()
+    _write_private(login_file(env), f"{now:.0f}")
+    return {"signed_in": True, "source": "saved", "last_login": float(f"{now:.0f}")}
 
 
 def sign_out(env: Optional[dict] = None) -> dict:
     removed = False
-    for f in (token_file(env), Path.home() / ".cache" / "huggingface" / "token"):
+    for f in (token_file(env), login_file(env), Path.home() / ".cache" / "huggingface" / "token"):
         try:
             f.unlink()
             removed = True
@@ -135,10 +155,8 @@ def _failure(e: Exception, signing_in: bool = False) -> str:
         return "Hugging Face did not accept this key" if signing_in else "Hugging Face refused access: sign in with a key that can read it"
     if "401" in text and signing_in:
         return "Hugging Face did not accept this key"
-    if any(w in name for w in ("Connection", "Timeout", "Offline", "SSL")) or any(w in text.lower() for w in ("connection", "timed out", "resolve", "network", "offline", "unreachable")):
-        import socket
-        return (f"could not reach Hugging Face from {socket.gethostname().split('.')[0]}: this node has no internet (or the connection timed out). "
-                "Downloads still run on a login node that has internet; to check your key here, restart the page on one of those")
+    if _offline(e):
+        return "Downloads still run on a login node that has internet."
     return text[:300] or name
 
 

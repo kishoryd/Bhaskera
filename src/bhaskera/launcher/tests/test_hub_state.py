@@ -287,3 +287,10 @@ def test_the_job_script_drops_ray_shutdown_lines_only_after_training(tmp_path):
                      "adapter stored with the MLflow run"]) + "\n"
     out = subprocess.run(["awk", awk], input=log, capture_output=True, text=True).stdout.splitlines()
     assert out == ["(raylet) startup warning kept", "[epoch 0][step 1] loss=1.0", "Training finished", "adapter stored with the MLflow run"]
+
+
+def test_node_names_by_state_follow_sinfo():
+    from bhaskera.launcher.hub_state import parse_sinfo_nodes
+    out = parse_sinfo_nodes("gpu010|gpu|idle\ngpu002|gpu|mix\ngpu001|gpu|alloc\ngpu003|gpu|drain*\ngpu009|gpu|idle\ngpu001|debug|alloc\n")
+    assert out["gpu"] == {"free": ["gpu009", "gpu010"], "busy": ["gpu001", "gpu002"], "down": ["gpu003"]}
+    assert out["debug"]["busy"] == ["gpu001"]

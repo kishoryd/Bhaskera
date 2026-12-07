@@ -107,11 +107,12 @@ def test_signing_in_checks_the_key_keeps_it_private_and_never_returns_it(world):
         with pytest.raises(dl.DownloadError, match="does not look like"):
             dl.sign_in(bad, whoami=ok)
     status = dl.sign_in(f"  {KEY}\n", whoami=ok)
-    assert status == {"signed_in": True, "user": "kishoryd", "source": "saved"} and KEY not in json.dumps(status)
+    assert status["signed_in"] and status["source"] == "saved" and status["last_login"] > 0 and KEY not in json.dumps(status)
+    assert stat.S_IMODE(dl.login_file().stat().st_mode) == 0o600
     f = dl.token_file()
     assert f.read_text() == KEY and stat.S_IMODE(f.stat().st_mode) == 0o600
     assert dl.token() == KEY
-    assert dl.auth_status(whoami=ok)["user"] == "kishoryd"
+    assert dl.auth_status()["last_login"] == status["last_login"] and set(dl.auth_status()) == {"signed_in", "source", "last_login"}
     out = dl.sign_out()
     assert out["signed_in"] is False and out["removed"] is True and not f.exists() and dl.token() is None
 
@@ -125,6 +126,13 @@ def test_a_refused_key_is_not_kept_and_the_error_does_not_contain_it(world):
     assert not dl.token_file().exists()
     st = dl.auth_status(whoami=refuse)
     assert st["signed_in"] is False
+
+
+def test_without_internet_the_key_is_kept_and_the_message_is_short(world):
+    def offline(k):
+        raise ConnectionError("Name resolution failed")
+    st = dl.sign_in(KEY, whoami=offline)
+    assert st["signed_in"] and dl.token() == KEY and st["last_login"] > 0
 
 
 def test_the_environment_key_wins_and_is_reported_as_such(world, monkeypatch):
@@ -148,7 +156,7 @@ def test_the_preview_reports_size_licence_and_access_without_downloading(world):
         raise GatedRepoError("403")
     with pytest.raises(dl.DownloadError, match="needs access"):
         dl.preview("model", "a/b", None, info_fn=gated)
-    with pytest.raises(dl.DownloadError, match="no internet"):
+    with pytest.raises(dl.DownloadError, match="^Downloads still run on a login node that has internet.$"):
         dl.preview("model", "a/b", None, info_fn=lambda *a: (_ for _ in ()).throw(ConnectionError("Name resolution failed")))
 
 

@@ -165,6 +165,28 @@ def parse_sinfo_gpus(text: str) -> list[dict]:
     return [r for r in parts.values() if r["gpus"]]
 
 
+_FREE, _BUSY = {"idle"}, {"alloc", "mix", "comp", "completing", "allocated", "mixed"}
+
+
+def parse_sinfo_nodes(text: str) -> dict:
+    """Node names by partition and state, from `sinfo -h -N -o '%N|%R|%t'`: {partition: {"free": [...], "busy": [...], "down": [...]}}.
+    Busy and free follow sinfo's own %F counts (mixed counts as busy); every other state (down, drain, fail, maint ...) is down."""
+    out: dict[str, dict] = {}
+    for line in text.splitlines():
+        p = line.strip().split("|")
+        if len(p) < 3 or not p[0]:
+            continue
+        st = p[2].strip().rstrip("*~#!%$@^-+").lower()
+        kind = "free" if st in _FREE else "busy" if st in _BUSY else "down"
+        names = out.setdefault(p[1].strip(), {"free": [], "busy": [], "down": []})[kind]
+        if p[0] not in names:
+            names.append(p[0])
+    for groups in out.values():
+        for names in groups.values():
+            names.sort(key=lambda n: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", n)])
+    return out
+
+
 def gpu_availability() -> dict:
     """What the GPU partitions of the cluster have free right now (empty when sinfo is not there)."""
     try:
@@ -186,6 +208,13 @@ def gpu_availability() -> dict:
         r["gpu_name"] = r.get("gpu_name") or name
         if r["partition"] in sizes:
             r["min_nodes"], r["max_nodes"] = sizes[r["partition"]]
+    try:
+        names = parse_sinfo_nodes(subprocess.run(["sinfo", "-h", "-N", "-o", "%N|%R|%t"], capture_output=True, text=True, timeout=30).stdout)
+    except (OSError, subprocess.SubprocessError):
+        names = {}
+    for r in rows:
+        if r["partition"] in names:
+            r["node_names"] = names[r["partition"]]
     return {"partitions": rows, "free_gpus": sum(r["free_gpus"] for r in rows if r["up"])}
 
 

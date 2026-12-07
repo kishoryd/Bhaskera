@@ -332,6 +332,25 @@ def test_benchmark_and_serve_a_model_folder_of_your_own(kit, tmp_path, monkeypat
     assert m.build({"kind": "serve", "model": str(own)})[0][:3] == ["serve", "--model", str(own.resolve())]
 
 
+def test_serve_options_reach_the_job(kit, tmp_path, monkeypatch):
+    m = make(kit)
+    monkeypatch.setattr(m, "_model_catalog", lambda: [])
+    own = tmp_path / "model"
+    own.mkdir()
+    (own / "config.json").write_text("{}")
+    args = m.build({"kind": "serve", "model": str(own), "nodes": "2", "replicas": "4", "tensor_parallel": "2",
+                    "dtype": "float16", "max_answer": "2048", "trust_remote_code": True})[0]
+    assert "--engine" not in args                                     # Ray Serve is the default; its nodes and replicas still count
+    for pair in (["--nodes", "2"], ["--replicas", "4"], ["--tensor-parallel", "2"], ["--dtype", "float16"], ["--max-new-tokens-cap", "2048"]):
+        assert " ".join(pair) in " ".join(args)
+    assert "--trust-remote-code" in args
+    assert "--max-model-len" not in args                              # Ray Serve has no context limit flag
+    with pytest.raises(launch.LaunchError, match="precision"):
+        m.build({"kind": "serve", "model": str(own), "dtype": "int3"})
+    with pytest.raises(launch.LaunchError, match="longest answer"):
+        m.build({"kind": "serve", "model": str(own), "max_answer": "5"})
+
+
 def test_shipped_recipe_is_filled_from_the_shared_model_and_data(kit, monkeypatch):
     import shutil
     from pathlib import Path as P

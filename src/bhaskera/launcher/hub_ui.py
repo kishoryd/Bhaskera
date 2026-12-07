@@ -393,7 +393,6 @@ body{font:14px/1.43 var(--sans);letter-spacing:.16px}
 .view[data-view=cluster] .phead::before{content:"ExaAI  /  Cluster"}
 .view[data-view=mlflow] .phead::before{content:"ExaAI  /  MLflow"}
 .view[data-view=overview] .phead::before{content:"ExaAI  /  Home"}
-#home-sub{display:none!important}
 /* metric strip: one bordered band split by 1px rules */
 .sumrow{gap:1px;background:var(--border);border:1px solid var(--border);margin:0 0 32px}
 .sumtile{border:0;background:var(--surface);padding:16px;box-shadow:none}
@@ -932,7 +931,6 @@ body *{letter-spacing:0!important}
 label.lbl{font-size:14px;font-weight:400;color:var(--tx);margin-bottom:8px}
 th.num{font-size:inherit;font-weight:600}
 .mi.acard .d,.mi.acard small,.mi.acard p{font-size:14px}
-#home-sub{display:block!important}
 .hstats{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))!important;gap:16px!important;background:none!important;border:0!important;margin:0 0 24px!important}
 .hstats .sumtile{display:flex;flex-direction:column;align-items:stretch;text-align:left;background:var(--l1);border:0;border-radius:var(--r);padding:20px 24px 16px;min-height:0;color:var(--tx);cursor:pointer;font:inherit;transition:box-shadow .2s}
 .hstats .sumtile:hover{background:var(--l1);box-shadow:0 1px 2px -2px rgba(0,0,0,.16),0 3px 6px rgba(0,0,0,.12),0 5px 12px 4px rgba(0,0,0,.09)!important}
@@ -1141,7 +1139,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <aside id="panel" aria-label="Job details"></aside>
   </div>
   <div class="view" data-view="overview" hidden>
-    <div class="phead"><h1 id="home-title">Home</h1><p id="home-sub"></p></div>
+    <div class="phead"><h1 id="home-title">Home</h1></div>
     <div class="sumrow hstats" id="sumrow"></div>
     <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
   </div>
@@ -1672,11 +1670,11 @@ var downloadState={what:"model",repo:"",rev:"",target:"",preview:null,msg:"",con
 function hfAccessHtml(){
   var h=downloadState.hf;
   if(h===null) return '<div class="dlcard"><b>Hugging Face access</b><div class="muted">Checking …</div></div>';
-  if(h.signed_in) return '<div class="dlcard"><b>Hugging Face access</b><div>Signed in'+(h.user?' as <b>'+esc(h.user)+'</b>':"")+(h.source==="environment"?' <span class="muted">(from the environment)</span>':"")+'. <button class="btn small" id="hf-out" type="button" style="margin-left:8px">Sign out</button></div></div>';
+  if(h.signed_in) return '<div class="dlcard"><b>Hugging Face access</b><div>Signed in'+(h.source==="environment"?' <span class="muted">(key from the environment)</span>':(h.last_login?' <span class="muted">· last sign-in '+esc(new Date(h.last_login*1000).toLocaleString())+'</span>':""))+'. <button class="btn small" id="hf-out" type="button" style="margin-left:8px">Sign out</button></div></div>';
   return '<div class="dlcard"><b>Hugging Face access</b>'+(h.problem?'<div class="muted" style="color:var(--warn)">'+esc(h.problem)+'</div>':"")+
     '<div class="muted" style="margin:4px 0 8px">Not signed in. A key is only needed for private repositories and for models that ask you to accept a licence first (Llama, for example).</div>'+
     '<div style="display:flex;gap:8px"><input id="hf-key" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…" style="flex:1"><button class="btn" id="hf-in" type="button">Sign in</button></div>'+
-    '<div class="sub" style="margin-top:6px">Create a key with read access at huggingface.co/settings/tokens. It is checked with Hugging Face, kept in a private file in your own folders and never shown again.</div>'+
+    '<div class="sub" style="margin-top:6px">Create a key with read access at huggingface.co/settings/tokens. It is kept in a private file in your own folders and never shown again.</div>'+
     (downloadState.hfmsg?'<div style="color:var(--bad);margin-top:6px">'+esc(downloadState.hfmsg)+'</div>':"")+'</div>';
 }
 function renderDl(){
@@ -2001,7 +1999,6 @@ function renderMenus(){
     (offers.files||offers.active?groupHeading("Portal")+cards(ok([offers.files,offers.active])):"");
   // Home: who, and four numbers that lead to the pages
   $("#home-title").textContent="Home";
-  $("#home-sub").textContent=[s.user?"Account "+s.user:"",s.cluster||""].filter(Boolean).join(" · ");
   var jobs=s.jobs||[], running=jobs.filter(function(j){return j.state==="RUNNING"}).length, queued=jobs.filter(function(j){return j.state==="PENDING"}).length;
   var runs=s.runs||[], benched=runs.filter(function(r){return r.lm_scores&&Object.keys(r.lm_scores).length}).length;
   var dk=s.disk, dw=$("#diskwarn");
@@ -2446,7 +2443,7 @@ function checkpointRow(){
 function runList(){
   var ok={}; (launchForm.opts.runs||[]).forEach(function(r){ ok[r.run_id]=1; });
   var rs=(state&&state.runs||[]).filter(function(r){return ok[r.run_id]}), multi=launchForm.kind==="eval";
-  if(!rs.length) return '<div class="sub">No finished run has a saved adapter yet. Train with <code>logging.mlflow_log_adapter: true</code> in the recipe.</div>';
+  if(!rs.length) return '<div class="sub">No finished run has a saved adapter yet.</div>';
   if(!launchForm.run||!ok[launchForm.run]) launchForm.run=rs[0].run_id;
   launchForm.evalSel=launchForm.evalSel.filter(function(id){return ok[id]}); if(multi&&!launchForm.evalSel.length) launchForm.evalSel=[launchForm.run];
   var on=function(id){ return multi?launchForm.evalSel.indexOf(id)>=0:id===launchForm.run; };
@@ -2509,6 +2506,26 @@ function modelPicker(k,cat){
     '<div class="sub">A run you trained serves with its adapter; a base model or your own folder is used as it is.</div>';
   return {html:h+'<input type="hidden" id="f-run" value="'+esc(launchForm.run)+'">', base:custom||pick.indexOf("m:")===0};
 }
+function serveRows(o,ckpt){
+  var sv=launchForm.sv=launchForm.sv||{engine:"",nodes:"1",replicas:"",tp:"",dtype:"bfloat16",ctx:"",cap:"",users:"",prefix:false,trust:false,four:false};
+  var eng=sv.engine, ray=eng===""||eng==="ray", big=eng==="vllm"||eng==="sglang", auto=eng==="auto";
+  function row(id,label,input,sub){ return '<div class="srow"><label class="lbl" for="'+id+'">'+label+'</label>'+input+'<div class="sub">'+sub+'</div></div>'; }
+  function num(id,v,ph,min,max){ return '<input id="'+id+'" class="svin" type="number" min="'+min+'" max="'+max+'" step="1" value="'+esc(v)+'" placeholder="'+ph+'" style="width:160px">'; }
+  function opt(v,t,dis){ return '<option value="'+v+'"'+(eng===v?" selected":"")+(dis?" disabled":"")+'>'+t+'</option>'; }
+  return (ckpt?checkpointRow():'')+
+    row("f-engine","Inference engine",'<select id="f-engine" class="svin">'+opt("","Ray Serve")+opt("vllm","vLLM"+(o.vllm?"":" (not installed)"),!o.vllm)+opt("sglang","SGLang"+(o.sglang?"":" (not installed)"),!o.sglang)+opt("transformers","Transformers")+opt("auto","Auto")+'</select>',
+      ray?"One replica of the model per GPU. Supports images, video and audio.":eng==="vllm"?"High throughput for text. Splits a large model over GPUs and nodes.":eng==="sglang"?"High throughput for text. Reuses a shared prompt prefix.":eng==="transformers"?"One replica, one request at a time. Use it to check a model loads.":"Chooses the engine from the model, max context length and concurrent users.")+
+    row("f-snodes","Nodes",num("f-snodes",sv.nodes,"1",1,64),"Number of nodes for the job.")+
+    (ray?row("f-replicas","Replicas",num("f-replicas",sv.replicas,"one per GPU",1,256),"Copies of the model that answer requests in parallel."):"")+
+    (ray||big?row("f-tp",ray?"GPUs per replica":"Tensor parallel size",num("f-tp",sv.tp,big?(eng==="sglang"?"all GPUs of a node":"1"):"1",1,64),ray?"GPUs each replica is loaded on.":"GPUs one copy of the model is split over."):"")+
+    row("f-dtype","Precision",'<select id="f-dtype" class="svin">'+["bfloat16","float16","float32"].map(function(d){return '<option'+(sv.dtype===d?" selected":"")+'>'+d+'</option>';}).join("")+'</select>',"Weight data type. bfloat16 is the default.")+
+    (big?"":row("f-4bit","Quantization",'<label><input id="f-4bit" class="svin" type="checkbox"'+(sv.four?" checked":"")+'> 4-bit</label>',"Less GPU memory, slightly lower accuracy. Use it for QLoRA models."))+
+    (big||auto?row("f-sctx","Max context length",num("f-sctx",sv.ctx,big?"model default":"4096",128,4000000),"Longest prompt plus answer, in tokens."):"")+
+    row("f-cap","Max output tokens",num("f-cap",sv.cap,"1024",16,32768),"Longest answer the server returns, in tokens.")+
+    (auto?row("f-users","Concurrent users",num("f-users",sv.users,"1",1,100000),"Requests expected at the same time.")+row("f-prefix","Shared prefix",'<label><input id="f-prefix" class="svin" type="checkbox"'+(sv.prefix?" checked":"")+'> Requests start with the same long text</label>',"Favours an engine that caches the shared prefix."):"")+
+    row("f-trust","Trust remote code",'<label><input id="f-trust" class="svin" type="checkbox"'+(sv.trust?" checked":"")+'> Allow the model\'s own Python code</label>',"Needed only for models that ship custom code.");
+}
+function svRead(el){ var sv=launchForm.sv; if(!sv) return; var k={"f-engine":"engine","f-snodes":"nodes","f-replicas":"replicas","f-tp":"tp","f-dtype":"dtype","f-sctx":"ctx","f-cap":"cap","f-users":"users","f-prefix":"prefix","f-trust":"trust","f-4bit":"four"}[el.id]; if(k) sv[k]=el.type==="checkbox"?el.checked:el.value.trim(); }
 function hoursRow(opts,def){
   var cur=launchForm.hours===""?def:launchForm.hours;
   var inChips=opts.some(function(h){ return String(h)===String(cur); });
@@ -2655,9 +2672,7 @@ function renderStart(){
       '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-limit" type="number" min="1" max="100000" step="1" value="'+esc(launchForm.limitOwn||"")+'" placeholder="number"></div>'+
       '<div class="sub">How many questions of each test to ask. Fewer is quicker but the score is rougher; all gives the score you can quote.</div></div>';
     h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+
-       '<div class="srow"><details'+(k==="eval"?' open':'')+'><summary>More options</summary>'+(k==="serve"&&hasRuns&&!base?checkpointRow():"")+(k==="eval"?'<label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label>':'')+'<label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label>'+(k==="serve"?'<label>Chat engine <select id="f-engine"><option value="">Ray Serve (default): one copy of the model per GPU, several answers at once, images, video and audio</option><option value="auto">Choose for me, from the model and the conversation length</option><option value="vllm"'+(o.vllm?"":" disabled")+'>vLLM: fastest for text with many users or long conversations, and for a model too big for one node'+(o.vllm?"":" (not installed on this cluster yet)")+'</option><option value="sglang"'+(o.sglang?"":" disabled")+'>SGLang: like vLLM, reuses a long shared beginning'+(o.sglang?"":" (not installed on this cluster yet)")+'</option><option value="transformers">Plain: one copy, one answer at a time</option></select></label>'+
-    '<label>Nodes <input id="f-snodes" type="number" min="1" max="64" value="1" style="width:80px"> <span class="muted">more than one splits a big model over nodes (vLLM, SGLang) or spreads copies (Ray Serve)</span></label>'+
-    '<label>Longest conversation in tokens <input id="f-sctx" type="number" min="128" placeholder="4096" style="width:110px"> <span class="muted">used by Choose for me</span></label>':"")+(k==="eval"?'<label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label>':"")+'</details></div>';
+       (k==="serve"?serveRows(o,hasRuns&&!base):'<div class="srow"><details open><summary>More options</summary><label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label><label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label><label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label></details></div>');
   }
   $("#startfields").innerHTML=h; tipify($("#startfields")); fillInfo(); showSum();
   var none = k==="recipe" ? false : k==="tools" ? ((launchForm.tl.tool==="export"||launchForm.tl.tool==="judge")&&!(o.runs||[]).length) : k==="sweep" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : k==="eval" ? !launchForm.evalSel.length : k==="serve" ? !launchForm.pick : !(o.runs||[]).length;
@@ -2979,7 +2994,7 @@ function formData(action){
     else if(t.tool==="clean"){ f.input=val("f-tinput"); f.format=t.format; f.mask_pii=$("#f-tpii").checked; if(val("f-tname")) f.name=val("f-tname"); }
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
-  else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
+  else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=!!($("#f-4bit")&&$("#f-4bit").checked); if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&launchForm.sv){ var sv=launchForm.sv; f.engine=sv.engine||"ray"; f.four_bit=!!sv.four&&!(f.engine==="vllm"||f.engine==="sglang"); if(parseInt(sv.nodes,10)>1) f.nodes=sv.nodes; if(sv.replicas) f.replicas=sv.replicas; if(sv.tp) f.tensor_parallel=sv.tp; if(sv.dtype&&sv.dtype!=="bfloat16") f.dtype=sv.dtype; if(sv.ctx) f.context_len=sv.ctx; if(sv.cap) f.max_answer=sv.cap; if(sv.users) f.users=sv.users; if(sv.prefix) f.shared_prefix=true; if(sv.trust) f.trust_remote_code=true; }
     if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.limitOwn?String(launchForm.limitOwn):(launchForm.quick?"200":""); f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); } }
   return f;
 }
@@ -3165,11 +3180,13 @@ $("#startfields").addEventListener("change", function(e){
   if(e.target.id==="f-runsel"){ launchForm.run=e.target.value; renderStart(); }
   else if(e.target.id==="f-ckpt"){ launchForm.ckpt=e.target.value; }
   else if(e.target.id==="f-runadd"&&e.target.value){ var v=e.target.value; if(v==="custom") launchForm.addCustom=true; else if(launchForm.evalSel.indexOf(v)<0) launchForm.evalSel.push(v); renderStart(); }
+  else if(e.target.classList.contains("svin")){ svRead(e.target); if(e.target.id==="f-engine") renderStart(); }
   else if(e.target.id==="f-pick"){ launchForm.pick=e.target.value; launchForm.ckpt=""; renderStart(); }
   else if(e.target.id==="f-mpath"){ launchForm.mpath=e.target.value.trim(); }
 });
 $("#startfields").addEventListener("input", function(e){
   if(e.target.id==="f-mpath") launchForm.mpath=e.target.value.trim();
+  if(e.target.classList.contains("svin")&&e.target.type==="number") svRead(e.target);
   if(e.target.id==="f-limit"){ var lv=parseInt(e.target.value,10); launchForm.limitOwn=lv>0?Math.min(lv,100000):""; [].forEach.call(document.querySelectorAll("#startfields [data-q]"),function(c){ c.setAttribute("aria-pressed",String(!launchForm.limitOwn&&(c.getAttribute("data-q")==="1")===launchForm.quick)); }); }
   if(e.target.id==="f-nodes"){ var n=parseInt(e.target.value,10); launchForm.nodes=n||launchForm.nodes; showSum(); }
   else if(e.target.id==="f-hours"){ launchForm.hours=e.target.value.trim(); showSum(); }
@@ -3414,6 +3431,14 @@ function drawNote(rows){
 function loadGpus(){
   fetch("api/gpus",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){return r.json()}).then(function(d){ JS.gpus=d; drawNodes(); }).catch(function(){});
 }
+function expandHosts(list){              // Slurm's short form, gpu[001-003,007],cpu5 -> gpu001 gpu002 gpu003 gpu007 cpu5
+  var out=[], re=/([^,\[]+)(?:\[([^\]]+)\])?/g, m;
+  while((m=re.exec(list))){ if(!m[1]&&!m[2]) break; if(!m[2]){ out.push(m[1]); continue; }
+    m[2].split(",").forEach(function(r){ var ab=r.split("-"), a=parseInt(ab[0],10), b=ab.length>1?parseInt(ab[1],10):a, w=ab[0].length;
+      for(var i=a;i<=b&&out.length<5000;i++){ var t=String(i); while(t.length<w) t="0"+t; out.push(m[1]+t); } });
+    if(list.charAt(re.lastIndex)===",") re.lastIndex++; }
+  return out;
+}
 function drawNodes(){
   var d=JS.gpus, ps=((d&&d.partitions)||[]).filter(function(p){return p.up&&p.gpus});
   if(!ps.length){ $("#nhd").textContent=d?"No GPU partition found":"Asking the cluster…"; $("#ngrid").innerHTML=""; $("#cfree").textContent=d?"GPUs: not known":"GPUs: asking…"; return; }
@@ -3421,8 +3446,15 @@ function drawNodes(){
   var total=p.free_nodes+p.busy_nodes+p.down_nodes;
   var mine=Math.min(p.busy_nodes,jrows().filter(function(r){return (r.st==="running"||r.st==="serving")&&r.part===p.partition}).reduce(function(a,r){return a+r.nodes},0));
   var m={me:mine,other:p.busy_nodes-mine,free:p.free_nodes,down:p.down_nodes}, per=total>128?4:1, cells=[];
-  [["me","Your jobs"],["other","Other users"],["free","Free"],["down","Down or drained"]].forEach(function(k){ for(var i=0;i<Math.round(m[k[0]]/per);i++) cells.push([k[0],k[1]]); });
-  $("#ngrid").innerHTML=cells.map(function(c,i){ return '<div class="nd '+c[0]+'" style="animation-delay:'+(i%16*12+Math.floor(i/16)*30)+'ms" title="'+esc(c[1])+(per>1?" ("+per+" nodes)":"")+'"></div>'; }).join("");
+  var gpu=(p.gpus_per_node?p.gpus_per_node+" × ":"")+(p.gpu_name||"GPU"), nn=p.node_names;
+  var LBL=[["me","Your jobs"],["other","Other users"],["free","Free"],["down","Down or drained"]];
+  if(nn){                                                     // real node names: each square names its nodes
+    var own={}; jrows().forEach(function(r){ if((r.st==="running"||r.st==="serving")&&r.j&&r.j.node_list) expandHosts(r.j.node_list).forEach(function(h){ own[h]=1; }); });
+    var by={me:(nn.busy||[]).filter(function(h){return own[h]}),other:(nn.busy||[]).filter(function(h){return !own[h]}),free:nn.free||[],down:nn.down||[]};
+    total=by.me.length+by.other.length+by.free.length+by.down.length; per=total>128?4:1;
+    LBL.forEach(function(k){ var l=by[k[0]]; for(var i=0;i<l.length;i+=per) cells.push([k[0],l.slice(i,i+per).join(", ")+" · "+k[1]]); });
+  } else LBL.forEach(function(k){ for(var i=0;i<Math.round(m[k[0]]/per);i++) cells.push([k[0],k[1]+(per>1?" · "+per+" nodes":"")]); });
+  $("#ngrid").innerHTML=cells.map(function(c,i){ return '<div class="nd '+c[0]+'" style="animation-delay:'+(i%16*12+Math.floor(i/16)*30)+'ms" title="'+esc(c[1]+" · "+gpu)+'"></div>'; }).join("");
   $("#ngrid").setAttribute("aria-label","Nodes of "+p.partition+": "+m.me+" yours, "+m.other+" other users, "+m.free+" free, "+m.down+" down");
   $("#nhd").textContent=total+" nodes · "+(p.gpus_per_node?p.gpus_per_node+" × ":"")+(p.gpu_name||"GPU"); $("#nhd").title=(p.gpus_per_node||"?")+" GPUs per node";
   $("#n-per").textContent=per>1?"1 square = "+per+" nodes":"";
