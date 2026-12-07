@@ -148,6 +148,15 @@ class BaseKVCache(Cache):
         return [None] * getattr(self, "num_layers", 0)
 
     @property
+    def batch_size(self) -> int:
+        """Our own batch size. Newer transformers defines a read-only batch_size on Cache; this puts a plain one back."""
+        return self._batch_size
+
+    @batch_size.setter
+    def batch_size(self, value: int) -> None:
+        self._batch_size = value
+
+    @property
     def is_compileable(self) -> bool:
         """Opt out of HF torch.compile auto-detection for custom caches."""
         return False
