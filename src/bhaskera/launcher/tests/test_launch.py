@@ -320,6 +320,18 @@ def test_serve_and_benchmark_a_shared_base_model(kit, monkeypatch):
         m.build({"kind": "serve", "model": "/apps/models/Qwen3-8B", "checkpoint": 200})
 
 
+def test_benchmark_and_serve_a_model_folder_of_your_own(kit, tmp_path, monkeypatch):
+    m = make(kit)
+    monkeypatch.setattr(m, "_model_catalog", lambda: [])
+    own = tmp_path / "merged-model"
+    own.mkdir()
+    with pytest.raises(launch.LaunchError, match="config.json"):           # a folder, but not a model
+        m.build({"kind": "eval", "model": str(own)})
+    (own / "config.json").write_text("{}")
+    assert m.build({"kind": "eval", "model": str(own), "tasks": "arc_easy"})[0][:4] == ["eval", "--model", str(own.resolve()), "--mlflow"]
+    assert m.build({"kind": "serve", "model": str(own)})[0][:3] == ["serve", "--model", str(own.resolve())]
+
+
 def test_shipped_recipe_is_filled_from_the_shared_model_and_data(kit, monkeypatch):
     import shutil
     from pathlib import Path as P

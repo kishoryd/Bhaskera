@@ -890,11 +890,20 @@ class Launcher:
     def _base_model_args(self, kind: str, form: dict) -> list[str]:
         model = form.get("model")
         if not isinstance(model, str) or model not in {m["path"] for m in self._model_catalog()}:
-            raise LaunchError("pick a base model from the list")
+            model = self._own_model_folder(model)       # not in the list: a model folder of your own (an export, a download elsewhere)
         args = [kind, "--model", model] + (["--mlflow"] if kind == "eval" else [])
         if form.get("checkpoint") not in (None, "", "final", 0):
             raise LaunchError("a base model has no saved checkpoints: choose a model you trained to serve one of its steps")
         return args
+
+    def _own_model_folder(self, value) -> str:
+        """A Hugging Face model folder typed by the user: it must exist and hold config.json. It is passed as an argument, never run."""
+        if not isinstance(value, str) or not value.strip():
+            raise LaunchError("pick a model from the list, or give the folder of your own model")
+        folder = self._path_arg(value, "model folder", folder=True)
+        if not (Path(folder) / "config.json").is_file():
+            raise LaunchError(f"{value} has no config.json: give a Hugging Face model folder (an exported model, or one you downloaded)")
+        return folder
 
     def _serve_checkpoint_args(self, form: dict, run: Optional[str]) -> list[str]:
         """--checkpoint STEP when the form asks for a saved step of the run instead of the final model."""

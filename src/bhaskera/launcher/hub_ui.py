@@ -1875,7 +1875,7 @@ function renderModels(){
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
     var act='<div class="runact">'+rowMenu("model:"+x.name+":"+v.version,mitems)+'</div>';
     return '<tr'+(v.note?' title="'+esc(v.note)+'"':"")+'><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="muted" title="A hand-off note is kept with this version. Hover over the row to read it.">&#9998;</span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
-  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No model is registered yet. Once a run has finished, use Register model to keep it under a name.')+'</td></tr>';
+  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No model is registered yet.')+'</td></tr>';
 }
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
@@ -2444,6 +2444,48 @@ function runList(){
   if(multi) h+='<div class="sub" style="margin-top:8px">'+(launchForm.evalSel.length>1?launchForm.evalSel.length+" models chosen: one benchmark job each, then put them side by side under Compare models.":"Choose more than one to compare models: each gets its own job.")+'</div>';
   return h+'<input type="hidden" id="f-run" value="'+esc(launchForm.run)+'">';
 }
+/* One list of every model the job can use: runs you trained (with a saved adapter), registered versions, the base models shared on the
+   cluster or downloaded, and any model folder of your own. A run is its run id; any other model is "m:" and its folder. */
+function pickName(id){ if(id.indexOf("m:")===0){ var path=id.slice(2), m=((launchForm.opts&&launchForm.opts.model_catalog)||[]).filter(function(x){return x.path===path})[0]; return m?m.name:path.split("/").filter(Boolean).pop()||path; }
+  var r=runInfo(id); return r.name||id.slice(0,8); }
+function pickOptions(k,cat,skip){
+  var ok={}; (launchForm.opts.runs||[]).forEach(function(r){ ok[r.run_id]=1; });
+  var rs=(state&&state.runs||[]).filter(function(r){return ok[r.run_id]&&skip.indexOf(r.run_id)<0});
+  var refs=[]; (launchForm.opts.models||[]).forEach(function(m){ (m.refs||[]).forEach(function(x){ if(ok[x.run_id]) refs.push({ref:x.ref,run:x.run_id,aliases:x.aliases||[]}); }); });
+  var g=function(label,items){ return items.length?'<optgroup label="'+esc(label)+'">'+items.join("")+'</optgroup>':""; };
+  return {ok:ok, first:(rs[0]&&rs[0].run_id)||(cat[0]&&"m:"+cat[0].path)||"",
+    html:g("Trained by you",rs.map(function(r){ return '<option value="'+esc(r.run_id)+'">'+esc(r.name+" · "+ago(r.started)+(r.eval_loss!=null?" · eval loss "+formatNumber(r.eval_loss,3):""))+'</option>'; }))+
+      g("Registered models",refs.filter(function(x){return skip.indexOf(x.run)<0}).map(function(x){ return '<option value="'+esc(x.run)+'">'+esc(x.ref+(x.aliases.length?" @"+x.aliases.join(" @"):""))+'</option>'; }))+
+      g("Base models",cat.filter(function(m){return skip.indexOf("m:"+m.path)<0}).map(function(m){ return '<option value="m:'+esc(m.path)+'">'+esc(m.name+" · "+(m.kind||"text")+(m.size_gb?" · "+m.size_gb+" GB":""))+'</option>'; }))+
+      '<optgroup label="Other"><option value="custom">A model folder of my own …</option></optgroup>'};
+}
+function customRow(){
+  return '<div class="chips" style="margin-top:6px"><input id="f-mpath" type="text" data-path="dir" value="'+esc(launchForm.mpath||"")+'" placeholder="/path/to/model (a Hugging Face folder with config.json)" style="flex:1;min-width:320px">'+
+    (launchForm.kind==="eval"?'<button type="button" class="btn small" id="f-maddgo">Add</button>':'')+'</div>';
+}
+function modelPicker(k,cat){
+  var mo, h;
+  if(k==="eval"){
+    mo=pickOptions(k,cat,launchForm.evalSel);
+    launchForm.evalSel=launchForm.evalSel.filter(function(id){ return id.indexOf("m:")===0||mo.ok[id]; });
+    if(!launchForm.evalSel.length&&mo.first) launchForm.evalSel=[mo.first];
+    h='<div class="chips">'+launchForm.evalSel.map(function(id){ return chip(pickName(id)+(launchForm.evalSel.length>1?" ×":""),true,'data-run="'+esc(id)+'"'); }).join("")+'</div>'+
+      '<select id="f-runadd" class="runsel" style="margin-top:6px" aria-label="Add a model to compare"><option value="">Add a model to compare …</option>'+mo.html+'</select>'+(launchForm.addCustom?customRow():"")+
+      '<div class="sub" style="margin-top:8px">'+(launchForm.evalSel.length>1?launchForm.evalSel.length+" models chosen: one benchmark job each, side by side under Compare models when they finish.":"Add more models to compare them: each gets its own job.")+'</div>';
+    var one=launchForm.evalSel[0]||"";
+    if(one&&one.indexOf("m:")<0) launchForm.run=one;
+    return {html:h+'<input type="hidden" id="f-run" value="'+esc(launchForm.run)+'">', base:launchForm.evalSel.length===1&&one.indexOf("m:")===0};
+  }
+  mo=pickOptions(k,cat,[]);
+  var pick=launchForm.pick;
+  if(!pick||(pick!=="custom"&&pick.indexOf("m:")<0&&!mo.ok[pick])) pick=launchForm.pick=(launchForm.run&&mo.ok[launchForm.run])?launchForm.run:mo.first;
+  if(pick&&pick!=="custom"&&pick.indexOf("m:")<0) launchForm.run=pick;
+  var custom=pick==="custom"||(pick.indexOf("m:")===0&&!cat.some(function(m){return "m:"+m.path===pick}));
+  if(custom&&pick!=="custom"){ launchForm.mpath=pick.slice(2); }
+  h='<select id="f-pick" class="runsel" aria-label="Model">'+mo.html.replace('value="'+esc(custom?"custom":pick)+'"','value="'+esc(custom?"custom":pick)+'" selected')+'</select>'+(custom?customRow():"")+
+    '<div class="sub">A run you trained serves with its adapter; a base model or your own folder is used as it is.</div>';
+  return {html:h+'<input type="hidden" id="f-run" value="'+esc(launchForm.run)+'">', base:custom||pick.indexOf("m:")===0};
+}
 function hoursRow(opts,def){
   var cur=launchForm.hours===""?def:launchForm.hours;
   var inChips=opts.some(function(h){ return String(h)===String(cur); });
@@ -2530,8 +2572,6 @@ function tipify(root){
     lbl.appendChild(tip);
   });
 }
-document.addEventListener("click",function(e){ var c=e.target.closest&&e.target.closest("[data-src]"); if(!c||!c.closest("#startbox")) return; launchForm.src=c.getAttribute("data-src"); renderStart(); });
-document.addEventListener("change",function(e){ if(e.target&&e.target.id==="f-basemodel") launchForm.baseModel=e.target.value; });
 function renderStart(){
   var o=launchForm.opts, k=launchForm.kind, h="";
   launchForm.confirm=false;
@@ -2576,17 +2616,8 @@ function renderStart(){
        '<div class="srow"><label class="lbl" for="f-note">Hand-off note (optional)</label><textarea id="f-note" rows="4" maxlength="2000" style="width:100%" placeholder="What is this model for? Which data was it trained on? Anything the next person should know, such as limits or things it gets wrong.">'+esc(launchForm.note)+'</textarea>'+
        '<div class="sub">Kept with the version in the registry, together with the base model, settings and scores that are filled in for you, so whoever picks it up knows what it is and how to use it.</div></div>';
   } else {
-    var hasRuns=(launchForm.opts.runs||[]).length>0, cat=(o.model_catalog||[]).filter(function(m){ return k!=="eval"||m.kind!=="multimodal"; });
-    var base=launchForm.src==="base"||(!hasRuns&&launchForm.src!=="run");
-    h+='<div class="srow"><label class="lbl">Model</label><div class="chips">'+chip("A model I trained",!base,'data-src="run"')+chip("A shared base model",base,'data-src="base"')+'</div></div>';
-    if(base){
-      if(!cat.length) h+='<div class="srow"><div class="sub">No shared models were found. Download one from Registry, Downloads, or ask your administrator where the shared models are (BHASKERA_MODELS).</div></div>';
-      else { if(!launchForm.baseModel||!cat.some(function(m){return m.path===launchForm.baseModel})) launchForm.baseModel=cat[0].path;
-        h+='<div class="srow"><label class="lbl" for="f-basemodel">Base model</label><select id="f-basemodel">'+cat.map(function(m){ return '<option value="'+esc(m.path)+'"'+(m.path===launchForm.baseModel?" selected":"")+'>'+esc(m.name+" · "+(m.kind||"text")+(m.size_gb?" · "+m.size_gb+" GB":""))+'</option>'; }).join("")+'</select>'+
-           '<div class="sub">The models shared on this cluster and the ones you downloaded, used as they are, with no adapter.'+(k==="eval"?' The result is kept as its own run in MLflow.':'')+'</div></div>'; }
-    } else {
-    h+='<div class="srow"><label class="lbl">Trained model</label>'+(hasRuns?runList():'<div class="sub">You have not trained a model yet. Pick <b>A shared base model</b> above to '+(k==="eval"?'benchmark':'chat with')+' one of the models on this cluster.</div>')+'</div>';
-    }
+    var cat=(o.model_catalog||[]).filter(function(m){ return k!=="eval"||m.kind!=="multimodal"; }), mp=modelPicker(k,cat), base=mp.base, hasRuns=!base;
+    h+='<div class="srow"><label class="lbl">'+(k==="eval"?"Models":"Model")+'</label>'+mp.html+'</div>';
     if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+t+'"')}).join("")+'</div>'+
         (o.own_tests&&o.own_tests.length?'<div class="sub" style="margin-top:8px">Your own tests:</div><div class="chips" style="margin-top:4px">'+o.own_tests.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>':"")+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+
@@ -2922,7 +2953,7 @@ function formData(action){
     else if(t.tool==="clean"){ f.input=val("f-tinput"); f.format=t.format; f.mask_pii=$("#f-tpii").checked; if(val("f-tname")) f.name=val("f-tname"); }
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
-  else { if($("#f-basemodel")) f.model=val("f-basemodel"); else f.run=val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
+  else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=$("#f-4bit").checked; if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&$("#f-engine")&&$("#f-engine").value){ f.engine=$("#f-engine").value; var sn=parseInt($("#f-snodes").value,10); if(sn>1) f.nodes=sn; var sc=parseInt($("#f-sctx").value,10); if(sc>0) f.context_len=sc; }
     if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.quick?"200":""; f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); } }
   return f;
 }
@@ -2935,7 +2966,7 @@ function busyToast(text){ var t0=Date.now(), show=function(){ var s=Math.round((
   show(); var iv=setInterval(show,1000); toast.tick=iv; return function(){ clearInterval(iv); }; }
 function send(action){
   if(launchForm.busy) return;
-  if(launchForm.kind==="eval"&&launchForm.evalSel.length>1&&!$("#f-basemodel")){ sendEvalMany(action); return; }
+  if(launchForm.kind==="eval"&&launchForm.evalSel.length>1){ sendEvalMany(action); return; }
   var f=formData(action);
   if(action==="start"&&(launchForm.kind==="train"||launchForm.kind==="resume"||launchForm.kind==="sweep")&&!launchForm.confirm){
     launchForm.confirm=true; var g=launchForm.opts.gpus_per_node, n=parseInt(f.nodes,10)||0;
@@ -3006,9 +3037,10 @@ function sendEvalMany(action){
   launchForm.busy=true; $("#startcheck").disabled=$("#startgo").disabled=true; showResult("",action==="check"?"Checking …":"Submitting "+runs.length+" jobs …","");
   var step=function(i){
     if(i>=runs.length) return Promise.resolve();
-    var f=Object.assign({},base,{run:runs[i]});
+    var f=Object.assign({},base); delete f.run; delete f.model;
+    if(runs[i].indexOf("m:")===0){ f.model=runs[i].slice(2); delete f.skip_base; } else f.run=runs[i];
     return api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(r){
-      var nm=runInfo(runs[i]).name||runs[i].slice(0,8);
+      var nm=pickName(runs[i]);
       if(r.j.error){ notes.push(nm+": "+r.j.error); return; }
       if(r.j.ok&&!r.j.dry) jobs.push(r.j.job);
       notes.push(nm+": "+(r.j.ok?(r.j.dry?"checks out":"job #"+r.j.job):"not submitted"));
@@ -3039,7 +3071,7 @@ function prepareData(){
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); });
 }
 function openStart(kind,run){
-  launchForm.kind=kind||launchForm.kind; if(run) launchForm.run=run;
+  launchForm.kind=kind||launchForm.kind; if(run){ launchForm.run=run; launchForm.pick=run; launchForm.evalSel=[run]; }
   var cached=launchForm.opts||pathOpts;
   if(cached){ launchForm.opts=cached; renderStart(); if(!$("#startbox").open) $("#startbox").showModal(); }      /* open at once with what the page has */
   api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ launchForm.opts=r.j; pathOpts=r.j; }).catch(function(){ if(!cached) launchForm.opts={enabled:false,reason:"The page could not reach the hub.",recipes:[],runs:[],partitions:[]}; }).then(function(){
@@ -3096,18 +3128,22 @@ $("#startfields").addEventListener("click", function(e){
   else if(b.hasAttribute("data-swdel")){ launchForm.sw.rows.splice(parseInt(b.getAttribute("data-swdel"),10),1); if(!launchForm.sw.rows.length) launchForm.sw.rows.push({k:"",v:""}); renderStart(); }
   else if(b.hasAttribute("data-run")){
     var rid=b.getAttribute("data-run");
-    if(launchForm.kind==="eval"){ var at=launchForm.evalSel.indexOf(rid); if(at>=0){ if(launchForm.evalSel.length>1) launchForm.evalSel.splice(at,1); } else launchForm.evalSel.push(rid); launchForm.run=launchForm.evalSel[launchForm.evalSel.length-1]; }
+    if(launchForm.kind==="eval"){ var at=launchForm.evalSel.indexOf(rid); if(at>=0){ if(launchForm.evalSel.length>1) launchForm.evalSel.splice(at,1); } else launchForm.evalSel.push(rid); var lastRun=launchForm.evalSel.filter(function(x){return x.indexOf("m:")<0}).pop(); if(lastRun) launchForm.run=lastRun; }
     else launchForm.run=rid;
     renderStart();
   }
   else if(b.id==="f-tgo"){ addOwnTest(); }
+  else if(b.id==="f-maddgo"){ var mp=val("f-mpath"); if(mp){ var id="m:"+mp; if(launchForm.evalSel.indexOf(id)<0) launchForm.evalSel.push(id); launchForm.mpath=""; launchForm.addCustom=false; renderStart(); } }
 });
 $("#startfields").addEventListener("change", function(e){
   if(e.target.id==="f-runsel"){ launchForm.run=e.target.value; renderStart(); }
   else if(e.target.id==="f-ckpt"){ launchForm.ckpt=e.target.value; }
-  else if(e.target.id==="f-runadd"&&e.target.value){ if(launchForm.evalSel.indexOf(e.target.value)<0) launchForm.evalSel.push(e.target.value); launchForm.run=e.target.value; renderStart(); }
+  else if(e.target.id==="f-runadd"&&e.target.value){ var v=e.target.value; if(v==="custom") launchForm.addCustom=true; else if(launchForm.evalSel.indexOf(v)<0) launchForm.evalSel.push(v); renderStart(); }
+  else if(e.target.id==="f-pick"){ launchForm.pick=e.target.value; launchForm.ckpt=""; renderStart(); }
+  else if(e.target.id==="f-mpath"){ launchForm.mpath=e.target.value.trim(); }
 });
 $("#startfields").addEventListener("input", function(e){
+  if(e.target.id==="f-mpath") launchForm.mpath=e.target.value.trim();
   if(e.target.id==="f-nodes"){ var n=parseInt(e.target.value,10); launchForm.nodes=n||launchForm.nodes; showSum(); }
   else if(e.target.id==="f-hours"){ launchForm.hours=e.target.value.trim(); showSum(); }
   if(launchForm.kind==="resume") showSum();
