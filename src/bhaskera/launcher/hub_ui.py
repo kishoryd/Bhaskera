@@ -135,7 +135,7 @@ tbody tr:hover td{background:var(--surface-2)}
 td.num,th.num{text-align:right;font-family:var(--mono);font-size:12.5px}
 td a.run{font-weight:600;display:inline-block;max-width:240px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;white-space:nowrap}
 td a.run:hover{text-decoration:underline;text-underline-offset:3px}
-.note-card{padding:12px 0;color:var(--muted)}
+.note-card{padding:22px;color:var(--muted);text-align:center}
 .more{margin-top:24px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:0 16px}
 .more summary{cursor:pointer;color:var(--muted);font-size:13px;padding:10px 0}
 .more summary:hover{color:var(--text)}
@@ -1204,7 +1204,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <h2>Compare models</h2>
     <div class="card" id="cmp" style="padding:14px 16px"></div>
   </section>
-    <div id="cmpempty" class="card note-card">Nothing to compare yet. Benchmark two models and they appear here, side by side.</div>
+    <div id="cmpempty" class="card note-card">Nothing to compare yet.</div>
   </div>
   <div class="view" data-view="registry" hidden>
     <div class="phead phbtn"><div><h1>Models</h1><p>Registered models and their versions. Open a row to see how it was trained.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-open="register">Register model</button></div></div>
@@ -2243,7 +2243,7 @@ function renderChat(){
   if(!ready.length){
     live.hidden=true; info.hidden=false; chat.loading=chat.loading||{}; sj.forEach(function(j){ chat.loading[j.id]=true; });
     info.innerHTML=sj.length?'Loading the model for chat (job #'+esc(sj[0].id)+'). This takes a few minutes; the chat opens here by itself.':
-      '<b>No model is deployed.</b> Use Deploy model for a model you trained or a shared base model; its chat opens here once it is loaded.';
+      'No model is deployed yet.';
     return;
   }
   info.hidden=true; live.hidden=false; loadCompareOpts();
