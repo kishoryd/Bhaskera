@@ -1,8 +1,8 @@
 """Nodes a job has found faulty, remembered so that the next jobs keep away from them.
 
 The list is a small text file in the user's home (``~/.bhaskera/bad-nodes``), one line per node:
-``<host> <unix time> <reason>``. A node stays on the list for a few days, because a fault is often fixed
-by the cluster staff after that; ``bhaskera-nodes forget <host>`` removes it earlier.
+``<host> <unix time> <reason>``. A node stays on the list for 24 hours (BHASKERA_BAD_NODE_HOURS sets another limit),
+because the cluster staff often fix a fault within a day and a node kept away longer only makes jobs wait; ``bhaskera-nodes forget <host>`` removes it earlier.
 ``submit.sh`` adds the listed nodes to ``sbatch --exclude`` by itself.
 """
 from __future__ import annotations
@@ -16,7 +16,17 @@ from pathlib import Path
 from typing import Optional
 
 DEFAULT_PATH = paths.state_dir() / "bad-nodes"
-MAX_AGE_DAYS = 3.0
+
+
+def _max_age_days() -> float:
+    """How long a node stays on the list: 24 hours, or BHASKERA_BAD_NODE_HOURS."""
+    try:
+        return max(0.0, float(os.environ.get("BHASKERA_BAD_NODE_HOURS", "24"))) / 24
+    except ValueError:
+        return 1.0
+
+
+MAX_AGE_DAYS = _max_age_days()
 
 
 def _path(path: Optional[Path]) -> Path:
@@ -24,9 +34,10 @@ def _path(path: Optional[Path]) -> Path:
     return Path(path or os.environ.get("BHASKERA_BAD_NODES") or DEFAULT_PATH)
 
 
-def load(path: Optional[Path] = None, now: float | None = None, max_age_days: float = MAX_AGE_DAYS) -> dict[str, tuple[float, str]]:
+def load(path: Optional[Path] = None, now: float | None = None, max_age_days: Optional[float] = None) -> dict[str, tuple[float, str]]:
     """Nodes that are still on the list: host -> (when it was added, why). Entries older than the limit are ignored."""
     now = time.time() if now is None else now
+    max_age_days = _max_age_days() if max_age_days is None else max_age_days
     found: dict[str, tuple[float, str]] = {}
     try:
         lines = _path(path).read_text().splitlines()

@@ -13,6 +13,8 @@ def test_bad_nodes_expire_and_can_be_forgotten(tmp_path):
     bad_nodes.add("cbgpu0264", "only 1 of 2 GPUs visible", path, now=now)
     bad_nodes.add("cbgpu0001", "old fault", path, now=now - 5 * 86400)
     assert list(bad_nodes.load(path)) == ["cbgpu0264"]                             # the 5-day-old entry is ignored
+    bad_nodes.add("cbgpu0002", "fault yesterday", path, now=now - 25 * 3600)
+    assert "cbgpu0002" not in bad_nodes.load(path, now=now)                           # after 24 hours a node is used again
     assert bad_nodes.exclude_list(path, extra="cbgpu0999") == "cbgpu0999,cbgpu0264"
     assert bad_nodes.forget("cbgpu0264", path) is True
     assert bad_nodes.load(path) == {} and bad_nodes.forget("cbgpu0264", path) is False
@@ -85,3 +87,12 @@ def test_only_hardware_faults_go_on_the_list(tmp_path, monkeypatch, capsys):
     assert "why the job failed" in capsys.readouterr().out
     listed = bad_nodes.load(store)
     assert "cbgpu0264" in listed and "cbgpu0265" not in listed
+
+
+def test_bad_node_hours_can_be_set(tmp_path, monkeypatch):
+    path = tmp_path / "bad"
+    now = 1_700_000_000.0
+    bad_nodes.add("cbgpu0003", "fault", path, now=now - 30 * 3600)
+    assert bad_nodes.load(path, now=now) == {}
+    monkeypatch.setenv("BHASKERA_BAD_NODE_HOURS", "48")
+    assert "cbgpu0003" in bad_nodes.load(path, now=now)

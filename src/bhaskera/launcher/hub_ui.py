@@ -2132,7 +2132,7 @@ function renderSide(){
   var bad=s.bad_nodes||[];
   h+='<h3 style="margin-top:18px">Faulty nodes</h3>'+(bad.length ? bad.map(function(b){
     return '<div class="bad-node"><b class="mono">'+esc(b.host)+'</b> <span class="muted">· '+ago(b.since)+'</span><br><span class="note">'+esc(b.reason)+'</span></div>';
-  }).join("")+'<p class="note">New jobs skip these for three days.</p>' : '<p class="note">None. A job checks every node before it starts and remembers any that fail.</p>');
+  }).join("")+'<p class="note">New jobs skip these for 24 hours after the fault.</p>' : '<p class="note">None. A job checks every node before it starts and remembers any that fail.</p>');
   $("#cluster").innerHTML=h;
   $("#morewarn").innerHTML=bad.length?'<span class="bad">· '+bad.length+' faulty node'+(bad.length>1?"s":"")+'</span>':"";
 }

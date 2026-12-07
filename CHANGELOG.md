@@ -11,6 +11,7 @@ There is one version number, 1.0.0, and the shared install on PARAM Rudra is upd
 
 ### The latest changes
 
+- **A faulty node is used again after 24 hours.** It was three days. Set `BHASKERA_BAD_NODE_HOURS` for another limit.
 - **The dashboard opens on the folder you work in.** `submit.sh` remembers its folder, and the dashboard uses it when it is started
   from anywhere else: another folder, the home folder after the move to a login node with internet, or the one-line command from a
   laptop (which now also passes the folder). `bhaskera-dashboard ray --workdir <folder>` opens a page on any run folder, so separate
