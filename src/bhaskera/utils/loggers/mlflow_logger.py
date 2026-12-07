@@ -134,44 +134,9 @@ class MLflowLogger(BaseLogger):
             )
             return
 
-        # Resolve the tracking URI: cfg overrides env, env overrides default.
-        uri = (
-            getattr(log_cfg, "mlflow_tracking_uri", None)
-            or paths.mlflow_uri()
-        )
-        experiment = (
-            getattr(log_cfg, "mlflow_experiment", None)
-            or getattr(log_cfg, "project", "bhaskera")
-        )
-        run_name = getattr(log_cfg, "run_name", "run")
-        artifacts_every = int(getattr(log_cfg, "mlflow_log_artifacts_every", 50) or 50)
-        self._artifacts_every = max(1, artifacts_every)
-        # same periodic GPU snapshot as WandbLogger
-        self._gpu_every_n = max(1, int(getattr(log_cfg, "log_gpu_every_n_steps", 10) or 10))
-
-        # Ensure file-backed stores exist on disk before MLflow tries to use them.
-        if uri.startswith("file://"):
-            try:
-                Path(uri[len("file://"):]).mkdir(parents=True, exist_ok=True)
-            except OSError as e:
-                logger.warning(
-                    f"MLflowLogger: could not create store dir {uri!r}: {e} — no-op."
-                )
-                return
-
-        try:
-            mlflow.set_tracking_uri(uri)
-            mlflow.set_experiment(experiment)
-            run = mlflow.start_run(run_name=run_name)
-            self._run_id = run.info.run_id
-            # The run id is what serve, eval, register and resume take: print it so a terminal user finds it in the job log.
-            print(f"=== MLflow run id: {self._run_id} (run name: {run_name}) ===", flush=True)
-        except Exception as e:
-            logger.warning(
-                f"MLflowLogger: start_run failed at {uri!r}: {e} — logger is a no-op."
-            )
+        uri, experiment, run_name = self._read_settings(log_cfg)
+        if not self._start_run(mlflow, uri, experiment, run_name):
             return
-
         self._mlflow = mlflow
 
         # Tag and parametrise the run. All non-fatal.
@@ -180,20 +145,7 @@ class MLflowLogger(BaseLogger):
         except Exception as e:
             logger.debug(f"MLflowLogger: identity logging failed: {e}")
 
-        # training.log artifact path — local, predictable, tail -f-able.
-        self._artifact_dir = (
-            paths.state_dir()
-            / "runs" / self._run_id
-        )
-        try:
-            self._artifact_dir.mkdir(parents=True, exist_ok=True)
-            self._log_file = self._artifact_dir / "training.log"
-            # Truncate any leftover from a previous run with the same id (won't
-            # happen with real UUIDs, but defensive).
-            self._log_file.write_text("")
-        except OSError as e:
-            logger.warning(f"MLflowLogger: cannot create local artifact dir: {e}")
-            self._log_file = None
+        self._open_training_log()
 
         self._available = True
         self._worker = threading.Thread(
@@ -209,6 +161,46 @@ class MLflowLogger(BaseLogger):
         )
         if self._log_file is not None:
             logger.info(f"MLflowLogger: training.log → {self._log_file}")
+
+    def _read_settings(self, log_cfg) -> tuple[str, str, str]:
+        """The tracking uri, experiment and run name; also sets how often artifacts and GPU stats are pushed."""
+        uri = getattr(log_cfg, "mlflow_tracking_uri", None) or paths.mlflow_uri()   # config first, then the environment, then the default
+        experiment = getattr(log_cfg, "mlflow_experiment", None) or getattr(log_cfg, "project", "bhaskera")
+        run_name = getattr(log_cfg, "run_name", "run")
+        self._artifacts_every = max(1, int(getattr(log_cfg, "mlflow_log_artifacts_every", 50) or 50))
+        self._gpu_every_n = max(1, int(getattr(log_cfg, "log_gpu_every_n_steps", 10) or 10))   # same periodic GPU snapshot as WandbLogger
+        return uri, experiment, run_name
+
+    def _start_run(self, mlflow, uri: str, experiment: str, run_name: str) -> bool:
+        """Open the MLflow run. False (the logger stays a no-op) if the store cannot be made or the run cannot start."""
+        if uri.startswith("file://"):
+            try:
+                Path(uri[len("file://"):]).mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                logger.warning(f"MLflowLogger: could not create store dir {uri!r}: {e} — no-op.")
+                return False
+        try:
+            mlflow.set_tracking_uri(uri)
+            mlflow.set_experiment(experiment)
+            run = mlflow.start_run(run_name=run_name)
+            self._run_id = run.info.run_id
+            # The run id is what serve, eval, register and resume take: print it so a terminal user finds it in the job log.
+            print(f"=== MLflow run id: {self._run_id} (run name: {run_name}) ===", flush=True)
+        except Exception as e:
+            logger.warning(f"MLflowLogger: start_run failed at {uri!r}: {e} — logger is a no-op.")
+            return False
+        return True
+
+    def _open_training_log(self) -> None:
+        """Make the run's local folder and an empty training.log in it, one that can be followed with tail -f."""
+        self._artifact_dir = paths.state_dir() / "runs" / self._run_id
+        try:
+            self._artifact_dir.mkdir(parents=True, exist_ok=True)
+            self._log_file = self._artifact_dir / "training.log"
+            self._log_file.write_text("")
+        except OSError as e:
+            logger.warning(f"MLflowLogger: cannot create local artifact dir: {e}")
+            self._log_file = None
 
     # Identity / params / tags
     def _log_run_identity(self, cfg) -> None:

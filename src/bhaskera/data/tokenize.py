@@ -178,20 +178,36 @@ def _compute_num_partitions(cfg, world_size: int) -> int:
 
 # Persistent cache (fix #2)
 
+def _cache_location(cfg, dataset_name: str):
+    """Where this dataset's tokenised cache lives, and what goes into its name and metadata.
+
+    Returns (cache_path, format_options, schema, source). Media settings of multimodal rows (modalities, pixel bounds,
+    fps, frames) change the token ids, so they are part of the cache name and are recorded in metadata.json.
+    """
+    from bhaskera.data.multimodal import is_multimodal_data, media_options
+
+    format_options = dict(getattr(cfg.data, "format_options", None) or {})
+    schema = None
+    if is_multimodal_data(cfg):
+        format_options = {**format_options, "media": media_options(cfg)}
+        schema = ["input_ids", "attention_mask", "labels", "text", "media"]
+
+    format_name = getattr(cfg.data, "format", None)
+    source = _source_signature(cfg, dataset_name)
+    version = _cache_version_hash(cfg.model.name, cfg.data.seq_len, dataset_name, format_name, format_options, source)
+    return os.path.join(cfg.data.cache_dir, f"{dataset_name}_{version}"), format_options, schema, source
+
+
 def persist_tokenized(
     ds: ray.data.Dataset,
     cfg,
     text_col: str,
     dataset_name: str,
 ) -> str:
-    """
-    Tokenize *ds* once and write to disk as snappy/zstd/uncompressed parquet.
+    """Tokenise *ds* once, write it as parquet under cfg.data.cache_dir and return that cache folder.
 
-    Reads format settings from cfg.data:
-      * cfg.data.format          — name of a registered format (or None)
-      * cfg.data.format_options  — free-form dict, hashed into cache key
-
-    Returns the absolute path to the cache directory.
+    A cache made earlier with the same model, sequence length, dataset, format and source is reused,
+    unless cfg.data.overwrite_cache is set.
     """
     if not cfg.data.cache_dir:
         raise ValueError(
@@ -199,23 +215,10 @@ def persist_tokenized(
             "Set data.cache_dir in your config or pass --cache-dir."
         )
 
-    model_name     = cfg.model.name
-    seq_len        = cfg.data.seq_len
-    format_name    = getattr(cfg.data, "format", None)
-    format_options = dict(getattr(cfg.data, "format_options", None) or {})
-
-    # Multimodal rows: media settings (modalities, pixel bounds, fps, frames) change the
-    # token ids, so they are part of the cache key and recorded in metadata.json.
-    from bhaskera.data.multimodal import is_multimodal_data, media_options
-    schema = None
-    if is_multimodal_data(cfg):
-        format_options = {**format_options, "media": media_options(cfg)}
-        schema = ["input_ids", "attention_mask", "labels", "text", "media"]
-
-    source     = _source_signature(cfg, dataset_name)
-    version    = _cache_version_hash(model_name, seq_len, dataset_name,
-                                     format_name, format_options, source)
-    cache_path = os.path.join(cfg.data.cache_dir, f"{dataset_name}_{version}")
+    model_name  = cfg.model.name
+    seq_len     = cfg.data.seq_len
+    format_name = getattr(cfg.data, "format", None)
+    cache_path, format_options, schema, source = _cache_location(cfg, dataset_name)
 
     if (_verify_cache(cache_path, model_name, seq_len, dataset_name, format_name)
             and not cfg.data.overwrite_cache):
