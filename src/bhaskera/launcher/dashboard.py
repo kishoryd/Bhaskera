@@ -115,71 +115,50 @@ def _pid_alive(pid: int) -> bool:
         return False
 
 
-def cmd_start(cfg: DashboardConfig, show_tunnel: bool = True) -> None:
-    """Start the MLflow UI as a detached background process. ``show_tunnel`` False when the dashboard links MLflow itself."""
-    pid = _read_pid()
-    if pid and _pid_alive(pid):
-        print(f"MLflow UI is already running (PID {pid}). Use 'bhaskera-dashboard status'.")
-        if show_tunnel:
-            _print_tunnel(cfg)
-        return
-
+def _check_can_start(cfg: DashboardConfig) -> Path:
+    """Stop with a plain message if MLflow cannot be started; return the (created) store folder."""
     if cfg.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"warning: MLflow has no login and will listen on {cfg.host}: anyone who can reach this machine can read "
               "and delete your runs. Use --host 127.0.0.1 and the SSH tunnel instead.")
-
     if not shutil.which("mlflow"):
         _die(
             "mlflow not found on PATH.\n"
             "Install it with:  pip install mlflow\n"
             "Then re-run:      bhaskera-dashboard"
         )
-
     store_path = Path(cfg.store)
     try:
         store_path.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         _die(f"Cannot create MLflow store directory {cfg.store!r}: {e}")
+    return store_path
 
+
+def _launch_mlflow(cfg: DashboardConfig, store_path: Path) -> "subprocess.Popen":
+    """Run `mlflow ui` in its own session so it keeps running after this command ends."""
     if cfg.port == _DEFAULT_PORT:
         # 5000 is the same for everyone, so the second user on a login node could not start. Use a port of your own, and keep it.
         cfg.port, note = ports.claim("mlflow", 40000)
         if note:
             print(f"note: {note}.")
-
     cmd = [
         "mlflow", "ui",
         "--backend-store-uri", f"file://{store_path.resolve()}",
         "--host", cfg.host,
         "--port", str(cfg.port),
     ]
-
     _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     log_fd = open(_LOG_FILE, "a")
-
     # MLflow >= 3 refuses a file:// store unless this is set (the training jobs set it in
     # prod_train.sbatch; the UI must too, or every page request fails).
     env = {**os.environ, "MLFLOW_ALLOW_FILE_STORE": os.environ.get("MLFLOW_ALLOW_FILE_STORE", "true")}
-    proc = subprocess.Popen(
-        cmd,
-        stdout=log_fd,
-        stderr=log_fd,
-        env=env,
-        start_new_session=True, 
-    )
-    _write_pid(proc.pid)
-    ports.remember("mlflow", cfg.port, proc.pid)
+    return subprocess.Popen(cmd, stdout=log_fd, stderr=log_fd, env=env, start_new_session=True)
 
-    time.sleep(1.5)
-    if not _pid_alive(proc.pid):
-        _die(
-            f"MLflow UI exited immediately. Check the log:\n  {_LOG_FILE}\n"
-            "Common cause: port already in use. Try --port <other_port>."
-        )
 
+def _print_started(cfg: DashboardConfig, pid: int, show_tunnel: bool) -> None:
     print("─" * 60)
     print("  MLflow UI started")
-    print(f"  PID   : {proc.pid}")
+    print(f"  PID   : {pid}")
     print(f"  Store : {cfg.store}")
     print(f"  Port  : {cfg.port}  (on {socket.gethostname()})")
     print(f"  Log   : {_LOG_FILE}")
@@ -191,6 +170,27 @@ def cmd_start(cfg: DashboardConfig, show_tunnel: bool = True) -> None:
     if show_tunnel:
         print("Stop with:  bhaskera-dashboard stop")
         print()
+
+
+def cmd_start(cfg: DashboardConfig, show_tunnel: bool = True) -> None:
+    """Start the MLflow UI as a detached background process. ``show_tunnel`` False when the dashboard links MLflow itself."""
+    pid = _read_pid()
+    if pid and _pid_alive(pid):
+        print(f"MLflow UI is already running (PID {pid}). Use 'bhaskera-dashboard status'.")
+        if show_tunnel:
+            _print_tunnel(cfg)
+        return
+    store_path = _check_can_start(cfg)
+    proc = _launch_mlflow(cfg, store_path)
+    _write_pid(proc.pid)
+    ports.remember("mlflow", cfg.port, proc.pid)
+    time.sleep(1.5)
+    if not _pid_alive(proc.pid):
+        _die(
+            f"MLflow UI exited immediately. Check the log:\n  {_LOG_FILE}\n"
+            "Common cause: port already in use. Try --port <other_port>."
+        )
+    _print_started(cfg, proc.pid, show_tunnel)
 
 
 def cmd_stop() -> None:
@@ -925,31 +925,24 @@ def _merge_env(cfg: DashboardConfig) -> DashboardConfig:
     return cfg
 
 
-def main() -> None:
-    logging.basicConfig(
-        level=logging.WARNING,
-        format="[%(levelname)s] %(message)s",
-    )
-
-    parser = _build_parser()
-    args   = parser.parse_args()
-
-    if args.verbose:
-        logging.getLogger().setLevel(logging.DEBUG)
-
+def _settings_from_command_line(args) -> tuple:
+    """The saved settings, changed by the command line and the module's environment. Returns (settings, learned_something)."""
     cfg = DashboardConfig.load()
     _merge_env(cfg)
-
-    if args.store        is not None: cfg.store       = args.store
-    if args.port         is not None: cfg.port        = args.port
-    if args.login_node   is not None: cfg.login_node  = args.login_node
-    if args.user         is not None: cfg.user        = args.user
-    if args.login_port   is not None: cfg.login_port  = args.login_port
-
+    if args.store is not None:
+        cfg.store = args.store
+    if args.port is not None:
+        cfg.port = args.port
+    if args.login_node is not None:
+        cfg.login_node = args.login_node
+    if args.user is not None:
+        cfg.user = args.user
+    if args.login_port is not None:
+        cfg.login_port = args.login_port
     if not cfg.store:
         cfg.store = _DEFAULT_STORE
     if not cfg.port:
-        cfg.port  = _DEFAULT_PORT
+        cfg.port = _DEFAULT_PORT
 
     # The module tells us how people log in (BHASKERA_LOGIN_HOST / _PORT). Keep it, so that a shell that never loaded the module
     # (screen, tmux, a new session) prints the same tunnel command as one that did.
@@ -961,10 +954,10 @@ def main() -> None:
             cfg.login_port, learned = int(os.environ["BHASKERA_LOGIN_PORT"]), True
         except ValueError:
             pass
+    return cfg, learned
 
-    if not args.no_save and (args.action in ("start",) or learned):
-        cfg.save()
 
+def _run_action(args, cfg: DashboardConfig) -> None:
     if args.action == "start":
         cmd_start(cfg)
     elif args.action == "stop":
@@ -981,6 +974,21 @@ def main() -> None:
         cmd_ray(cfg, args.job, args.info, args.ray_port, args.node, args.hub_port)
     elif args.action == "portal":
         cmd_portal(cfg, args.bind, args.hub_port or hub_port())
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=logging.WARNING,
+        format="[%(levelname)s] %(message)s",
+    )
+    args = _build_parser().parse_args()
+    if args.verbose:
+        logging.getLogger().setLevel(logging.DEBUG)
+
+    cfg, learned = _settings_from_command_line(args)
+    if not args.no_save and (args.action == "start" or learned):
+        cfg.save()
+    _run_action(args, cfg)
 
 
 if __name__ == "__main__":
