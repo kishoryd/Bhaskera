@@ -75,11 +75,36 @@ def isolation_available() -> bool:
 _ISOLATION: Optional[bool] = None
 
 
+def _symlinked_folders_to_interpreter(python: str) -> list[str]:
+    """Every symlink on the way from `python` to the real interpreter, folders included.
+
+    A virtual environment's python often points through a symlinked folder (for example uv's cpython-3.12 -> cpython-3.12.13).
+    Once the home folder is hidden that link is gone, and the interpreter cannot start, so the link itself is kept too.
+    """
+    links: list[str] = []
+    path = python
+    for _ in range(20):                                   # a chain of links, with a limit in case it loops
+        parts = path.split(os.sep)
+        for depth in range(2, len(parts) + 1):
+            prefix = os.sep.join(parts[:depth])
+            if os.path.islink(prefix) and prefix not in links:
+                links.append(prefix)
+        if not os.path.islink(path):
+            break
+        target = os.readlink(path)
+        path = target if os.path.isabs(target) else os.path.normpath(os.path.join(os.path.dirname(path), target))
+    return links
+
+
 def _isolated_command(python: str) -> list[str]:
     home = os.path.realpath(os.path.expanduser("~"))
     hide = [d for d in dict.fromkeys([home, "/home", "/scratch", "/tmp", "/var/tmp", "/dev/shm"]) if os.path.isdir(d)]
+    under_hidden = lambda path: any(path.startswith(h.rstrip("/") + "/") for h in hide)
     keep = sorted({os.path.realpath(p) for p in (sys.prefix, sys.base_prefix, os.path.dirname(os.path.realpath(python)))
-                   if any(os.path.realpath(p).startswith(h.rstrip("/") + "/") for h in hide)})
+                   if under_hidden(os.path.realpath(p))})
+    # Folder links (not the python file itself) are kept at their own path, not resolved.
+    keep += [link for link in _symlinked_folders_to_interpreter(python)
+             if os.path.isdir(link) and under_hidden(os.path.realpath(link)) and link not in keep]
     keep = [k for k in keep if not any(k != o and k.startswith(o + "/") for o in keep)]     # parents only
     return ["unshare", "--user", "--map-root-user", "--net", "--mount", "--pid", "--fork", "--kill-child", "--mount-proc",
             "bash", "-c", ISOLATE, "isolate", " ".join(hide), " ".join(keep), python, "-I", "-"]
