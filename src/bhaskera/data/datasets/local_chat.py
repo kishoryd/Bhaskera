@@ -208,6 +208,67 @@ def _read_jsonl_python(lines: List[str]) -> ray.data.Dataset:
     return ray.data.read_text(lines).map_batches(parse, batch_format="numpy").map_batches(expand, batch_format="pandas")
 
 
+def _read_json_files(files: List[str], parts_content: bool) -> ray.data.Dataset:
+    """JSON: line-delimited files are read by Ray, whole-array files by pandas, then all are joined."""
+    lines = [f for f in files if not _is_json_array(f)]
+    arrays = [f for f in files if _is_json_array(f)]
+    parts = []
+    if lines:
+        # ray.data.read_json handles line-delimited JSON (.jsonl and one-row-per-line .json).
+        #
+        # override_num_blocks targets one block per input file. Note this is
+        # a hint, not a guarantee: Ray Data's streaming executor budgets
+        # resources across operators and will backpressure reads
+        # ("[backpressured:tasks(ResourceBudget)]") regardless, so read
+        # concurrency does not scale indefinitely with file count. At ~200
+        # files / 54GB it serialises badly; at a few dozen files it is fine.
+        # Keep the *input* sized to what training actually consumes rather
+        # than relying on read parallelism to absorb an oversized corpus.
+        if parts_content:
+            parts.append(_read_jsonl_python(lines))
+        else:
+            parts.append(ray.data.read_json(lines, override_num_blocks=len(lines) if len(lines) > 1 else None))
+    if arrays:  # one array per file is read whole, so prefer one row per line for large data
+        import pandas as pd
+        for f in arrays:
+            parts.append(ray.data.from_pandas(pd.read_json(f, compression="infer")))
+    dataset = parts[0]
+    for extra in parts[1:]:
+        dataset = dataset.union(extra)
+    return dataset
+
+
+def _read_csv_files(files: List[str], separator: str) -> ray.data.Dataset:
+    """CSV or TSV: every column is read as text so numbers like 007 keep their zeros."""
+    import pandas as pd
+    frames = [pd.read_csv(f, sep=separator, compression="infer", dtype=str, keep_default_na=False) for f in files]
+    return _from_pandas(pd.concat(frames, ignore_index=True))
+
+
+def _read_arrow_files(files: List[str]) -> ray.data.Dataset:
+    """.arrow and .feather are the Arrow IPC file format (or its stream form)."""
+    import pandas as pd
+    import pyarrow as pa
+
+    def read_one(path):
+        with pa.memory_map(path, "r") as source:
+            try:
+                return pa.ipc.open_file(source).read_all()
+            except pa.ArrowInvalid:
+                return pa.ipc.open_stream(source).read_all()
+    return _from_pandas(pd.concat([read_one(f).to_pandas() for f in files], ignore_index=True))
+
+
+def _read_saved_hf_dataset(folder: str) -> ray.data.Dataset:
+    """A dataset saved with Hugging Face save_to_disk. It must be one split, not a split dictionary."""
+    from datasets import DatasetDict, load_from_disk
+    saved = load_from_disk(folder)
+    if isinstance(saved, DatasetDict):
+        names = list(saved.keys())
+        raise ValueError(f"{folder} holds several splits ({', '.join(names)}); point data.train_path / val_path at one split's folder, e.g. {folder}/{names[0]}")
+    return ray.data.from_pandas(_decode_structured(saved.to_pandas()))
+
+
 def _read_files(files: List[str], text_split: str = "file", parts_content: bool = False) -> ray.data.Dataset:
     """Read the files with Ray Data, whatever their format: JSONL, JSON arrays, CSV, TSV, Parquet, Arrow, plain text, a saved Hugging Face dataset."""
     kinds = {f: _kind(f) for f in files}
@@ -223,53 +284,13 @@ def _read_files(files: List[str], text_split: str = "file", parts_content: bool 
     if kind == "parquet":
         return ray.data.read_parquet(files)
     if kind == "json":
-        lines = [f for f in files if not _is_json_array(f)]
-        arrays = [f for f in files if _is_json_array(f)]
-        parts = []
-        if lines:
-            # ray.data.read_json handles line-delimited JSON (.jsonl and one-row-per-line .json).
-            #
-            # override_num_blocks targets one block per input file. Note this is
-            # a hint, not a guarantee: Ray Data's streaming executor budgets
-            # resources across operators and will backpressure reads
-            # ("[backpressured:tasks(ResourceBudget)]") regardless, so read
-            # concurrency does not scale indefinitely with file count. At ~200
-            # files / 54GB it serialises badly; at a few dozen files it is fine.
-            # Keep the *input* sized to what training actually consumes rather
-            # than relying on read parallelism to absorb an oversized corpus.
-            parts.append(_read_jsonl_python(lines) if parts_content else
-                         ray.data.read_json(lines, override_num_blocks=len(lines) if len(lines) > 1 else None))
-        if arrays:                                    # one array per file is read whole, so prefer one row per line for large data
-            import pandas as pd
-            for f in arrays:
-                parts.append(ray.data.from_pandas(pd.read_json(f, compression="infer")))
-        ds = parts[0]
-        for extra in parts[1:]:
-            ds = ds.union(extra)
-        return ds
+        return _read_json_files(files, parts_content)
     if kind in ("csv", "tsv"):
-        import pandas as pd
-        sep = "\t" if kind == "tsv" else ","
-        frames = [pd.read_csv(f, sep=sep, compression="infer", dtype=str, keep_default_na=False) for f in files]
-        return _from_pandas(pd.concat(frames, ignore_index=True))
+        return _read_csv_files(files, "\t" if kind == "tsv" else ",")
     if kind == "arrow":
-        import pandas as pd
-        import pyarrow as pa
-
-        def read_arrow(f):                            # .arrow and .feather are the Arrow IPC file format (or its stream form)
-            with pa.memory_map(f, "r") as src:
-                try:
-                    return pa.ipc.open_file(src).read_all()
-                except pa.ArrowInvalid:
-                    return pa.ipc.open_stream(src).read_all()
-        return _from_pandas(pd.concat([read_arrow(f).to_pandas() for f in files], ignore_index=True))
+        return _read_arrow_files(files)
     if kind == "hf":
-        from datasets import DatasetDict, load_from_disk
-        ds = load_from_disk(files[0])
-        if isinstance(ds, DatasetDict):
-            names = list(ds.keys())
-            raise ValueError(f"{files[0]} holds several splits ({', '.join(names)}); point data.train_path / val_path at one split's folder, e.g. {files[0]}/{names[0]}")
-        return ray.data.from_pandas(_decode_structured(ds.to_pandas()))
+        return _read_saved_hf_dataset(files[0])
     raise ValueError(f"no supported files found. Expected one of {_ALL_EXTS}.")
 
 
