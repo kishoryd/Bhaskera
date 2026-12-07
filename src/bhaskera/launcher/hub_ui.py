@@ -2021,7 +2021,7 @@ var MENUS={docs:"",user:""};
 function closeMenus(){ closePop(); }
 $("#brand").addEventListener("click",function(e){ e.preventDefault(); closeMenus(); go("home"); });
 document.addEventListener("click",function(e){
-  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.ni,.xmi"); if(!it||it.classList.contains("off")) return;
+  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.phact [data-open],.ni,.xmi"); if(!it||it.classList.contains("off")) return;
   closeMenus();
   var kind=it.getAttribute("data-open"), gp=it.getAttribute("data-go"), sc=it.getAttribute("data-scroll"), dg=it.getAttribute("data-dialog"), act=it.getAttribute("data-act");
   if(act==="logout"){ askLogout(); return; }
@@ -2539,6 +2539,7 @@ function renderStart(){
   var ds=$("#startkind .choice[data-k="+k+"] span"); $("#startdesc").textContent=ds?ds.textContent:"";
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
   var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Estimate resources",export:"Export merged weights",clean:"Clean and filter data",judge:"LLM judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
+  if(k==="tools") $("#startdesc").textContent=({recommend:"Method, GPUs, nodes and time for a model",export:"Fold the adapter into the base model, as a Hugging Face folder",clean:"Drop broken rows and duplicates, mask personal data",judge:"A stronger model scores the answers, or code tests check them"})[launchForm.tl.tool]||"";
   if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Tokenize data"; $("#startdesc").textContent="Turn raw files into training data"; }
   $("#startcheck").hidden=(k==="recipe"&&!!launchForm.rc.prepOnly); $("#startgo").hidden=false;      /* Tokenization has no separate check */
   var note=$("#startnote"); note.hidden=o.enabled; note.textContent=o.reason||"";
@@ -2801,14 +2802,14 @@ function sweepForm(o){
       '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+launchForm.nodes+'"></div><div class="sub">Each trial is its own job on this many nodes; they run when the queue has room.</div></div>'+
     '<div class="srow"><label class="lbl">Time limit per trial</label>'+hoursRow(["",1,2,6,12,24],"")+'</div>';
 }
-function goLabel(k){ return k==="register"?"Register":k==="recipe"?(launchForm.rc.prepOnly?"Start tokenization":"Create recipe"):k==="sweep"?"Queue the trials":k==="tools"&&launchForm.tl.tool==="recommend"?"Recommend":"Start"; }
+function goLabel(k){ return k==="register"?"Register":k==="recipe"?(launchForm.rc.prepOnly?"Start tokenization":"Create recipe"):k==="sweep"?"Queue the trials":k==="tools"&&launchForm.tl.tool==="recommend"?"Estimate":"Start"; }
 function toolsForm(o){
   var t=launchForm.tl, h='';
   if(t.tool==="recommend"){
     h+='<div class="srow"><label class="lbl" for="f-tmodel">Model</label><input id="f-tmodel" type="text" list="f-tmodels" value="'+esc(t.model||"")+'" placeholder="a model folder, or a name such as Qwen3-14B">'+
        '<datalist id="f-tmodels">'+(o.model_catalog||[]).map(function(m){ return '<option value="'+esc(m.path)+'">'+esc(m.name)+'</option>'; }).join("")+'</datalist>'+
        '<div class="sub">Answers here, in a few seconds: the training method, how to split the model over GPUs, the nodes and a starting recipe, from the model size, the GPU memory and the benchmarks.</div></div>'+
-       '<div class="srow"><label class="lbl" for="f-ttokens">Tokens of training data (optional)</label><input id="f-ttokens" type="number" min="1" value="'+esc(t.tokens||"")+'" placeholder="for example 1240000000"><div class="sub">Adds an estimate of the training time.</div></div>';
+       '<div class="srow"><label class="lbl" for="f-ttokens">Training tokens, in billions (optional)</label><input id="f-ttokens" type="number" min="0.001" step="any" value="'+esc(t.tokensB||"")+'" placeholder="for example 1.2"><div class="sub">1 means one billion tokens: the dataset size times the epochs. Adds an estimate of the training time.</div></div>';
   } else if(t.tool==="export"){
     h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>'+
        '<div class="srow"><label class="lbl" for="f-tname">Folder name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="merged-my-model" maxlength="64"><div class="sub">Written to <code>exports/&lt;name&gt;</code> in your run folder: an ordinary Hugging Face model folder with the adapter added in, ready for vLLM or to share. Runs as a CPU job.</div></div>';
@@ -2916,7 +2917,7 @@ function formData(action){
   else if(launchForm.kind==="train"){ f.recipe=val("f-recipe"); f.nodes=val("f-nodes"); f.hours=val("f-hours")||launchForm.hours; if($("#f-autorestart")) f.auto_restart=$("#f-autorestart").checked; }
   else if(launchForm.kind==="tools"){
     var t=launchForm.tl; f.kind="tool"; f.tool=t.tool;
-    if(t.tool==="recommend"){ f.model=val("f-tmodel"); if(val("f-ttokens")) f.tokens=val("f-ttokens"); }
+    if(t.tool==="recommend"){ f.model=val("f-tmodel"); var tb=parseFloat(val("f-ttokens")); t.tokensB=val("f-ttokens"); if(tb>0) f.tokens=String(Math.max(1,Math.round(tb*1e9))); }
     else if(t.tool==="export"){ f.run=val("f-run"); if(val("f-tname")) f.name=val("f-tname"); }
     else if(t.tool==="clean"){ f.input=val("f-tinput"); f.format=t.format; f.mask_pii=$("#f-tpii").checked; if(val("f-tname")) f.name=val("f-tname"); }
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
