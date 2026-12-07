@@ -60,5 +60,8 @@ bhaskera-diagnose = "bhaskera.launcher.diagnose:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"bhaskera.launcher" = ["mlflow_app/*/*"]   # names the cached MLflow app to `mlflow ui`
+
 [tool.ruff]
 line-length = 100

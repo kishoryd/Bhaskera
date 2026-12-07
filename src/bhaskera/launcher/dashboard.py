@@ -658,7 +658,21 @@ def _mlflow_for_hub(cfg: DashboardConfig, hub: "ray_hub.Hub") -> None:
         print(f"MLflow could not be started ({e}); the page works without it.", flush=True)
 
 
-def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240) -> Optional[tuple]:
+def mlflow_ui_command(exe: str, store: Path, net: list, cached: bool = True) -> tuple[list, dict]:
+    """The `mlflow ui` command and its environment. With cached=True MLflow serves the app in mlflow_cache.py, which keeps runs
+    it has read, so run lists stay fast on a store with hundreds of runs (BHASKERA_MLFLOW_CACHE=0 turns it off)."""
+    from . import mlflow_cache
+    env = {**os.environ, "MLFLOW_ALLOW_FILE_STORE": os.environ.get("MLFLOW_ALLOW_FILE_STORE", "true")}
+    cmd = [exe, "ui", "--backend-store-uri", f"file://{store.resolve()}", *net]
+    if cached and mlflow_cache.enabled():
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (str(mlflow_cache.APP_DIR), env.get("PYTHONPATH", "")) if p)
+        env.update(BHASKERA_MLFLOW_CACHE_APP="1", BHASKERA_MLFLOW_STORE=str(store.resolve()),
+                   BHASKERA_MLFLOW_CACHE_FILE=str(mlflow_cache.cache_file(store)))
+        cmd += ["--app-name", mlflow_cache.APP_NAME, "--workers", "1"]   # one process, so one cache; requests still run in threads
+    return cmd, env
+
+
+def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240, cached: bool = True) -> Optional[tuple]:
     """MLflow's pages on a Unix socket in ~/.bhaskera/sockets (folder 0700). Returns (process, socket path), or None."""
     exe = shutil.which("mlflow")
     if not exe:
@@ -676,13 +690,12 @@ def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240) -> Optional[
         pass
     _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     log = open(_LOG_FILE.parent / "mlflow-page.log", "a")
-    env = {**os.environ, "MLFLOW_ALLOW_FILE_STORE": os.environ.get("MLFLOW_ALLOW_FILE_STORE", "true")}
-    proc = subprocess.Popen([exe, "ui", "--backend-store-uri", f"file://{store.resolve()}", "--uvicorn-opts", f"--uds {sock}"],
-                            stdout=log, stderr=log, env=env, start_new_session=True)
+    cmd, env = mlflow_ui_command(exe, store, ["--uvicorn-opts", f"--uds {sock}"], cached)
+    proc = subprocess.Popen(cmd, stdout=log, stderr=log, env=env, start_new_session=True)
     deadline = time.time() + wait_s
     while time.time() < deadline:
         if proc.poll() is not None:
-            return None
+            return start_private_mlflow(cfg, max(30.0, deadline - time.time()), cached=False) if cached else None
         try:
             c = ray_hub.connection(sock, timeout=5)
             c.request("GET", "/", headers={"Host": "localhost:5000"})
@@ -730,7 +743,7 @@ def _quietly(fn) -> None:
         logging.getLogger(__name__).debug("background load: %s", e)
 
 
-def _start_portal_mlflow(cfg: DashboardConfig, prefix: str) -> Optional[tuple]:
+def _start_portal_mlflow(cfg: DashboardConfig, prefix: str, cached: bool = True) -> Optional[tuple]:
     """MLflow's own pages for this session, served under <portal prefix>/mlflow so that they work inside the portal tab.
     Returns (process, port), or None when MLflow cannot start (the page then simply has no MLflow link)."""
     exe = shutil.which("mlflow")
@@ -750,11 +763,12 @@ def _start_portal_mlflow(cfg: DashboardConfig, prefix: str) -> Optional[tuple]:
     port = ray_hub.free_port()
     _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     log = open(_LOG_FILE.parent / "mlflow-portal.log", "a")
-    env = {**os.environ, "MLFLOW_ALLOW_FILE_STORE": os.environ.get("MLFLOW_ALLOW_FILE_STORE", "true")}
-    proc = subprocess.Popen([exe, "ui", "--backend-store-uri", f"file://{store.resolve()}", "--host", "127.0.0.1", "--port", str(port),
-                             "--static-prefix", f"{prefix}/mlflow"], stdout=log, stderr=log, env=env)
+    cmd, env = mlflow_ui_command(exe, store, ["--host", "127.0.0.1", "--port", str(port), "--static-prefix", f"{prefix}/mlflow"], cached)
+    proc = subprocess.Popen(cmd, stdout=log, stderr=log, env=env)
     for _ in range(60):
         if proc.poll() is not None:
+            if cached:
+                return _start_portal_mlflow(cfg, prefix, cached=False)
             print(f"MLflow exited at once (see {log.name}); the MLflow pages are not available.", flush=True)
             return None
         try:

@@ -11,6 +11,7 @@ There is one version number, 1.0.0, and the shared install on PARAM Rudra is upd
 
 ### The latest changes
 
+- **MLflow's run lists open fast on a large store.** The MLflow the dashboard starts keeps every run it has read and reads a run's files again only when they change, so a run list no longer re-reads every metric file of every run. Set `BHASKERA_MLFLOW_CACHE=0` for plain MLflow.
 - **A faulty node is used again after 24 hours.** It was three days. Set `BHASKERA_BAD_NODE_HOURS` for another limit.
 - **The dashboard opens on the folder you work in.** `submit.sh` remembers its folder, and the dashboard uses it when it is started
   from anywhere else: another folder, the home folder after the move to a login node with internet, or the one-line command from a

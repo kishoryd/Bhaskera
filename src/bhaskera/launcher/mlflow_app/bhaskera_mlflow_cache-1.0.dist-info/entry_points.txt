@@ -1,0 +1,2 @@
+[mlflow.app]
+bhaskera-cache = bhaskera.launcher.mlflow_cache:app
