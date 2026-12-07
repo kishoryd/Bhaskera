@@ -183,36 +183,22 @@ def _render_output(
 
 # Main
 
-def main(argv: List[str] = None) -> None:
-    parser = _build_parser()
-    args   = parser.parse_args(argv)
-
-    if args.verbose:
-        logging.getLogger().setLevel(logging.DEBUG)
-
-    # ── Prompts ──────────────────────────────────────────────────────
+def _read_prompts(parser, args) -> List[str]:
+    """The prompts to answer: the single --prompt, or the non-empty lines of --prompt-file."""
     if args.prompt:
-        prompts = [args.prompt]
-    else:
-        path = Path(args.prompt_file)
-        if not path.exists():
-            parser.error(f"Prompt file not found: {args.prompt_file}")
-        with open(path) as f:
-            prompts = [line.rstrip("\n") for line in f if line.strip()]
-        if not prompts:
-            parser.error(f"No prompts found in {args.prompt_file}")
-        logger.info(f"Loaded {len(prompts)} prompts from {args.prompt_file}")
+        return [args.prompt]
+    path = Path(args.prompt_file)
+    if not path.exists():
+        parser.error(f"Prompt file not found: {args.prompt_file}")
+    with open(path) as f:
+        prompts = [line.rstrip("\n") for line in f if line.strip()]
+    if not prompts:
+        parser.error(f"No prompts found in {args.prompt_file}")
+    logger.info(f"Loaded {len(prompts)} prompts from {args.prompt_file}")
+    return prompts
 
-    # ── Config ───────────────────────────────────────────────────────
-    cfg = _build_config(args)
 
-    # ── Engine ───────────────────────────────────────────────────────
-    from bhaskera.inference import InferenceEngine
-    engine = InferenceEngine(cfg)
-    engine.load()
-
-    # ── Log active settings ───────────────────────────────────────────
-    infer = cfg.inference
+def _log_active_settings(infer) -> None:
     logger.info(
         f"Settings: kv_cache={infer.kv_cache!r} "
         f"temperature={infer.temperature} top_p={infer.top_p} "
@@ -226,18 +212,65 @@ def main(argv: List[str] = None) -> None:
             f"protected_layers={infer.turboquant.protected_layers}"
         )
 
-    is_thinking = getattr(engine._backend, "_is_thinking", False) if engine._loaded else False
 
-    # Try to get tokenizer for accurate token counting
-    _tokenizer = None
+def _tokenizer_of(engine):
+    """The engine's tokenizer, used to count tokens exactly. None when there isn't one."""
     try:
-        _tokenizer = getattr(engine._backend, "_tok", None)
+        return getattr(engine._backend, "_tok", None)
     except Exception:
-        pass
+        return None
 
-    # ── Generate ─────────────────────────────────────────────────────
-    t0 = time.perf_counter()
 
+def _print_stats(engine, infer, args, prompt_count: int, total_output_tokens: int, elapsed: float,
+                 tokens_per_second: float, is_thinking: bool) -> None:
+    print(f"\n{SEP}")
+    print(
+        f"Generated {prompt_count} response(s) | "
+        f"{total_output_tokens} tokens | "
+        f"{elapsed:.2f}s | "
+        f"\033[1;32m{tokens_per_second:.1f} tok/s\033[0m"
+    )
+    stats = engine.kv_cache_stats()
+    if stats and stats.get("compression_ratio", 0) > 0:
+        print(
+            f"TurboQuant KV cache: {stats['tq_mb']:.1f} MB "
+            f"(bf16 baseline: {stats['bf16_mb']:.1f} MB, "
+            f"ratio: {stats['compression_ratio']:.1f}×)"
+        )
+    elif infer.kv_cache == "turboquant":
+        print("TurboQuant: active (model uses internal cache)")  # the cache was bypassed (e.g. Param2)
+    if is_thinking and not args.show_thinking:
+        print("(Thinking/reasoning block hidden — use --show-thinking to display)")
+
+
+def _write_raw_outputs(path: str, outputs: List[str]) -> None:
+    """One answer per line, with real newlines written as the two characters \\n."""
+    out_path = Path(path)
+    with open(out_path, "w") as f:
+        for raw in outputs:
+            f.write(raw.replace("\n", "\\n") + "\n")
+    logger.info(f"Raw outputs written to {out_path}")
+
+
+def main(argv: List[str] = None) -> None:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.verbose:
+        logging.getLogger().setLevel(logging.DEBUG)
+
+    prompts = _read_prompts(parser, args)
+    cfg = _build_config(args)
+
+    from bhaskera.inference import InferenceEngine
+    engine = InferenceEngine(cfg)
+    engine.load()
+
+    infer = cfg.inference
+    _log_active_settings(infer)
+    is_thinking = getattr(engine._backend, "_is_thinking", False) if engine._loaded else False
+    tokenizer = _tokenizer_of(engine)
+
+    started = time.perf_counter()
     outputs = engine.generate(
         prompts,
         max_new_tokens = args.max_new_tokens or infer.max_new_tokens,
@@ -247,54 +280,18 @@ def main(argv: List[str] = None) -> None:
         do_sample      = not args.no_sample and infer.do_sample,
         return_full_text = args.return_full,
     )
+    elapsed = time.perf_counter() - started
 
-    elapsed = time.perf_counter() - t0
+    total_output_tokens = sum(_count_output_tokens(o, tokenizer) for o in outputs)
+    tokens_per_second = total_output_tokens / elapsed if elapsed > 0 else 0.0
 
-    # ── Count tokens ──────────────────────────────────────────────────
-    total_output_tokens = sum(_count_output_tokens(o, _tokenizer) for o in outputs)
-    tokens_per_second   = total_output_tokens / elapsed if elapsed > 0 else 0.0
-
-    # ── Print results ──────────────────────────────────────────────────
-    raw_outputs = []
     for i, (prompt, output) in enumerate(zip(prompts, outputs)):
-        rendered = _render_output(
-            i, len(prompts), prompt, output,
-            is_thinking_model=is_thinking,
-            show_thinking=args.show_thinking,
-        )
-        print(rendered)
-        raw_outputs.append(output)
+        print(_render_output(i, len(prompts), prompt, output,
+                             is_thinking_model=is_thinking, show_thinking=args.show_thinking))
+    _print_stats(engine, infer, args, len(prompts), total_output_tokens, elapsed, tokens_per_second, is_thinking)
 
-    # ── Stats block ────────────────────────────────────────────────────
-    print(f"\n{SEP}")
-    print(
-        f"Generated {len(prompts)} response(s) | "
-        f"{total_output_tokens} tokens | "
-        f"{elapsed:.2f}s | "
-        f"\033[1;32m{tokens_per_second:.1f} tok/s\033[0m"
-    )
-
-    stats = engine.kv_cache_stats()
-    if stats and stats.get("compression_ratio", 0) > 0:
-        print(
-            f"TurboQuant KV cache: {stats['tq_mb']:.1f} MB "
-            f"(bf16 baseline: {stats['bf16_mb']:.1f} MB, "
-            f"ratio: {stats['compression_ratio']:.1f}×)"
-        )
-    elif infer.kv_cache == "turboquant":
-        # Cache exists but was bypassed (e.g. Param2) — still note it
-        print(f"TurboQuant: active (model uses internal cache)")
-
-    if is_thinking and not args.show_thinking:
-        print("(Thinking/reasoning block hidden — use --show-thinking to display)")
-
-    # ── Optional file output ───────────────────────────────────────────
     if args.output_file:
-        out_path = Path(args.output_file)
-        with open(out_path, "w") as f:
-            for raw in raw_outputs:
-                f.write(raw.replace("\n", "\\n") + "\n")
-        logger.info(f"Raw outputs written to {out_path}")
+        _write_raw_outputs(args.output_file, [output for _, output in zip(prompts, outputs)])
 
 
 if __name__ == "__main__":
