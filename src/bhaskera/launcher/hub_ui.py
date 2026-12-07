@@ -981,6 +981,7 @@ th.num{font-size:inherit;font-weight:600}
 .phead.phbtn{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
 .phead.phbtn{flex-wrap:wrap;row-gap:0}.phead.phbtn::before{flex-basis:100%}
 .phact{display:flex;gap:8px;flex-shrink:0}
+.pop .xmi.unread{background:var(--sider-on,#e6f4ff)}.pop .xmi.unread:hover{filter:brightness(.98)}
 .clbar{display:flex;flex:1;min-width:100px;max-width:200px;height:8px;border-radius:4px;overflow:hidden;background:var(--bd)}.clbar i{display:block;height:100%}.clbar .f{background:var(--ok,#52c41a)}.clbar .b{background:var(--bdi)}.clbar .d{background:#ff4d4f}.phact .ic.chev{width:12px;height:12px;margin-left:6px;vertical-align:-1px}
 .ni.planned{cursor:default}.ni.planned:hover{background:none}.ni.planned .nl{flex:1}
 [data-view=datasets] #datasec>h2{display:none}
@@ -1064,7 +1065,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   <label class="search"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Search jobs</span><input id="gsearch" placeholder="Search jobs by name, kind or ID" autocomplete="off"><kbd>/</kbd></label>
   <div class="hr">
     <div class="gpuw"><button class="cstat" id="gpubtn" type="button" aria-haspopup="true" aria-expanded="false" title="Free GPUs on the cluster now"><i></i><span id="cfree">GPUs: asking…</span></button><div class="gpupop" id="gpupop" role="dialog" aria-label="Free GPUs" hidden></div></div>
-    <button class="hbtn" id="bellbtn" type="button" aria-label="Notifications"><svg class="ic"><use href="#i-bell"/></svg><span class="badge-n" id="bell-n" hidden></span></button>
+    <button class="hbtn" id="bellbtn" type="button" aria-label="Notifications" aria-haspopup="menu"><svg class="ic"><use href="#i-bell"/></svg><span class="badge-n" id="bell-n" hidden></span></button>
     <button class="hbtn" id="helpbtn" type="button" aria-label="Help and documentation" aria-haspopup="menu" aria-expanded="false"><svg class="ic"><use href="#i-help"/></svg></button>
     <button class="hbtn" id="theme" type="button" aria-label="Switch between light and dark"></button>
     <button class="hbtn" id="who" type="button" aria-label="Account" aria-haspopup="menu" aria-expanded="false"><span class="avatar" id="avatar">·</span></button>
@@ -1263,7 +1264,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <button class="btn primary" id="startgo" type="button">Start</button></div>
 </dialog>
 <dialog id="dlbox">
-  <div class="dlg-head"><b>Download from Hugging Face</b><span class="spacer" style="flex:1"></span><button class="btn" id="dlclose" type="button">Close</button></div>
+  <div class="dlg-head"><b id="dltitle">Download from Hugging Face</b><span class="spacer" style="flex:1"></span><button class="btn" id="dlclose" type="button">Close</button></div>
   <div class="dlgbody" id="dlbody" style="padding:16px 22px 18px"></div>
 </dialog>
 <dialog id="anabox">
@@ -1680,13 +1681,13 @@ function hfAccessHtml(){
 }
 function renderDl(){
   var pv=downloadState.preview, running=false;      // several downloads may run at once: the buttons stay available
-  $("#dlbox .dlg-head b").textContent=downloadState.accessOnly?"Hugging Face access":"Download from Hugging Face";
+  $("#dlbox .dlg-head b").textContent=downloadState.accessOnly?"Hugging Face access":downloadState.what==="dataset"?"Download a dataset from Hugging Face":"Download a model from Hugging Face";
   if(downloadState.accessOnly){ $("#dlbody").innerHTML=hfAccessHtml(); return; }     /* opened from the user menu: only the key */
   var h=hfAccessHtml()+
-   '<div class="dlrow"><label>What</label><div class="chips">'+chip("Model",downloadState.what==="model",'data-dk="model"')+chip("Dataset",downloadState.what==="dataset",'data-dk="dataset"')+'</div></div>'+
+
    '<div class="dlrow"><label for="dl-repo">Repository</label><input id="dl-repo" type="text" value="'+esc(downloadState.repo)+'" placeholder="'+(downloadState.what==="model"?"Qwen/Qwen3-14B":"owner/dataset-name")+'" spellcheck="false" autocomplete="off"><div class="sub">The name as it appears on huggingface.co (owner/name). Only Hugging Face is contacted.</div></div>'+
    '<div class="dlrow"><label for="dl-rev">Revision (optional)</label><input id="dl-rev" type="text" value="'+esc(downloadState.rev)+'" placeholder="main" spellcheck="false" autocomplete="off"></div>'+
-   '<div class="dlrow"><label for="dl-target">Save in this folder</label><input id="dl-target" data-path="dir" type="text" value="'+esc(downloadState.target)+'" placeholder="/scratch/<project>/<you>/models/Qwen3-14B" spellcheck="false" autocomplete="off"><div class="sub">A full path you can write to. It is made if it does not exist. Starting the same download again continues where it stopped.</div></div>'+
+   '<div class="dlrow"><label for="dl-target">Save in this folder</label><input id="dl-target" data-path="dir" type="text" value="'+esc(downloadState.target)+'" placeholder="'+(downloadState.what==="dataset"?"/scratch/<project>/<you>/data/my-dataset":"/scratch/<project>/<you>/models/Qwen3-14B")+'" spellcheck="false" autocomplete="off"><div class="sub">A full path you can write to. It is made if it does not exist. Starting the same download again continues where it stopped.</div></div>'+
    '<div style="display:flex;gap:10px;align-items:center"><button class="btn" id="dl-prev" type="button"'+(downloadState.busy||running?" disabled":"")+'>Check size</button>'+
    '<button class="btn primary" id="dl-go" type="button"'+(!pv||downloadState.busy||running||(pv.large&&!downloadState.confirm)?" disabled":"")+'>Download</button></div>';
   if(downloadState.msg) h+='<div style="margin-top:12px;color:var(--bad)">'+esc(downloadState.msg)+'</div>';
@@ -2602,6 +2603,7 @@ function renderStart(){
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
   var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Estimate resources",export:"Export merged weights",clean:"Clean and filter data",judge:"LLM judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
   if(k==="tools") $("#startdesc").textContent=({recommend:"Method, GPUs, nodes and time for a model",export:"Fold the adapter into the base model, as a Hugging Face folder",clean:"Drop broken rows and duplicates, mask personal data",judge:"A stronger model scores the answers, or code tests check them"})[launchForm.tl.tool]||"";
+  if(k==="recipe"&&!launchForm.rc.prepOnly){ var vl=launchForm.rc.kind==="multimodal"; $("#starttitle").textContent=vl?"Fine-tune a vision-language model":"Fine-tune a language model"; $("#startdesc").textContent=vl?"A model that reads images, video or audio with text":"A model that reads and writes text"; }
   if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Tokenize data"; $("#startdesc").textContent="Turn raw files into training data"; }
   $("#startcheck").hidden=(k==="recipe"&&!!launchForm.rc.prepOnly); $("#startgo").hidden=false;      /* Tokenization has no separate check */
   var note=$("#startnote"); note.hidden=o.enabled; note.textContent=o.reason||"";
@@ -2741,7 +2743,7 @@ function recipeForm(o){
   if(prep) mode="raw"; else mode="ready";
   var h=(prep?'<div class="srow"><label class="lbl" for="f-rpname">Name</label><input id="f-rpname" type="text" value="'+esc(r.pname||"")+'" maxlength="61" placeholder="my-data"></div><div class="sec">The model</div>':
     '<div class="srow intro"><b>What is a recipe?</b> It is the saved list of choices for one training run: which model to teach, which examples to teach it with, and for how long. You make it once here, then <b>Train</b> runs it on the cluster. Unsure about a choice? Leave it as it is: the defaults suit a first run.</div><div class="sec">The model</div><div class="srow half"><label class="lbl" for="f-rname">Name of the recipe</label><input id="f-rname" type="text" value="'+esc(r.name)+'" maxlength="61"><div class="sub">A short name for this run. It is the file name: <code>recipes/'+esc(r.name||"name")+'.yaml</code>.</div></div>')+
-    '<div class="srow'+(prep?'':' half')+'"><label class="lbl">Kind of model</label><div class="chips">'+chip("Text",!multi,'data-kind="text"')+chip("Multimodal (images, video, audio)",multi,'data-kind="multimodal"')+'</div><div class="sub">Text models read and write words. Multimodal models also look at images, video or audio.</div></div>'+
+    (prep?'<div class="srow"><label class="lbl">Kind of model</label><div class="chips">'+chip("Language model",!multi,'data-kind="text"')+chip("Vision-language model (images, video, audio)",multi,'data-kind="multimodal"')+'</div><div class="sub">A language model reads and writes text. A vision-language model also looks at images, video or audio.</div></div>':"")+   /* training: language and vision-language models have forms of their own */
     (multi?'<div class="srow"><label class="lbl">The data holds</label><div class="chips">'+["image","video","audio"].map(function(m){return chip(m,r.mods.indexOf(m)>=0,'data-mod="'+m+'"')}).join("")+'<span class="muted">besides text</span></div></div>':"")+
     (prep?"":'<div class="srow"><label class="lbl">Method</label><div class="chips">'+methods.map(function(m){return chip(o.methods[m].label+(m===(multi?"fsdp":"qlora")?" · start here":""),r.method===m,'data-method="'+m+'"')}).join("")+'</div><div class="sub">'+esc((o.methods[r.method]||{}).about||"")+'</div><div class="sub">The method decides how the model is spread over the GPUs. If you are new, keep the one marked start here.</div></div>'+
     (r.method==="custom"?"":'<div class="srow"><label class="lbl">What to train</label><div class="chips">'+chip("A small add-on (LoRA)",r.tuning!=="full",'data-tuning="lora"')+chip("The whole model (full fine-tune)",r.tuning==="full",'data-tuning="full"')+'</div>'+
@@ -3385,7 +3387,21 @@ function drawKpis(rows){
     $("#k-a-l").textContent="GPUs in use"; $("#k-a").innerHTML=(T.gpus||0)+' <small>GPUs</small>'; $("#k-a-m").hidden=true;
     $("#k-a-s").textContent=T.gpu_util!=null?"Busy "+T.gpu_util+"% on average":"Allocation not reported by this cluster";
   }
-  var bell=$("#bell-n"); bell.hidden=!f.length; $("#bellbtn").setAttribute("aria-label",f.length?"Failed jobs in the last 24 hours: "+f.length:"Notifications: none");
+  JS.failed=f.slice().sort(function(a,b){return b.id-a.id});
+  var unread=JS.failed.filter(function(r){ return r.id>bellSeen(); }).length;
+  $("#bell-n").hidden=!unread; $("#bellbtn").setAttribute("aria-label",unread?unread+" new failed job"+(unread>1?"s":""):"Notifications");
+}
+function bellSeen(){ try{ return Number(localStorage.getItem("exaai-bell-seen"))||0; }catch(e){ return 0; } }
+function bellMenu(){
+  var f=JS.failed||[], seen=bellSeen();
+  var h='<div class="pmh">Notifications</div>'+(f.length?f.slice(0,5).map(function(r){
+    var why=((r.j.reason||[])[0]&&plainWhy(r.j.reason[0]))||jstatus(r);
+    return '<button type="button" class="two xmi'+(r.id>seen?" unread":"")+'" role="menuitem" data-jopen="'+r.id+'"><span class="pic"><svg class="ic" style="color:var(--bad)"><use href="#i-err"/></svg></span><span>'+esc(r.name)+' failed <span class="muted">#'+r.id+'</span><span class="d">'+esc(why.length>110?why.slice(0,107)+"…":why)+'</span></span></button>';
+  }).join(""):'<div class="pmh" style="text-transform:none;padding-bottom:12px">Nothing new. Failed jobs of the last 24 hours show here.</div>');
+  if(f.length>5||f.length) h+='<hr><button type="button" class="xmi" role="menuitem" data-tab="failed">Show all failed jobs'+(f.length>5?" ("+f.length+")":"")+'</button>';
+  try{ if(f.length) localStorage.setItem("exaai-bell-seen",String(f[0].id)); }catch(e){}
+  $("#bell-n").hidden=true; $("#bellbtn").setAttribute("aria-label","Notifications");
+  return h;
 }
 function drawNote(rows){
   var f=rows.filter(function(r){return r.st==="failed"}).sort(function(a,b){return b.id-a.id})[0], n=$("#fnote");
@@ -3551,7 +3567,13 @@ function openPop(btn,html,cls){
   p.style.left=x+"px"; p.style.top=y+"px"; if(popFor) popFor.setAttribute("aria-expanded","false"); popFor=btn; btn.setAttribute("aria-expanded","true");
   requestAnimationFrame(function(){ p.classList.add("on"); var f=p.querySelector("button:not([disabled]),input,a"); if(f) f.focus({preventScroll:true}); });
 }
-function closePop(){ $("#pop").classList.remove("on"); if(popFor){ popFor.setAttribute("aria-expanded","false"); popFor=null; } }
+function closePop(){ clearTimeout(closePop.t); $("#pop").classList.remove("on"); if(popFor){ popFor.setAttribute("aria-expanded","false"); popFor=null; } }
+/* A menu stays while the pointer is over it or its button, and closes shortly after the pointer leaves both. */
+document.addEventListener("mouseover",function(e){
+  if(!popFor) return;
+  var inside=e.target.closest&&(e.target.closest("#pop")||e.target.closest("[aria-expanded=true]")===popFor);
+  clearTimeout(closePop.t); if(!inside) closePop.t=setTimeout(closePop,350);
+});
 function popItem(o){
   var inner=(o.ic&&MENU_ICONS[o.ic]?'<span class="pic">'+MENU_ICONS[o.ic]+'</span>':'')+'<span>'+esc(o.t)+(o.d?'<span class="d">'+esc(o.d)+'</span>':'')+'</span>'+(o.tag?'<span class="tag">'+esc(o.tag)+'</span>':'');
   if(o.href&&!o.off) return '<a class="two xmi" role="menuitem" href="'+esc(o.href)+'"'+(o.href.charAt(0)==="#"?"":' target="_blank" rel="noopener"')+'>'+inner+'</a>';
@@ -3634,7 +3656,7 @@ document.addEventListener("click",function(e){
   if((b=t.closest("#helpbtn"))){ popFor===b?closePop():openPop(b,MENUS.docs,"pwide"); return; }
   if((b=t.closest("#who"))){ popFor===b?closePop():openPop(b,MENUS.user,"pwide"); return; }
   if((b=t.closest(".ovb"))){ var r=jrow(Number(b.getAttribute("data-ov"))); if(r){ popFor===b?closePop():openPop(b,rowPop(r)); } return; }
-  if((b=t.closest("#bellbtn"))){ go("home"); setTab("failed"); return; }
+  if((b=t.closest("#bellbtn"))){ popFor===b?closePop():openPop(b,bellMenu(),"pwide"); return; }
   if((b=t.closest("input[data-c]"))){ JS.checked[b.getAttribute("data-c")]=b.checked; syncChecks(); return; }
   if(t.closest("#cball")){ var on=t.checked; jvisible().forEach(function(x){ JS.checked[x.id]=on; }); document.querySelectorAll("input[data-c]").forEach(function(c){ c.checked=on; }); syncChecks(); return; }
   if(t.closest("td.cb")) return;
