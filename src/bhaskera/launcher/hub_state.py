@@ -121,6 +121,15 @@ def parse_squeue(text: str) -> list[dict]:
     return jobs
 
 
+def _gres_type(gres: str) -> str:
+    """The GPU type a sinfo GRES string names, "gpu:a100:8" -> "A100"; empty for a plain "gpu:2"."""
+    for item in re.split(r",(?![^(]*\))", gres or ""):
+        parts = item.split("(")[0].split(":")
+        if parts[0] == "gpu" and len(parts) == 3 and not parts[1].isdigit():
+            return parts[1].upper()
+    return ""
+
+
 def _gres_gpus(gres: str) -> int:
     """GPUs per node from a sinfo GRES string such as "gpu:2", "gpu:a100:8(S:0-1)" or "gpu:2,shard:4"."""
     for item in re.split(r",(?![^(]*\))", gres or ""):
@@ -148,10 +157,11 @@ def parse_sinfo_gpus(text: str) -> list[dict]:
             continue
         gpn = _gres_gpus(gres)
         row = parts.setdefault(name, {"partition": name, "up": avail == "up", "gpus_per_node": gpn, "free_nodes": 0, "busy_nodes": 0,
-                                      "down_nodes": 0, "nodes": 0, "free_gpus": 0, "gpus": 0})
+                                      "down_nodes": 0, "nodes": 0, "free_gpus": 0, "gpus": 0, "gpu_name": _gres_type(gres)})
         row["free_nodes"] += idle; row["busy_nodes"] += alloc; row["down_nodes"] += other; row["nodes"] += total
         row["free_gpus"] += idle * gpn; row["gpus"] += total * gpn
         row["gpus_per_node"] = max(row["gpus_per_node"], gpn)
+        row["gpu_name"] = row["gpu_name"] or _gres_type(gres)
     return [r for r in parts.values() if r["gpus"]]
 
 
@@ -162,6 +172,20 @@ def gpu_availability() -> dict:
     except (OSError, subprocess.SubprocessError):
         return {"partitions": [], "error": "sinfo is not available here"}
     rows = sorted(parse_sinfo_gpus(out), key=lambda r: (-r["free_gpus"], r["partition"]))
+    try:
+        from . import cluster_profile
+        prof = cluster_profile.current()
+        name, rules = prof.gpu_name, sorted(prof.partitions, key=lambda r: r.max_nodes)
+    except Exception:
+        name, rules = "", []
+    sizes, low = {}, 1
+    for rule in rules:                               # a job goes to the first partition that fits, so each one takes a range of sizes
+        sizes.setdefault(rule.name, (low, rule.max_nodes))
+        low = rule.max_nodes + 1
+    for r in rows:
+        r["gpu_name"] = r.get("gpu_name") or name
+        if r["partition"] in sizes:
+            r["min_nodes"], r["max_nodes"] = sizes[r["partition"]]
     return {"partitions": rows, "free_gpus": sum(r["free_gpus"] for r in rows if r["up"])}
 
 

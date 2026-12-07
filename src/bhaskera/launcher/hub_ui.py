@@ -980,7 +980,8 @@ th.num{font-size:inherit;font-weight:600}
 [data-view=train] #runsec>h2{display:none}
 .phead.phbtn{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
 .phead.phbtn{flex-wrap:wrap;row-gap:0}.phead.phbtn::before{flex-basis:100%}
-.phact{display:flex;gap:8px;flex-shrink:0}.phact .ic.chev{width:12px;height:12px;margin-left:6px;vertical-align:-1px}
+.phact{display:flex;gap:8px;flex-shrink:0}
+.clbar{display:flex;flex:1;min-width:100px;max-width:200px;height:8px;border-radius:4px;overflow:hidden;background:var(--bd)}.clbar i{display:block;height:100%}.clbar .f{background:var(--ok,#52c41a)}.clbar .b{background:var(--bdi)}.clbar .d{background:#ff4d4f}.phact .ic.chev{width:12px;height:12px;margin-left:6px;vertical-align:-1px}
 .ni.planned{cursor:default}.ni.planned:hover{background:none}.ni.planned .nl{flex:1}
 [data-view=datasets] #datasec>h2{display:none}
 .pathpop{position:fixed;z-index:1000;max-height:280px;overflow:auto;background:var(--l1);border:0;border-radius:var(--r,8px);box-shadow:var(--shadow-2);padding:4px;font:14px var(--sans);margin:0}
@@ -1110,7 +1111,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       <div class="cnodes">
         <div class="hd"><span>Cluster now</span><b id="nhd">Asking the cluster…</b></div>
         <div class="ngrid" id="ngrid" role="img"></div>
-        <div class="lg"><span><i style="background:var(--ac)"></i>Your jobs <b id="n-me">–</b></span><span><i style="background:var(--bds)"></i>Other users <b id="n-ot">–</b></span><span><i style="box-shadow:inset 0 0 0 1px var(--bdi)"></i>Free <b id="n-fr">–</b></span><span><i style="background:repeating-linear-gradient(135deg,var(--badc) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--badc)"></i>Down <b id="n-dn">–</b></span></div>
+        <div class="lg"><span><i style="background:var(--ac)"></i>Your jobs <b id="n-me">–</b></span><span><i style="background:var(--bds)"></i>Other users <b id="n-ot">–</b></span><span><i style="box-shadow:inset 0 0 0 1px var(--bdi)"></i>Free <b id="n-fr">–</b></span><span><i style="background:repeating-linear-gradient(135deg,var(--badc) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--badc)"></i>Down <b id="n-dn">–</b></span><span class="muted" id="n-per" style="margin-left:auto"></span></div>
       </div>
     </section>
     <section class="dt" aria-labelledby="dt-h">
@@ -1227,8 +1228,10 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </section>
   </div>
   <div class="view" data-view="cluster" hidden>
-    <div class="phead phbtn"><div><h1>Cluster</h1><p>Your job slots per partition, and nodes that are out of service.</p></div><div class="phact"><button class="btn" type="button" data-open="tools" data-tool="recommend">Estimate resources</button></div></div>
-  <details class="more" id="morebox" open><summary>Cluster status <span id="morewarn"></span></summary><div id="cluster"></div></details>
+    <div class="phead phbtn"><div><h1>Cluster</h1><p>Where a job can start now, your job slots, and nodes that are out of service.</p></div><div class="phact"><button class="btn" type="button" data-open="tools" data-tool="recommend">Estimate resources</button></div></div>
+  <div id="morebox"><div class="sumrow hstats" id="clstats"></div>
+    <section class="hcard"><div class="hch"><h2>Where a job can start</h2><span class="muted" id="clnote"></span></div><div id="cluster"></div></section>
+    <section class="hcard" style="margin-top:16px"><div class="hch"><h2>Faulty nodes</h2><span class="muted">New jobs skip them for 24 hours after the fault</span></div><div id="clbad"></div></section></div>
   </div>
   <div class="view" data-view="mlflow" hidden>
     <div class="phead"><h1>MLflow</h1><p>Open MLflow at the page you need.</p></div>
@@ -2093,18 +2096,37 @@ $("#cmp").addEventListener("click", function(e){ var b=e.target.closest("[data-c
 
 /* ---- side panel ---- */
 function renderSide(){
-  var s=state, first=(s.jobs||[]).filter(function(j){return j.linked&&(j.kind||"train")==="train"})[0];
-  var parts=(s.partitions||[]).filter(function(p){return p.max_submitted!=null});
-  var h='<h3>Your job slots</h3>'+(parts.length ? parts.map(function(p){
-    var pct=Math.min(100,Math.round(100*p.submitted/Math.max(1,p.max_submitted)));
-    return '<div class="part"><div class="row"><b>'+esc(p.partition)+'</b><span class="muted">'+p.submitted+' of '+p.max_submitted+' submitted · '+p.running+(p.max_running!=null?' of '+p.max_running:'')+' running'+(p.max_hours?' · '+p.max_hours+' h max':'')+'</span></div><div class="bar thin'+(pct>=100?" hot":"")+'"><i style="width:'+pct+'%"></i></div></div>';
-  }).join("") : '<p class="note">Limits are not available.</p>');
-  var bad=s.bad_nodes||[];
-  h+='<h3 style="margin-top:18px">Faulty nodes</h3>'+(bad.length ? bad.map(function(b){
-    return '<div class="bad-node"><b class="mono">'+esc(b.host)+'</b> <span class="muted">· '+ago(b.since)+'</span><br><span class="note">'+esc(b.reason)+'</span></div>';
-  }).join("")+'<p class="note">New jobs skip these for 24 hours after the fault.</p>' : '<p class="note">None. A job checks every node before it starts and remembers any that fail.</p>');
-  $("#cluster").innerHTML=h;
-  $("#morewarn").innerHTML=bad.length?'<span class="bad">· '+bad.length+' faulty node'+(bad.length>1?"s":"")+'</span>':"";
+  var s=state||{}, d=JS.gpus||{}, gp={}; ((d.partitions)||[]).forEach(function(p){ gp[p.partition]=p; });
+  var slots={}; (s.partitions||[]).forEach(function(p){ slots[p.partition]=p; });
+  var names=Object.keys(gp).filter(function(n){return gp[n].up}); Object.keys(slots).forEach(function(n){ if(names.indexOf(n)<0&&slots[n].max_submitted!=null) names.push(n); });
+  names.sort(function(a,b){ return ((gp[a]||{}).min_nodes||1e9)-((gp[b]||{}).min_nodes||1e9)||a.localeCompare(b); });   /* smallest jobs first */
+  var bad=s.bad_nodes||[], gpn=0, free=0, gpus=0, fnodes=0, name="";
+  names.forEach(function(n){ var g=gp[n]; if(!g) return; if(g.gpus>gpus){ gpus=g.gpus; free=g.free_gpus; fnodes=g.free_nodes; } gpn=Math.max(gpn,g.gpus_per_node||0); name=name||g.gpu_name||""; });   /* partitions share nodes: the largest one is the cluster */
+  var mine=jrows().filter(function(r){return r.st==="running"||r.st==="serving"}).reduce(function(a,r){return a+(r.nodes||0)},0)*(gpn||0);
+  var tile=function(k,v,sub){ return '<div class="sumtile"><span class="k">'+esc(k)+'</span><span class="v">'+v+'</span><span class="s">'+esc(sub)+'</span></div>'; };
+  $("#clstats").innerHTML=(d.partitions?tile("GPUs free now",free.toLocaleString()+' <small>of '+gpus.toLocaleString()+'</small>',(name?name+" · ":"")+(gpn?gpn+" per node":"")):"")+
+    (d.partitions?tile("Free nodes",fnodes.toLocaleString(),"Idle now"):"")+
+    tile("GPUs your jobs use",String(mine),mine?"Running jobs and endpoints":"Nothing of yours is running")+
+    tile("Faulty nodes",String(bad.length),bad.length?"Skipped by new jobs":"Every node passed its check");
+  if(!names.length){ $("#cluster").innerHTML='<div class="hempty">'+(d.partitions?"No GPU partition found.":"Asking the cluster …")+'</div>'; }
+  else $("#cluster").innerHTML='<table class="htable"><thead><tr><th>Partition</th><th class="num">Job size</th><th class="num">Time limit</th><th>Free nodes</th><th>Your jobs</th><th>Start now</th></tr></thead><tbody>'+names.map(function(n){
+    var g=gp[n], l=slots[n]||{}, tot=g?g.free_nodes+g.busy_nodes+g.down_nodes:0;
+    var bar=g?'<div class="clbar" title="'+g.free_nodes+' free · '+g.busy_nodes+' busy · '+g.down_nodes+' down"><i class="f" style="width:'+(100*g.free_nodes/Math.max(1,tot))+'%"></i><i class="b" style="width:'+(100*g.busy_nodes/Math.max(1,tot))+'%"></i><i class="d" style="width:'+(100*g.down_nodes/Math.max(1,tot))+'%"></i></div>':"";
+    var runFull=l.max_running!=null&&l.running>=l.max_running, subFull=l.max_submitted!=null&&l.submitted>=l.max_submitted, verdict;
+    if(subFull) verdict='<span class="muted">Your submitted slots are full</span>';
+    else if(runFull) verdict='<span class="muted">Queues: your running slots are full</span>';
+    else if(g&&g.max_nodes&&g.free_nodes<(g.min_nodes||1)) verdict='<span class="muted">Waits: '+(g.min_nodes||1)+' nodes needed, '+g.free_nodes+' free</span>';
+    else if(g&&g.free_nodes>0){ var up=g.max_nodes?Math.min(g.free_nodes,g.max_nodes):g.free_nodes; verdict='<b style="color:var(--ok)">'+(g.min_nodes>1?g.min_nodes+"–":"Up to ")+up+' node'+(up>1?"s":"")+' now</b>'; }
+    else verdict='<span class="muted">Waits in the queue</span>';
+    var jobs=l.max_submitted!=null?l.running+(l.max_running!=null?' of '+l.max_running:'')+' running · '+l.submitted+' of '+l.max_submitted+' submitted':'<span class="muted">–</span>';
+    var size=g&&g.max_nodes?(g.min_nodes>1?g.min_nodes+"–"+g.max_nodes:"1–"+g.max_nodes)+" nodes":"–";
+    return '<tr><td><b>'+esc(n)+'</b></td><td class="num">'+size+'</td><td class="num">'+(l.max_hours?l.max_hours+" h":"–")+'</td>'+
+      '<td>'+(g?'<div style="display:flex;align-items:center;gap:10px"><span style="min-width:72px">'+g.free_nodes+' <span class="muted">of '+tot+'</span></span>'+bar+'</div>':'<span class="muted">–</span>')+'</td>'+
+      '<td>'+jobs+'</td><td>'+verdict+'</td></tr>'; }).join("")+'</tbody></table>';
+  $("#clnote").textContent=d.partitions?"Free means idle now; it can change by the time a job is submitted":"";
+  $("#clbad").innerHTML=bad.length?'<table class="htable"><thead><tr><th>Node</th><th>Found</th><th>Problem</th></tr></thead><tbody>'+bad.map(function(b){
+    return '<tr><td class="mono">'+esc(b.host)+'</td><td class="muted" style="white-space:nowrap">'+ago(b.since)+'</td><td style="white-space:normal;line-height:20px">'+esc(b.reason)+'</td></tr>'; }).join("")+'</tbody></table>':
+    '<div class="hempty">None. Every job checks its nodes before it starts and remembers any that fail.</div>';
 }
 
 /* ---- page ---- */
@@ -3382,12 +3404,14 @@ function drawNodes(){
   var p=ps.slice().sort(function(a,b){return b.gpus-a.gpus})[0];
   var total=p.free_nodes+p.busy_nodes+p.down_nodes;
   var mine=Math.min(p.busy_nodes,jrows().filter(function(r){return (r.st==="running"||r.st==="serving")&&r.part===p.partition}).reduce(function(a,r){return a+r.nodes},0));
-  var m={me:mine,other:p.busy_nodes-mine,free:p.free_nodes,down:p.down_nodes}, per=Math.max(1,Math.ceil(total/128)), cells=[];
+  var m={me:mine,other:p.busy_nodes-mine,free:p.free_nodes,down:p.down_nodes}, per=total>128?4:1, cells=[];
   [["me","Your jobs"],["other","Other users"],["free","Free"],["down","Down or drained"]].forEach(function(k){ for(var i=0;i<Math.round(m[k[0]]/per);i++) cells.push([k[0],k[1]]); });
   $("#ngrid").innerHTML=cells.map(function(c,i){ return '<div class="nd '+c[0]+'" style="animation-delay:'+(i%16*12+Math.floor(i/16)*30)+'ms" title="'+esc(c[1])+(per>1?" ("+per+" nodes)":"")+'"></div>'; }).join("");
   $("#ngrid").setAttribute("aria-label","Nodes of "+p.partition+": "+m.me+" yours, "+m.other+" other users, "+m.free+" free, "+m.down+" down");
-  $("#nhd").textContent=total+" nodes · "+p.partition+(per>1?" · 1 square = "+per:""); $("#nhd").title=p.gpus_per_node+" GPUs per node"+(per>1?"; each square stands for "+per+" nodes":"");
+  $("#nhd").textContent=total+" nodes · "+(p.gpus_per_node?p.gpus_per_node+" × ":"")+(p.gpu_name||"GPU"); $("#nhd").title=(p.gpus_per_node||"?")+" GPUs per node";
+  $("#n-per").textContent=per>1?"1 square = "+per+" nodes":"";
   $("#n-me").textContent=m.me; $("#n-ot").textContent=m.other; $("#n-fr").textContent=m.free; $("#n-dn").textContent=m.down;
+  if(state) renderSide();
   $("#cfree").textContent=p.free_gpus+" of "+p.gpus+" GPUs free";
   $("#gpubtn").title="Free GPUs in "+p.partition+" (whole idle nodes). Click for every partition.";
 }

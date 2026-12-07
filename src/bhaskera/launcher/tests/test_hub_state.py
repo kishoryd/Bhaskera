@@ -250,6 +250,7 @@ def test_free_gpus_per_partition_from_sinfo():
     assert by["gpu-small"]["free_gpus"] == 6 * 2 + 8 and by["gpu-small"]["gpus"] == 18 * 2 + 8
     assert by["gpu-small"]["free_nodes"] == 7 and by["gpu-small"]["down_nodes"] == 2 and by["gpu-small"]["gpus_per_node"] == 8
     assert by["gpu-debug"]["up"] is False and by["gpu-debug"]["free_gpus"] == 8
+    assert by["gpu-small"]["gpu_name"] == "A100" and by["gpu-debug"]["gpu_name"] == ""   # the GPU type when sinfo names one
 
 
 def test_gpu_availability_without_sinfo(monkeypatch):

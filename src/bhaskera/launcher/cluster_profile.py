@@ -51,6 +51,7 @@ class ClusterProfile:
     cpus_per_node: Optional[int] = None
     mem_per_node: str = ""
     gpu_mem_gb: Optional[float] = None
+    gpu_name: str = ""                       # shown on the page, e.g. "A100 80GB" (when sinfo names no GPU type)
     peak_tflops: Optional[float] = None      # bf16 peak of one GPU, for time estimates (A100: 312)
     net_interface: str = ""
     download_hosts: list = field(default_factory=list)
@@ -77,7 +78,7 @@ def _from_dict(raw: dict, source: str) -> ClusterProfile:
     rules = [PartitionRule(int(p["max_nodes"]), str(p["name"]), float(p["max_hours"]) if p.get("max_hours") is not None else None)
              for p in (raw.get("partitions") or [])]
     return ClusterProfile(name=str(raw.get("name") or ""), gpus_per_node=as_int(raw.get("gpus_per_node")),
-                          cpus_per_node=as_int(raw.get("cpus_per_node")), mem_per_node=str(raw.get("mem_per_node") or ""), gpu_mem_gb=(float(raw["gpu_mem_gb"]) if raw.get("gpu_mem_gb") not in (None, "") else None),
+                          cpus_per_node=as_int(raw.get("cpus_per_node")), mem_per_node=str(raw.get("mem_per_node") or ""), gpu_mem_gb=(float(raw["gpu_mem_gb"]) if raw.get("gpu_mem_gb") not in (None, "") else None), gpu_name=str(raw.get("gpu_name") or ""),
                           peak_tflops=(float(raw["peak_tflops"]) if raw.get("peak_tflops") not in (None, "") else None),
                           net_interface=str(raw.get("net_interface") or ""), download_hosts=[str(h) for h in (raw.get("download_hosts") or [])], docs_url=str(raw.get("docs_url") or ""),
                           cuda_home=str(raw.get("cuda_home") or ""), credits_command=str(raw.get("credits_command") or ""), partitions=rules, source=source)
