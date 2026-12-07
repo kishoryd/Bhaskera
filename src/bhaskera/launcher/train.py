@@ -16,6 +16,7 @@ import argparse
 import logging
 import os
 import subprocess
+import sys
 
 import ray
 import ray.data
@@ -89,11 +90,54 @@ def main() -> None:
     logger.info(f"Training finished | best checkpoint: {result.best_checkpoints}")
 
 
+# Ray messages that are harmless and only fill the job log
+
+# Ray Train's placement-group cleaner asks Ray's State API whether the training controller is alive. Jobs start Ray without the
+# dashboard (so users on one login node do not fight over its port), the State API is then unavailable, and the cleaner repeats
+# this warning every few seconds for the whole run. The cleaner works without it.
+HARMLESS_RAY_LINES = ("Failed to query Ray Train Controller actor state",)
+
+
+class QuietStream:
+    """Passes everything on to the real stream except whole lines that contain one of ``phrases``."""
+
+    def __init__(self, stream, phrases=HARMLESS_RAY_LINES):
+        self._stream = stream
+        self._phrases = phrases
+        self._pending = ""
+
+    def write(self, text: str) -> int:
+        self._pending += text
+        lines = self._pending.split("\n")
+        self._pending = lines.pop()  # the unfinished last line waits for its newline
+        for line in lines:
+            if not any(phrase in line for phrase in self._phrases):
+                self._stream.write(line + "\n")
+        return len(text)
+
+    def flush(self) -> None:
+        self._stream.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+def _hide_harmless_ray_lines() -> None:
+    """Filter this process's output (where Ray prints the workers' logs). Set BHASKERA_SHOW_RAY_NOISE=1 to see everything."""
+    if os.environ.get("BHASKERA_SHOW_RAY_NOISE") == "1":
+        return
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name)
+        if not isinstance(stream, QuietStream):
+            setattr(sys, name, QuietStream(stream))
+
+
 # Ray init
 
 def _init_ray(monitoring) -> None:
     if ray.is_initialized():
         return
+    _hide_harmless_ray_lines()
 
     slurm_address = os.environ.get("RAY_ADDRESS")
 
