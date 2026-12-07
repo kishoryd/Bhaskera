@@ -489,6 +489,8 @@ class StateBuilder:
             "ended": self._cached("ended", 30.0, self._ended),
             "runs": runs,
             "disk": self._cached("disk", 30.0, lambda: diskguard.run_folder_status(paths.run_folder())),
+            "workdir": str(paths.run_folder() or ""),
+            "workdirs": [str(p) for p in self._cached("workdirs", 30.0, paths.remembered)],
             "bad_nodes": [{"host": h, "since": t, "reason": why} for h, (t, why) in sorted(bad.items())],
             "partitions": self._cached("partitions", 30.0, lambda: self._partitions(known)),
             "credits": self._cached("credits", 300.0, self._credits),

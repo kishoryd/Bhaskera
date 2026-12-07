@@ -1230,7 +1230,10 @@ function renderMenus(){
       {ic:"wrench",t:"Troubleshooting",d:"Where it breaks and what to do",href:base?base+"troubleshooting/":"#",off:!base},
       {ic:"code",t:"Source code",d:"The project on GitHub",href:DOCS_SOURCE}]);
   $("#mn-user").className="gp acct";
-  $("#mn-user").innerHTML='<div class="mu"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+menuColumn("",[
+  var wd=s.workdir||"", others=(s.workdirs||[]).filter(function(p){return p!==wd}).slice(0,4), base_=function(p){ return p.split("/").filter(Boolean).pop()||p; };
+  var folders=wd?menuColumn("Run folder",[{ic:"folder",t:base_(wd),d:wd,attrs:'data-act="wd-copy" data-path="'+esc(wd)+'" title="Copy the path"'}].concat(
+    others.map(function(p){ return {ic:"folder",t:base_(p),d:"Open in a second page: "+p,attrs:'data-act="wd-open" data-path="'+esc(p)+'" title="Copies the command that opens a page on this folder"'}; }))):"";
+  $("#mn-user").innerHTML='<div class="mu"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+folders+menuColumn("",[
     {ic:"save",t:"Hugging Face access",d:"Your key, for private and gated repositories",attrs:'data-act="dl-access"'},
     {ic:"logout",t:"Log out",d:PROXY?"Sign out of the portal":"Stop this page; your jobs keep running",attrs:'data-act="logout"'}]);
   $("#ag-home").innerHTML=cards(ok([offers.mlflow,offers.image,offers.chat,offers.bench,offers.register]));
@@ -1273,6 +1276,12 @@ document.addEventListener("click",function(e){
   closeMenus();
   var kind=it.getAttribute("data-open"), gp=it.getAttribute("data-go"), sc=it.getAttribute("data-scroll"), dg=it.getAttribute("data-dialog"), act=it.getAttribute("data-act");
   if(act==="logout"){ askLogout(); return; }
+  if(act==="wd-copy"||act==="wd-open"){
+    var p=it.getAttribute("data-path")||"", text=act==="wd-copy"?p:"bhaskera-dashboard ray --workdir '"+p.replace(/'/g,"'\\''")+"'";
+    var said=act==="wd-copy"?"Path copied.":"Command copied. Run it in a terminal on the cluster: it opens a second page on that folder, this one keeps running.";
+    (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(function(){ toast(said); }).catch(function(){ window.prompt("Copy this:",text); });
+    return;
+  }
   if(act&&act.indexOf("dl-")===0){ openDl(act.slice(3)); return; }
   if(act==="data-register"){ openData(); return; }
   if(kind){
@@ -1369,7 +1378,7 @@ function render(){
   $("#jobcount").textContent=jobs.length;
   $("#jobs").innerHTML=(jobs.length ? jobs.map(jobCard).join("") : emptyJobs())+endedJobs(s.ended);
   renderRuns(); renderCompare(); renderModels(); renderSide(); renderMenus(); renderChat();
-  $("#foot").innerHTML='ExaAI, powered by Bhaskera '+esc(s.version||"")+' · <a href="'+esc(safe(s.docs_url)||"#")+'" target="_blank" rel="noopener">documentation</a> · <a href="'+GITHUB+'" target="_blank" rel="noopener">source</a> · \u00a9 2026 C-DAC';
+  $("#foot").innerHTML='ExaAI, powered by Bhaskera '+esc(s.version||"")+' · <a href="'+esc(safe(s.docs_url)||"#")+'" target="_blank" rel="noopener">documentation</a> · <a href="'+GITHUB+'" target="_blank" rel="noopener">source</a> · \u00a9 2026 C-DAC'+(s.workdir?' · run folder <span class="mono">'+esc(s.workdir)+'</span>':'');
 }
 function clock(){
   var dot=$("#dot"), el=$("#updated");

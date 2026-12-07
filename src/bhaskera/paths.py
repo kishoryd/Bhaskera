@@ -1,6 +1,7 @@
 """Where ExaAI keeps what a user creates: in the folder the user set up (the *run folder*, the one that holds ``submit.sh``).
 
-The run folder is ``$BHASKERA_WORKDIR`` (``submit.sh`` exports it for every job), else the current folder when it has a ``submit.sh``. Inside it:
+The run folder is ``$BHASKERA_WORKDIR`` (``submit.sh`` exports it for every job; ``bhaskera-dashboard --workdir`` sets it), else the current folder
+when it has a ``submit.sh``, else the run folder used last (``~/.bhaskera/workdirs``), else the default folder. Inside it:
 
     recipes/  checkpoints/  cache/  logs/  tasks/     made by the commands and the dashboard
     mlflow-runs/                                      the MLflow store: runs, adapters, evaluation samples and the model registry
@@ -21,15 +22,83 @@ from typing import Optional
 DEFAULT_NAME = "bhaskera-runs"
 
 
+def _profile_runs_folder(env: dict) -> Optional[Path]:
+    """The cluster profile's ``runs_folder`` (for example ``/scratch/{home_tail}/bhaskera-runs``), when its parent folder exists and is writable.
+
+    ``{user}`` is the login name and ``{home_tail}`` the home folder without its first part (``/home/grp/me`` gives ``grp/me``). The profile is
+    read straight from ``$BHASKERA_CLUSTER_PROFILE`` here: ``cluster_profile`` itself needs this module."""
+    profile = env.get("BHASKERA_CLUSTER_PROFILE")
+    if not profile or not Path(profile).is_file():
+        return None
+    try:
+        import yaml
+        raw = yaml.safe_load(Path(profile).read_text()) or {}
+        template = str(raw.get("runs_folder") or "") if isinstance(raw, dict) else ""
+        if not template:
+            return None
+        home = Path.home()
+        folder = Path(os.path.expandvars(template.format(user=env.get("USER") or home.name, home_tail="/".join(home.parts[2:])))).expanduser()
+    except Exception:          # an unreadable profile or a bad template only means: no suggestion from it
+        return None
+    if folder.exists() or (folder.parent.is_dir() and os.access(folder.parent, os.W_OK)):
+        return folder
+    return None
+
+
 def default_folder(env: Optional[dict] = None) -> Path:
-    """Where the run folder is made when the user names none: $BHASKERA_RUNS, else ~/bhaskera-runs."""
+    """Where the run folder is made when the user names none: $BHASKERA_RUNS, else ~/bhaskera-runs when it already is a run folder (people
+    who started before keep theirs), else the cluster profile's ``runs_folder`` (usually on the large shared disk), else ~/bhaskera-runs."""
     env = os.environ if env is None else env
-    return Path(env.get("BHASKERA_RUNS") or (Path.home() / DEFAULT_NAME))
+    if env.get("BHASKERA_RUNS"):
+        return Path(env["BHASKERA_RUNS"])
+    home = Path.home() / DEFAULT_NAME
+    if (home / "submit.sh").is_file():
+        return home
+    return _profile_runs_folder(env) or home
+
+
+# Run folders the user worked in, newest first, so that the dashboard opens in the same folder as the commands (``submit.sh`` adds to it).
+REMEMBER_MAX = 8
+
+
+def _remembered_file(env: Optional[dict] = None) -> Path:
+    env = os.environ if env is None else env
+    return Path(env.get("BHASKERA_WORKDIRS") or (Path.home() / ".bhaskera" / "workdirs"))
+
+
+def remembered(env: Optional[dict] = None) -> list[Path]:
+    """The remembered run folders that still hold ``submit.sh``, newest first."""
+    try:
+        lines = _remembered_file(env).read_text().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        p = Path(line.strip())
+        if line.strip() and p.is_absolute() and (p / "submit.sh").is_file() and p not in out:
+            out.append(p)
+    return out
+
+
+def remember(folder: Path, env: Optional[dict] = None) -> None:
+    """Put ``folder`` first in the remembered list. A folder the user cannot write to (the shared kit) is not a run folder and is skipped."""
+    folder = Path(folder).resolve()
+    if not (folder / "submit.sh").is_file() or not os.access(folder, os.W_OK):
+        return
+    f = _remembered_file(env)
+    try:
+        old = [l for l in f.read_text().splitlines() if l.strip() and Path(l.strip()) != folder] if f.exists() else []
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f".{f.name}.{os.getpid()}")
+        tmp.write_text("\n".join([str(folder)] + old[:REMEMBER_MAX - 1]) + "\n")
+        tmp.replace(f)
+    except OSError:
+        pass
 
 
 def run_folder(env: Optional[dict] = None, cwd: Optional[Path] = None) -> Optional[Path]:
-    """The folder that holds ``submit.sh``: $BHASKERA_WORKDIR, else the current folder, else the default folder in the home folder
-    (when it exists, see ``ensure_default``); None when there is none."""
+    """The folder that holds ``submit.sh``: $BHASKERA_WORKDIR, else the current folder, else the run folder used last (see ``remember``),
+    else the default folder (when it exists, see ``ensure_default``); None when there is none."""
     env = os.environ if env is None else env
     given = env.get("BHASKERA_WORKDIR")
     if given and (Path(given) / "submit.sh").is_file():
@@ -37,6 +106,9 @@ def run_folder(env: Optional[dict] = None, cwd: Optional[Path] = None) -> Option
     here = Path(cwd) if cwd else Path.cwd()
     if (here / "submit.sh").is_file():
         return here.resolve()
+    last = remembered(env)
+    if last:
+        return last[0].resolve()
     mine = default_folder(env)
     if (mine / "submit.sh").is_file():
         return mine.resolve()

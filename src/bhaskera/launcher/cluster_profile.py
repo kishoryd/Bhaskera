@@ -11,6 +11,8 @@ A profile is a small YAML file. It is found, in this order, at ``$BHASKERA_CLUST
     peak_tflops: 312                # bf16 peak of one GPU (A100 312, H100 989): time estimates of `recommend`
     download_hosts: [login01, login02]   # machines with internet, for downloads when the machine running the page has none
     net_interface: ib0              # the network interface NCCL and Ray use ("" = none, not checked)
+    runs_folder: /scratch/{home_tail}/bhaskera-runs   # optional: where a new user's run folder is made ({user}, {home_tail} = home without /home);
+                                    # used only when its parent folder exists, and never for someone who already has ~/bhaskera-runs
     docs_url: https://example.org/bhaskera
     cuda_home: /opt/cuda-12.8       # optional: CUDA toolkit with nvcc, for SGLang's kernels (match the CUDA version of its PyTorch)
     credits_command: ""             # optional: prints your allocation, {account} replaced; default: Slurm's GrpTRESMins (see credits.py)
