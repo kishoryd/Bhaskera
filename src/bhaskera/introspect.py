@@ -290,6 +290,79 @@ def _looks_like_router(leaf_name_lower: str) -> bool:
     return any(hint in leaf_name_lower for hint in _ROUTER_LEAF_HINTS)
 
 
+def _leaf_of(name: str) -> str:
+    """Last part of a dotted module name, lower case ("" for the model itself)."""
+    return name.split(".")[-1].lower() if name else ""
+
+
+def _parent_of(name: str) -> str:
+    return ".".join(name.split(".")[:-1])
+
+
+@dataclass
+class _MoeScan:
+    """What the walk over the model has found so far."""
+    expert_cls: Optional[type] = None
+    expert_modules: list = field(default_factory=list)
+    fused_experts: list = field(default_factory=list)
+    expert_parent_paths: set = field(default_factory=set)  # a router can only sit next to one of these
+
+
+def _find_expert_lists(model: nn.Module, scan: _MoeScan) -> None:
+    """Step 1: every "experts" ModuleList with at least two experts."""
+    for name, module in model.named_modules():
+        if _leaf_of(name) in _EXPERT_LEAF_NAMES and isinstance(module, nn.ModuleList):
+            children = list(module.children())
+            if len(children) >= 2:
+                if scan.expert_cls is None:
+                    scan.expert_cls = type(children[0])
+                scan.expert_modules.extend(children)
+                scan.expert_parent_paths.add(_parent_of(name))
+
+
+def _find_fused_experts(model: nn.Module, scan: _MoeScan) -> None:
+    """Step 2: an "experts" module with no per-expert children whose own weights are 3-D (first dimension = expert).
+    Its parent is an MoE block too, so the router next to it is found by the router step."""
+    for name, module in model.named_modules():
+        if _leaf_of(name) in _EXPERT_LEAF_NAMES and not isinstance(module, nn.ModuleList):
+            own = list(module.parameters(recurse=False))
+            # children without weights (e.g. the activation function) are fine
+            has_weighted_children = any(True for c in module.children() for _ in c.parameters())
+            if own and all(p.dim() == 3 for p in own) and not has_weighted_children:
+                scan.fused_experts.append(module)
+                scan.expert_parent_paths.add(_parent_of(name))
+
+
+def _find_shared_experts(model: nn.Module, scan: _MoeScan) -> None:
+    """Step 3: shared-expert blocks, found by a name hint. They sit next to (or instead of) the main experts,
+    so their parent counts as an MoE block for router detection."""
+    for name, module in model.named_modules():
+        if not any(hint in _leaf_of(name) for hint in _SHARED_EXPERT_HINTS):
+            continue
+        if isinstance(module, nn.ModuleList):
+            for child in module.children():
+                if child not in scan.expert_modules:
+                    scan.expert_modules.append(child)
+            scan.expert_parent_paths.add(_parent_of(name))
+        elif list(module.parameters()) and module not in scan.expert_modules:  # a single-module shared expert
+            scan.expert_modules.append(module)
+            scan.expert_parent_paths.add(_parent_of(name))
+
+
+def _find_routers(model: nn.Module, scan: _MoeScan) -> list[str]:
+    """Step 4: router modules, looked for only next to an experts container. SwiGLU's gate_proj has the MLP
+    block as its parent, not an MoE block, so it is correctly left out."""
+    router_names: list[str] = []
+    if not scan.expert_parent_paths:
+        return router_names
+    for name, module in model.named_modules():
+        if not name or _parent_of(name) not in scan.expert_parent_paths:
+            continue
+        if _looks_like_router(_leaf_of(name)) and list(module.parameters()):
+            router_names.append(name)
+    return router_names
+
+
 def _find_moe_components(
     model: nn.Module,
 ) -> tuple[Optional[type], list[nn.Module], list[str], list[nn.Module]]:
@@ -304,85 +377,24 @@ def _find_moe_components(
                          (only those sitting next to an experts container)
         fused_experts:   expert containers that hold all experts as 3-D weights
     """
-    expert_cls: Optional[type] = None
-    expert_modules: list[nn.Module] = []
+    scan = _MoeScan()
+    _find_expert_lists(model, scan)
+    _find_fused_experts(model, scan)
+    _find_shared_experts(model, scan)
+    router_names = _find_routers(model, scan)
 
-    # Step 1 — find every expert container and remember its parent path.
-    expert_parent_paths: set[str] = set()
-    for name, module in model.named_modules():
-        leaf = name.split(".")[-1].lower() if name else ""
-        if leaf in _EXPERT_LEAF_NAMES and isinstance(module, nn.ModuleList):
-            children = list(module.children())
-            if len(children) >= 2:
-                cls = type(children[0])
-                if expert_cls is None:
-                    expert_cls = cls
-                expert_modules.extend(children)
-                # Parent path: everything before the leaf
-                parent = ".".join(name.split(".")[:-1])
-                expert_parent_paths.add(parent)
-
-    # Step 1b — fused experts: an "experts" module with no per-expert children whose
-    # own weights are 3-D (first dim = expert). Its parent is an MoE block too, so the
-    # router sitting next to it is found by step 3.
-    fused_experts: list[nn.Module] = []
-    for name, module in model.named_modules():
-        leaf = name.split(".")[-1].lower() if name else ""
-        if leaf in _EXPERT_LEAF_NAMES and not isinstance(module, nn.ModuleList):
-            own = list(module.parameters(recurse=False))
-            # children without weights (e.g. the activation function) are fine
-            if own and all(p.dim() == 3 for p in own) and not any(True for c in module.children() for _ in c.parameters()):
-                fused_experts.append(module)
-                expert_parent_paths.add(".".join(name.split(".")[:-1]))
-
-    # Step 2 — find shared-expert blocks (structurally, by name hint).
-    # These are siblings of (or in lieu of) the main experts container,
-    # so we treat their parent the same way for router detection.
-    for name, module in model.named_modules():
-        leaf = name.split(".")[-1].lower() if name else ""
-        if any(hint in leaf for hint in _SHARED_EXPERT_HINTS):
-            if isinstance(module, nn.ModuleList):
-                for child in module.children():
-                    if child not in expert_modules:
-                        expert_modules.append(child)
-                parent = ".".join(name.split(".")[:-1])
-                expert_parent_paths.add(parent)
-            elif list(module.parameters()) and module not in expert_modules:
-                # A single-module shared expert
-                expert_modules.append(module)
-                parent = ".".join(name.split(".")[:-1])
-                expert_parent_paths.add(parent)
-
-    # Step 3 — router detection, scoped to expert_parent_paths only.
-    # This is the key change: only modules whose parent is the parent of
-    # an experts container can be routers. SwiGLU's gate_proj has the MLP
-    # block as its parent, not an MoE block, so it's correctly excluded.
-    router_names: list[str] = []
-    if expert_parent_paths:
-        for name, module in model.named_modules():
-            if not name:
-                continue
-            parent = ".".join(name.split(".")[:-1])
-            if parent not in expert_parent_paths:
-                continue
-            leaf = name.split(".")[-1].lower()
-            if not _looks_like_router(leaf):
-                continue
-            if list(module.parameters()):
-                router_names.append(name)
-
-    if expert_modules:
+    if scan.expert_modules:
+        class_name = scan.expert_cls.__name__ if scan.expert_cls else "N/A"
         logger.info(
-            f"MoE detected: {len(expert_modules)} expert modules, "
-            f"expert class={expert_cls.__name__ if expert_cls else 'N/A'}, "
+            f"MoE detected: {len(scan.expert_modules)} expert modules, "
+            f"expert class={class_name}, "
             f"{len(router_names)} router modules, "
-            f"{len(expert_parent_paths)} expert-block parents"
+            f"{len(scan.expert_parent_paths)} expert-block parents"
         )
-
-    if fused_experts:
-        logger.info(f"MoE detected: {len(fused_experts)} fused expert blocks "
-                    f"({type(fused_experts[0]).__name__}), {len(router_names)} router modules")
-    return expert_cls, expert_modules, router_names, fused_experts
+    if scan.fused_experts:
+        logger.info(f"MoE detected: {len(scan.fused_experts)} fused expert blocks "
+                    f"({type(scan.fused_experts[0]).__name__}), {len(router_names)} router modules")
+    return scan.expert_cls, scan.expert_modules, router_names, scan.fused_experts
 
 
 # Aux loss detection
