@@ -60,8 +60,5 @@ bhaskera-diagnose = "bhaskera.launcher.diagnose:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
-[tool.setuptools.package-data]
-"bhaskera.launcher" = ["fonts/*.woff2", "fonts/OFL.txt"]
-
 [tool.ruff]
 line-length = 100
