@@ -26,9 +26,15 @@ LOG_TAIL_BYTES = 96 * 1024
 LOG_HEAD_BYTES = 48 * 1024
 
 
+# What Ray prints on every node while a job's nodes shut down: the agents' command lines (thousands of "" each), the grace-period notes,
+# the state dumps and the nodes losing touch with each other. Harmless, but on many nodes it buries the real end of the log.
+RAY_SHUTDOWN = re.compile(r'^\s*""|^\[state-dump\]|scripts\.py:\d+ -- (Send termination request|Stopped only \d+ out of|You can also use `--force`)'
+                          r'|\(raylet\) (ray_syncer\S*: (Connection to the node was broken|Failed to (read|send) a message)|memory_monitor_utils\.cc:\d+: Got negative used memory)')
+
+
 def clean(text: str) -> str:
-    """The text without colour codes and without Ray's '(RayTrainWorker pid=…)' prefixes."""
-    return "\n".join(RAY_PREFIX.sub("", line) for line in ANSI.sub("", text).splitlines())
+    """The text without colour codes, without Ray's '(RayTrainWorker pid=…)' prefixes and without Ray's shutdown messages."""
+    return "\n".join(RAY_PREFIX.sub("", line) for line in ANSI.sub("", text).splitlines() if not RAY_SHUTDOWN.search(line))
 
 
 def parse_duration(text: str) -> Optional[int]:
