@@ -444,3 +444,10 @@ def test_gated_repository_says_whether_this_key_has_access(monkeypatch):
     assert downloads._gate_access("model", "o/open", "tok", True, False) == "granted"
     assert downloads._gate_access("dataset", "o/locked", "tok", True, False) == "needed"
     assert calls == [("o/open", "model"), ("o/locked", "dataset")]
+
+
+def test_a_wrong_revision_says_so_and_how_to_fix_it():
+    class RevisionNotFoundError(Exception):
+        pass
+    with pytest.raises(dl.DownloadError, match="leave Revision empty"):
+        dl.preview("dataset", "tatsu-lab/alpaca", "Version-1", info_fn=lambda *a: (_ for _ in ()).throw(RevisionNotFoundError("404")))

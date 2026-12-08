@@ -149,8 +149,10 @@ def _failure(e: Exception, signing_in: bool = False) -> str:
     text = _clean(str(e))
     if name in ("GatedRepoError",):
         return "this repository needs access: open it on huggingface.co, accept its licence, and sign in with your key"
-    if name in ("RepositoryNotFoundError", "RevisionNotFoundError", "EntryNotFoundError"):
-        return "Hugging Face has no such repository or revision (a private one needs you to sign in first)"
+    if name == "RevisionNotFoundError":
+        return "this repository has no branch, tag or commit with that name: leave Revision empty for the latest version"
+    if name in ("RepositoryNotFoundError", "EntryNotFoundError"):
+        return "Hugging Face has no such repository (a private one needs you to sign in first)"
     if name in ("HTTPError", "HfHubHTTPError") and ("401" in text or "403" in text):
         return "Hugging Face did not accept this key" if signing_in else "Hugging Face refused access: sign in with a key that can read it"
     if "401" in text and signing_in:
