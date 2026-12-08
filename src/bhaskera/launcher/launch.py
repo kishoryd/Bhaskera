@@ -1080,6 +1080,9 @@ class Launcher:
     def _clean_args(self, form: dict) -> list[str]:
         """Clean a data file (remove duplicates and empty rows, optionally mask personal data)."""
         src = self._path_arg(form.get("input"), "data file or folder")
+        if Path(src).is_dir() and (Path(src) / "submit.sh").is_file():
+            raise LaunchError(f"{src} is a run folder (recipes, logs and every dataset in it), not one dataset: give the data folder inside it, "
+                              f"for example {src}/data/<name>. A dataset registered on the run folder needs registering again on its own folder.")
         name = form.get("name") or "cleaned"
         if not isinstance(name, str) or not SAFE_NAME.match(name):
             raise LaunchError("the output name is letters, digits, _ . and -")

@@ -189,3 +189,13 @@ def test_a_json_array_is_streamed_item_by_item(tmp_path):
     bad.write_text('[{"a": 1}, {"b":')
     with pytest.raises(rows_io.RowsError):
         list(rows_io.iter_rows(bad))
+
+
+def test_clean_makes_the_output_folder_and_errors_are_one_line(tmp_path, capsys):
+    from bhaskera.launcher import data_tools
+    src = tmp_path / "in.jsonl"
+    src.write_text('{"text": "hello there"}\n')
+    out = tmp_path / "new" / "deeper" / "out.jsonl"
+    assert data_tools.main(["clean", str(src), str(out), "--format", "text"]) == 0 and out.is_file()
+    assert data_tools.main(["clean", str(tmp_path / "missing.jsonl"), str(out), "--format", "text"]) == 1
+    assert capsys.readouterr().out.strip().splitlines()[-1].startswith("error:")

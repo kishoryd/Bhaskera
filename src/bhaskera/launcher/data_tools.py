@@ -474,8 +474,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = p.parse_args(argv)
 
     try:
+        for attr in ("output", "train_out", "val_out"):          # the folder of an output file is made when it is missing
+            if getattr(args, attr, None):
+                Path(getattr(args, attr)).expanduser().parent.mkdir(parents=True, exist_ok=True)
         return _run(args)
-    except rows_io.RowsError as e:
+    except (rows_io.RowsError, OSError, ValueError) as e:
         print(f"error: {e}")
         return 1
 
