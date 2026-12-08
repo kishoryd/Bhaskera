@@ -488,3 +488,38 @@ def test_a_key_saved_elsewhere_gets_its_name_once(world, monkeypatch):
         raise ConnectionError("no route")
     dl.login_file().unlink()
     assert dl.auth_status(whoami=offline)["user"] == ""                              # no internet: no name, no error
+
+
+def test_view_rows_of_a_saved_dataset_a_page_at_a_time(launcher, tmp_path, monkeypatch):
+    kit, L = launcher
+    folder = tmp_path / "ds"
+    folder.mkdir()
+    (folder / "train.jsonl").write_text("".join(json.dumps({"text": f"row {i}", "ids": list(range(30))}) + "\n" for i in range(45)) + "not json\n")
+    monkeypatch.setattr(dv, "get", lambda name, version=None: {"name": name, "version": 1, "path": str(folder), "rows": 46})
+    r = L.launch({"kind": "dataset", "action": "rows", "name": "demo", "version": "1"})
+    assert [x["#"] for x in r["rows"]] == list(range(1, 21)) and r["more"]
+    assert r["columns"][:3] == ["#", "text", "ids"] and r["rows"][0]["ids"].endswith("(30 items)")
+    r = L.launch({"kind": "dataset", "action": "rows", "name": "demo", "version": "1", "offset": 40})
+    assert [x["#"] for x in r["rows"]] == [41, 42, 43, 44, 45, 46] and not r["more"]
+    assert r["rows"][-1]["unreadable"] == "not json"
+    monkeypatch.setattr(dv, "get", lambda name, version=None: {"name": name, "version": 1, "path": str(tmp_path / "gone")})
+    with pytest.raises(launch.LaunchError, match="missing"):
+        L.launch({"kind": "dataset", "action": "rows", "name": "demo"})
+
+
+def test_the_layout_of_a_dataset_is_recognised_from_its_fields(tmp_path):
+    g = dv.guess_layout
+    assert g({"messages": [{"role": "user", "content": "hi"}]}) == "chatml"
+    assert g({"conversations": [{"from": "human", "value": "hi"}]}) == "sharegpt"
+    assert g({"instruction": "a", "input": "", "output": "b", "text": "x"}) == "alpaca"
+    assert g({"instruction": "a", "context": "", "response": "b", "category": "qa"}) == "dolly"
+    assert g({"prompt": "a", "completion": "b"}) == "prompt_completion"
+    assert g({"question": "a", "answer": "b"}) == "qa"
+    assert g({"text": "a"}) == "text" and g({"image": 1}) is None
+    pq = pytest.importorskip("pyarrow.parquet")
+    import pyarrow as pa
+    (tmp_path / "data").mkdir()
+    pq.write_table(pa.table({"instruction": ["a"] * 7, "context": [""] * 7, "response": ["b"] * 7}), tmp_path / "data" / "train.parquet")
+    (tmp_path / "README.md").write_text("# card\n")
+    meta = dv.describe(tmp_path)
+    assert meta["layout"] == "dolly" and meta["rows"] == 7

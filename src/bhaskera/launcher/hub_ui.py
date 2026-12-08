@@ -151,7 +151,7 @@ td a.run:hover{text-decoration:underline;text-underline-offset:3px}
 .rowmenu{display:inline-block}.rowmenu>summary{list-style:none;cursor:pointer;user-select:none}.rowmenu>summary::-webkit-details-marker{display:none}
 .rowmenu>summary svg{width:10px;height:10px;margin-left:2px;fill:none;stroke:currentColor;stroke-width:1.6;transition:transform .15s}.rowmenu[open]>summary svg{transform:rotate(180deg)}
 .rowmenu-list{position:fixed;z-index:60;min-width:160px;display:flex;flex-direction:column;gap:2px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:0;box-shadow:var(--shadow-2);text-align:left}
-.rowmenu-list .btn{justify-content:flex-start;width:100%;border-color:transparent;background:transparent}.rowmenu-list .btn:has(.mdesc){flex-direction:column;align-items:flex-start;gap:2px;height:auto;line-height:1.3;padding-top:6px;padding-bottom:6px;text-align:left}.rowmenu-list .mdesc{display:block;font-size:11px;font-weight:400;color:var(--muted);white-space:nowrap}.rowmenu-list .btn:hover{background:var(--surface-2)}
+.rowmenu-list .btn{justify-content:flex-start;width:100%;border-color:transparent;background:transparent}.rowmenu-list .btn:has(.mdesc){flex-direction:column;align-items:flex-start;gap:2px;height:auto;line-height:1.3;padding-top:6px;padding-bottom:6px;text-align:left}.rowsview{border-collapse:collapse;font-size:12px;width:100%}.rowsview th{position:sticky;top:0;background:var(--surface-2);text-align:left;padding:6px 10px;white-space:nowrap}.rowsview td{padding:6px 10px;border-top:1px solid var(--border);vertical-align:top;max-width:420px;white-space:pre-wrap;word-break:break-word}.rowmenu-list .mdesc{display:block;font-size:11px;font-weight:400;color:var(--muted);white-space:nowrap}.rowmenu-list .btn:hover{background:var(--surface-2)}
 .runact .btn.primary{background:transparent;color:var(--accent);border-color:var(--accent)}
 .runact .btn.primary:hover{background:var(--accent);color:#fff}
 .quiet{padding:26px 22px;color:var(--muted);background:var(--surface);border:1px dashed var(--border-strong);border-radius:var(--radius);display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;justify-content:space-between}
@@ -1395,7 +1395,7 @@ function closeRowMenus(){ document.querySelectorAll(".rowmenu[open]").forEach(fu
 document.addEventListener("click",function(e){
   var inside=e.target.closest&&e.target.closest(".rowmenu");
   if(!inside){ closeRowMenus(); return; }
-  var b=e.target.closest("button"); if(b&&!b.hasAttribute("data-rm")&&b.getAttribute("data-dv")!=="forget") setTimeout(closeRowMenus,0);    // "Remove" asks "Sure?" first, so its menu stays open
+  var b=e.target.closest("button"); if(b&&!b.hasAttribute("data-rm")&&b.getAttribute("data-dv")!=="remove") setTimeout(closeRowMenus,0);    // "Remove" asks "Sure?" first, so its menu stays open
 });
 window.addEventListener("resize",closeRowMenus); window.addEventListener("scroll",closeRowMenus,true);
 function link(href,label,icon,primary,why){
@@ -1758,10 +1758,10 @@ function dataRows(){
   ds.forEach(function(d){ d.versions.forEach(function(v,i){
     n++;
     var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):'<span class="mono" title="'+esc(v.path)+'">'+esc((v.path||"").split("/").slice(-2).join("/"))+'</span>';
-    var content=[v.kind==="tokenized"?"tokenised":"raw",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
+    var content=[v.kind==="tokenized"?"tokenised":"raw",v.layout||"",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
     var st=v.status==="ok"?'<span class="dstat ok">unchanged</span>':v.status==="changed"?'<span class="dstat changed" title="The files differ from what was registered">changed</span>':'<span class="dstat missing">folder missing</span>';
     rows.push('<tr><td>'+(i===0?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td><td>'+st+'</td>'+
-      '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Analyse<span class="mdesc">Details, history and runs that used it</span></button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Verify<span class="mdesc">Check the files still match</span></button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'">New version<span class="mdesc">Register the current files as the next version</span></button>']:[],['<button class="btn small" data-dv="forget" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Forget<span class="mdesc">Remove from the list; files stay on disk</span></button>']))+'</div></td></tr>');
+      '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'">View rows<span class="mdesc">See the records, 20 at a time</span></button>','<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Analyse<span class="mdesc">Details, history and runs that used it</span></button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Verify<span class="mdesc">Check the files still match</span></button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'">New version<span class="mdesc">Register the current files as the next version</span></button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Remove<span class="mdesc">Remove from the list; files stay on disk</span></button>']))+'</div></td></tr>');
   }); });
   $("#datacount").textContent=n;
   return rows.length?rows.join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>';
@@ -1790,12 +1790,33 @@ $("#datarows").addEventListener("click",function(e){
   var a=t.getAttribute("data-dv"), n=t.getAttribute("data-n");
   if(a==="new"){ openData(n,t.getAttribute("data-p")); return; }
   if(a==="verify"){ postLaunch({kind:"dataset",action:"verify",name:n,version:t.getAttribute("data-v")}).then(function(r){ if(r.j&&r.j.task){ TASK=r.j.task; showTask(); watchTask(); } else toast((r.j&&r.j.error)||"Could not check that."); }); return; }
-  if(a==="forget"){
-    if(t.getAttribute("data-sure")!=="1"){ t.setAttribute("data-sure","1"); t.textContent="Sure? Forget"; setTimeout(function(){ t.removeAttribute("data-sure"); t.textContent="Forget"; },4000); return; }
-    postLaunch({kind:"dataset",action:"remove",name:n,version:t.getAttribute("data-v")}).then(function(r){ toast(r.j&&r.j.removed?"Forgot "+n+" v"+r.j.version+". The files were not touched.":((r.j&&r.j.error)||"Could not forget that.")); loadModels(); });
+  if(a==="rows"){ closeRowMenus(); viewRows(n,t.getAttribute("data-v"),0); return; }
+  if(a==="remove"){
+    if(t.getAttribute("data-sure")!=="1"){ var keep=t.innerHTML; t.setAttribute("data-sure","1"); t.innerHTML='Sure? Remove<span class="mdesc">Click again to remove; files stay on disk</span>'; setTimeout(function(){ t.removeAttribute("data-sure"); t.innerHTML=keep; },4000); return; }
+    postLaunch({kind:"dataset",action:"remove",name:n,version:t.getAttribute("data-v")}).then(function(r){ toast(r.j&&r.j.removed?"Removed "+n+" v"+r.j.version+" from the list. The files were not touched.":((r.j&&r.j.error)||"Could not remove that.")); loadModels(); });
   }
 });
 
+function viewRows(n,v,off){
+  openAna("Rows: "+n+" v"+v,'<div class="note-card">Reading rows…</div>');
+  postLaunch({kind:"dataset",action:"rows",name:n,version:v,offset:off,limit:20}).then(function(r){
+    var j=r.j||{};
+    if(!j.rows){ $("#anabody").innerHTML='<div class="note-card">'+esc(j.error||"Could not read the rows.")+'</div>'; return; }
+    if(!j.rows.length){ $("#anabody").innerHTML='<div class="note-card">No rows here.</div>'; return; }
+    var first=j.rows[0]["#"], last=j.rows[j.rows.length-1]["#"];
+    var nav='<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><span class="muted">Rows '+first.toLocaleString()+'–'+last.toLocaleString()+(j.total!=null?' of '+Number(j.total).toLocaleString():'')+'</span><span style="flex:1"></span>'+
+      '<button class="btn small" type="button" data-rowsnav="'+Math.max(0,off-20)+'"'+(off>0?'':' disabled')+'>Previous</button>'+
+      '<button class="btn small" type="button" data-rowsnav="'+(off+20)+'"'+(j.more?'':' disabled')+'>Next</button></div>';
+    var cell=function(x){ return x==null?'<span class="muted">–</span>':esc(typeof x==="string"?x:JSON.stringify(x)); };
+    var tbl='<div style="overflow:auto;max-height:65vh;border:1px solid var(--border)"><table class="rowsview"><thead><tr>'+j.columns.map(function(c){ return '<th>'+esc(c)+'</th>'; }).join("")+'</tr></thead><tbody>'+
+      j.rows.map(function(row){ return '<tr>'+j.columns.map(function(c){ return '<td'+(c==="#"?' class="num muted"':'')+'>'+cell(row[c])+'</td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table></div>';
+    $("#anabody").innerHTML=nav+tbl; $("#anabody").setAttribute("data-rows",JSON.stringify([n,v]));
+  }).catch(function(){ $("#anabody").innerHTML='<div class="note-card">The page could not reach the hub.</div>'; });
+}
+document.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("[data-rowsnav]"); if(!b||b.disabled) return;
+  var nv=JSON.parse($("#anabody").getAttribute("data-rows")||"null"); if(nv) viewRows(nv[0],nv[1],+b.getAttribute("data-rowsnav"));
+});
 
 /* ---- analyse a saved model or a data version ---- */
 function kv(k,v){ return '<tr><td class="muted" style="padding:4px 14px 4px 0;white-space:nowrap">'+esc(k)+'</td><td>'+v+'</td></tr>'; }
@@ -1839,7 +1860,7 @@ function analyseData(name,ver){
   var h='<div style="margin-bottom:10px"><span style="font:500 20px var(--serif)">'+esc(name)+' v'+esc(v.version)+'</span> '+(v.status==="ok"?'<span class="dstat ok">unchanged</span>':v.status==="changed"?'<span class="dstat changed">changed</span>':'<span class="dstat missing">folder missing</span>')+'</div>';
   if(v.note) h+='<div class="muted" style="margin-bottom:10px">'+esc(v.note)+'</div>';
   var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):"Your own files";
-  var facts=kv("Kind",v.kind==="tokenized"?"tokenised":"raw")+(v.rows!=null?kv("Rows",Number(v.rows).toLocaleString()):"")+(v.seq_len?kv("Sequence length",esc(v.seq_len)):"")+(v.tokenizer?kv("Tokenizer",esc(v.tokenizer)):"")+kv("Size",formatBytes(v.bytes))+kv("Registered",ago(v.created))+kv("Source",src)+kv("Folder",'<span class="mono" style="word-break:break-all">'+esc(v.path||"")+'</span>');
+  var facts=kv("Kind",v.kind==="tokenized"?"tokenised":"raw")+(v.layout?kv("Layout",esc(v.layout)):"")+(v.rows!=null?kv("Rows",Number(v.rows).toLocaleString()):"")+(v.seq_len?kv("Sequence length",esc(v.seq_len)):"")+(v.tokenizer?kv("Tokenizer",esc(v.tokenizer)):"")+kv("Size",formatBytes(v.bytes))+kv("Registered",ago(v.created))+kv("Source",src)+kv("Folder",'<span class="mono" style="word-break:break-all">'+esc(v.path||"")+'</span>');
   h+=analysisCard("What it holds",'<table>'+facts+'</table>');
   var idx=d.versions.indexOf(v), prev=d.versions[idx+1];       // versions are listed newest first
   if(prev){
@@ -2899,8 +2920,12 @@ function toolsForm(o){
     h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>'+
        '<div class="srow"><label class="lbl" for="f-tname">Folder name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="merged-my-model" maxlength="64"><div class="sub">Written to <code>exports/&lt;name&gt;</code> in your run folder: an ordinary Hugging Face model folder with the adapter added in, ready for vLLM or to share. Runs as a CPU job.</div></div>';
   } else if(t.tool==="clean"){
-    h+='<div class="srow"><label class="lbl" for="f-tinput">Data file or folder</label><input id="f-tinput" data-path="data" type="text" value="'+esc(t.input||"")+'" placeholder="/scratch/<project>/<username>/data/train.parquet"><div class="sub">JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text, also .gz.</div></div>'+
-       '<div class="srow"><label class="lbl">Layout</label><div class="chips">'+["chatml","alpaca","sharegpt","prompt_completion","text"].map(function(f){ return chip(f,t.format===f,'data-tfmt="'+f+'"'); }).join("")+'</div></div>'+
+    var saved=((pathOpts&&pathOpts.datasets)||[]).map(function(d){ return {name:d.name,v:d.versions[0]}; }).filter(function(x){ return x.v&&x.v.kind!=="tokenized"&&x.v.status!=="missing"; });
+    var onSaved=saved.some(function(x){ return x.v.path===t.input; }), custom=!onSaved;
+    h+='<div class="srow"><label class="lbl">Data</label><div class="chips">'+saved.map(function(x){ return chip(x.name+" v"+x.v.version,t.input===x.v.path,'data-tpick="'+esc(x.v.path)+'" data-tlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+'"'); }).join("")+chip("Custom path",custom,'data-tpick=""')+'</div>'+
+       (saved.length?'':'<div class="sub">No saved datasets yet: download one under Datasets, or give a path.</div>')+'</div>'+
+       '<div class="srow"'+(custom?'':' hidden')+'><label class="lbl" for="f-tinput">Data file or folder</label><input id="f-tinput" data-path="data" type="text" value="'+esc(t.input||"")+'" placeholder="/scratch/<project>/<username>/data/train.parquet"><div class="sub">JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text, also .gz.</div></div>'+
+       '<div class="srow"><label class="lbl">Layout</label><div class="chips">'+["chatml","alpaca","sharegpt","prompt_completion","text"].concat(["dolly","qa","tool_calling","reasoning"].indexOf(t.format)>=0?[t.format]:[]).map(function(f){ return chip(f,t.format===f,'data-tfmt="'+f+'"'); }).join("")+'</div></div>'+
        '<div class="srow"><label class="lbl" for="f-tname">Output name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="cleaned" maxlength="64"><div class="sub">Written to <code>data/clean/&lt;name&gt;.jsonl</code>: unreadable rows, rows without an answer and duplicates removed, text repaired.</div></div>'+
        '<div class="srow"><label><input id="f-tpii" type="checkbox"'+(t.pii?" checked":"")+'> Hide personal data: e-mails, phone numbers, card, Aadhaar and social security numbers, IP addresses, passwords and keys</label></div>';
   } else {
@@ -3176,7 +3201,8 @@ $("#startfields").addEventListener("click", function(e){
   else if(b.hasAttribute("data-step")){ launchForm.step=parseInt(b.getAttribute("data-step"),10); showResume(); }
   else if(b.hasAttribute("data-tool")){ launchForm.tl.tool=b.getAttribute("data-tool"); renderStart(); }
   else if(b.hasAttribute("data-tmode")){ launchForm.tl.mode=b.getAttribute("data-tmode"); renderStart(); }
-  else if(b.hasAttribute("data-tfmt")){ launchForm.tl.format=b.getAttribute("data-tfmt"); renderStart(); }
+  else if(b.hasAttribute("data-tfmt")){ if($("#f-tinput")) launchForm.tl.input=$("#f-tinput").value.trim(); launchForm.tl.format=b.getAttribute("data-tfmt"); renderStart(); }
+  else if(b.hasAttribute("data-tpick")){ var tp=b.getAttribute("data-tpick"); launchForm.tl.input=tp; if(b.getAttribute("data-tlay")) launchForm.tl.format=b.getAttribute("data-tlay"); renderStart(); if(!tp&&$("#f-tinput")) $("#f-tinput").focus(); }
   else if(b.hasAttribute("data-swmode")){ launchForm.sw.mode=b.getAttribute("data-swmode"); renderStart(); }
   else if(b.id==="f-swadd"){ launchForm.sw.rows.push({k:"",v:""}); renderStart(); }
   else if(b.hasAttribute("data-swdel")){ launchForm.sw.rows.splice(parseInt(b.getAttribute("data-swdel"),10),1); if(!launchForm.sw.rows.length) launchForm.sw.rows.push({k:"",v:""}); renderStart(); }

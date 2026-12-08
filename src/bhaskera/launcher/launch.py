@@ -485,9 +485,53 @@ class Launcher:
                 return {"ok": True, "task": self.downloads.hash_dataset(form.get("name"), None, verify_only=True, version=form.get("version"))}
             if action == "remove":
                 return {"ok": True, **dataversions.remove(form.get("name"), form.get("version"))}
+            if action == "rows":
+                return {"ok": True, **self._data_rows(form)}
         except (dataversions.DataError, downloads.DownloadError) as e:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for datasets")
+
+    def _data_rows(self, form: dict) -> dict:
+        """A page of records from a registered data version, for viewing: at most 50 rows, long values cut short."""
+        from . import rows_io
+        v = dataversions.get(dataversions._check_name(form.get("name")), form.get("version"))
+        try:
+            start = max(0, int(form.get("offset") or 0))
+            count = min(50, max(1, int(form.get("limit") or 20)))
+        except (TypeError, ValueError):
+            raise LaunchError("offset and limit are whole numbers")
+        if not Path(v.get("path") or "").exists():
+            raise LaunchError(f"the folder of {v['name']} v{v['version']} is missing: {v.get('path')}")
+
+        def short(x):
+            if isinstance(x, str):
+                return x if len(x) <= 400 else x[:400] + "…"
+            if isinstance(x, (list, tuple)):
+                return "[" + ", ".join(str(i) for i in list(x)[:20]) + (", …" if len(x) > 20 else "") + f"]  ({len(x)} items)"
+            if isinstance(x, dict):
+                return short(json.dumps(x, ensure_ascii=False, default=str))
+            if isinstance(x, bytes):
+                return f"<{len(x)} bytes>"
+            return x if x is None or isinstance(x, (int, float, bool)) else str(x)
+
+        rows, columns, more = [], [], False
+        try:
+            for number, row, raw in rows_io.iter_rows(v["path"]):
+                if number <= start:
+                    continue
+                if len(rows) == count:
+                    more = True
+                    break
+                if row is None:
+                    rows.append({"#": number, "unreadable": short(raw)})
+                else:
+                    rows.append({"#": number, **{k: short(val) for k, val in row.items()}})
+                for k in rows[-1]:
+                    if k not in columns:
+                        columns.append(k)
+        except rows_io.RowsError as e:
+            raise LaunchError(str(e))
+        return {"name": v["name"], "version": v["version"], "offset": start, "columns": columns, "rows": rows, "more": more, "total": v.get("rows")}
 
     def _download(self, form: dict) -> dict:
         """Download a model or dataset from Hugging Face into a folder: preview, start, cancel, status."""

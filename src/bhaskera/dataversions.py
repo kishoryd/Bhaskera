@@ -112,21 +112,75 @@ def fingerprint(root: Path, progress: Optional[Callable[[int], None]] = None, st
 
 
 def describe(root: Path) -> dict:
-    """What a folder holds: tokenised cache (rows, sequence length, tokenizer) or raw files (lines of JSONL, when small)."""
+    """What a folder holds: tokenised cache (rows, sequence length, tokenizer) or raw files (rows when cheap to count, and the layout)."""
     from .launcher import recipes
     info = recipes.cache_info(root) if root.is_dir() else None
     if info:
         return {"kind": "tokenized", "rows": info.get("rows"), "seq_len": info.get("seq_len"), "tokenizer": info.get("model") or None}
-    rows, small = 0, 0
+    return {"kind": "raw", "rows": _count_rows(root), "seq_len": None, "tokenizer": None, "layout": layout_of(root)}
+
+
+def _count_rows(root: Path) -> Optional[int]:
+    """Rows of JSONL (lines, when small) and Parquet (from the file footer); None when other files make the count unknown."""
+    rows, small, known = 0, 0, False
     for f in _files(root):
-        if f.suffix.lower() in (".jsonl", ".json"):
-            size = f.stat().st_size
-            small += size
+        suffix = f.suffix.lower()
+        if suffix in (".jsonl", ".ndjson"):
+            small += f.stat().st_size
             if small > ROWS_LIMIT:
-                return {"kind": "raw", "rows": None, "seq_len": None, "tokenizer": None}
+                return None
             with open(f, "rb") as fh:
                 rows += sum(block.count(b"\n") for block in iter(lambda: fh.read(CHUNK), b""))
-    return {"kind": "raw", "rows": rows or None, "seq_len": None, "tokenizer": None}
+            known = True
+        elif suffix == ".parquet":
+            try:
+                import pyarrow.parquet as pq
+                rows += pq.ParquetFile(f).metadata.num_rows
+                known = True
+            except Exception:
+                return None
+        elif suffix in (".json", ".csv", ".tsv", ".arrow", ".txt", ".gz"):
+            return None
+    return rows if known else None
+
+
+def guess_layout(row) -> Optional[str]:
+    """The training layout one record is written in, from its fields: chatml, sharegpt, alpaca, dolly, prompt_completion, qa or text."""
+    if not isinstance(row, dict):
+        return None
+    keys = set(row)
+    msgs = row.get("messages")
+    if isinstance(msgs, list):
+        if any(isinstance(m, dict) and m.get("tool_calls") for m in msgs):
+            return "tool_calling"
+        if any(isinstance(m, dict) and m.get("reasoning_content") for m in msgs):
+            return "reasoning"
+        return "chatml"
+    if isinstance(row.get("conversations"), list):
+        return "sharegpt"
+    if {"instruction", "output"} <= keys:
+        return "alpaca"
+    if {"instruction", "response"} <= keys:
+        return "dolly"
+    if {"prompt", "completion"} <= keys:
+        return "prompt_completion"
+    if {"question", "answer"} <= keys:
+        return "qa"
+    if "text" in keys:
+        return "text"
+    return None
+
+
+def layout_of(root: Path) -> Optional[str]:
+    """The layout of the first readable record in the folder or file; None when it cannot be told."""
+    try:
+        from .launcher import rows_io
+        for _number, row, _raw in rows_io.iter_rows(root):
+            if row is not None:
+                return guess_layout(row)
+    except Exception:
+        return None
+    return None
 
 
 def _check_name(name) -> str:
@@ -206,9 +260,25 @@ def listing() -> list[dict]:
     out = []
     for name, entry in sorted(_load().items()):
         versions = sorted(entry.get("versions", []), key=lambda v: -v["version"])
+        for v in versions:
+            if v.get("kind") == "raw" and "layout" not in v and Path(v["path"]).exists():
+                v["layout"], v["rows"] = layout_of(Path(v["path"])), _count_rows(Path(v["path"]))    # registered before layouts were recorded
+                _remember_layout(name, v["version"], v["layout"], v["rows"])
         out.append({"name": name, "latest": versions[0]["version"] if versions else None,
                     "versions": [{**v, "status": status(v)} for v in versions]})
     return out
+
+
+def _remember_layout(name, version, layout, rows) -> None:
+    try:
+        with _lock:
+            reg = _load()
+            for v in reg.get(name, {}).get("versions", []):
+                if v["version"] == version:
+                    v["layout"], v["rows"] = layout, rows
+            _save(reg)
+    except Exception:
+        pass
 
 
 def get(name, version=None) -> dict:
