@@ -294,3 +294,9 @@ def test_node_names_by_state_follow_sinfo():
     out = parse_sinfo_nodes("gpu010|gpu|idle\ngpu002|gpu|mix\ngpu001|gpu|alloc\ngpu003|gpu|drain*\ngpu009|gpu|idle\ngpu001|debug|alloc\n")
     assert out["gpu"] == {"free": ["gpu009", "gpu010"], "busy": ["gpu001", "gpu002"], "down": ["gpu003"]}
     assert out["debug"]["busy"] == ["gpu001"]
+
+
+def test_planned_and_reserved_nodes_are_free_like_sinfo_counts_them():
+    from bhaskera.launcher.hub_state import parse_sinfo_nodes
+    out = parse_sinfo_nodes("g1|gpu|plnd\ng2|gpu|resv\ng3|gpu|drng\ng4|gpu|inval\ng5|gpu|down*\ng6|gpu|idle\n")
+    assert out["gpu"] == {"free": ["g1", "g2", "g6"], "busy": ["g3"], "down": ["g4", "g5"]}

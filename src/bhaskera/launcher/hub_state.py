@@ -165,7 +165,10 @@ def parse_sinfo_gpus(text: str) -> list[dict]:
     return [r for r in parts.values() if r["gpus"]]
 
 
-_FREE, _BUSY = {"idle"}, {"alloc", "mix", "comp", "completing", "allocated", "mixed"}
+# The same split as sinfo's own %F counts (allocated/idle/other): planned (held for a waiting job) and reserved nodes count as idle there,
+# draining nodes still run jobs. Everything else (down, drain, fail, maint, inval ...) is down.
+_FREE = {"idle", "plnd", "planned", "resv", "reserved"}
+_BUSY = {"alloc", "mix", "comp", "completing", "allocated", "mixed", "drng", "draining"}
 
 
 def parse_sinfo_nodes(text: str) -> dict:
