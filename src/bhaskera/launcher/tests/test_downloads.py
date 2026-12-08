@@ -515,7 +515,7 @@ def test_the_layout_of_a_dataset_is_recognised_from_its_fields(tmp_path):
     assert g({"instruction": "a", "context": "", "response": "b", "category": "qa"}) == "dolly"
     assert g({"prompt": "a", "completion": "b"}) == "prompt_completion"
     assert g({"question": "a", "answer": "b"}) == "qa"
-    assert g({"text": "a"}) == "text" and g({"image": 1}) is None
+    assert g({"text": "a"}) == "text" and g({"label": 1}) is None
     pq = pytest.importorskip("pyarrow.parquet")
     import pyarrow as pa
     (tmp_path / "data").mkdir()
@@ -555,3 +555,14 @@ def test_a_version_name_is_kept_beside_the_number(world, tmp_path):
         dv.add("ds", str(a), label="has space")
     dv.edit("ds", 1, label="")
     assert dv.get("ds", 1)["label"] == ""
+
+
+def test_peek_shows_pictures_as_files_and_skips_hub_metadata(tmp_path):
+    from bhaskera.launcher import peek, rows_io
+    assert peek._short({"bytes": b"x" * 3000, "path": None}) == "<file 3 KB>"
+    assert peek._short({"bytes": None, "path": "a.png"}) == "<file a.png>"
+    assert dv.guess_layout({"image": {}, "text": "a"}) == "image + text"
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "train.csv").write_text("text\na\n")
+    (tmp_path / "dataset_infos.json").write_text("{}")
+    assert [f.name for f in rows_io.resolve(tmp_path)] == ["train.csv"]

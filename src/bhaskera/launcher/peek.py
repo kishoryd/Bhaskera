@@ -20,15 +20,22 @@ class PeekError(Exception):
     pass
 
 
+def _size(n: int) -> str:
+    return f"{n / 1024:.0f} KB" if n < 2**20 else f"{n / 2**20:.1f} MB"
+
+
 def _short(x: Any) -> Any:
     if isinstance(x, str):
         return x if len(x) <= 400 else x[:400] + "…"
     if isinstance(x, (list, tuple)):
         return "[" + ", ".join(str(i) for i in list(x)[:20]) + (", …" if len(x) > 20 else "") + f"]  ({len(x)} items)"
     if isinstance(x, dict):
+        if isinstance(x.get("bytes"), (bytes, bytearray)) or (x.keys() <= {"bytes", "path"} and x.get("path")):
+            size = len(x["bytes"]) if isinstance(x.get("bytes"), (bytes, bytearray)) else 0
+            return f"<file {x.get('path') or ''}{', ' if x.get('path') and size else ''}{_size(size) if size else ''}>".replace("< ", "<")
         return _short(json.dumps(x, ensure_ascii=False, default=str))
-    if isinstance(x, bytes):
-        return f"<{len(x)} bytes>"
+    if isinstance(x, (bytes, bytearray)):
+        return f"<{_size(len(x))}>"
     return x if x is None or isinstance(x, (int, float, bool)) else str(x)
 
 

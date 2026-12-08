@@ -125,8 +125,11 @@ def describe(root: Path) -> dict:
 def _count_rows(root: Path) -> Optional[int]:
     """Rows of JSONL (lines, when small) and Parquet (from the file footer); None when other files make the count unknown."""
     rows, small, known = 0, 0, False
+    from .launcher.rows_io import HUB_METADATA
     for f in _files(root):
         suffix = f.suffix.lower()
+        if f.name.lower() in HUB_METADATA:
+            continue
         if suffix in (".jsonl", ".ndjson"):
             small += f.stat().st_size
             if small > ROWS_LIMIT:
@@ -160,6 +163,9 @@ def guess_layout(row) -> Optional[str]:
         return "chatml"
     if isinstance(row.get("conversations"), list):
         return "sharegpt"
+    media = [k for k in ("image", "images", "audio", "video") if k in keys]
+    if media:
+        return "+".join(m.rstrip("s") for m in media) + " + text"
     if {"instruction", "output"} <= keys:
         return "alpaca"
     if {"instruction", "response"} <= keys:
