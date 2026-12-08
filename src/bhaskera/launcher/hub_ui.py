@@ -1770,12 +1770,12 @@ function dataRows(){
 }
 function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); showTask(); }
 function renderDataDlg(){
-  var names=((pathOpts&&pathOpts.datasets)||[]).map(function(d){return d.name}), paths={};
-  ((pathOpts&&pathOpts.caches)||[]).forEach(function(c){ paths[c.path]=1; }); ((pathOpts&&pathOpts.datasets)||[]).forEach(function(d){ d.versions.forEach(function(v){ paths[v.path]=1; }); });
+  var names=((pathOpts&&pathOpts.datasets)||[]).map(function(d){return d.name});
   $("#databody").innerHTML='<div class="dlrow"><label for="dv-name">Name</label><input id="dv-name" type="text" list="dv-names" value="'+esc(datasetDraft.name)+'" placeholder="support-tickets" spellcheck="false" autocomplete="off"><datalist id="dv-names">'+names.map(function(n){return '<option value="'+esc(n)+'">'}).join("")+'</datalist><div class="sub">Letters, digits, . _ - . A name that exists gets its next version when the content differs.</div></div>'+
-    '<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" list="dv-paths" value="'+esc(datasetDraft.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><datalist id="dv-paths">'+Object.keys(paths).map(function(x){return '<option value="'+esc(x)+'">'}).join("")+'</datalist><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background.</div></div>'+
+    '<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" value="'+esc(datasetDraft.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background.</div></div>'+
     '<div class="dlrow"><label for="dv-note">Note (optional)</label><textarea id="dv-note" rows="2" maxlength="2000" placeholder="What changed in this version">'+esc(datasetDraft.note)+'</textarea></div>'+
     (datasetDraft.msg?'<div style="color:var(--bad)">'+esc(datasetDraft.msg)+'</div>':"");
+  tipify($("#databody"));
   $("#datago").disabled=false;
 }
 function openData(name,path){ datasetDraft={name:name||"",path:path||"",note:"",msg:""}; renderDataDlg(); $("#databox").showModal(); }
