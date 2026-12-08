@@ -565,3 +565,15 @@ def test_peek_shows_pictures_as_files_and_skips_hub_metadata(tmp_path):
     (tmp_path / "data" / "train.csv").write_text("text\na\n")
     (tmp_path / "dataset_infos.json").write_text("{}")
     assert [f.name for f in rows_io.resolve(tmp_path)] == ["train.csv"]
+
+
+def test_the_answering_node_checks_gated_access_too(monkeypatch):
+    calls = []
+    monkeypatch.setattr(dl, "_gate_access", lambda kind, repo, tok, gated, offline: calls.append(offline) or ("granted" if not offline else ""))
+    monkeypatch.setattr(dl, "token", lambda env=None: "hf_x")
+
+    class Info:
+        siblings, card_data, gated, private, sha = [], None, True, False, "abc"
+    import huggingface_hub
+    monkeypatch.setattr(huggingface_hub, "HfApi", lambda token=None: type("A", (), {"model_info": lambda self, *a, **k: Info()})())
+    assert dl._local_preview("model", "org/gated", "main")["access"] == "granted" and calls == [False]

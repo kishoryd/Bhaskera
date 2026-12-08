@@ -1699,8 +1699,8 @@ function renderDl(){
   if(pv){
     h+='<div class="dlcard" style="margin-top:14px"><b>'+esc(pv.repo)+'</b> <span class="muted">('+esc(pv.revision)+(pv.sha?" · "+esc(pv.sha):"")+')</span><div>'+formatBytes(pv.bytes)+' in '+pv.files+' file'+(pv.files===1?"":"s")+(pv.license?' · licence '+esc(pv.license):"")+'</div>'+
       (pv.gated?(pv.access==="granted"?'<div class="muted">Gated: your key has access.</div>':
-        '<div style="color:var(--warn);margin-top:4px">'+(pv.access==="sign-in"?'Gated: sign in above with your Hugging Face key, then check again.':
-          'Gated: your account has not been given access yet. Open the repository, accept its terms (or request access) while signed in to the account of your key, then check again. Some owners approve requests by hand.')+'</div>'+
+        '<div style="color:var(--warn);margin-top:4px">'+(pv.access==="sign-in"?'Gated: sign in above with your Hugging Face key, then check again.':!pv.access?'Gated: access could not be checked from here. Download anyway: it stops with a clear message if your key has no access.':
+          'Gated: the key you signed in with'+(downloadState.hf&&downloadState.hf.user?' (Hugging Face account <b>'+esc(downloadState.hf.user)+'</b>)':'')+' has no access to this repository yet. Access is given per account: if you were approved on another account, sign in here with a key of that account. Otherwise accept the terms (or request access) on the repository page while signed in as that account, then check again.')+'</div>'+
         '<div class="chips" style="margin-top:6px">'+(pv.page?'<a class="btn small primary" href="'+esc(pv.page)+'" target="_blank" rel="noopener">Request access on huggingface.co</a>':'')+'<button class="btn small" id="dl-recheck" type="button">Check again</button></div>'):"")+
       (pv.private?'<div class="muted">A private repository.</div>':"")+
       '<div class="muted" style="margin-top:4px">Largest: '+pv.largest.slice(0,3).map(function(f){return esc(f.name)+" ("+formatBytes(f.bytes)+")"}).join(", ")+'</div>'+

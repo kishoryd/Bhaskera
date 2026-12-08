@@ -340,7 +340,7 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
     gated = bool(getattr(info, "gated", False))
     return {"kind": kind, "repo": repo, "revision": rev, "bytes": total, "files": len(files), "largest": [{"name": n, "bytes": s} for n, s in files[:8]],
             "gated": gated, "private": bool(getattr(info, "private", False)), "license": lic,
-            "access": _gate_access(kind, repo, tok, gated, info_fn is not None or local_only),
+            "access": _gate_access(kind, repo, tok, gated, info_fn is not None),     # also on the node that answers for a page without internet
             "page": f"https://huggingface.co/{'datasets/' if kind == 'dataset' else ''}{repo}",
             "sha": str(getattr(info, "sha", "") or "")[:12], "large": total > LARGE_BYTES}
 
@@ -358,7 +358,10 @@ def _gate_access(kind: str, repo: str, tok: Optional[str], gated: bool, offline:
         HfApi(token=tok).auth_check(repo, repo_type=kind)
         return "granted"
     except Exception as e:
-        return "needed" if type(e).__name__ in ("GatedRepoError", "HfHubHTTPError", "HTTPError") else ""
+        if type(e).__name__ == "GatedRepoError":
+            return "needed"
+        resp = getattr(e, "response", None)
+        return "needed" if getattr(resp, "status_code", None) in (401, 403) else ""      # a network hiccup or rate limit: not a refusal
 
 
 def _local_preview(kind, repo, rev) -> dict:
