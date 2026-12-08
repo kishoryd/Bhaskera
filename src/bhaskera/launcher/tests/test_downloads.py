@@ -476,3 +476,15 @@ def test_finished_tasks_can_be_cleared():
     m = dl.Manager(env={})
     m._tasks = {"1": {"id": "1", "state": "done"}, "2": {"id": "2", "state": "running"}, "3": {"id": "3", "state": "failed"}}
     assert [t["id"] for t in m.clear()] == ["2"]
+
+
+def test_a_key_saved_elsewhere_gets_its_name_once(world, monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", KEY)
+    calls = []
+    st = dl.auth_status(whoami=lambda k: (calls.append(k), {"name": "kishorYD"})[1])
+    assert st["user"] == "kishorYD" and len(calls) == 1
+    assert dl.auth_status(whoami=lambda k: (calls.append(k), {"name": "x"})[1])["user"] == "kishorYD" and len(calls) == 1   # remembered
+    def offline(k):
+        raise ConnectionError("no route")
+    dl.login_file().unlink()
+    assert dl.auth_status(whoami=offline)["user"] == ""                              # no internet: no name, no error

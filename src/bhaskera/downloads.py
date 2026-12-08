@@ -114,8 +114,32 @@ def auth_status(env: Optional[dict] = None, whoami: Optional[Callable[[str], dic
     if not tok:
         return {"signed_in": False}
     source = "environment" if ((env or os.environ).get("HF_TOKEN") or (env or os.environ).get("HUGGING_FACE_HUB_TOKEN")) else "saved"
-    rec = _login_record(env) if source == "saved" else {}
+    rec = _login_record(env)
+    if not rec.get("user"):                          # a key saved elsewhere (huggingface-cli login, an older sign-in): look the name up once
+        name = _lookup_name(tok, whoami)
+        if name:
+            rec = dict(rec, user=name)
+            try:
+                _write_private(login_file(env), json.dumps({"time": rec.get("time"), "user": name}))
+            except OSError:
+                pass
     return {"signed_in": True, "source": source, "user": rec.get("user", ""), "last_login": rec.get("time")}
+
+
+def _lookup_name(tok: str, whoami: Optional[Callable[[str], dict]] = None, timeout: float = 5.0) -> str:
+    """The Hugging Face account name of a key, or "" when it cannot be had within ``timeout`` (a node without internet)."""
+    out: list = []
+
+    def ask():
+        try:
+            who = (whoami or _whoami)(tok)
+            out.append(str(who.get("name") or who.get("fullname") or ""))
+        except Exception:
+            pass
+    t = threading.Thread(target=ask, daemon=True)
+    t.start()
+    t.join(timeout)
+    return out[0] if out else ""
 
 
 def _offline(e: Exception) -> bool:
