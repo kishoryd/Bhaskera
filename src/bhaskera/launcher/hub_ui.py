@@ -1672,10 +1672,10 @@ function hfAccessHtml(){
   var h=downloadState.hf;
   if(h===null) return '<div class="dlcard"><b>Hugging Face access</b><div class="muted">Checking …</div></div>';
   if(h.signed_in) return '<div class="dlcard"><b>Hugging Face access</b><div>Signed in'+(h.user?' as <b>'+esc(h.user)+'</b>':"")+(h.source==="environment"?' <span class="muted">(key from the environment)</span>':(h.last_login?' <span class="muted">· last sign-in '+esc(new Date(h.last_login*1000).toLocaleString())+'</span>':""))+'. <button class="btn small" id="hf-out" type="button" style="margin-left:8px">Sign out</button></div></div>';
-  return '<div class="dlcard"><b>Hugging Face access</b>'+(h.problem?'<div class="muted" style="color:var(--warn)">'+esc(h.problem)+'</div>':"")+
-    '<div class="muted" style="margin:4px 0 8px">Not signed in. A key is only needed for private repositories and for models that ask you to accept a licence first (Llama, for example).</div>'+
+  var tip='<span class="tip" tabindex="0" role="button" aria-label="What this means"><b aria-hidden="true">i</b><span class="tipbox" role="tooltip"><span class="tp">A key is only needed for private repositories and for models that ask you to accept a licence first (Llama, for example).</span><span class="tp">Create one with read access at huggingface.co/settings/tokens. It is kept in a private file in your own folders and never shown again.</span></span></span>';
+  return '<div class="dlcard"><b>Hugging Face access</b>'+tip+(h.problem?'<div class="muted" style="color:var(--warn)">'+esc(h.problem)+'</div>':"")+
+    '<div class="muted" style="margin:4px 0 8px">Not signed in.</div>'+
     '<div style="display:flex;gap:8px"><input id="hf-key" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…" style="flex:1"><button class="btn" id="hf-in" type="button">Sign in</button></div>'+
-    '<div class="sub" style="margin-top:6px">Create a key with read access at huggingface.co/settings/tokens. It is kept in a private file in your own folders and never shown again.</div>'+
     (downloadState.hfmsg?'<div style="color:var(--bad);margin-top:6px">'+esc(downloadState.hfmsg)+'</div>':"")+'</div>';
 }
 function dlFolder(repo){
@@ -1691,7 +1691,7 @@ function renderDl(){
   var h=hfAccessHtml()+
 
    '<div class="dlrow"><label for="dl-repo">Repository</label><input id="dl-repo" type="text" value="'+esc(downloadState.repo)+'" placeholder="'+(downloadState.what==="model"?"Qwen/Qwen3-14B":"owner/dataset-name")+'" spellcheck="false" autocomplete="off"><div class="sub">The name as it appears on huggingface.co (owner/name).</div></div>'+
-   (downloadState.what==="dataset"?'<div class="dlrow"><label for="dl-label">Version name (optional)</label><input id="dl-label" type="text" maxlength="40" value="'+esc(downloadState.label||"")+'" placeholder="for example march-2026" spellcheck="false" autocomplete="off"><div class="sub">Shown beside the version number. Use it when you download the same dataset again, so you can tell the copies apart; each copy gets its own folder.</div></div>':'')+
+   (downloadState.what==="dataset"?'<div class="dlrow"><label for="dl-label">Version name (optional)</label><input id="dl-label" type="text" maxlength="40" value="'+esc(downloadState.label||"")+'" placeholder="for example march-2026" spellcheck="false" autocomplete="off"><div class="sub">Shown beside the version number, to tell copies of the same dataset apart. Each copy gets its own folder.</div></div>':'')+
    '<div class="dlrow"><label for="dl-target">Save in this folder</label><input id="dl-target" data-path="dir" type="text" value="'+esc(downloadState.target)+'" placeholder="'+(downloadState.what==="dataset"?"/scratch/<project>/<you>/data/my-dataset":"/scratch/<project>/<you>/models/Qwen3-14B")+'" spellcheck="false" autocomplete="off"><div class="sub">Full path of the folder to save into. The folder is created if needed, and an interrupted download resumes here.</div></div>'+
    '<div style="display:flex;gap:10px;align-items:center"><button class="btn" id="dl-prev" type="button"'+(downloadState.busy||running?" disabled":"")+'>Check size</button>'+
    '<button class="btn primary" id="dl-go" type="button"'+(!pv||downloadState.busy||running||(pv.large&&!downloadState.confirm)?" disabled":"")+'>Download</button></div>';
@@ -1707,7 +1707,7 @@ function renderDl(){
       (pv.large?'<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="dl-confirm"'+(downloadState.confirm?" checked":"")+'> This is a large download on this machine. Go ahead.</label>':"")+'</div>';
   }
   h+='<div id="dl-prog"></div>';
-  $("#dlbody").innerHTML=h; showTask();
+  $("#dlbody").innerHTML=h; tipify($("#dlbody")); showTask();
 }
 function loadHfStatus(){ postLaunch({kind:"hf",action:"status"}).then(function(r){ downloadState.hf=r.j&&!r.j.error?r.j:{signed_in:false}; if($("#dlbox").open) renderDl(); }).catch(function(){ downloadState.hf={signed_in:false}; if($("#dlbox").open) renderDl(); }); }
 function openDl(what){
@@ -1806,6 +1806,7 @@ function editData(n,ver){
     '<div class="srow"><label class="lbl" for="de-label">Version name for v'+esc(ver)+'</label><input id="de-label" type="text" maxlength="40" value="'+esc(f.v.label||"")+'" placeholder="for example march-2026"><div class="sub">Optional. Shown beside the version number.</div></div>'+
     '<div class="srow"><label class="lbl" for="de-note">Note for v'+esc(ver)+'</label><textarea id="de-note" rows="4" maxlength="2000" style="width:100%">'+esc(f.v.note||"")+'</textarea></div>'+
     '<div id="de-msg" class="sub" style="color:var(--danger,#da1e28)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="de-cancel">Cancel</button><button class="btn primary" type="button" id="de-save" data-n="'+esc(n)+'" data-v="'+esc(ver)+'">Save</button></div>');
+  tipify($("#anabody"));
 }
 document.addEventListener("click",function(e){
   var t=e.target;
@@ -2652,8 +2653,8 @@ document.addEventListener("keydown",function(e){
   else if(e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); hidePaths(); }
 },true);
 function tipify(root){
-  Array.prototype.forEach.call(root.querySelectorAll(".srow"), function(row){
-    var lbl=row.querySelector(":scope > label.lbl, :scope > .lbl"); if(!lbl||lbl.querySelector(".tip")) return;
+  Array.prototype.forEach.call(root.querySelectorAll(".srow,.dlrow"), function(row){
+    var lbl=row.querySelector(":scope > label.lbl, :scope > .lbl, :scope > label"); if(!lbl||lbl.querySelector(".tip")) return;
     if(!row.querySelector("input,select,textarea,.chips button")) return;
     var subs=Array.prototype.filter.call(row.querySelectorAll(":scope > .sub"), function(x){
       return !x.id&&!x.className.match(/warn|bad|keep/)&&x.textContent.trim()&&!x.querySelector("input,select,button,textarea,a"); });
