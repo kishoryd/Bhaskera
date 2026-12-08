@@ -469,7 +469,7 @@ header.shell{grid-column:1/-1;grid-row:1;min-width:0;display:flex;align-items:st
 .hr{margin-left:auto;display:flex;align-items:stretch}
 .cstat{display:flex;align-items:center;gap:8px;padding:0 16px;font-size:12px;letter-spacing:.32px;border:0;border-left:1px solid #393939;white-space:nowrap;background:none;color:#c6c6c6}
 .cstat:hover{background:#353535;color:#f4f4f4}
-.cstat i{width:8px;height:8px;background:#42be65}
+.cstat .cicon{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;flex:none}
 .badge-n{position:absolute;top:10px;right:10px;width:8px;height:8px;border-radius:50%;background:#fa4d56;box-shadow:0 0 0 2px #161616}
 .avatar{width:24px;height:24px;display:grid;place-items:center;background:#4589ff;color:#161616;font-weight:600;font-size:12px}
 .gpuw{display:flex}.gpuw .gpupop{top:48px;margin-top:0;color:var(--tx)}
@@ -779,7 +779,7 @@ header.shell{background:var(--hdr);color:var(--hdr-tx);border-bottom:1px solid v
 .search:hover,.search:focus-within{border-color:#4096ff}
 .search kbd{border-color:var(--bdi);color:var(--tx3);border-radius:4px;background:var(--l2)}
 .cstat{color:var(--tx2);border-left:0;font-size:14px}.cstat:hover{background:var(--hdr-hov);color:var(--tx)}
-.cstat i{border-radius:50%;background:#52c41a}
+
 .badge-n{box-shadow:0 0 0 1px var(--hdr)}
 .avatar{border-radius:50%;background:#1677ff;color:#fff;width:28px;height:28px;font-size:13px}
 
@@ -1062,7 +1062,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   <a class="prod" href="#/" id="brand" aria-label="ExaAI, jobs"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="exaai-g" x1="4" y1="60" x2="56" y2="6" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0f62fe"/><stop offset=".55" stop-color="#4589ff"/><stop offset="1" stop-color="#82cfff"/></linearGradient><path id="exaai-c" d="M5 57C25 57 39.5 46 47.6 20.6"/></defs><use href="#exaai-c" fill="none" stroke="url(#exaai-g)" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="44 200" stroke-dashoffset="-34" transform="translate(10 4)" opacity=".5"/><use href="#exaai-c" fill="none" stroke="url(#exaai-g)" stroke-width="3.5" stroke-linecap="round" pathLength="100" stroke-dasharray="64 200" stroke-dashoffset="-18" transform="translate(5.5 2)" opacity=".75"/><use href="#exaai-c" fill="none" stroke="url(#exaai-g)" stroke-width="7" stroke-linecap="round"/><path d="M52.2 6.4L55.6 25.1 48 19.8 39.6 20.2z" fill="url(#exaai-g)"/></svg>C-DAC <b>ExaAI</b></a>
   <label class="search"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Search jobs</span><input id="gsearch" placeholder="Search jobs by name, kind or ID" autocomplete="off"><kbd>/</kbd></label>
   <div class="hr">
-    <div class="gpuw"><button class="cstat" id="gpubtn" type="button" aria-haspopup="true" aria-expanded="false" title="Free GPUs on the cluster now"><i></i><span id="cfree">GPUs: asking…</span></button><div class="gpupop" id="gpupop" role="dialog" aria-label="Free GPUs" hidden></div></div>
+    <div class="gpuw"><button class="cstat" id="gpubtn" type="button" aria-haspopup="true" aria-expanded="false" title="Free GPUs on the cluster now"><svg class="cicon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2" width="11" height="3.5"/><rect x="2.5" y="6.25" width="11" height="3.5"/><rect x="2.5" y="10.5" width="11" height="3.5"/><path d="M5 3.75h.01M5 8h.01M5 12.25h.01M8 3.75h3M8 8h3M8 12.25h3"/></svg><span id="cfree">GPUs: asking…</span></button><div class="gpupop" id="gpupop" role="dialog" aria-label="Free GPUs" hidden></div></div>
     <button class="hbtn" id="bellbtn" type="button" aria-label="Notifications" aria-haspopup="menu"><svg class="ic"><use href="#i-bell"/></svg><span class="badge-n" id="bell-n" hidden></span></button>
     <button class="hbtn" id="helpbtn" type="button" aria-label="Help and documentation" aria-haspopup="menu" aria-expanded="false"><svg class="ic"><use href="#i-help"/></svg></button>
     <button class="hbtn" id="theme" type="button" aria-label="Switch between light and dark"></button>
