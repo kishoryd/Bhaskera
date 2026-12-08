@@ -1678,6 +1678,11 @@ function hfAccessHtml(){
     '<div class="sub" style="margin-top:6px">Create a key with read access at huggingface.co/settings/tokens. It is kept in a private file in your own folders and never shown again.</div>'+
     (downloadState.hfmsg?'<div style="color:var(--bad);margin-top:6px">'+esc(downloadState.hfmsg)+'</div>':"")+'</div>';
 }
+function dlFolder(repo){
+  var wd=(state&&state.workdir)||"", name=String(repo||"").trim().split("/").pop();
+  if(!wd||!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return "";
+  return wd.replace(/\/+$/,"")+(downloadState.what==="model"?"/models/":"/data/")+name;
+}
 function renderDl(){
   var pv=downloadState.preview, running=false;      // several downloads may run at once: the buttons stay available
   $("#dlbox .dlg-head b").textContent=downloadState.accessOnly?"Hugging Face access":downloadState.what==="dataset"?"Download a dataset from Hugging Face":"Download a model from Hugging Face";
@@ -1713,14 +1718,18 @@ function openDl(what){
 }
 $("#dlclose").addEventListener("click",function(){ $("#dlbox").close(); });
 $("#dlbody").addEventListener("input",function(e){
-  var id=e.target.id; if(id==="dl-repo"){ downloadState.repo=e.target.value; downloadState.preview=null; downloadState.msg=""; $("#dl-go")&&($("#dl-go").disabled=true); }
+  var id=e.target.id; if(id==="dl-repo"){ downloadState.repo=e.target.value; downloadState.preview=null; downloadState.msg=""; $("#dl-go")&&($("#dl-go").disabled=true);
+    var tg=$("#dl-target"), sug=dlFolder(downloadState.repo);     // a folder of its own, filled in until the user types one
+    if(tg&&sug&&(!tg.value||tg.value===downloadState.autoTarget)){ tg.value=downloadState.target=downloadState.autoTarget=sug; } }
   else if(id==="dl-rev"){ downloadState.rev=e.target.value; downloadState.preview=null; $("#dl-go")&&($("#dl-go").disabled=true); }
   else if(id==="dl-target"){ downloadState.target=e.target.value; }
   else if(id==="dl-confirm"){ downloadState.confirm=e.target.checked; $("#dl-go").disabled=!(downloadState.preview&&(!downloadState.preview.large||downloadState.confirm)); }
 });
 $("#dlbody").addEventListener("click",function(e){
   var t=e.target.closest("button"); if(!t) return;
-  if(t.hasAttribute("data-dk")){ downloadState.what=t.getAttribute("data-dk"); downloadState.preview=null; downloadState.msg=""; renderDl(); return; }
+  if(t.hasAttribute("data-dk")){ downloadState.what=t.getAttribute("data-dk"); downloadState.preview=null; downloadState.msg="";
+    if(downloadState.target&&downloadState.target===downloadState.autoTarget) downloadState.target=downloadState.autoTarget=dlFolder(downloadState.repo);
+    renderDl(); return; }
   if(t.id==="hf-in"){
     var key=($("#hf-key").value||"").trim(); downloadState.hfmsg=""; t.disabled=true;
     postLaunch({kind:"hf",action:"login",key:key}).then(function(r){ $("#hf-key")&&($("#hf-key").value=""); if(r.j&&r.j.signed_in){ downloadState.hf=r.j; downloadState.hfmsg=""; toast("Signed in to Hugging Face"+(r.j.user?" as "+r.j.user:"")+"."); } else downloadState.hfmsg=(r.j&&r.j.error)||"Could not sign in."; renderDl(); }).catch(function(){ downloadState.hfmsg="The page could not reach the hub."; renderDl(); });
