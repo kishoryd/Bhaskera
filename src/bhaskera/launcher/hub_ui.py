@@ -2943,8 +2943,9 @@ function toolsForm(o){
        '<div class="srow"><label class="lbl" for="f-tname">Folder name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="merged-my-model" maxlength="64"><div class="sub">Written to <code>exports/&lt;name&gt;</code> in your run folder: an ordinary Hugging Face model folder with the adapter added in, ready for vLLM or to share. Runs as a CPU job.</div></div>';
   } else if(t.tool==="clean"){
     var saved=((pathOpts&&pathOpts.datasets)||[]).map(function(d){ return {name:d.name,v:d.versions[0]}; }).filter(function(x){ return x.v&&x.v.kind!=="tokenized"&&x.v.status!=="missing"; });
-    var onSaved=saved.some(function(x){ return x.v.path===t.input; }), custom=!onSaved;
-    h+='<div class="srow"><label class="lbl">Data</label><div class="chips">'+saved.map(function(x){ return chip(x.name+" v"+x.v.version,t.input===x.v.path,'data-tpick="'+esc(x.v.path)+'" data-tlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+'"'); }).join("")+chip("Custom path",custom,'data-tpick=""')+'</div>'+
+    var key=function(x){ return x.name+" v"+x.v.version; };
+    var onSaved=saved.some(function(x){ return x.v.path===t.input&&key(x)===t.pick; }), custom=!onSaved;
+    h+='<div class="srow"><label class="lbl">Data</label><div class="chips">'+saved.map(function(x){ return chip(key(x),t.input===x.v.path&&key(x)===t.pick,'data-tpick="'+esc(x.v.path)+'" data-tkey="'+esc(key(x))+'" data-tlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+'"'); }).join("")+chip("Custom path",custom,'data-tpick=""')+'</div>'+
        (saved.length?'':'<div class="sub">No saved datasets yet: download one under Datasets, or give a path.</div>')+'</div>'+
        '<div class="srow"'+(custom?'':' hidden')+'><label class="lbl" for="f-tinput">Data file or folder</label><input id="f-tinput" data-path="data" type="text" value="'+esc(t.input||"")+'" placeholder="/scratch/<project>/<username>/data/train.parquet"><div class="sub">JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text, also .gz.</div></div>'+
        '<div class="srow"><label class="lbl">Layout</label><div class="chips">'+["chatml","alpaca","sharegpt","prompt_completion","text"].concat(["dolly","qa","tool_calling","reasoning"].indexOf(t.format)>=0?[t.format]:[]).map(function(f){ return chip(f,t.format===f,'data-tfmt="'+f+'"'); }).join("")+'</div></div>'+
@@ -3224,7 +3225,7 @@ $("#startfields").addEventListener("click", function(e){
   else if(b.hasAttribute("data-tool")){ launchForm.tl.tool=b.getAttribute("data-tool"); renderStart(); }
   else if(b.hasAttribute("data-tmode")){ launchForm.tl.mode=b.getAttribute("data-tmode"); renderStart(); }
   else if(b.hasAttribute("data-tfmt")){ if($("#f-tinput")) launchForm.tl.input=$("#f-tinput").value.trim(); launchForm.tl.format=b.getAttribute("data-tfmt"); renderStart(); }
-  else if(b.hasAttribute("data-tpick")){ var tp=b.getAttribute("data-tpick"); launchForm.tl.input=tp; if(b.getAttribute("data-tlay")) launchForm.tl.format=b.getAttribute("data-tlay"); renderStart(); if(!tp&&$("#f-tinput")) $("#f-tinput").focus(); }
+  else if(b.hasAttribute("data-tpick")){ var tp=b.getAttribute("data-tpick"); launchForm.tl.input=tp; launchForm.tl.pick=b.getAttribute("data-tkey")||""; if(b.getAttribute("data-tlay")) launchForm.tl.format=b.getAttribute("data-tlay"); renderStart(); if(!tp&&$("#f-tinput")) $("#f-tinput").focus(); }
   else if(b.hasAttribute("data-swmode")){ launchForm.sw.mode=b.getAttribute("data-swmode"); renderStart(); }
   else if(b.id==="f-swadd"){ launchForm.sw.rows.push({k:"",v:""}); renderStart(); }
   else if(b.hasAttribute("data-swdel")){ launchForm.sw.rows.splice(parseInt(b.getAttribute("data-swdel"),10),1); if(!launchForm.sw.rows.length) launchForm.sw.rows.push({k:"",v:""}); renderStart(); }
