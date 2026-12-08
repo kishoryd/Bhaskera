@@ -355,6 +355,20 @@ def verify(name, version=None, progress: Optional[Callable[[int], None]] = None,
     return {"name": name, "version": v["version"], "status": result, "path": v["path"]}
 
 
+def available(name, version=None) -> dict:
+    """Whether the data of a version is still where it was registered: the folder, and how many files and bytes it holds now."""
+    v = get(name, version)
+    root = Path(v["path"])
+    if not root.exists():
+        return {"name": name, "version": v["version"], "path": v["path"], "available": False}
+    try:
+        files = _files(root)
+        nbytes = sum(f.stat().st_size for f in files)
+    except OSError as e:
+        return {"name": name, "version": v["version"], "path": v["path"], "available": False, "problem": str(e)}
+    return {"name": name, "version": v["version"], "path": v["path"], "available": bool(files), "files": len(files), "bytes": nbytes}
+
+
 def remove(name, version) -> dict:
     """Forget one version (the files stay where they are)."""
     v = get(name, version)

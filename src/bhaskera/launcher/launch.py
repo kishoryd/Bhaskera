@@ -481,8 +481,7 @@ class Launcher:
             if action == "add":
                 return {"ok": True, "task": self.downloads.hash_dataset(form.get("name"), form.get("path"), form.get("note") or "")}
             if action == "verify":
-                dataversions._check_name(form.get("name"))
-                return {"ok": True, "task": self.downloads.hash_dataset(form.get("name"), None, verify_only=True, version=form.get("version"))}
+                return {"ok": True, **dataversions.available(dataversions._check_name(form.get("name")), form.get("version"))}
             if action == "remove":
                 return {"ok": True, **dataversions.remove(form.get("name"), form.get("version"))}
             if action == "edit":

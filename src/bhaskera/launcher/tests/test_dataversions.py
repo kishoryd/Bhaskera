@@ -164,3 +164,15 @@ def test_a_run_folder_is_not_registered_as_a_dataset(world, tmp_path):
     with pytest.raises(dv.DataError, match="run folder"):
         dv.add("bad", str(run))
     assert dv.add("good", str(run / "data" / "x"))["version"] == 1
+
+
+def test_verify_says_whether_the_data_is_still_in_its_folder(world, tmp_path):
+    import shutil
+    data = tmp_path / "v"
+    data.mkdir()
+    (data / "a.jsonl").write_text('{"text": "a"}\n')
+    dv.add("here", str(data))
+    r = dv.available("here")
+    assert r["available"] and r["files"] == 1 and r["bytes"] == 14
+    shutil.rmtree(data)
+    assert dv.available("here")["available"] is False
