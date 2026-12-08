@@ -455,6 +455,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     c.add_argument("--mask-pii", action="store_true", help="replace e-mail addresses, phone numbers, card numbers, IP addresses and secret keys")
     c.add_argument("--keep-without-answer", action="store_true", help="keep rows that have no assistant reply")
     c.add_argument("--keep-duplicates", action="store_true", help="keep repeated rows")
+    c.add_argument("--register", metavar="NAME", help="register the cleaned file as a dataset under this name (its next version if the name exists)")
     cv = sub.add_parser("convert", help="any file type into one JSONL file")
     cv.add_argument("input", help="data file, folder or pattern (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, .gz)")
     cv.add_argument("output", help="file to write (JSONL)")
@@ -505,6 +506,14 @@ def _run(args) -> int:
             print(f"error: no row was kept, so the layout {args.format} probably does not match this data"
                   + (f": its rows look like {hint}. Run it again with that layout." if hint and hint != args.format else "."))
             return 1
+        if getattr(args, "register", None):
+            from bhaskera import dataversions
+            try:
+                v = dataversions.add(args.register, str(Path(args.output).expanduser().resolve()),
+                                     f"Cleaned from {args.input} (layout {args.format}{', personal data masked' if args.mask_pii else ''})")
+                print(f"registered as {args.register} v{v['version']}" + ("" if v.get("new", True) else " (the same rows as before)"))
+            except dataversions.DataError as e:
+                print(f"warning: the cleaned file was written but not registered: {e}")
     elif args.action == "convert":
         r = convert(args.input, args.output, args.text_split)
         print(f"{r['rows']:,} rows" + (f" ({r['unreadable']:,} unreadable skipped)" if r["unreadable"] else "") + f" -> {args.output}")

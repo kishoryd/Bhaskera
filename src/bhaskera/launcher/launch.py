@@ -1090,7 +1090,7 @@ class Launcher:
         if fmt not in DATA_FORMATS:
             raise LaunchError("the data format is one of " + ", ".join(DATA_FORMATS))
         out = self.kit / "data" / "clean" / (name if name.endswith(".jsonl") else name + ".jsonl")
-        args = ["tool", "data_tools", "clean", src, str(out), "--format", fmt]
+        args = ["tool", "data_tools", "clean", src, str(out), "--format", fmt, "--register", out.stem[:64]]
         if form.get("mask_pii") is True:
             args.append("--mask-pii")
         return args

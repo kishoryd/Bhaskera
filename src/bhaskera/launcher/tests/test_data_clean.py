@@ -207,3 +207,18 @@ def test_clean_that_keeps_nothing_names_the_likely_layout(tmp_path, capsys):
     src.write_text('{"messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]}\n')
     assert data_tools.main(["clean", str(src), str(tmp_path / "o.jsonl"), "--format", "text"]) == 1
     assert "look like chatml" in capsys.readouterr().out
+
+
+def test_clean_can_register_what_it_wrote(tmp_path, monkeypatch, capsys):
+    from pathlib import Path
+    from bhaskera import dataversions
+    from bhaskera.launcher import data_tools
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    src = tmp_path / "in.jsonl"
+    src.write_text('{"text": "hello there"}\n{"text": "hello there"}\n')
+    out = tmp_path / "clean" / "in-cleaned.jsonl"
+    assert data_tools.main(["clean", str(src), str(out), "--format", "text", "--register", "in-cleaned"]) == 0
+    assert "registered as in-cleaned v1" in capsys.readouterr().out
+    v = dataversions.get("in-cleaned")
+    assert v["path"] == str(out.resolve()) and v["rows"] == 1 and "Cleaned from" in v["note"]
