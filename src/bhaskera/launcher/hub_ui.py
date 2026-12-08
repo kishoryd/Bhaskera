@@ -3169,14 +3169,15 @@ function loadBase(){
   });
 }
 function prepareData(){
+  if(launchForm.prepBusy) return; launchForm.prepBusy=true;
   var r=launchForm.rc, f={action:"start",kind:"tokenize",name:(r.prepOnly&&r.pname)||r.name,model:r.model,train_path:r.raw.train,val_path:r.raw.val,format:r.raw.format,seq_len:r.raw.seq,model_kind:r.kind};
   if(r.kind==="multimodal"){ f.modalities=r.mods; f.media_root=r.raw.media; }
   showResult("","Submitting the tokenising job …","");
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(x){
     if(x.j.error){ showResult("bad","Not started",x.j.error); return; }
-    if(x.j.ok){ showResult("ok","Job #"+x.j.job+" started. In a few minutes the data is listed under Training data in Create recipe.",x.j.output); refresh(); }
+    if(x.j.ok){ $("#startbox").close(); toast("Tokenization job #"+x.j.job+" started. Follow it in Jobs; the data appears under Training data when it finishes."); refresh(); }
     else showResult("bad","Not submitted",x.j.output);
-  }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); });
+  }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.prepBusy=false; });
 }
 function openStart(kind,run){
   launchForm.kind=kind||launchForm.kind; if(run){ launchForm.run=run; launchForm.pick=run; launchForm.evalSel=[run]; }

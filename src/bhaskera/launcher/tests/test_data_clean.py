@@ -222,3 +222,18 @@ def test_clean_can_register_what_it_wrote(tmp_path, monkeypatch, capsys):
     assert "registered as in-cleaned v1" in capsys.readouterr().out
     v = dataversions.get("in-cleaned")
     assert v["path"] == str(out.resolve()) and v["rows"] == 1 and "Cleaned from" in v["note"]
+
+
+def test_pictures_inside_the_data_file_are_written_out_once(tmp_path):
+    from bhaskera.data import mm_formats
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 50
+    row = {"image": {"bytes": png, "path": None}, "text": "a green dragon"}
+    opts = {"media_dir": str(tmp_path / "media")}
+    m1 = mm_formats.row_to_messages(row, "caption", opts)
+    m2 = mm_formats.row_to_messages(dict(row), "caption", opts)
+    p = m1[0]["content"][0]["image"]
+    assert p.endswith(".png") and open(p, "rb").read() == png and m2[0]["content"][0]["image"] == p
+    assert m1[-1]["content"][-1]["text"] == "a green dragon"
+    import pytest
+    with pytest.raises(mm_formats.FormatError, match="media_dir"):
+        mm_formats.row_to_messages(row, "caption", {})
