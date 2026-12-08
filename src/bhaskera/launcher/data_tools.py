@@ -483,11 +483,28 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1
 
 
+def _layout_hint(path: str):
+    """The layout the first readable row looks like, or None."""
+    try:
+        from bhaskera.dataversions import guess_layout
+        for _n, row, _raw in read_rows(path):
+            if row is not None:
+                return guess_layout(row)
+    except Exception:
+        return None
+    return None
+
+
 def _run(args) -> int:
     if args.action == "clean":
         r = clean(args.input, args.output, args.format, _tokenizer(args.tokenizer), args.min_tokens, args.max_tokens, args.mask_pii,
                   not args.keep_without_answer, not args.keep_duplicates, args.text_split)
         print(clean_report(r) + f" -> {args.output}")
+        if r["read"] and not r["kept"]:
+            hint = _layout_hint(args.input)
+            print(f"error: no row was kept, so the layout {args.format} probably does not match this data"
+                  + (f": its rows look like {hint}. Run it again with that layout." if hint and hint != args.format else "."))
+            return 1
     elif args.action == "convert":
         r = convert(args.input, args.output, args.text_split)
         print(f"{r['rows']:,} rows" + (f" ({r['unreadable']:,} unreadable skipped)" if r["unreadable"] else "") + f" -> {args.output}")

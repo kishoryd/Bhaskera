@@ -199,3 +199,11 @@ def test_clean_makes_the_output_folder_and_errors_are_one_line(tmp_path, capsys)
     assert data_tools.main(["clean", str(src), str(out), "--format", "text"]) == 0 and out.is_file()
     assert data_tools.main(["clean", str(tmp_path / "missing.jsonl"), str(out), "--format", "text"]) == 1
     assert capsys.readouterr().out.strip().splitlines()[-1].startswith("error:")
+
+
+def test_clean_that_keeps_nothing_names_the_likely_layout(tmp_path, capsys):
+    from bhaskera.launcher import data_tools
+    src = tmp_path / "chat.jsonl"
+    src.write_text('{"messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]}\n')
+    assert data_tools.main(["clean", str(src), str(tmp_path / "o.jsonl"), "--format", "text"]) == 1
+    assert "look like chatml" in capsys.readouterr().out
