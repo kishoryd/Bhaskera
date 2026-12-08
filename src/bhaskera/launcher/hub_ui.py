@@ -1220,7 +1220,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <span class="count" id="datacount" hidden>0</span>
     <div class="card tablebox">
       <div class="scroll"><table>
-        <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th></th></tr></thead>
         <tbody id="datarows"></tbody>
       </table></div>
     </div>
@@ -1761,18 +1761,11 @@ function dataRows(){
     n++;
     var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):'<span class="mono" title="'+esc(v.path)+'">'+esc((v.path||"").split("/").slice(-2).join("/"))+'</span>';
     var content=[v.kind==="tokenized"?"tokenised":"raw",v.layout||"",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
-    var st=dstatHtml(v.status);
-    rows.push('<tr><td>'+(i===0?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(v.label?' <b>'+esc(v.label)+'</b>':'')+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td><td>'+st+'</td>'+
-      '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="See the records, 20 at a time">View rows</button>','<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Details, history and runs that used it">Analyse</button>','<button class="btn small" data-dv="edit" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Rename, version name or note">Edit</button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Check the files still match">Verify</button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'" title="Register the current files as the next version">New version</button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Remove from the list; files stay on disk">Remove</button>']))+'</div></td></tr>');
+    rows.push('<tr><td>'+(i===0?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(v.label?' <b>'+esc(v.label)+'</b>':'')+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td>'+
+      '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="See the records, 20 at a time">View rows</button>','<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Details, history and runs that used it">Analyse</button>','<button class="btn small" data-dv="edit" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Rename, version name or note">Edit</button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'" title="Register the current files as the next version">New version</button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Remove from the list; files stay on disk">Remove</button>']))+'</div></td></tr>');
   }); });
   $("#datacount").textContent=n;
-  return rows.length?rows.join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>';
-}
-function dstatHtml(st){
-  return st==="ok"?'<span class="dstat ok" title="The files are as registered">unchanged</span>':
-    st==="changed"?'<span class="dstat changed" title="Verify found files that differ from the registered version. Register them as a new version, or restore the files.">contents changed</span>':
-    st==="unverified"?'<span class="dstat changed" title="File sizes or dates are not what they were at registration. Run Verify to compare the contents.">run Verify</span>':
-    '<span class="dstat missing" title="The folder is gone">folder missing</span>';
+  return rows.length?rows.join(""):'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>';
 }
 function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); showTask(); }
 function renderDataDlg(){
@@ -1797,7 +1790,6 @@ $("#datarows").addEventListener("click",function(e){
   var t=e.target.closest("button[data-dv]"); if(!t) return;
   var a=t.getAttribute("data-dv"), n=t.getAttribute("data-n");
   if(a==="new"){ openData(n,t.getAttribute("data-p")); return; }
-  if(a==="verify"){ postLaunch({kind:"dataset",action:"verify",name:n,version:t.getAttribute("data-v")}).then(function(r){ if(r.j&&r.j.task){ TASK=r.j.task; showTask(); watchTask(); } else toast((r.j&&r.j.error)||"Could not check that."); }); return; }
   if(a==="edit"){ closeRowMenus(); editData(n,t.getAttribute("data-v")); return; }
   if(a==="rows"){ closeRowMenus(); viewRows(n,t.getAttribute("data-v"),0); return; }
   if(a==="remove"){
@@ -1873,7 +1865,7 @@ function analyseModel(name,ver){
         var b=sc[k].base, t=sc[k].tuned, dl=(b!=null&&t!=null)?t-b:null;
         return '<tr><td>'+esc(k.replace(/_/g," "))+'</td><td class="num">'+(b!=null?formatNumber(100*b,1):"–")+'</td><td class="num">'+(t!=null?formatNumber(100*t,1):"–")+'</td><td class="num"'+(dl!=null?' style="color:var(--'+(dl>0.005?"ok":dl<-0.005?"bad":"muted")+')"':"")+'>'+(dl!=null?(dl>=0?"+":"")+formatNumber(100*dl,1):"–")+'</td></tr>';
       }).join("")+'</tbody></table>':'<span class="muted">Not benchmarked yet. Use Benchmark on the row to test it against its base model.</span>');
-    var dsr=r.dataset?'<b>'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+'</b> '+(r.dataset.status==="changed"?'<span class="dstat changed">files differed from the registered version</span>':'<span class="dstat ok">as registered</span>')+' <button class="btn small" data-ana="data" data-n="'+esc(r.dataset.name)+'" data-v="'+esc(r.dataset.version)+'" type="button" style="margin-left:8px">Analyse this data</button>':'<span class="muted">This run did not record a registered dataset.</span>';
+    var dsr=r.dataset?'<b>'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+'</b> '+' <button class="btn small" data-ana="data" data-n="'+esc(r.dataset.name)+'" data-v="'+esc(r.dataset.version)+'" type="button" style="margin-left:8px">Analyse this data</button>':'<span class="muted">This run did not record a registered dataset.</span>';
     h+=analysisCard("Trained on",dsr);
   } else h+=analysisCard("How it was made",'<table>'+facts+'</table>');
   var others=refs.filter(function(x){ return String(x.version)!==String(ref.version); });
@@ -1884,7 +1876,7 @@ function analyseModel(name,ver){
 }
 function analyseData(name,ver){
   var f=findData(name,ver); if(!f) return; var v=f.v, d=f.d;
-  var h='<div style="margin-bottom:10px"><span style="font:500 20px var(--serif)">'+esc(name)+' v'+esc(v.version)+'</span> '+dstatHtml(v.status)+'</div>';
+  var h='<div style="margin-bottom:10px"><span style="font:500 20px var(--serif)">'+esc(name)+' v'+esc(v.version)+'</span></div>';
   if(v.note) h+='<div class="muted" style="margin-bottom:10px">'+esc(v.note)+'</div>';
   var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):"Your own files";
   var facts=kv("Kind",v.kind==="tokenized"?"tokenised":"raw")+(v.label?kv("Version name",esc(v.label)):"")+(v.layout?kv("Layout",esc(v.layout)):"")+(v.rows!=null?kv("Rows",Number(v.rows).toLocaleString()):"")+(v.seq_len?kv("Sequence length",esc(v.seq_len)):"")+(v.tokenizer?kv("Tokenizer",esc(v.tokenizer)):"")+kv("Size",formatBytes(v.bytes))+kv("Registered",ago(v.created))+kv("Source",src)+kv("Folder",'<span class="mono" style="word-break:break-all">'+esc(v.path||"")+'</span>');

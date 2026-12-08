@@ -617,9 +617,6 @@ class Launcher:
             if v and v["status"] == "changed":
                 raise LaunchError(f"the data in {p} has changed since it was registered as {v['name']} v{v['version']}. Register it again to get a new version "
                                   "(Train, Data), or restore the files, so that the run records exactly what it trained on.")
-            if v and v["status"] == "unverified":
-                raise LaunchError(f"the files in {p} have new sizes or dates since they were registered as {v['name']} v{v['version']}. "
-                                  "Run Verify on it in Datasets first: if the contents are the same, training can start.")
 
     def _recipe_files(self) -> list[Path]:
         if not self.kit:
