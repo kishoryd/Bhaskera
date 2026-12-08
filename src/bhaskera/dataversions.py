@@ -229,6 +229,9 @@ def add(name, path, note: str = "", source: Optional[dict] = None, progress: Opt
     name = _check_name(name)
     label = check_label(label)
     root = _folder(path)
+    if root.is_dir() and (root / "submit.sh").is_file():
+        raise DataError(f"{root} is a run folder (it has submit.sh, recipes and logs), not a dataset: register the data folder inside it, "
+                        f"for example {root}/data/<name>")
     if not isinstance(note, str) or len(note) > 2000:
         raise DataError("the note is text of at most 2000 characters")
     digest, nfiles, nbytes = fingerprint(root, progress, stop)

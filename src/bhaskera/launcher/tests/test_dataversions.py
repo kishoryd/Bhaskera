@@ -154,3 +154,13 @@ def test_verify_clears_a_false_alarm_when_only_the_dates_moved(world, tmp_path):
     assert dv.listing()[0]["versions"][0]["status"] == "unverified"
     assert dv.verify("same")["status"] == "ok"
     assert dv.listing()[0]["versions"][0]["status"] == "ok"
+
+
+def test_a_run_folder_is_not_registered_as_a_dataset(world, tmp_path):
+    run = tmp_path / "runs2"
+    (run / "data" / "x").mkdir(parents=True)
+    (run / "submit.sh").write_text("")
+    (run / "data" / "x" / "a.jsonl").write_text('{"text": "a"}\n')
+    with pytest.raises(dv.DataError, match="run folder"):
+        dv.add("bad", str(run))
+    assert dv.add("good", str(run / "data" / "x"))["version"] == 1
