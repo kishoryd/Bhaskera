@@ -369,6 +369,17 @@ def downloaded_models() -> list[str]:
 
 
 # ---------------------------------------------------------------- the one running task
+def _own_folder(dest: Path, repo: str) -> None:
+    """A download goes into a folder of its own: an empty or new folder, or one an earlier download used (it resumes). Anything else,
+    such as the run folder itself, would mix the files with others and make the progress wrong."""
+    if not dest.is_dir():
+        return
+    entries = [e for e in os.listdir(dest) if e != ".cache"]
+    resumed = (dest / ".cache" / "huggingface").is_dir()
+    if (dest / "submit.sh").exists() or (entries and not resumed):
+        raise DownloadError(f"{dest} already holds other files; choose an empty or new folder, for example {dest / repo.split('/')[-1]}")
+
+
 def _tree_bytes(root: Path) -> int:
     total = 0
     for dirpath, _, names in os.walk(root):
@@ -469,6 +480,7 @@ class Manager:
                        info_fn: Optional[Callable] = None) -> dict:
         info = preview(kind, repo, revision, self._env, info_fn)
         dest = check_target(target)
+        _own_folder(dest, info["repo"])
         if info["large"] and not confirm_large:
             raise DownloadError(f"this is {info['bytes'] / 2**30:.0f} GB; confirm that you want a download this large on this machine")
         try:
@@ -537,6 +549,13 @@ class Manager:
                 self._set(tid, state="done", finished=time.time(), result={"path": str(dest)}, message=f"downloaded to {dest}")
         except Exception as e:
             self._set(tid, state="failed", message=_clean(str(e))[:400], finished=time.time())
+
+    def clear(self) -> list[dict]:
+        """Forget the finished tasks (done, failed, cancelled); running ones stay. The downloaded files are not touched."""
+        with self._lock:
+            for k in [k for k, t in self._tasks.items() if not self._live(t)]:
+                self._tasks.pop(k, None); self._procs.pop(k, None); self._stops.pop(k, None)
+            return [dict(t) for t in self._tasks.values()]
 
     def cancel(self, task_id: Optional[str] = None) -> dict:
         """Cancel one task by its id, or every running task when no id is given. Returns the task (or the newest one)."""

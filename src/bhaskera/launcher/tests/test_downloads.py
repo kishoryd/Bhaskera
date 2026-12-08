@@ -452,3 +452,27 @@ def test_a_wrong_revision_says_so_and_how_to_fix_it():
         pass
     with pytest.raises(dl.DownloadError, match="leave Revision empty"):
         dl.preview("dataset", "tatsu-lab/alpaca", "Version-1", info_fn=lambda *a: (_ for _ in ()).throw(RevisionNotFoundError("404")))
+
+
+def test_a_download_needs_a_folder_of_its_own(tmp_path):
+    run = tmp_path / "runs"
+    run.mkdir()
+    (run / "submit.sh").write_text("")
+    with pytest.raises(dl.DownloadError, match="already holds other files"):
+        dl._own_folder(run, "tatsu-lab/alpaca")
+    busy = tmp_path / "busy"
+    busy.mkdir()
+    (busy / "notes.txt").write_text("x")
+    with pytest.raises(dl.DownloadError, match=str(busy / "alpaca")):
+        dl._own_folder(busy, "tatsu-lab/alpaca")
+    dl._own_folder(tmp_path / "new", "a/b")                       # a new folder is fine
+    again = tmp_path / "again"
+    (again / ".cache" / "huggingface").mkdir(parents=True)
+    (again / "data.json").write_text("{}")
+    dl._own_folder(again, "a/b")                                  # an earlier download of it: resumes
+
+
+def test_finished_tasks_can_be_cleared():
+    m = dl.Manager(env={})
+    m._tasks = {"1": {"id": "1", "state": "done"}, "2": {"id": "2", "state": "running"}, "3": {"id": "3", "state": "failed"}}
+    assert [t["id"] for t in m.clear()] == ["2"]

@@ -1640,13 +1640,14 @@ function taskLine(t){
   var pr=t.total?Math.min(100,Math.round(100*(t.done||0)/t.total)):null, running=live(t);
   var what=t.kind==="download"?'<b>'+esc(t.repo)+'</b> <span class="muted">'+esc(t.what||"")+'</span>':(t.kind==="hash"?'<b>'+esc(t.name||"dataset")+'</b> <span class="muted">fingerprint</span>':"");
   return '<div class="dlprog">'+(what?'<div class="row"><span>'+what+'</span>'+(running&&t.kind==="download"?'<button class="btn small" data-dl-cancel="'+esc(t.id)+'" type="button">Cancel</button>':"")+'</div>':"")+
-    '<div class="row"><span>'+esc(t.message||t.state)+'</span><span>'+(running&&pr!=null?pr+"% · "+formatBytes(t.done)+" of "+formatBytes(t.total):"")+'</span></div>'+
+    '<div class="row"><span>'+esc(t.message||t.state)+'</span><span>'+(running&&pr!=null?pr+"% · "+formatBytes(Math.min(t.done||0,t.total))+" of "+formatBytes(t.total):"")+'</span></div>'+
     (running?'<div class="bar"><i style="width:'+(pr==null?8:pr)+'%"></i></div>':"")+'</div>';
 }
 function showTask(){
   var t=TASK, box=$("#dl-prog");
   var dls=TASKS.filter(function(x){return x.kind==="download";}).slice().reverse();      // newest first
-  if(box) box.innerHTML=dls.slice(0,8).map(taskLine).join("");
+  var ended=dls.filter(function(x){return !live(x);}).length;
+  if(box) box.innerHTML=(ended?'<div style="display:flex;justify-content:flex-end"><button class="btn small" id="dl-clear" type="button">Clear finished</button></div>':"")+dls.slice(0,8).map(taskLine).join("");
   var hs=TASKS.filter(function(x){return x.kind==="hash";}); if(hs.length) t=hs[hs.length-1];       // the dataset line shows the newest fingerprint task
   $("#data-prog").textContent=(t.kind==="hash"&&t.state!=="idle")?(t.state==="hashing"?(t.message+(t.total?" · "+Math.min(100,Math.round(100*(t.done||0)/t.total))+"%":"")):t.message):"";
 }
@@ -1738,6 +1739,7 @@ $("#dlbody").addEventListener("click",function(e){
     }).catch(function(){ downloadState.msg="The page could not reach the hub."; renderDl(); });
     return;
   }
+  if(t.id==="dl-clear"){ postLaunch({kind:"download",action:"clear"}).then(function(r){ TASKS=(r.j&&r.j.tasks)||[]; TASK=TASKS.length?TASKS[TASKS.length-1]:{state:"idle"}; showTask(); }); return; }
   if(t.hasAttribute("data-dl-cancel")){ postLaunch({kind:"download",action:"cancel",id:t.getAttribute("data-dl-cancel")}).then(function(){ watchTask(); }); return; }
 });
 
