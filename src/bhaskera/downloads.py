@@ -261,7 +261,7 @@ def download_hosts(env: Optional[dict] = None) -> list[str]:
 
 
 def _ssh(host: str, tty: bool = False) -> list[str]:
-    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "StrictHostKeyChecking=accept-new", *(["-tt"] if tty else []), host]
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new", *(["-tt"] if tty else []), host]
 
 
 def _remote(host: str, args: list[str], env: Optional[dict] = None, tty: bool = False, python: Optional[str] = None) -> list[str]:
@@ -289,15 +289,15 @@ def route(env: Optional[dict] = None, probe: Callable[[], bool] = internet_ok, r
     hosts = [h for h in download_hosts(env) if h != here and not here.startswith(h + ".")]
     for h in hosts:
         try:
-            done = run(_remote(h, ["online"], env), capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL)
+            done = run(_remote(h, ["online"], env), capture_output=True, text=True, timeout=45, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             continue
         if done.returncode == 0:
             _route_cache[here] = (time.monotonic(), h)
             return h
-    _route_cache[here] = (time.monotonic(), None)
+    _route_cache.pop(here, None)                 # not remembered: the next try asks again (a slow network is often the cause)
     raise DownloadError(f"this page runs on {here}, which cannot reach the internet (compute nodes and some login nodes cannot). "
-                        + ("None of the other nodes listed in the cluster profile (download_hosts: " + ", ".join(hosts) + ") could be reached with internet either."
+                        + ("None of the other nodes listed in the cluster profile (download_hosts: " + ", ".join(hosts) + ") could be reached with internet either. This is often a slow or busy network for a moment: try again."
                            if hosts else "Name a login node that has internet in the cluster profile (download_hosts), or start the page on one that has.")
                         + " You can also download on a machine with internet and copy the files in.")
 
