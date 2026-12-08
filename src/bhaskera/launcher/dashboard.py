@@ -903,6 +903,12 @@ def _build_parser() -> argparse.ArgumentParser:
              "(default: current hostname).",
     )
     p.add_argument(
+        "--here",
+        action="store_true",
+        help="With 'ray': run the page in this terminal, for a tunnel you make yourself. Without it, 'ray' typed on the cluster only "
+             "prints the laptop command, and that command starts the page.",
+    )
+    p.add_argument(
         "--stay",
         action="store_true",
         help="With 'ray': do not move to a login node with internet when this one has none.",
@@ -1022,9 +1028,15 @@ def _run_action(args, cfg: DashboardConfig) -> None:
     elif args.action == "ssh-config":
         cmd_ssh_config(cfg, args.ray_port)
     elif args.action == "ray":
-        if not args.info:
+        # The laptop's command passes --hub-port and starts the page; typed on the cluster, 'ray' only prints that command, so only one
+        # window (the laptop's) keeps running. --here keeps the page in this terminal instead.
+        print_only = args.info or (args.hub_port is None and not args.here)
+        if not print_only:
             hop_to_internet_node(sys.argv[1:])
-        cmd_ray(cfg, args.job, args.info, args.ray_port, args.node, args.hub_port)
+        cmd_ray(cfg, args.job, print_only, args.ray_port, args.node, args.hub_port)
+        if print_only and not args.info:
+            print("Run that command on your laptop: it starts the page and keeps it open. Nothing else needs to run here.")
+            print("(To run the page in this terminal instead, for a tunnel of your own: bhaskera-dashboard ray --here)")
     elif args.action == "portal":
         cmd_portal(cfg, args.bind, args.hub_port or hub_port())
 
