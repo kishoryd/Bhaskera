@@ -510,7 +510,8 @@ def _run(args) -> int:
             from bhaskera import dataversions
             try:
                 v = dataversions.add(args.register, str(Path(args.output).expanduser().resolve()),
-                                     f"Cleaned from {args.input} (layout {args.format}{', personal data masked' if args.mask_pii else ''})")
+                                     f"Cleaned from {args.input} (layout {args.format}{', personal data masked' if args.mask_pii else ''})",
+                                     {"type": "cleaned", "from": str(args.input), "path": str(Path(args.output).expanduser().resolve())})
                 print(f"registered as {args.register} v{v['version']}" + ("" if v.get("new", True) else " (the same rows as before)"))
             except dataversions.DataError as e:
                 print(f"warning: the cleaned file was written but not registered: {e}")
