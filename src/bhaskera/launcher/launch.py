@@ -494,8 +494,7 @@ class Launcher:
         raise LaunchError("unknown action for datasets")
 
     def _data_rows(self, form: dict) -> dict:
-        """A page of records from a registered data version, for viewing: at most 50 rows, long values cut short."""
-        from . import rows_io
+        """A page of records from a registered data version, for viewing: at most 50 rows, long values cut short (read in a child process)."""
         v = dataversions.get(dataversions._check_name(form.get("name")), form.get("version"))
         try:
             start = max(0, int(form.get("offset") or 0))
@@ -505,34 +504,12 @@ class Launcher:
         if not Path(v.get("path") or "").exists():
             raise LaunchError(f"the folder of {v['name']} v{v['version']} is missing: {v.get('path')}")
 
-        def short(x):
-            if isinstance(x, str):
-                return x if len(x) <= 400 else x[:400] + "…"
-            if isinstance(x, (list, tuple)):
-                return "[" + ", ".join(str(i) for i in list(x)[:20]) + (", …" if len(x) > 20 else "") + f"]  ({len(x)} items)"
-            if isinstance(x, dict):
-                return short(json.dumps(x, ensure_ascii=False, default=str))
-            if isinstance(x, bytes):
-                return f"<{len(x)} bytes>"
-            return x if x is None or isinstance(x, (int, float, bool)) else str(x)
-
-        rows, columns, more = [], [], False
+        from . import peek
         try:
-            for number, row, raw in rows_io.iter_rows(v["path"]):
-                if number <= start:
-                    continue
-                if len(rows) == count:
-                    more = True
-                    break
-                if row is None:
-                    rows.append({"#": number, "unreadable": short(raw)})
-                else:
-                    rows.append({"#": number, **{k: short(val) for k, val in row.items()}})
-                for k in rows[-1]:
-                    if k not in columns:
-                        columns.append(k)
-        except rows_io.RowsError as e:
+            got = peek.rows(v["path"], start, count)
+        except peek.PeekError as e:
             raise LaunchError(str(e))
+        rows, columns, more = got["rows"], got["columns"], got["more"]
         return {"name": v["name"], "version": v["version"], "offset": start, "columns": columns, "rows": rows, "more": more, "total": v.get("rows")}
 
     def _download(self, form: dict) -> dict:

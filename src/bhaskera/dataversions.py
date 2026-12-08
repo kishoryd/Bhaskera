@@ -117,7 +117,9 @@ def describe(root: Path) -> dict:
     info = recipes.cache_info(root) if root.is_dir() else None
     if info:
         return {"kind": "tokenized", "rows": info.get("rows"), "seq_len": info.get("seq_len"), "tokenizer": info.get("model") or None}
-    return {"kind": "raw", "rows": _count_rows(root), "seq_len": None, "tokenizer": None, "layout": layout_of(root)}
+    from .launcher import peek
+    got = peek.describe(str(root))                      # Parquet is read in a child process: never in the dashboard's threads
+    return {"kind": "raw", "rows": got.get("rows"), "seq_len": None, "tokenizer": None, "layout": got.get("layout")}
 
 
 def _count_rows(root: Path) -> Optional[int]:
@@ -279,7 +281,9 @@ def listing() -> list[dict]:
         versions = sorted(entry.get("versions", []), key=lambda v: -v["version"])
         for v in versions:
             if v.get("kind") == "raw" and "layout" not in v and Path(v["path"]).exists():
-                v["layout"], v["rows"] = layout_of(Path(v["path"])), _count_rows(Path(v["path"]))    # registered before layouts were recorded
+                from .launcher import peek
+                got = peek.describe(v["path"])                # registered before layouts were recorded
+                v["layout"], v["rows"] = got.get("layout"), got.get("rows") if got.get("rows") is not None else v.get("rows")
                 _remember_layout(name, v["version"], v["layout"], v["rows"])
         out.append({"name": name, "latest": versions[0]["version"] if versions else None,
                     "versions": [{**v, "status": status(v)} for v in versions]})
