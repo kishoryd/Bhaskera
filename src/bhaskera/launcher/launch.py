@@ -767,6 +767,11 @@ class Launcher:
     def _tokenize(self, form: dict, dry: bool) -> dict:
         """Write a tokenising recipe for raw data and submit it as a CPU job (`./submit.sh tokenize`)."""
         from . import recipes
+        for key in ("train", "val"):
+            f = form.get(key)
+            if isinstance(f, str) and f and Path(f).is_dir() and (Path(f) / "submit.sh").is_file():
+                raise LaunchError(f"{f} is a run folder (recipes, logs and every dataset in it), not one dataset: give the data folder or file "
+                                  f"inside it, for example {f.rstrip('/')}/data/<name>")
         try:
             diskguard.floor(self.kit, "the prepared data and logs")
             raw = sum(os.path.getsize(f) for f in (form.get("train"), form.get("val")) if isinstance(f, str) and f and os.path.isfile(f))

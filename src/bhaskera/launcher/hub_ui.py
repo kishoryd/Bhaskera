@@ -2848,8 +2848,12 @@ function recipeForm(o){
     } else {
         var fl=multi?["chatml","llava","caption","vqa","transcription","openai"]:["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"];
       if(fl.indexOf(r.raw.format)<0) r.raw.format="chatml";
+      var savedRaw=((pathOpts&&pathOpts.datasets)||[]).map(function(d){ return {name:d.name,v:d.versions[0]}; }).filter(function(x){ return x.v&&x.v.kind!=="tokenized"; });
+      var rkey=function(x){ return x.name+" v"+x.v.version; };
+      var rawCustom=!savedRaw.some(function(x){ return x.v.path===r.raw.train&&rkey(x)===r.raw.pick; });
+      if(savedRaw.length) h+='<div class="srow"><label class="lbl">Saved data</label><div class="chips">'+savedRaw.map(function(x){ return chip(rkey(x),!rawCustom&&rkey(x)===r.raw.pick,'data-rawpick="'+esc(x.v.path)+'" data-rawkey="'+esc(rkey(x))+'" data-rawlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+'"'); }).join("")+chip("Custom path",rawCustom,'data-rawpick=""')+'</div></div>';
       h+='<div class="srow"><label class="lbl" for="f-rawtrain">Files</label>'+
-         '<input id="f-rawtrain" data-path="data" type="text" value="'+esc(r.raw.train)+'" placeholder="training file: /path/to/train.jsonl">'+
+         '<input id="f-rawtrain" data-path="data" type="text" value="'+esc(r.raw.train)+'" placeholder="training file: /path/to/train.jsonl"'+(rawCustom?'':' hidden')+'>'+
          '<input id="f-rawval" data-path="data" type="text" value="'+esc(r.raw.val)+'" placeholder="validation file (optional)" style="margin-top:6px">'+
          (multi?'<input id="f-rawmedia" data-path="dir" type="text" value="'+esc(r.raw.media)+'" placeholder="folder the media paths are relative to (optional)" style="margin-top:6px">':"")+
          '<div class="sub">JSONL, JSON, CSV, TSV, Parquet or Arrow; one example per row'+(multi?", with the paths of its images, video or audio":"")+'.</div></div>'+
@@ -3217,6 +3221,8 @@ $("#startfields").addEventListener("click", function(e){
   else if(b.hasAttribute("data-lr")){ launchForm.rc.lr=b.getAttribute("data-lr"); renderStart(); }
   else if(b.hasAttribute("data-rank")){ launchForm.rc.rank=b.getAttribute("data-rank"); renderStart(); }
   else if(b.hasAttribute("data-ckpt")){ launchForm.rc.ckpt=b.getAttribute("data-ckpt"); renderStart(); }
+  else if(b.hasAttribute("data-rawpick")){ var rp=b.getAttribute("data-rawpick"), rl=b.getAttribute("data-rawlay"); launchForm.rc.raw.train=rp; launchForm.rc.raw.pick=b.getAttribute("data-rawkey")||"";
+    if(rl&&["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"].indexOf(rl)>=0) launchForm.rc.raw.format=rl; renderStart(); if(!rp&&$("#f-rawtrain")) $("#f-rawtrain").focus(); }
   else if(b.hasAttribute("data-fmt")){ launchForm.rc.raw.format=b.getAttribute("data-fmt"); renderStart(); }
   else if(b.id==="f-rawgo"){ prepareData(); }
   else if(b.hasAttribute("data-prepnew")){ launchForm.rc.prepOnly=true; renderStart(); }
