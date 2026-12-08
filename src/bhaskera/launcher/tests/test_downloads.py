@@ -112,7 +112,8 @@ def test_signing_in_checks_the_key_keeps_it_private_and_never_returns_it(world):
     f = dl.token_file()
     assert f.read_text() == KEY and stat.S_IMODE(f.stat().st_mode) == 0o600
     assert dl.token() == KEY
-    assert dl.auth_status()["last_login"] == status["last_login"] and set(dl.auth_status()) == {"signed_in", "source", "last_login"}
+    assert status["user"] == "kishoryd" and dl.auth_status()["user"] == "kishoryd"
+    assert dl.auth_status()["last_login"] == status["last_login"] and set(dl.auth_status()) == {"signed_in", "source", "user", "last_login"}
     out = dl.sign_out()
     assert out["signed_in"] is False and out["removed"] is True and not f.exists() and dl.token() is None
 
@@ -132,7 +133,7 @@ def test_without_internet_the_key_is_kept_and_the_message_is_short(world):
     def offline(k):
         raise ConnectionError("Name resolution failed")
     st = dl.sign_in(KEY, whoami=offline)
-    assert st["signed_in"] and dl.token() == KEY and st["last_login"] > 0
+    assert st["signed_in"] and dl.token() == KEY and st["last_login"] > 0 and st["user"] == ""      # the name is not known without internet
 
 
 def test_the_environment_key_wins_and_is_reported_as_such(world, monkeypatch):

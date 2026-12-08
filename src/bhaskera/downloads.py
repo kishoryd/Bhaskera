@@ -7,8 +7,8 @@ the dashboard (a login node), as the user, and writes into the folder the user n
 * The folder must be a full path the user can write to. System folders are refused, and the operating system's permissions still apply.
 * A download is a separate process that can be cancelled, and starting the same download again resumes it (finished files are kept).
 * **Sign in:** a key pasted on the page is checked with Hugging Face when the node has internet, then kept in ``<hf home>/token``
-  (readable by the user only), the place ``huggingface-cli login`` uses, with the time of the sign-in in ``<hf home>/last-login``.
-  Nothing else about the user is kept. It is never shown again, never logged and never put in a command line: a download gets it through
+  (readable by the user only), the place ``huggingface-cli login`` uses, with the Hugging Face account name and the time of the sign-in in
+  ``<hf home>/last-login``. Nothing else about the user is kept. It is never shown again, never logged and never put in a command line: a download gets it through
   its environment. Sign out deletes the file.
 * A finished model is remembered (``<settings>/downloads.json``) so that the model lists offer it; a finished dataset is registered as a
   dataset version, with the repository and revision as its source.
@@ -86,11 +86,17 @@ def login_file(env: Optional[dict] = None) -> Path:
     return _hf_dir(env) / "last-login"
 
 
-def _last_login(env: Optional[dict] = None) -> Optional[float]:
+def _login_record(env: Optional[dict] = None) -> dict:
+    """{'time', 'user'} of the last sign-in (the Hugging Face account name, when it could be checked)."""
     try:
-        return float(login_file(env).read_text().strip())
-    except (OSError, ValueError):
-        return None
+        text = login_file(env).read_text().strip()
+    except OSError:
+        return {}
+    try:
+        rec = json.loads(text)
+        return rec if isinstance(rec, dict) else {"time": float(rec)}
+    except ValueError:
+        return {}
 
 
 def _write_private(f: Path, text: str) -> None:
@@ -102,12 +108,14 @@ def _write_private(f: Path, text: str) -> None:
 
 
 def auth_status(env: Optional[dict] = None, whoami: Optional[Callable[[str], dict]] = None) -> dict:
-    """{'signed_in', 'source', 'last_login'}: only whether this user has a key and when they last signed in. The key is never returned."""
+    """{'signed_in', 'source', 'user', 'last_login'}: whether this user has a key, the account it belongs to and when they last signed
+    in. The key is never returned."""
     tok = token(env)
     if not tok:
         return {"signed_in": False}
     source = "environment" if ((env or os.environ).get("HF_TOKEN") or (env or os.environ).get("HUGGING_FACE_HUB_TOKEN")) else "saved"
-    return {"signed_in": True, "source": source, "last_login": _last_login(env)}
+    rec = _login_record(env) if source == "saved" else {}
+    return {"signed_in": True, "source": source, "user": rec.get("user", ""), "last_login": rec.get("time")}
 
 
 def _offline(e: Exception) -> bool:
@@ -121,15 +129,17 @@ def sign_in(key, env: Optional[dict] = None, whoami: Optional[Callable[[str], di
     if not isinstance(key, str) or not TOKEN.match(key.strip()):
         raise DownloadError("that does not look like a Hugging Face key: it starts with hf_ and has no spaces (create one at huggingface.co/settings/tokens)")
     key = key.strip()
+    user = ""
     try:
-        (whoami or _whoami)(key)
+        who = (whoami or _whoami)(key)
+        user = str(who.get("name") or who.get("fullname") or "")
     except Exception as e:
         if not _offline(e):
             raise DownloadError(_failure(e, signing_in=True))
     _write_private(token_file(env), key)
-    now = time.time()
-    _write_private(login_file(env), f"{now:.0f}")
-    return {"signed_in": True, "source": "saved", "last_login": float(f"{now:.0f}")}
+    now = float(f"{time.time():.0f}")
+    _write_private(login_file(env), json.dumps({"time": now, "user": user}))
+    return {"signed_in": True, "source": "saved", "user": user, "last_login": now}
 
 
 def sign_out(env: Optional[dict] = None) -> dict:

@@ -1670,7 +1670,7 @@ var downloadState={what:"model",repo:"",rev:"",target:"",preview:null,msg:"",con
 function hfAccessHtml(){
   var h=downloadState.hf;
   if(h===null) return '<div class="dlcard"><b>Hugging Face access</b><div class="muted">Checking …</div></div>';
-  if(h.signed_in) return '<div class="dlcard"><b>Hugging Face access</b><div>Signed in'+(h.source==="environment"?' <span class="muted">(key from the environment)</span>':(h.last_login?' <span class="muted">· last sign-in '+esc(new Date(h.last_login*1000).toLocaleString())+'</span>':""))+'. <button class="btn small" id="hf-out" type="button" style="margin-left:8px">Sign out</button></div></div>';
+  if(h.signed_in) return '<div class="dlcard"><b>Hugging Face access</b><div>Signed in'+(h.user?' as <b>'+esc(h.user)+'</b>':"")+(h.source==="environment"?' <span class="muted">(key from the environment)</span>':(h.last_login?' <span class="muted">· last sign-in '+esc(new Date(h.last_login*1000).toLocaleString())+'</span>':""))+'. <button class="btn small" id="hf-out" type="button" style="margin-left:8px">Sign out</button></div></div>';
   return '<div class="dlcard"><b>Hugging Face access</b>'+(h.problem?'<div class="muted" style="color:var(--warn)">'+esc(h.problem)+'</div>':"")+
     '<div class="muted" style="margin:4px 0 8px">Not signed in. A key is only needed for private repositories and for models that ask you to accept a licence first (Llama, for example).</div>'+
     '<div style="display:flex;gap:8px"><input id="hf-key" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…" style="flex:1"><button class="btn" id="hf-in" type="button">Sign in</button></div>'+
@@ -2510,21 +2510,21 @@ function serveRows(o,ckpt){
   var sv=launchForm.sv=launchForm.sv||{engine:"",nodes:"1",replicas:"",tp:"",dtype:"bfloat16",ctx:"",cap:"",users:"",prefix:false,trust:false,four:false};
   var eng=sv.engine, ray=eng===""||eng==="ray", big=eng==="vllm"||eng==="sglang", auto=eng==="auto";
   function row(id,label,input,sub){ return '<div class="srow"><label class="lbl" for="'+id+'">'+label+'</label>'+input+'<div class="sub">'+sub+'</div></div>'; }
-  function num(id,v,ph,min,max){ return '<input id="'+id+'" class="svin" type="number" min="'+min+'" max="'+max+'" step="1" value="'+esc(v)+'" placeholder="'+ph+'" style="width:160px">'; }
+  function numIn(id,v,ph,min,max){ return '<input id="'+id+'" class="svin" type="number" min="'+min+'" max="'+max+'" step="1" value="'+esc(v)+'" placeholder="'+ph+'" style="width:160px">'; }
   function opt(v,t,dis){ return '<option value="'+v+'"'+(eng===v?" selected":"")+(dis?" disabled":"")+'>'+t+'</option>'; }
   return (ckpt?checkpointRow():'')+
     row("f-engine","Inference engine",'<select id="f-engine" class="svin">'+opt("","Ray Serve")+opt("vllm","vLLM"+(o.vllm?"":" (not installed)"),!o.vllm)+opt("sglang","SGLang"+(o.sglang?"":" (not installed)"),!o.sglang)+opt("transformers","Transformers")+opt("auto","Auto")+'</select>',
       ray?"One replica of the model per GPU. Supports images, video and audio.":eng==="vllm"?"High throughput for text. Splits a large model over GPUs and nodes.":eng==="sglang"?"High throughput for text. Reuses a shared prompt prefix.":eng==="transformers"?"One replica, one request at a time. Use it to check a model loads.":"Chooses the engine from the model, max context length and concurrent users.")+
-    row("f-snodes","Nodes",num("f-snodes",sv.nodes,"1",1,64),big?"Number of nodes. More than one splits the model over them.":"Number of nodes. More than one spreads the replicas over them.")+
+    row("f-snodes","Nodes",numIn("f-snodes",sv.nodes,"1",1,64),big?"Number of nodes. More than one splits the model over them.":"Number of nodes. More than one spreads the replicas over them.")+
     '<div class="srow"><details id="sv-adv"'+(launchForm.svOpen?" open":"")+'><summary>Advanced settings</summary>'+
-    row("f-replicas","Replicas",eng==="transformers"?'<input id="f-replicas" type="number" value="1" disabled style="width:160px">':num("f-replicas",sv.replicas,ray?"one per GPU":"1",1,256),
+    row("f-replicas","Replicas",eng==="transformers"?'<input id="f-replicas" type="number" value="1" disabled style="width:160px">':numIn("f-replicas",sv.replicas,ray?"one per GPU":"1",1,256),
       eng==="transformers"?"Transformers runs one replica. Choose Ray Serve for more.":ray?"Copies of the model that answer requests in parallel.":"Data parallel copies of the model on one node.")+
-    row("f-tp","GPUs per replica",num("f-tp",sv.tp,eng==="sglang"?"all GPUs of a node":"1",1,64),big?"Tensor parallel size: GPUs one copy of the model is split over.":"GPUs each replica is loaded on.")+
+    row("f-tp","GPUs per replica",numIn("f-tp",sv.tp,eng==="sglang"?"all GPUs of a node":"1",1,64),big?"Tensor parallel size: GPUs one copy of the model is split over.":"GPUs each replica is loaded on.")+
     row("f-dtype","Precision",'<select id="f-dtype" class="svin">'+["bfloat16","float16","float32"].map(function(d){return '<option'+(sv.dtype===d?" selected":"")+'>'+d+'</option>';}).join("")+'</select>',"Weight data type. bfloat16 is the default.")+
     row("f-4bit","Quantization",'<label><input id="f-4bit" class="svin" type="checkbox"'+(sv.four?" checked":"")+'> 4-bit</label>',"Less GPU memory, slightly lower accuracy. Uses bitsandbytes.")+
-    row("f-sctx","Max context length",num("f-sctx",sv.ctx,auto?"4096":"model default",128,4000000),"Longest prompt plus answer, in tokens. Older turns are left out to fit.")+
-    row("f-cap","Max output tokens",num("f-cap",sv.cap,"1024",16,32768),"Longest answer the server returns, in tokens.")+
-    (auto?row("f-users","Concurrent users",num("f-users",sv.users,"1",1,100000),"Requests expected at the same time.")+row("f-prefix","Shared prefix",'<label><input id="f-prefix" class="svin" type="checkbox"'+(sv.prefix?" checked":"")+'> Requests start with the same long text</label>',"Favours an engine that caches the shared prefix."):"")+
+    row("f-sctx","Max context length",numIn("f-sctx",sv.ctx,auto?"4096":"model default",128,4000000),"Longest prompt plus answer, in tokens. Older turns are left out to fit.")+
+    row("f-cap","Max output tokens",numIn("f-cap",sv.cap,"1024",16,32768),"Longest answer the server returns, in tokens.")+
+    (auto?row("f-users","Concurrent users",numIn("f-users",sv.users,"1",1,100000),"Requests expected at the same time.")+row("f-prefix","Shared prefix",'<label><input id="f-prefix" class="svin" type="checkbox"'+(sv.prefix?" checked":"")+'> Requests start with the same long text</label>',"Favours an engine that caches the shared prefix."):"")+
     row("f-trust","Trust remote code",'<label><input id="f-trust" class="svin" type="checkbox"'+(sv.trust?" checked":"")+'> Allow the model\'s own Python code</label>',"Needed only for models that ship custom code.")+'</details></div>';
 }
 function svRead(el){ var sv=launchForm.sv; if(!sv) return; var k={"f-engine":"engine","f-snodes":"nodes","f-replicas":"replicas","f-tp":"tp","f-dtype":"dtype","f-sctx":"ctx","f-cap":"cap","f-users":"users","f-prefix":"prefix","f-trust":"trust","f-4bit":"four"}[el.id]; if(k) sv[k]=el.type==="checkbox"?el.checked:el.value.trim(); }
@@ -3475,7 +3475,7 @@ function renderJobsPage(){
 
 /* the details panel */
 function jtabs(r){ var t=["Summary"]; if(r.st==="running"&&(r.j.nodes||[]).length) t.push("Nodes"); t.push("Logs"); return t; }
-function kv(rows){ return '<dl>'+rows.filter(function(x){return x[1]!=null&&x[1]!==""}).map(function(x){return '<dt>'+x[0]+'</dt><dd>'+x[1]+'</dd>'}).join("")+'</dl>'; }
+function kvList(rows){ return '<dl>'+rows.filter(function(x){return x[1]!=null&&x[1]!==""}).map(function(x){return '<dt>'+x[0]+'</dt><dd>'+x[1]+'</dd>'}).join("")+'</dl>'; }
 function mcards(list){ list=list.filter(function(c){return c[1]!=null}); if(!list.length) return ""; return '<div class="blk"><div class="mgrid three">'+list.map(function(c){return '<div class="mcard"><div class="k">'+c[0]+'</div><div class="v">'+c[1]+'</div></div>'}).join("")+'</div></div>'; }
 function jlinks(r){
   var out={};
@@ -3501,7 +3501,7 @@ function jsummary(r){
   if(m) h+='<div class="blk"><h3>Endpoint<small>since it started</small></h3></div>'+mcards([["Requests",esc(m.requests)],["Time to first token",sec(m.avg_first_token_s)],["Average response",sec(m.avg_latency_s)],
     ["Tokens per second",m.tokens_per_s!=null?esc(m.tokens_per_s):null],["Errors",esc(m.errors)],["Replicas",sv.replicas_state?esc((sv.replicas_state.RUNNING||0)+" running"):(sv.replicas?esc(sv.replicas):null)]]);
   var hosts=(j.nodes||[]).map(function(n){return n.host});
-  h+='<div class="blk"><h3>Details</h3>'+kv([
+  h+='<div class="blk"><h3>Details</h3>'+kvList([
     ["Job ID",'<span class="mono">'+r.id+'</span>'],["Kind",esc(r.kind)],["Slurm state",'<span class="mono">'+esc(j.state)+'</span>'+(r.ended&&j.exit_code?' · exit code <span class="mono">'+esc(j.exit_code)+'</span>':'')],
     ["Model",sv&&sv.model?esc(sv.model)+(sv.adapter?" + "+esc(sv.adapter):""):null],["Run",r.run&&r.run.name?esc(r.run.name):null],
     ["Resources",r.nodes?r.nodes+(r.nodes===1?" node":" nodes")+(GPN?" × "+GPN+" GPUs":"")+(r.part?", "+esc(r.part):""):(r.part?esc(r.part):null)],
