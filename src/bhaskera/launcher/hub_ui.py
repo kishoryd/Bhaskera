@@ -1075,9 +1075,9 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   <button type="button" class="ni topi" data-go="home" data-nav="home"><svg class="ic"><use href="#i-jobs"/></svg>Jobs</button>
   <div class="nsep"></div>
   <button type="button" class="ni topi" data-go="datasets" data-nav="datasets"><svg class="ic"><use href="#i-data"/></svg>Datasets</button>
+  <button type="button" class="ni topi" data-go="registry" data-nav="registry"><svg class="ic"><use href="#i-reg"/></svg>Models</button>
   <button type="button" class="ni topi" data-go="train" data-nav="train"><svg class="ic"><use href="#i-train"/></svg>Training</button>
   <button type="button" class="ni topi" data-go="evaluate" data-nav="evaluate"><svg class="ic"><use href="#i-eval"/></svg>Evaluation</button>
-  <button type="button" class="ni topi" data-go="registry" data-nav="registry"><svg class="ic"><use href="#i-reg"/></svg>Models</button>
   <button type="button" class="ni topi" data-go="serve" data-nav="serve"><svg class="ic"><use href="#i-deploy"/></svg>Deploy</button>
   <button type="button" class="ni topi off planned" disabled title="Agent builder, tools, traces and agent evaluation"><svg class="ic"><use href="#i-agent"/></svg><span class="nl">Agents</span><span class="tag">Planned</span></button>
   <div class="nsep"></div>
