@@ -1761,7 +1761,7 @@ function dataRows(){
     var content=[v.kind==="tokenized"?"tokenised":"raw",v.layout||"",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
     var st=v.status==="ok"?'<span class="dstat ok">unchanged</span>':v.status==="changed"?'<span class="dstat changed" title="The files differ from what was registered">changed</span>':'<span class="dstat missing">folder missing</span>';
     rows.push('<tr><td>'+(i===0?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td><td>'+st+'</td>'+
-      '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'">View rows<span class="mdesc">See the records, 20 at a time</span></button>','<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Analyse<span class="mdesc">Details, history and runs that used it</span></button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Verify<span class="mdesc">Check the files still match</span></button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'">New version<span class="mdesc">Register the current files as the next version</span></button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Remove<span class="mdesc">Remove from the list; files stay on disk</span></button>']))+'</div></td></tr>');
+      '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'">View rows<span class="mdesc">See the records, 20 at a time</span></button>','<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Analyse<span class="mdesc">Details, history and runs that used it</span></button>','<button class="btn small" data-dv="edit" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Edit<span class="mdesc">Rename, or change the note</span></button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Verify<span class="mdesc">Check the files still match</span></button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'">New version<span class="mdesc">Register the current files as the next version</span></button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Remove<span class="mdesc">Remove from the list; files stay on disk</span></button>']))+'</div></td></tr>');
   }); });
   $("#datacount").textContent=n;
   return rows.length?rows.join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>';
@@ -1790,6 +1790,7 @@ $("#datarows").addEventListener("click",function(e){
   var a=t.getAttribute("data-dv"), n=t.getAttribute("data-n");
   if(a==="new"){ openData(n,t.getAttribute("data-p")); return; }
   if(a==="verify"){ postLaunch({kind:"dataset",action:"verify",name:n,version:t.getAttribute("data-v")}).then(function(r){ if(r.j&&r.j.task){ TASK=r.j.task; showTask(); watchTask(); } else toast((r.j&&r.j.error)||"Could not check that."); }); return; }
+  if(a==="edit"){ closeRowMenus(); editData(n,t.getAttribute("data-v")); return; }
   if(a==="rows"){ closeRowMenus(); viewRows(n,t.getAttribute("data-v"),0); return; }
   if(a==="remove"){
     if(t.getAttribute("data-sure")!=="1"){ var keep=t.innerHTML; t.setAttribute("data-sure","1"); t.innerHTML='Sure? Remove<span class="mdesc">Click again to remove; files stay on disk</span>'; setTimeout(function(){ t.removeAttribute("data-sure"); t.innerHTML=keep; },4000); return; }
@@ -1797,6 +1798,22 @@ $("#datarows").addEventListener("click",function(e){
   }
 });
 
+function editData(n,ver){
+  var f=findData(n,ver); if(!f) return;
+  openAna("Edit "+n+" v"+ver,'<div class="srow"><label class="lbl" for="de-name">Name</label><input id="de-name" type="text" maxlength="64" value="'+esc(n)+'"><div class="sub">Renames every version of this dataset. Letters, digits, _, - and . only. Runs already finished keep the old name in their records.</div></div>'+
+    '<div class="srow"><label class="lbl" for="de-note">Note for v'+esc(ver)+'</label><textarea id="de-note" rows="4" maxlength="2000" style="width:100%">'+esc(f.v.note||"")+'</textarea></div>'+
+    '<div id="de-msg" class="sub" style="color:var(--danger,#da1e28)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="de-cancel">Cancel</button><button class="btn primary" type="button" id="de-save" data-n="'+esc(n)+'" data-v="'+esc(ver)+'">Save</button></div>');
+}
+document.addEventListener("click",function(e){
+  var t=e.target;
+  if(t.id==="de-cancel"){ $("#anabox").close(); return; }
+  if(t.id!=="de-save") return;
+  var n=t.getAttribute("data-n"), nn=$("#de-name").value.trim();
+  postLaunch({kind:"dataset",action:"edit",name:n,version:t.getAttribute("data-v"),new_name:nn,note:$("#de-note").value}).then(function(r){
+    if(r.j&&r.j.ok){ $("#anabox").close(); toast(r.j.renamed?"Renamed "+n+" to "+r.j.name+".":"Saved."); loadModels(); }
+    else $("#de-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
+  }).catch(function(){ $("#de-msg").textContent="The page could not reach the hub."; });
+});
 function viewRows(n,v,off){
   openAna("Rows: "+n+" v"+v,'<div class="note-card">Reading rows…</div>');
   postLaunch({kind:"dataset",action:"rows",name:n,version:v,offset:off,limit:20}).then(function(r){

@@ -523,3 +523,20 @@ def test_the_layout_of_a_dataset_is_recognised_from_its_fields(tmp_path):
     (tmp_path / "README.md").write_text("# card\n")
     meta = dv.describe(tmp_path)
     assert meta["layout"] == "dolly" and meta["rows"] == 7
+
+
+def test_edit_renames_a_dataset_and_changes_a_note(world, tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for d in (a, b):
+        d.mkdir()
+        (d / "x.jsonl").write_text(json.dumps({"text": d.name}) + "\n")
+    dv.add("first", str(a), note="old")
+    dv.add("other", str(b))
+    assert dv.edit("first", 1, note="  better  ") == {"name": "first", "version": 1, "renamed": False}
+    assert dv.get("first", 1)["note"] == "better"
+    with pytest.raises(dv.DataError, match="already exists"):
+        dv.edit("first", 1, new_name="other")
+    with pytest.raises(dv.DataError):
+        dv.edit("first", 1, new_name="bad name!")
+    assert dv.edit("first", 1, new_name="renamed")["renamed"]
+    assert dv.get("renamed", 1)["note"] == "better" and [d["name"] for d in dv.listing()] == ["other", "renamed"]

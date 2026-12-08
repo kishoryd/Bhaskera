@@ -322,6 +322,26 @@ def remove(name, version) -> dict:
     return {"name": name, "version": v["version"], "removed": True}
 
 
+def edit(name, version, new_name=None, note=None) -> dict:
+    """Change the note of one version and/or rename the whole dataset (every version moves). Files are not touched."""
+    v = get(_check_name(name), version)
+    if note is not None and (not isinstance(note, str) or len(note) > 2000):
+        raise DataError("the note is text of at most 2000 characters")
+    target = name if new_name in (None, "", name) else _check_name(new_name)
+    with _lock:
+        reg = _load()
+        if target != name and target in reg:
+            raise DataError(f"a dataset called {target} already exists: choose another name")
+        if note is not None:
+            for x in reg[name]["versions"]:
+                if x["version"] == v["version"]:
+                    x["note"] = note.strip()
+        if target != name:
+            reg[target] = reg.pop(name)
+        _save(reg)
+    return {"name": target, "version": v["version"], "renamed": target != name}
+
+
 def for_path(path, fresh: bool = True) -> Optional[dict]:
     """The registered version of the data at ``path``: the one that matches the files now, else the newest that was registered at that place (status 'changed')."""
     try:

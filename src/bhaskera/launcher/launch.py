@@ -485,6 +485,8 @@ class Launcher:
                 return {"ok": True, "task": self.downloads.hash_dataset(form.get("name"), None, verify_only=True, version=form.get("version"))}
             if action == "remove":
                 return {"ok": True, **dataversions.remove(form.get("name"), form.get("version"))}
+            if action == "edit":
+                return {"ok": True, **dataversions.edit(form.get("name"), form.get("version"), form.get("new_name"), form.get("note"))}
             if action == "rows":
                 return {"ok": True, **self._data_rows(form)}
         except (dataversions.DataError, downloads.DownloadError) as e:
