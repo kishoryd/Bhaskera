@@ -259,7 +259,8 @@ _seen: dict[tuple, tuple[float, str]] = {}
 
 
 def status(v: dict, fresh: bool = False) -> str:
-    """'ok' when the files are as they were registered, 'changed' when not, 'missing' when the folder is gone (no file is read).
+    """'ok' when the files look as registered (or Verify found the same contents), 'changed' when Verify found different contents,
+    'unverified' when sizes or dates moved but nobody has compared the contents yet, 'missing' when the folder is gone (no file is read).
 
     Small versions are checked every time. A version of more than ``BIG_FILES`` files is remembered for ``BIG_MAX_AGE`` seconds
     unless ``fresh`` is set (the check before a training run always is)."""
@@ -273,7 +274,8 @@ def status(v: dict, fresh: bool = False) -> str:
         out = "missing"
     else:
         try:
-            out = "ok" if quick_signature(root) == v.get("quick") else "changed"
+            q = quick_signature(root)
+            out = "ok" if q == v.get("quick") else "changed" if q == v.get("changed_quick") else "unverified"
         except OSError:
             out = "missing"
     _seen[key] = (time.monotonic(), out)
@@ -333,8 +335,21 @@ def verify(name, version=None, progress: Optional[Callable[[int], None]] = None,
     root = Path(v["path"])
     if not root.exists():
         return {"name": name, "version": v["version"], "status": "missing", "path": v["path"]}
+    q = quick_signature(root)
     digest, _, _ = fingerprint(root, progress, stop)
-    return {"name": name, "version": v["version"], "status": "ok" if digest == v["hash"] else "changed", "path": v["path"]}
+    result = "ok" if digest == v["hash"] else "changed"
+    with _lock:                                     # remember the answer, so the list shows it until the files move again
+        reg = _load()
+        for x in reg.get(name, {}).get("versions", []):
+            if x["version"] == v["version"]:
+                if result == "ok":
+                    x["quick"] = q
+                    x.pop("changed_quick", None)
+                else:
+                    x["changed_quick"] = q
+        _save(reg)
+    _seen.clear()
+    return {"name": name, "version": v["version"], "status": result, "path": v["path"]}
 
 
 def remove(name, version) -> dict:

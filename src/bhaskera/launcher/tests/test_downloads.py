@@ -291,7 +291,7 @@ def test_training_on_data_that_changed_after_it_was_registered_is_refused(launch
     r.write_text(yaml.safe_dump({"model": {"name": "/m/X"}, "data": {"tokenized_path": str(cache)}, "training": {"distributed": {"strategy": "ddp"}}}))
     L._check_data(r)                                              # unchanged: fine
     (cache / "x.parquet").write_bytes(b"12345678")
-    with pytest.raises(launch.LaunchError, match="changed since it was registered as sup v1"):
+    with pytest.raises(launch.LaunchError, match="new sizes or dates since they were registered as sup v1"):
         L._check_data(r)
     assert dv.add("sup", str(cache))["version"] == 2
     L._check_data(r)

@@ -483,7 +483,8 @@ class Manager:
             try:
                 if verify_only:
                     r = dataversions.verify(name, version, progress=lambda n: self._set(tid, done=n), stop=stop)
-                    self._set(tid, state="done", result=r, message=f"{name} v{r['version']}: {r['status']}", finished=time.time())
+                    self._set(tid, state="done", result=r, message=f"{name} v{r['version']}: " + {"ok": "the files are exactly as registered", "changed": "some files differ from the registered version",
+                                                                            "missing": "the folder is gone"}.get(r["status"], r["status"]), finished=time.time())
                 else:
                     root = dataversions._folder(path)
                     total = sum(f.stat().st_size for f in dataversions._files(root))

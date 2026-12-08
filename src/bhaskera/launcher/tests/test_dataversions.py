@@ -45,10 +45,11 @@ def test_changes_are_noticed_without_reading_the_files(world):
     assert dv.listing()[0]["versions"][0]["status"] == "ok"
     f = data / "train.jsonl"
     f.write_text(f.read_text() + '{"q": "x", "a": "y"}\n')
-    assert dv.listing()[0]["versions"][0]["status"] == "changed"
+    assert dv.listing()[0]["versions"][0]["status"] == "unverified"
     found = dv.for_path(str(data))
-    assert found["name"] == "support" and found["version"] == 1 and found["status"] == "changed"
+    assert found["name"] == "support" and found["version"] == 1 and found["status"] == "unverified"
     assert dv.verify("support")["status"] == "changed"
+    assert dv.listing()[0]["versions"][0]["status"] == "changed"            # what Verify found is remembered
     nxt = dv.add("support", str(data))
     assert nxt["version"] == 2
     assert dv.for_path(str(data))["version"] == 2 and dv.for_path(str(data))["status"] == "ok"
@@ -130,14 +131,26 @@ def test_a_huge_version_is_checked_at_most_every_half_minute_but_the_check_befor
     assert dv.listing()[0]["versions"][0]["status"] == "ok" and len(calls) == 1        # the next one is remembered: no files touched
     (data / "train.jsonl").write_text((data / "train.jsonl").read_text() + '{"q":"x","a":"y"}\n')
     assert dv.listing()[0]["versions"][0]["status"] == "ok" and len(calls) == 1      # still the remembered answer within the half minute
-    assert dv.for_path(str(data))["status"] == "changed"               # the check before a run reads the files again
-    assert dv.listing()[0]["versions"][0]["status"] == "changed"       # and what it found is remembered
+    assert dv.for_path(str(data))["status"] == "unverified"               # the check before a run reads the files again
+    assert dv.listing()[0]["versions"][0]["status"] == "unverified"       # and what it found is remembered
     monkeypatch.setattr(dv, "BIG_MAX_AGE", 0.0)
-    assert dv.listing()[0]["versions"][0]["status"] == "changed" and len(calls) == 3
+    assert dv.listing()[0]["versions"][0]["status"] == "unverified" and len(calls) == 3
 
 
 def test_small_versions_are_always_checked_fresh(world):
     run, data = world
     dv.add("support", str(data))
     (data / "train.jsonl").write_text((data / "train.jsonl").read_text() + '{"q":"x","a":"y"}\n')
-    assert dv.listing()[0]["versions"][0]["status"] == "changed"
+    assert dv.listing()[0]["versions"][0]["status"] == "unverified"
+
+
+def test_verify_clears_a_false_alarm_when_only_the_dates_moved(world, tmp_path):
+    import os
+    data = tmp_path / "d"
+    data.mkdir()
+    (data / "a.jsonl").write_text('{"text": "a"}\n')
+    dv.add("same", str(data))
+    os.utime(data / "a.jsonl", (1, 1))
+    assert dv.listing()[0]["versions"][0]["status"] == "unverified"
+    assert dv.verify("same")["status"] == "ok"
+    assert dv.listing()[0]["versions"][0]["status"] == "ok"
