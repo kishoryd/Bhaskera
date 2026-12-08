@@ -1667,7 +1667,7 @@ function pollTask(){
 }
 function watchTask(){ clearTimeout(taskTimer); taskTimer=setTimeout(pollTask,400); }
 
-var downloadState={what:"model",repo:"",rev:"",target:"",preview:null,msg:"",confirm:false,hf:null,hfmsg:"",busy:false};
+var downloadState={what:"model",repo:"",rev:"",label:"",target:"",preview:null,msg:"",confirm:false,hf:null,hfmsg:"",busy:false};
 function hfAccessHtml(){
   var h=downloadState.hf;
   if(h===null) return '<div class="dlcard"><b>Hugging Face access</b><div class="muted">Checking …</div></div>';
@@ -1681,7 +1681,8 @@ function hfAccessHtml(){
 function dlFolder(repo){
   var wd=(state&&state.workdir)||"", name=String(repo||"").trim().split("/").pop();
   if(!wd||!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return "";
-  return wd.replace(/\/+$/,"")+(downloadState.what==="model"?"/models/":"/data/")+name;
+  var lab=downloadState.what==="dataset"&&/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(downloadState.label||"")?"-"+downloadState.label:"";
+  return wd.replace(/\/+$/,"")+(downloadState.what==="model"?"/models/":"/data/")+name+lab;
 }
 function renderDl(){
   var pv=downloadState.preview, running=false;      // several downloads may run at once: the buttons stay available
@@ -1690,7 +1691,7 @@ function renderDl(){
   var h=hfAccessHtml()+
 
    '<div class="dlrow"><label for="dl-repo">Repository</label><input id="dl-repo" type="text" value="'+esc(downloadState.repo)+'" placeholder="'+(downloadState.what==="model"?"Qwen/Qwen3-14B":"owner/dataset-name")+'" spellcheck="false" autocomplete="off"><div class="sub">The name as it appears on huggingface.co (owner/name).</div></div>'+
-   '<div class="dlrow"><label for="dl-rev">Revision (optional)</label><input id="dl-rev" type="text" value="'+esc(downloadState.rev)+'" placeholder="main" spellcheck="false" autocomplete="off"><div class="sub">A branch, tag or commit on Hugging Face. Leave it empty for the latest version.</div></div>'+
+   (downloadState.what==="dataset"?'<div class="dlrow"><label for="dl-label">Version name (optional)</label><input id="dl-label" type="text" maxlength="40" value="'+esc(downloadState.label||"")+'" placeholder="for example march-2026" spellcheck="false" autocomplete="off"><div class="sub">Shown beside the version number. Use it when you download the same dataset again, so you can tell the copies apart; each copy gets its own folder.</div></div>':'')+
    '<div class="dlrow"><label for="dl-target">Save in this folder</label><input id="dl-target" data-path="dir" type="text" value="'+esc(downloadState.target)+'" placeholder="'+(downloadState.what==="dataset"?"/scratch/<project>/<you>/data/my-dataset":"/scratch/<project>/<you>/models/Qwen3-14B")+'" spellcheck="false" autocomplete="off"><div class="sub">Full path of the folder to save into. The folder is created if needed, and an interrupted download resumes here.</div></div>'+
    '<div style="display:flex;gap:10px;align-items:center"><button class="btn" id="dl-prev" type="button"'+(downloadState.busy||running?" disabled":"")+'>Check size</button>'+
    '<button class="btn primary" id="dl-go" type="button"'+(!pv||downloadState.busy||running||(pv.large&&!downloadState.confirm)?" disabled":"")+'>Download</button></div>';
@@ -1721,7 +1722,8 @@ $("#dlbody").addEventListener("input",function(e){
   var id=e.target.id; if(id==="dl-repo"){ downloadState.repo=e.target.value; downloadState.preview=null; downloadState.msg=""; $("#dl-go")&&($("#dl-go").disabled=true);
     var tg=$("#dl-target"), sug=dlFolder(downloadState.repo);     // a folder of its own, filled in until the user types one
     if(tg&&sug&&(!tg.value||tg.value===downloadState.autoTarget)){ tg.value=downloadState.target=downloadState.autoTarget=sug; } }
-  else if(id==="dl-rev"){ downloadState.rev=e.target.value; downloadState.preview=null; $("#dl-go")&&($("#dl-go").disabled=true); }
+  else if(id==="dl-label"){ downloadState.label=e.target.value.trim(); var tg2=$("#dl-target"), sug2=dlFolder(downloadState.repo);
+    if(tg2&&sug2&&(!tg2.value||tg2.value===downloadState.autoTarget)){ tg2.value=downloadState.target=downloadState.autoTarget=sug2; } }
   else if(id==="dl-target"){ downloadState.target=e.target.value; }
   else if(id==="dl-confirm"){ downloadState.confirm=e.target.checked; $("#dl-go").disabled=!(downloadState.preview&&(!downloadState.preview.large||downloadState.confirm)); }
 });
@@ -1738,12 +1740,12 @@ $("#dlbody").addEventListener("click",function(e){
   if(t.id==="hf-out"){ postLaunch({kind:"hf",action:"logout"}).then(function(r){ downloadState.hf={signed_in:false}; downloadState.hfmsg=""; renderDl(); toast("Signed out of Hugging Face."+((r.j&&r.j.note)?" "+r.j.note:"")); }); return; }
   if(t.id==="dl-prev"||t.id==="dl-recheck"){
     downloadState.msg=""; downloadState.preview=null; downloadState.busy=true; t.disabled=true; t.textContent="Checking …";
-    postLaunch({kind:"download",action:"preview",what:downloadState.what,repo:downloadState.repo.trim(),revision:downloadState.rev.trim()}).then(function(r){ downloadState.busy=false; if(r.j&&r.j.preview){ downloadState.preview=r.j.preview; downloadState.confirm=false; } else downloadState.msg=(r.j&&r.j.error)||"Could not check that repository."; renderDl(); }).catch(function(){ downloadState.busy=false; downloadState.msg="The page could not reach the hub."; renderDl(); });
+    postLaunch({kind:"download",action:"preview",what:downloadState.what,repo:downloadState.repo.trim(),revision:""}).then(function(r){ downloadState.busy=false; if(r.j&&r.j.preview){ downloadState.preview=r.j.preview; downloadState.confirm=false; } else downloadState.msg=(r.j&&r.j.error)||"Could not check that repository."; renderDl(); }).catch(function(){ downloadState.busy=false; downloadState.msg="The page could not reach the hub."; renderDl(); });
     return;
   }
   if(t.id==="dl-go"){
     downloadState.msg=""; t.disabled=true;
-    postLaunch({kind:"download",action:"start",what:downloadState.what,repo:downloadState.repo.trim(),revision:downloadState.rev.trim(),target:downloadState.target.trim(),confirm_large:downloadState.confirm}).then(function(r){
+    postLaunch({kind:"download",action:"start",what:downloadState.what,repo:downloadState.repo.trim(),revision:"",target:downloadState.target.trim(),confirm_large:downloadState.confirm,label:downloadState.what==="dataset"?(downloadState.label||""):""}).then(function(r){
       if(r.j&&r.j.task){ TASK=r.j.task; TASKS=r.j.tasks||[r.j.task]; downloadState.preview=null; downloadState.confirm=false; downloadState.repo=""; downloadState.target=""; renderDl(); watchTask(); toast("Download started. You can start another one."); } else { downloadState.msg=(r.j&&r.j.error)||"Could not start the download."; renderDl(); }
     }).catch(function(){ downloadState.msg="The page could not reach the hub."; renderDl(); });
     return;
@@ -1760,8 +1762,8 @@ function dataRows(){
     var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):'<span class="mono" title="'+esc(v.path)+'">'+esc((v.path||"").split("/").slice(-2).join("/"))+'</span>';
     var content=[v.kind==="tokenized"?"tokenised":"raw",v.layout||"",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
     var st=v.status==="ok"?'<span class="dstat ok">unchanged</span>':v.status==="changed"?'<span class="dstat changed" title="The files differ from what was registered">changed</span>':'<span class="dstat missing">folder missing</span>';
-    rows.push('<tr><td>'+(i===0?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td><td>'+st+'</td>'+
-      '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'">View rows<span class="mdesc">See the records, 20 at a time</span></button>','<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Analyse<span class="mdesc">Details, history and runs that used it</span></button>','<button class="btn small" data-dv="edit" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Edit<span class="mdesc">Rename, or change the note</span></button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Verify<span class="mdesc">Check the files still match</span></button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'">New version<span class="mdesc">Register the current files as the next version</span></button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Remove<span class="mdesc">Remove from the list; files stay on disk</span></button>']))+'</div></td></tr>');
+    rows.push('<tr><td>'+(i===0?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(v.label?' <b>'+esc(v.label)+'</b>':'')+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td><td>'+st+'</td>'+
+      '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'">View rows<span class="mdesc">See the records, 20 at a time</span></button>','<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Analyse<span class="mdesc">Details, history and runs that used it</span></button>','<button class="btn small" data-dv="edit" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Edit<span class="mdesc">Rename, version name or note</span></button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Verify<span class="mdesc">Check the files still match</span></button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'">New version<span class="mdesc">Register the current files as the next version</span></button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'">Remove<span class="mdesc">Remove from the list; files stay on disk</span></button>']))+'</div></td></tr>');
   }); });
   $("#datacount").textContent=n;
   return rows.length?rows.join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>';
@@ -1801,6 +1803,7 @@ $("#datarows").addEventListener("click",function(e){
 function editData(n,ver){
   var f=findData(n,ver); if(!f) return;
   openAna("Edit "+n+" v"+ver,'<div class="srow"><label class="lbl" for="de-name">Name</label><input id="de-name" type="text" maxlength="64" value="'+esc(n)+'"><div class="sub">Renames every version of this dataset. Letters, digits, _, - and . only. Runs already finished keep the old name in their records.</div></div>'+
+    '<div class="srow"><label class="lbl" for="de-label">Version name for v'+esc(ver)+'</label><input id="de-label" type="text" maxlength="40" value="'+esc(f.v.label||"")+'" placeholder="for example march-2026"><div class="sub">Optional. Shown beside the version number.</div></div>'+
     '<div class="srow"><label class="lbl" for="de-note">Note for v'+esc(ver)+'</label><textarea id="de-note" rows="4" maxlength="2000" style="width:100%">'+esc(f.v.note||"")+'</textarea></div>'+
     '<div id="de-msg" class="sub" style="color:var(--danger,#da1e28)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="de-cancel">Cancel</button><button class="btn primary" type="button" id="de-save" data-n="'+esc(n)+'" data-v="'+esc(ver)+'">Save</button></div>');
 }
@@ -1809,7 +1812,7 @@ document.addEventListener("click",function(e){
   if(t.id==="de-cancel"){ $("#anabox").close(); return; }
   if(t.id!=="de-save") return;
   var n=t.getAttribute("data-n"), nn=$("#de-name").value.trim();
-  postLaunch({kind:"dataset",action:"edit",name:n,version:t.getAttribute("data-v"),new_name:nn,note:$("#de-note").value}).then(function(r){
+  postLaunch({kind:"dataset",action:"edit",name:n,version:t.getAttribute("data-v"),new_name:nn,note:$("#de-note").value,label:$("#de-label").value.trim()}).then(function(r){
     if(r.j&&r.j.ok){ $("#anabox").close(); toast(r.j.renamed?"Renamed "+n+" to "+r.j.name+".":"Saved."); loadModels(); }
     else $("#de-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
   }).catch(function(){ $("#de-msg").textContent="The page could not reach the hub."; });
@@ -1877,7 +1880,7 @@ function analyseData(name,ver){
   var h='<div style="margin-bottom:10px"><span style="font:500 20px var(--serif)">'+esc(name)+' v'+esc(v.version)+'</span> '+(v.status==="ok"?'<span class="dstat ok">unchanged</span>':v.status==="changed"?'<span class="dstat changed">changed</span>':'<span class="dstat missing">folder missing</span>')+'</div>';
   if(v.note) h+='<div class="muted" style="margin-bottom:10px">'+esc(v.note)+'</div>';
   var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):"Your own files";
-  var facts=kv("Kind",v.kind==="tokenized"?"tokenised":"raw")+(v.layout?kv("Layout",esc(v.layout)):"")+(v.rows!=null?kv("Rows",Number(v.rows).toLocaleString()):"")+(v.seq_len?kv("Sequence length",esc(v.seq_len)):"")+(v.tokenizer?kv("Tokenizer",esc(v.tokenizer)):"")+kv("Size",formatBytes(v.bytes))+kv("Registered",ago(v.created))+kv("Source",src)+kv("Folder",'<span class="mono" style="word-break:break-all">'+esc(v.path||"")+'</span>');
+  var facts=kv("Kind",v.kind==="tokenized"?"tokenised":"raw")+(v.label?kv("Version name",esc(v.label)):"")+(v.layout?kv("Layout",esc(v.layout)):"")+(v.rows!=null?kv("Rows",Number(v.rows).toLocaleString()):"")+(v.seq_len?kv("Sequence length",esc(v.seq_len)):"")+(v.tokenizer?kv("Tokenizer",esc(v.tokenizer)):"")+kv("Size",formatBytes(v.bytes))+kv("Registered",ago(v.created))+kv("Source",src)+kv("Folder",'<span class="mono" style="word-break:break-all">'+esc(v.path||"")+'</span>');
   h+=analysisCard("What it holds",'<table>'+facts+'</table>');
   var idx=d.versions.indexOf(v), prev=d.versions[idx+1];       // versions are listed newest first
   if(prev){

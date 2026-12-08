@@ -183,6 +183,17 @@ def layout_of(root: Path) -> Optional[str]:
     return None
 
 
+LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
+
+
+def check_label(label) -> str:
+    if label in (None, ""):
+        return ""
+    if not isinstance(label, str) or not LABEL.match(label.strip()):
+        raise DataError("a version name is letters, digits, _, - and . (at most 40), starting with a letter or digit")
+    return label.strip()
+
+
 def _check_name(name) -> str:
     if not isinstance(name, str) or not NAME.match(name):
         raise DataError("a dataset name is letters, digits, _, - and . (at most 64), starting with a letter or digit")
@@ -203,9 +214,12 @@ def _folder(path) -> Path:
 
 
 def add(name, path, note: str = "", source: Optional[dict] = None, progress: Optional[Callable[[int], None]] = None,
-        stop: Optional[threading.Event] = None) -> dict:
-    """Register the data at ``path`` under ``name``. The same content again returns its version (``new`` False); changed content is the next number."""
+        stop: Optional[threading.Event] = None, label: str = "") -> dict:
+    """Register the data at ``path`` under ``name``. The same content again returns its version (``new`` False); changed content is the next number.
+
+    ``label`` is an optional version name shown beside the number, such as march-2026."""
     name = _check_name(name)
+    label = check_label(label)
     root = _folder(path)
     if not isinstance(note, str) or len(note) > 2000:
         raise DataError("the note is text of at most 2000 characters")
@@ -216,13 +230,16 @@ def add(name, path, note: str = "", source: Optional[dict] = None, progress: Opt
         versions = reg.setdefault(name, {"versions": []})["versions"]
         for v in versions:
             if v["hash"] == digest:
+                if label and v.get("label") != label:
+                    v["label"] = label
+                    _save(reg)
                 if str(root) != v["path"]:
                     v["path"], v["quick"] = str(root), quick_signature(root)      # the same content, kept in another place now
                     _save(reg)
                 return {**v, "name": name, "new": False}
         v = {"version": max((x["version"] for x in versions), default=0) + 1, "hash": digest, "path": str(root), "quick": quick_signature(root),
              "files": nfiles, "bytes": nbytes, "created": int(time.time()), "note": note.strip(), "source": source or {"type": "path", "path": str(root)},
-             "user": os.environ.get("USER", ""), **meta}
+             "user": os.environ.get("USER", ""), "label": label, **meta}
         versions.append(v)
         _save(reg)
     return {**v, "name": name, "new": True}
@@ -322,12 +339,13 @@ def remove(name, version) -> dict:
     return {"name": name, "version": v["version"], "removed": True}
 
 
-def edit(name, version, new_name=None, note=None) -> dict:
+def edit(name, version, new_name=None, note=None, label=None) -> dict:
     """Change the note of one version and/or rename the whole dataset (every version moves). Files are not touched."""
     v = get(_check_name(name), version)
     if note is not None and (not isinstance(note, str) or len(note) > 2000):
         raise DataError("the note is text of at most 2000 characters")
     target = name if new_name in (None, "", name) else _check_name(new_name)
+    label = None if label is None else check_label(label)
     with _lock:
         reg = _load()
         if target != name and target in reg:
@@ -336,6 +354,10 @@ def edit(name, version, new_name=None, note=None) -> dict:
             for x in reg[name]["versions"]:
                 if x["version"] == v["version"]:
                     x["note"] = note.strip()
+        if label is not None:
+            for x in reg[name]["versions"]:
+                if x["version"] == v["version"]:
+                    x["label"] = label
         if target != name:
             reg[target] = reg.pop(name)
         _save(reg)

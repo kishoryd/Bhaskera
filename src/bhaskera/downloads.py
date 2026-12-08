@@ -501,7 +501,8 @@ class Manager:
 
     # -- downloads
     def start_download(self, kind, repo, revision, target, confirm_large: bool = False, name: str = "",
-                       info_fn: Optional[Callable] = None) -> dict:
+                       info_fn: Optional[Callable] = None, label: str = "") -> dict:
+        label = dataversions.check_label(label)
         info = preview(kind, repo, revision, self._env, info_fn)
         dest = check_target(target)
         _own_folder(dest, info["repo"])
@@ -532,10 +533,10 @@ class Manager:
             return self._get(tid)
         with self._lock:
             self._procs[tid] = proc
-        threading.Thread(target=self._watch, args=(tid, proc, dest, info, name), kwargs={"stop": stop}, daemon=True).start()
+        threading.Thread(target=self._watch, args=(tid, proc, dest, info, name), kwargs={"stop": stop, "label": label}, daemon=True).start()
         return self._get(tid)
 
-    def _watch(self, tid: str, proc, dest: Path, info: dict, name: str, stop: threading.Event) -> None:
+    def _watch(self, tid: str, proc, dest: Path, info: dict, name: str, stop: threading.Event, label: str = "") -> None:
         tail = collections.deque(maxlen=12)
 
         def read():
@@ -566,9 +567,9 @@ class Manager:
                 self._set(tid, state="hashing", message="downloaded; fingerprinting the files", total=rec["bytes"], done=0)
                 v = dataversions.add(ds, str(dest), f"Downloaded from Hugging Face: {info['repo']} ({info['revision']})",
                                      {"type": "huggingface", "repo": info["repo"], "revision": info["revision"], "sha": info.get("sha", "")},
-                                     progress=lambda n: self._set(tid, done=n), stop=stop)
+                                     progress=lambda n: self._set(tid, done=n), stop=stop, label=label)
                 self._set(tid, state="done", finished=time.time(), result={"path": str(dest), "dataset": ds, "version": v["version"]},
-                          message=f"downloaded to {dest} and registered as {ds} v{v['version']}")
+                          message=f"downloaded to {dest} and registered as {ds} v{v['version']}" + (f" ({label})" if label else "") + ("" if v.get("new", True) else ": the same files as before, so no new version"))
             else:
                 self._set(tid, state="done", finished=time.time(), result={"path": str(dest)}, message=f"downloaded to {dest}")
         except Exception as e:

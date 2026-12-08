@@ -540,3 +540,18 @@ def test_edit_renames_a_dataset_and_changes_a_note(world, tmp_path):
         dv.edit("first", 1, new_name="bad name!")
     assert dv.edit("first", 1, new_name="renamed")["renamed"]
     assert dv.get("renamed", 1)["note"] == "better" and [d["name"] for d in dv.listing()] == ["other", "renamed"]
+
+
+def test_a_version_name_is_kept_beside_the_number(world, tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for d, t in ((a, "one"), (b, "two")):
+        d.mkdir()
+        (d / "x.jsonl").write_text(json.dumps({"text": t}) + "\n")
+    assert dv.add("ds", str(a), label="march-2026")["label"] == "march-2026"
+    v2 = dv.add("ds", str(b), label="april")
+    assert v2["version"] == 2 and dv.get("ds", 2)["label"] == "april"
+    assert not dv.add("ds", str(b), label="april-again")["new"] and dv.get("ds", 2)["label"] == "april-again"
+    with pytest.raises(dv.DataError, match="version name"):
+        dv.add("ds", str(a), label="has space")
+    dv.edit("ds", 1, label="")
+    assert dv.get("ds", 1)["label"] == ""

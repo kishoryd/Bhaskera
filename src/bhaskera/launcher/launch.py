@@ -486,7 +486,7 @@ class Launcher:
             if action == "remove":
                 return {"ok": True, **dataversions.remove(form.get("name"), form.get("version"))}
             if action == "edit":
-                return {"ok": True, **dataversions.edit(form.get("name"), form.get("version"), form.get("new_name"), form.get("note"))}
+                return {"ok": True, **dataversions.edit(form.get("name"), form.get("version"), form.get("new_name"), form.get("note"), form.get("label"))}
             if action == "rows":
                 return {"ok": True, **self._data_rows(form)}
         except (dataversions.DataError, downloads.DownloadError) as e:
@@ -543,7 +543,8 @@ class Launcher:
                 return {"ok": True, "preview": downloads.preview(form.get("what"), form.get("repo"), form.get("revision"), self._env)}
             if action == "start":
                 return {"ok": True, "task": self.downloads.start_download(form.get("what"), form.get("repo"), form.get("revision"), form.get("target"),
-                                                                         confirm_large=form.get("confirm_large") is True, name=form.get("name") or ""), "tasks": self.downloads.tasks()}
+                                                                         confirm_large=form.get("confirm_large") is True, name=form.get("name") or "",
+                                                                         label=form.get("label") or ""), "tasks": self.downloads.tasks()}
             if action == "cancel":
                 return {"ok": True, "task": self.downloads.cancel(form.get("id") or None), "tasks": self.downloads.tasks()}
             if action == "status":
