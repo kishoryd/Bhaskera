@@ -80,6 +80,13 @@ h2 .count{font:12px var(--mono);color:var(--muted)}
 .dstat{display:inline-flex;align-items:center;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px}.dstat.ok{color:var(--ok);background:var(--ok-soft)}.dstat.changed{color:var(--warn);background:var(--warn-soft)}.dstat.missing{color:var(--bad);background:var(--bad-soft)}
 .dlcard{border:1px solid var(--border);border-radius:0;background:var(--surface);padding:12px 14px;margin-bottom:14px}.dlcard b{font-weight:650}
 .dlrow{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}.dlrow>label{font-size:12px;font-weight:650;letter-spacing:.04em;text-transform:none;color:var(--muted)}.dlrow input[type=text],.dlrow input[type=password],.dlrow textarea{width:100%}
+#modeldl td,#datadl td{border-bottom:1px solid var(--border)}
+.dlcell{display:inline-flex;align-items:center;gap:8px;vertical-align:middle}
+.dlbar{display:inline-block;width:96px;height:4px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--border);overflow:hidden}
+.dlbar>i{display:block;height:100%;background:var(--accent,#0f62fe);transition:width .6s ease}
+.dlbar.sm{width:48px}
+.dlpct{font:12px var(--mono);color:var(--muted);min-width:32px}
+.dlspin{width:10px;height:10px;border:2px solid var(--accent,#0f62fe);border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
 .dlprog{margin:10px 0 2px}.dlprog .row{display:flex;justify-content:space-between;gap:12px;font-size:13px;margin-bottom:6px}
 .bar.wait>i{width:30%;animation:slide 1.6s ease-in-out infinite;background:var(--muted)}@keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
 .btn.end{margin-left:auto}
@@ -1667,7 +1674,7 @@ function showTask(){
   var dls=TASKS.filter(function(x){return x.kind==="download";}).slice().reverse();      // newest first
   var ended=dls.filter(function(x){return !live(x);}).length;
   if($("#modeldirs")) renderModelDirs();
-  if($("#datadl")) $("#datadl").innerHTML=dlRows("dataset",false,2);
+  if($("#datadl")) $("#datadl").innerHTML=dlRows("dataset");
   if(box) box.innerHTML=(ended?'<div style="display:flex;justify-content:flex-end"><button class="btn small" id="dl-clear" type="button">Clear finished</button></div>':"")+dls.slice(0,8).map(taskLine).join("");
   var hs=TASKS.filter(function(x){return x.kind==="hash";}); if(hs.length) t=hs[hs.length-1];       // the dataset line shows the newest fingerprint task
   $("#data-prog").textContent=(t.kind==="hash"&&t.state!=="idle")?(t.state==="hashing"?(t.message+(t.total?" · "+Math.min(100,Math.round(100*(t.done||0)/t.total))+"%":"")):t.message):"";
@@ -1943,13 +1950,17 @@ function loadModels(){
   fetch("api/launch",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(o){ regModels=o.models||[]; pathOpts=o; renderModels(); renderMenus(); renderData(); keep("launch",o); }).catch(function(){});
 }
 $("#guideclose").addEventListener("click", function(){ $("#guide").close(); });
-/* a download in progress as a table row: name, where from, folder, progress bar (span columns), Cancel */
-function dlRows(what,folder,span){
+/* a download in progress as a row of the Models or Datasets table, laid out like the rows under it */
+function dlRows(what){
   return TASKS.filter(function(t){ return t.kind==="download"&&t.what===what&&live(t); }).map(function(t){
-    var pr=t.total?Math.min(100,Math.round(100*(t.done||0)/t.total)):null, tg=t.target||"";
-    return '<tr><td><b>'+esc(String(t.repo||"").split("/").pop())+'</b></td><td class="muted ell" title="'+esc(t.repo||"")+'">Downloading · '+esc(t.repo||"")+'</td>'+(folder?'<td class="mono muted ell" title="'+esc(tg)+'">'+esc(tg.split("/").slice(-2).join("/"))+'</td>':'')+
-      '<td colspan="'+span+'"><div class="bar" style="margin:0 0 4px" title="'+esc(t.message||"")+'"><i style="width:'+(pr==null?8:pr)+'%"></i></div><span class="muted" style="font-size:12px">'+(pr!=null?pr+"% · "+formatBytes(Math.min(t.done||0,t.total))+" of "+formatBytes(t.total):esc(t.message||"Starting…"))+'</span></td>'+
-      '<td><div class="runact"><button class="btn small" data-dl-cancel="'+esc(t.id)+'" type="button">Cancel</button></div></td></tr>';
+    var pr=t.total?Math.min(100,Math.round(100*(t.done||0)/t.total)):null, tg=t.target||"", repo=String(t.repo||"");
+    var prog='<span class="dlcell"><span class="dlspin" aria-hidden="true"></span><span class="dlbar"><i style="width:'+(pr==null?4:pr)+'%"></i></span><span class="dlpct">'+(pr==null?"…":pr+"%")+'</span></span>';
+    var size=t.total?formatBytes(Math.min(t.done||0,t.total))+" of "+formatBytes(t.total):"";
+    var cancel='<td><div class="runact"><button class="btn small" data-dl-cancel="'+esc(t.id)+'" type="button">Cancel</button></div></td>';
+    if(what==="model") return '<tr class="dlrowt" title="'+esc(t.message||"Downloading")+'"><td><b>'+esc(repo.split("/").pop())+'</b></td><td class="muted ell" title="'+esc(repo)+'">Hugging Face · '+esc(repo)+'</td>'+
+      '<td class="mono muted ell" title="'+esc(tg)+'">'+esc(tg.split("/").slice(-2).join("/"))+'</td><td class="num muted" title="'+esc(size)+'">'+(t.total?formatBytes(t.total):"")+'</td><td style="padding-left:24px" title="'+esc(size)+'">'+prog.replace('class="dlbar"','class="dlbar sm"')+'</td>'+cancel+'</tr>';
+    return '<tr class="dlrowt" title="'+esc(t.message||"Downloading")+'"><td><b>'+esc(repo.split("/").pop())+'</b></td><td class="muted">Downloading</td><td>'+prog+(size?' <span class="muted" style="margin-left:8px">'+size+'</span>':'')+'</td>'+
+      '<td class="muted">Hugging Face '+esc(repo)+'</td>'+cancel+'</tr>';
   }).join("");
 }
 document.addEventListener("click",function(e){
@@ -1961,7 +1972,7 @@ function renderModelDirs(){
   dl.forEach(function(t){ if(t.target) busy[t.target]=1; });
   var ds=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(m){ return !busy[m.path]; }), n=ds.length+dl.length;
   $("#mdirn").textContent=n?"· "+n:"";
-  $("#modeldl").innerHTML=dlRows("model",true,2);
+  $("#modeldl").innerHTML=dlRows("model");
   $("#modeldirs").innerHTML=n?ds.map(function(m){
     var from=m.source==="merged"?'Full model'+(m.base?' · from '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
     var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
