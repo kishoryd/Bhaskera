@@ -1459,9 +1459,10 @@ function ago(ts){
 }
 function formatNumber(v,d){ return v==null||isNaN(v) ? "–" : Number(v).toFixed(d==null?2:d); }
 function big(v){ if(v==null) return "–"; return v>=1e6 ? (v/1e6).toFixed(1)+"M" : v>=1e3 ? (v/1e3).toFixed(1)+"k" : String(Math.round(v)); }
-function runBadge(r){
-  if(r.status==="RUNNING" && r.stale) return '<span class="badge b-mute" title="No new numbers for a while: the job has probably ended without closing the run">Stalled</span>';
-  return badge(r.status);
+function runBadge(r){                             /* the run's state the way the Jobs list shows a job's: a small icon and a plain word */
+  if(r.status==="RUNNING" && r.stale) return '<span class="st" title="No new numbers for a while: the job has probably ended without closing the run">'+stIcon("cancelled")+'Stalled</span>';
+  var m={RUNNING:["running","Running"],FINISHED:["completed","Finished"],FAILED:["failed","Failed"],KILLED:["cancelled","Killed"],SCHEDULED:["queued","Scheduled"]}[r.status]||["cancelled",r.status||"–"];
+  return '<span class="st">'+stIcon(m[0])+esc(m[1])+'</span>';
 }
 function badge(st){
   var cls={RUNNING:"b-ok",FINISHED:"b-ok",COMPLETED:"b-ok",PENDING:"b-warn",COMPLETING:"b-info",FAILED:"b-bad",KILLED:"b-bad",TIMEOUT:"b-warn",NODE_FAIL:"b-bad",OUT_OF_MEMORY:"b-bad",SCHEDULED:"b-info"}[st]||"b-mute";
