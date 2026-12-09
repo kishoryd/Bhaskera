@@ -990,6 +990,22 @@ th.num{font-size:inherit;font-weight:600}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
 .hcard .hlinks{display:flex;gap:20px}
+/* uploads from this computer */
+.updrop{display:block;width:100%;box-sizing:border-box;border:1px dashed var(--bdi);border-radius:var(--rs);padding:20px;text-align:center;color:var(--tx2);background:var(--l2);cursor:pointer}
+.updrop.over{border-color:#4096ff;background:rgba(5,145,255,.06)}
+.updrop b{color:var(--link);font-weight:400}
+.upsum{margin-top:8px;font-size:13px;color:var(--tx2)}
+.upbig{margin-top:12px;padding:12px;border-left:3px solid var(--warn,#faad14);background:var(--l2);font-size:13px;line-height:20px}
+.upbig code{display:block;margin-top:6px;padding:8px;background:var(--l1);font:12px/18px var(--mono);overflow-wrap:anywhere;user-select:all}
+#uptray{position:fixed;right:24px;bottom:24px;z-index:70;width:340px;background:var(--l1);border:1px solid var(--bd);border-radius:var(--rs);box-shadow:0 6px 16px rgba(0,0,0,.08),0 3px 6px -4px rgba(0,0,0,.12);padding:12px 16px;font-size:13px}
+#uptray .r{display:flex;justify-content:space-between;gap:12px;align-items:center}
+#uptray .r b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#uptray .bar{height:4px;background:var(--bd);margin:8px 0 6px;border-radius:2px;overflow:hidden}
+#uptray .bar i{display:block;height:100%;background:var(--ac);transition:width .3s}
+#uptray .m{color:var(--tx2)}
+#uptray .err{color:var(--bad)}
+#uptray .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+
 .pgz{display:flex;align-items:center;gap:8px;white-space:nowrap}
 .hcard .pg{padding:0 16px;height:56px}
 #pgz{padding:0}
@@ -1130,6 +1146,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
  <symbol id="i-filter" viewBox="0 0 16 16"><path d="M2 3h12L9.5 8.5V13l-3 1.5v-6z"/></symbol>
  <symbol id="i-err" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="currentColor" stroke="none"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" stroke="#fff" stroke-width="1.5"/></symbol>
  <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 2v9M4 7.5L8 11.5l4-4M2.5 14h11"/></symbol>
+ <symbol id="i-up" viewBox="0 0 16 16"><path d="M8 11.5v-9M4 6l4-4 4 4M2.5 14h11"/></symbol>
  <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></symbol>
  <symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11.5 9.5v4h-9v-9h4"/></symbol>
  <symbol id="i-redo" viewBox="0 0 16 16"><path d="M13 3v4H9"/><path d="M12.6 7A5 5 0 103 9"/></symbol>
@@ -1877,7 +1894,7 @@ function dataRows(){
     n++;
     var isClean=(v.source&&v.source.type==="cleaned")||/^Cleaned from /.test(v.note||""), kind=v.kind==="tokenized"?"tokenized":"raw";
     cnt.all++; cnt[kind]++;
-    if(rfHit("d",[d.name,"v"+v.version,v.label,v.note,v.path,v.source&&v.source.repo,v.layout,v.tokenizer].join(" "),kind,isClean?"cleaned":v.source&&v.source.type==="huggingface"?"huggingface":"folder")) hits.push({d:d,v:v,i:i});
+    if(rfHit("d",[d.name,"v"+v.version,v.label,v.note,v.path,v.source&&v.source.repo,v.layout,v.tokenizer].join(" "),kind,isClean?"cleaned":v.source&&v.source.type==="huggingface"?"huggingface":v.source&&v.source.type==="upload"?"upload":"folder")) hits.push({d:d,v:v,i:i});
   }); });
   var prevD=null;
   pageOf("d",hits).forEach(function(h){ var d=h.d, v=h.v, i=h.i, first=prevD!==d; prevD=d;
@@ -2009,7 +2026,7 @@ function analyseModel(name,ver,keep){
 function analyseData(name,ver,keep){
   var f=findData(name,ver); if(!f) return; var v=f.v, d=f.d;
   var h='';
-  var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):"Your own files";
+  var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):v.source&&v.source.type==="upload"?"Uploaded from your computer":"Your own files";
   var facts=kv("Kind",v.kind==="tokenized"?"tokenised":((v.source&&v.source.type==="cleaned")||/^Cleaned from /.test(v.note||""))?"cleaned":"raw")+(v.label?kv("Version name",esc(v.label)):"")+(v.layout?kv("Layout",esc(v.layout)):"")+(v.rows!=null?kv("Rows",Number(v.rows).toLocaleString()):"")+(v.seq_len?kv("Sequence length",esc(v.seq_len)):"")+(v.tokenizer?kv("Tokenizer",esc(v.tokenizer)):"")+kv("Size",formatBytes(v.bytes))+kv("Registered",ago(v.created))+kv("Source",src)+kv("Folder",'<span class="mono" style="word-break:break-all">'+esc(v.path||"")+'</span>');
   h+=analysisCard("What it holds",'<table>'+facts+'</table>');
   var idx=d.versions.indexOf(v), prev=d.versions[idx+1];       // versions are listed newest first
@@ -2152,7 +2169,7 @@ document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.
 /* ---- filters of the Models and Datasets pages: text, a tab and sources, like the Jobs list ---- */
 var RF={m:{q:"",tab:"all",src:[]},d:{q:"",tab:"all",src:[]}};
 var RF_TABS={m:[["all","All"],["trained","Trained"],["folders","Model folders"]],d:[["all","All"],["tokenized","Tokenised"],["raw","Raw"]]};
-var RF_SRC={m:[["trained","Trained"],["huggingface","Hugging Face"],["merged","Full model"],["folder","Added folder"]],d:[["huggingface","Hugging Face"],["folder","Folder"],["cleaned","Cleaned"]]};
+var RF_SRC={m:[["trained","Trained"],["huggingface","Hugging Face"],["merged","Full model"],["folder","Added folder"],["upload","Uploaded"]],d:[["huggingface","Hugging Face"],["upload","Uploaded"],["folder","Folder"],["cleaned","Cleaned"]]};
 function rfHit(k,text,tab,src){ var f=RF[k]; return (f.tab==="all"||f.tab===tab)&&(!f.src.length||f.src.indexOf(src)>=0)&&(!f.q||String(text).toLowerCase().indexOf(f.q.toLowerCase())>=0); }
 function rfTabs(k,counts){
   var f=RF[k]; $("#"+k+"tabs").innerHTML=RF_TABS[k].map(function(t){ return '<button role="tab" data-ft="'+k+':'+t[0]+'" aria-selected="'+(f.tab===t[0])+'" class="'+(f.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(counts[t[0]]||0)+'</span></button>'; }).join("");
@@ -2180,7 +2197,7 @@ function renderModelDirs(){
   $("#modeldl").innerHTML=dlRows("model");
   var dsp=pageOf("mf",ds);
   $("#modeldirs").innerHTML=ds.length||dl.length?dsp.map(function(m){
-    var from=m.source==="merged"?'Full model'+(m.base?' · from '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
+    var from=m.source==="merged"?'Full model'+(m.base?' · from '+esc(m.base):''):m.source==="folder"?'Added folder':m.source==="upload"?'Uploaded':'Hugging Face · '+esc(m.repo||"");
     var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
       '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
     return '<tr data-side="mdir|'+esc(m.path)+'"><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="noteic" title="'+esc(m.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
@@ -2188,7 +2205,7 @@ function renderModelDirs(){
 }
 function modelDetails(path){
   var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0];
-  var from=!m?"":m.source==="merged"?"Full model"+(m.base?" · from "+m.base:""):m.source==="folder"?"Added folder":"Hugging Face · "+(m.repo||"");
+  var from=!m?"":m.source==="merged"?"Full model"+(m.base?" · from "+m.base:""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+(m.repo||"");
   var acts=[xb("",'data-md="edit" data-p="'+esc(path)+'"',"Edit"),xb("x2",'data-md="remove" data-p="'+esc(path)+'"',"Remove")].concat(m&&m.deletable?[xb("danger",'data-md="delete" data-p="'+esc(path)+'"',"Delete files")]:[]);
   var o={key:"mdir|"+path,sub:"Model folder"+(from?" · "+from:""),title:m?m.name:path.split("/").pop(),note:m&&m.note,actions:acts};
   sideOpen(Object.assign({html:'<div class="muted">Reading the folder…</div>'},o));
@@ -2206,6 +2223,124 @@ function modelDetails(path){
     $("#rpbody").innerHTML=h;
   }).catch(function(){ if(mine()) $("#rpbody").innerHTML='<div class="note-card">The page could not reach the hub.</div>'; });
 }
+/* ---- uploads from this computer: files go up in pieces, each written to disk on the cluster as it arrives.
+   A piece that fails is sent again from where the file on the cluster ends, so a lost connection costs one piece, not the upload. ---- */
+var UP=null, UP_BIG=10*2**30, UP_PART=/^[A-Za-z0-9][A-Za-z0-9 _.+()=,@-]{0,199}$/;
+function upName(t){ return String(t||"").replace(/\.[A-Za-z0-9]+$/,"").replace(/[^A-Za-z0-9_.-]+/g,"-").replace(/^[^A-Za-z0-9]+/,"").slice(0,64)||"upload"; }
+function upPick(kind,list){
+  var files=[], skipped=[], bad=[];
+  Array.prototype.forEach.call(list||[],function(f){
+    var rel=kind==="model"&&f.webkitRelativePath?f.webkitRelativePath.split("/").slice(1).join("/"):f.name;
+    var parts=rel.split("/");
+    if(parts.some(function(p){ return p.charAt(0)==="."; })){ skipped.push(rel); return; }          // .cache, .gitattributes and other hidden files stay behind
+    if(parts.some(function(p){ return !UP_PART.test(p); })){ bad.push(rel); return; }
+    files.push({f:f,path:rel,size:f.size});
+  });
+  var root=kind==="model"&&list&&list[0]&&list[0].webkitRelativePath?list[0].webkitRelativePath.split("/")[0]:(files[0]?files[0].path.split("/").pop():"");
+  return {files:files,skipped:skipped,bad:bad,root:root,total:files.reduce(function(a,x){return a+x.size},0)};
+}
+function openUpload(kind){
+  if(UP&&!UP.over){ toast("An upload is already running. Wait for it to finish or cancel it."); return; }
+  var model=kind==="model";
+  openAna(model?"Upload a model folder":"Upload a dataset",
+    '<div class="srow"><label class="lbl" for="up-files">'+(model?"Model folder":"Files")+'</label><div class="updrop" id="up-drop" role="button" tabindex="0">'+(model?'<b>Choose a folder</b> with config.json and the weight files':'Drop files here or <b>choose files</b>')+'</div>'+
+    '<input id="up-files" type="file" hidden'+(model?' webkitdirectory directory':' multiple')+'><div class="sub">'+(model?"Pick the folder that holds config.json and the .safetensors or .bin files. Hidden files such as .cache stay behind.":"JSONL, JSON, CSV, Parquet or text files. Images, audio and video files can go with them.")+'</div><div class="upsum" id="up-sum"></div></div>'+
+    '<div class="srow"><label class="lbl" for="up-name">Name</label><input id="up-name" type="text" maxlength="64" spellcheck="false" autocomplete="off"><div class="sub">'+(model?"The folder is saved as models/&lt;name&gt; in your run folder.":"Saved as data/&lt;name&gt; in your run folder and kept as version 1 of this dataset.")+' Letters, digits, _ - and .</div></div>'+
+    '<div class="srow"><label class="lbl" for="up-note">Note (optional)</label><textarea id="up-note" rows="2" maxlength="2000" style="width:100%"></textarea></div>'+
+    '<div id="up-big"></div><div id="up-msg" class="sub" style="color:var(--bad)"></div>'+
+    '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn primary" type="button" id="up-go" disabled>Upload</button></div>');
+  $("#anabody").setAttribute("data-up",kind); upShowPick(null); tipify($("#anabody"));
+}
+function upShowPick(pick){
+  var kind=$("#anabody").getAttribute("data-up"); upShowPick.p=pick;
+  $("#up-sum").textContent=pick?pick.files.length+(pick.files.length===1?" file":" files")+" · "+formatBytes(pick.total)+(pick.skipped.length?" · "+pick.skipped.length+" hidden left out":""):"";
+  $("#up-msg").textContent=pick&&pick.bad.length?pick.bad.length+" file(s) have names that cannot be used, for example "+pick.bad[0]+". Rename them with letters, digits, spaces and _ . - + ( ) = , @":"";
+  if(pick&&!$("#up-name").value) $("#up-name").value=upName(pick.root);
+  var wd=(state&&state.workdir)||"<run folder>", big=pick&&pick.total>UP_BIG;
+  $("#up-big").innerHTML=big?'<div class="upbig">This is '+formatBytes(pick.total)+'. Through the browser that can take hours. rsync from a terminal on this computer is faster and goes on after a break:<code>rsync -avP --partial '+esc(pick.root||"FOLDER")+'/ '+esc((state&&state.user)||"you")+'@&lt;login node&gt;:'+esc(wd.replace(/\/+$/,"")+(kind==="model"?"/models/":"/data/")+($("#up-name").value||upName(pick.root)))+'/</code>Then use <b>Add a folder</b> to put it on this page. You can still upload here if you prefer.</div>':"";
+  $("#up-go").disabled=!(pick&&pick.files.length&&!pick.bad.length);
+}
+document.addEventListener("click",function(e){ if(e.target&&e.target.closest&&e.target.closest("#up-drop")) $("#up-files").click(); });
+document.addEventListener("keydown",function(e){ if(e.target&&e.target.id==="up-drop"&&(e.key==="Enter"||e.key===" ")){ e.preventDefault(); $("#up-files").click(); } });
+document.addEventListener("change",function(e){ if(e.target&&e.target.id==="up-files") upShowPick(upPick($("#anabody").getAttribute("data-up"),e.target.files)); });
+document.addEventListener("input",function(e){ if(e.target&&e.target.id==="up-name"&&upShowPick.p) upShowPick(upShowPick.p); });
+["dragover","dragleave","drop"].forEach(function(ev){ document.addEventListener(ev,function(e){
+  var z=e.target&&e.target.closest&&e.target.closest("#up-drop"); if(!z) return; e.preventDefault();
+  z.classList.toggle("over",ev==="dragover");
+  if(ev==="drop"&&$("#anabody").getAttribute("data-up")==="data"&&e.dataTransfer) upShowPick(upPick("data",e.dataTransfer.files));
+}); });
+document.addEventListener("click",function(e){
+  if(!e.target||e.target.id!=="up-go") return;
+  var kind=$("#anabody").getAttribute("data-up"), pick=upShowPick.p, name=$("#up-name").value.trim(), note=$("#up-note").value;
+  if(!pick||!pick.files.length) return;
+  e.target.disabled=true; $("#up-msg").textContent="";
+  postLaunch({kind:"upload",action:"begin",what:kind,name:name,note:note,files:pick.files.map(function(x){ return {path:x.path,size:x.size}; })}).then(function(r){
+    if(!(r.j&&r.j.ok)){ $("#up-msg").textContent=(r.j&&r.j.error)||"The upload could not start."; e.target.disabled=false; return; }
+    $("#anabox").close();
+    UP={id:r.j.id,kind:kind,name:name,files:pick.files,i:0,off:0,total:pick.total,sent:0,chunk:Math.min(8*2**20,r.j.chunk||8*2**20),tries:0,t0:Date.now(),over:false,err:"",ctl:null};
+    upTray(); upNext();
+  }).catch(function(){ $("#up-msg").textContent="The page could not reach the hub."; e.target.disabled=false; });
+});
+function upDoneBytes(){ var n=0; for(var k=0;k<UP.i;k++) n+=UP.files[k].size; return n+UP.off; }
+function upNext(){
+  if(!UP||UP.over) return;
+  while(UP.i<UP.files.length&&UP.off>=UP.files[UP.i].size){ UP.i++; UP.off=0; }
+  if(UP.i>=UP.files.length) return upFinish();
+  var f=UP.files[UP.i], end=Math.min(f.size,UP.off+UP.chunk), part=f.f.slice(UP.off,end);
+  UP.ctl=window.AbortController?new AbortController():null;
+  fetch("api/upload?id="+UP.id+"&file="+UP.i+"&offset="+UP.off,{method:"POST",headers:{"X-Requested-With":"bhaskera","Content-Type":"application/octet-stream"},body:part,signal:UP.ctl?UP.ctl.signal:undefined,credentials:"same-origin"})
+    .then(function(res){ return res.json().catch(function(){ return {}; }).then(function(j){ return {s:res.status,j:j}; }); })
+    .then(function(r){
+      if(!UP||UP.over) return;
+      if(r.s===200){ UP.off=r.j.have; UP.tries=0; UP.note=""; upTray(); return upNext(); }
+      if(r.s===409&&r.j.have!=null){ UP.off=r.j.have; return upNext(); }             // the cluster already has more of this file: go on from there
+      if(r.s===413&&UP.chunk>256*1024){ UP.chunk=Math.max(256*1024,Math.floor(UP.chunk/2)); return upNext(); }   // a proxy on the way allows only smaller pieces
+      if(r.s===400||r.s===403||r.s===404||r.s===507) return upFail(r.j.error||"The cluster refused the upload.");
+      upRetry(r.j.error||"The cluster did not answer.");
+    })
+    .catch(function(){ if(UP&&!UP.over) upRetry("The connection was lost."); });
+}
+function upRetry(why){
+  UP.tries++;
+  if(UP.tries>8){ UP.note=""; return upFail("Paused: the cluster cannot be reached right now. Press Retry to go on from where it stopped.",true); }
+  var wait=Math.min(30,Math.pow(2,UP.tries-1));
+  UP.note="Reconnecting …"; upTray();
+  clearTimeout(UP.timer); UP.timer=setTimeout(function(){ UP.note=""; upNext(); },wait*1000);
+}
+function upFail(msg,canRetry){ UP.err=msg; UP.paused=!!canRetry; if(!canRetry) UP.over=true; upTray(); }
+function upFinish(){
+  UP.err=""; UP.finishing=true; upTray();
+  postLaunch({kind:"upload",action:"finish",id:UP.id}).then(function(r){
+    if(!(r.j&&r.j.ok)) return upFail((r.j&&r.j.error)||"The files arrived but could not be saved.");
+    UP.over=true; UP.done=true; upTray();
+    toast(r.j.kind==="model"?"Uploaded "+UP.name+". It is on the Models page.":"Uploaded "+UP.name+". Fingerprinting it as a dataset version …");
+    if(r.j.kind==="data") watchTask();
+    loadModels(); setTimeout(function(){ if(UP&&UP.done){ UP=null; upTray(); } },8000);
+  }).catch(function(){ upRetryFinish(); });
+}
+function upRetryFinish(){ UP.tries++; if(UP.tries>8) return upFail("The files arrived but the page lost the hub. Press Retry.",true); setTimeout(upFinish,2000*UP.tries); }
+function upCancel(){
+  if(!UP) return; var id=UP.id; UP.over=true; clearTimeout(UP.timer); if(UP.ctl) try{ UP.ctl.abort(); }catch(e){}
+  UP=null; upTray(); postLaunch({kind:"upload",action:"cancel",id:id}).catch(function(){}); toast("Upload cancelled. Nothing was kept.");
+}
+function upTray(){
+  var t=$("#uptray");
+  if(!UP){ if(t) t.remove(); return; }
+  if(!t){ t=document.createElement("div"); t.id="uptray"; t.setAttribute("role","status"); document.body.appendChild(t); }
+  var done=UP.done?UP.total:upDoneBytes(), pct=UP.total?Math.min(100,Math.floor(100*done/UP.total)):100, secs=(Date.now()-UP.t0)/1000, rate=secs>2?done/secs:0;
+  var left=rate>0&&!UP.done?Math.round((UP.total-done)/rate):null;
+  var line=UP.done?"Done":UP.finishing&&!UP.err?"Saving …":formatBytes(done)+" of "+formatBytes(UP.total)+(rate?" · "+formatBytes(rate)+"/s":"")+(left!=null&&left>0?" · about "+(left>=3600?Math.round(left/3600)+" h":left>=60?Math.round(left/60)+" min":left+" s")+" left":"");
+  t.innerHTML='<div class="r"><b>'+ic("up")+' Uploading '+esc(UP.name)+'</b><span>'+pct+'%</span></div><div class="bar"><i style="width:'+pct+'%"></i></div>'+
+    '<div class="'+(UP.err?"err":"m")+'">'+esc(UP.err||UP.note||line)+'</div>'+
+    (UP.done?"":'<div class="acts">'+(UP.paused?'<button class="btn small" type="button" id="up-retry">Retry</button>':"")+(UP.over&&!UP.paused?'<button class="btn small" type="button" id="up-close">Close</button>':'<button class="btn small" type="button" id="up-cancel">Cancel</button>')+'</div>');
+}
+document.addEventListener("click",function(e){
+  var id=e.target&&e.target.id;
+  if(id==="up-cancel") upCancel();
+  else if(id==="up-retry"&&UP){ UP.paused=false; UP.tries=0; UP.err=""; upTray(); if(UP.finishing) upFinish(); else upNext(); }
+  else if(id==="up-close"){ var x=UP; UP=null; upTray(); if(x&&!x.done) postLaunch({kind:"upload",action:"cancel",id:x.id}).catch(function(){}); }
+});
+window.addEventListener("beforeunload",function(e){ if(UP&&!UP.over){ e.preventDefault(); e.returnValue=""; } });
 function addModelDir(){
   var rm=(pathOpts&&pathOpts.model_removed)||[];
   openAna("Add a model folder",'<div class="srow"><label class="lbl" for="ma-path">Folder</label><input id="ma-path" type="text" data-path="dir" spellcheck="false" autocomplete="off" placeholder="/scratch/…/models/Qwen3-8B"><div class="sub">The folder that holds config.json and the weight files (.safetensors or .bin). The files stay where they are.</div></div>'+
@@ -2427,7 +2562,7 @@ function renderMenus(){
     :'<div class="hempty">No runs yet.</div>';
   // recently added models and datasets, newest first
   var added=[];
-  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ added.push({t:m.date||0,h:'<li data-hgo="mdir" data-p="'+esc(m.path)+'"><div class="hm"><b><span class="htag m">Model</span>'+esc(m.name)+'</b><span>'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":"Hugging Face · "+esc(m.repo||""))+'</span></div><span class="hr">'+(m.date?ago(m.date):"")+'</span></li>'}); });
+  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ added.push({t:m.date||0,h:'<li data-hgo="mdir" data-p="'+esc(m.path)+'"><div class="hm"><b><span class="htag m">Model</span>'+esc(m.name)+'</b><span>'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</span></div><span class="hr">'+(m.date?ago(m.date):"")+'</span></li>'}); });
   ((pathOpts&&pathOpts.datasets)||[]).forEach(function(d){ var v=d.versions[0]; added.push({t:v.created||0,h:'<li data-hgo="data" data-n="'+esc(d.name)+'" data-v="'+esc(v.version)+'"><div class="hm"><b><span class="htag d">Dataset</span>'+esc(d.name)+' v'+esc(v.version)+'</b><span>'+(v.kind==="tokenized"?"Tokenised":"Raw")+(v.rows!=null?" · "+Number(v.rows).toLocaleString()+" rows":"")+'</span></div><span class="hr">'+(v.created?ago(v.created):"")+'</span></li>'}); });
   added.sort(function(a,b){ return b.t-a.t; });
   $("#home-new").innerHTML=added.length?'<ul class="hlist">'+pageOf("ha",added).map(function(x){ return x.h; }).join("")+'</ul>':'<div class="hempty">No models or datasets yet.</div>';
@@ -2457,6 +2592,7 @@ document.addEventListener("click",function(e){
   if(act&&act.indexOf("dl-")===0){ openDl(act.slice(3)); return; }
   if(act==="data-register"){ openData(); return; }
   if(act==="model-add"){ addModelDir(); return; }
+  if(act==="up-data"||act==="up-model"){ openUpload(act==="up-data"?"data":"model"); return; }
   if(kind){
     launchForm.hours="";
     if(it.getAttribute("data-tool")) launchForm.tl.tool=it.getAttribute("data-tool");
@@ -4127,7 +4263,9 @@ function popItem(o){
 }
 function popGroup(title,items){ items=items.filter(Boolean); return items.length?(title?'<div class="pmh">'+esc(title)+'</div>':'')+items.map(popItem).join(""):""; }
 var DL={data:{ic:"data",t:"From Hugging Face",d:"Download a dataset and keep it as a version",attrs:'data-act="dl-dataset"'},
-        model:{ic:"box",t:"Download from Hugging Face",d:"A base model, into a folder you choose",attrs:'data-act="dl-model"'}},
+        model:{ic:"box",t:"Download from Hugging Face",d:"A base model, into a folder you choose",attrs:'data-act="dl-model"'},
+        updata:{ic:"up",t:"Upload from your computer",d:"Data files from this computer, kept as a version",attrs:'data-act="up-data"'},
+        upmodel:{ic:"up",t:"Upload from your computer",d:"A model folder from this computer",attrs:'data-act="up-model"'}},
     DEPLOY={ic:"chat",t:"Deploy model",d:"Serve a model for chat and testing",attrs:'data-open="serve"'};
 function planned(t,d){ return {ic:"play",t:t,d:d,tag:"Planned",off:true}; }   /* on the roadmap: shown, not yet usable */
 var PLANNED={synth:planned("Synthetic data","Generate training examples with a larger model"),
@@ -4137,12 +4275,12 @@ var PLANNED={synth:planned("Synthetic data","Generate training examples with a l
   agent:planned("Agent evaluation","Run a model on tool-use tasks and keep the traces")};
 function pageMenu(name){
   var o=offer(), P=PLANNED;
-  return ({"data-add":popGroup("",[DL.data,o.dataadd]),
+  return ({"data-add":popGroup("",[DL.data,DL.updata,o.dataadd]),
     "data-process":popGroup("",[o.clean,o.prep,P.synth]),
     "train-new":popGroup("Fine-tune",[o.text,o.image])+"<hr>"+popGroup("",[o.train,o.sweep])+"<hr>"+popGroup("",[P.cpt,P.distil,P.pref]),
     "train-more":popGroup("",[o.resume,o.recommend]),
     "eval-new":popGroup("",[o.bench,o.judge,P.agent]),
-    "model-add":popGroup("",[DL.model,o.modeladd]),
+    "model-add":popGroup("",[DL.model,DL.upmodel,o.modeladd]),
     "model-more":popGroup("",[o.register,o.export])})[name]||"";
 }
 function newJobMenu(){
@@ -4247,7 +4385,7 @@ function gsFind(q){
   jrows().filter(function(r){ return has(r.name,r.id,r.kind,r.part); }).slice(0,6).forEach(function(r){ out.push({g:"Jobs",t:r.name,d:r.kind+" · #"+r.id+" · "+(JSTATE[r.st]?JSTATE[r.st].t:r.st),go:function(){ go("home"); jselect(r.id); }}); });
   ((state&&state.runs)||[]).filter(function(r){ return has(r.name,r.job,r.group,r.run_id); }).slice(0,6).forEach(function(r){ out.push({g:"Training runs",t:r.name,d:(r.job?"#"+r.job+" · ":"")+String(r.status||"").toLowerCase()+(r.started?" · "+ago(r.started):""),go:function(){ go("train"); runDetails(r.run_id); }}); });
   (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ if(out.filter(function(x){ return x.g==="Models"; }).length<6&&has(m.name,v.run_name,v.base_model,(v.aliases||[]).join(" "))) out.push({g:"Models",t:m.name+" v"+v.version,d:"Trained"+(v.run_name?" · from "+v.run_name:""),go:function(){ go("registry"); analyseModel(m.name,v.version); }}); }); });
-  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ if(out.filter(function(x){ return x.g==="Models"; }).length<8&&has(m.name,m.folder,m.repo,m.base)) out.push({g:"Models",t:m.name,d:m.source==="merged"?"Full model":m.source==="folder"?"Added folder":"Hugging Face",go:function(){ go("registry"); modelDetails(m.path); }}); });
+  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ if(out.filter(function(x){ return x.g==="Models"; }).length<8&&has(m.name,m.folder,m.repo,m.base)) out.push({g:"Models",t:m.name,d:m.source==="merged"?"Full model":m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face",go:function(){ go("registry"); modelDetails(m.path); }}); });
   ((pathOpts&&pathOpts.datasets)||[]).filter(function(d){ return has(d.name,d.versions.map(function(v){ return (v.label||"")+" "+(v.source&&v.source.repo||""); }).join(" ")); }).slice(0,6).forEach(function(d){ var v=d.versions[0]; out.push({g:"Datasets",t:d.name,d:"v"+v.version+" · "+(v.kind==="tokenized"?"tokenised":"raw")+(v.rows!=null?" · "+Number(v.rows).toLocaleString()+" rows":""),go:function(){ go("datasets"); analyseData(d.name,v.version); }}); });
   return out;
 }

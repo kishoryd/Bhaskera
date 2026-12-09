@@ -498,6 +498,46 @@ class Launcher:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for datasets")
 
+    @property
+    def uploads(self):
+        """Files sent from the user's computer through the page; they land in the run folder (see uploads.py)."""
+        if getattr(self, "_uploads", None) is None:
+            if self.kit is None:
+                raise LaunchError("there is no run folder to upload into")
+            from .uploads import Uploads
+            self._uploads = Uploads(Path(self.kit))
+        return self._uploads
+
+    def _upload(self, form: dict) -> dict:
+        """An upload from the page: begin (check and make room), status (what has arrived), finish (move and register), cancel.
+        The file pieces themselves go to /api/upload."""
+        from .uploads import UploadError
+        action = form.get("action")
+        try:
+            if action == "begin":
+                return {"ok": True, **self.uploads.begin(form.get("what"), form.get("name"), form.get("files"), form.get("note") or "")}
+            if action == "status":
+                return {"ok": True, **self.uploads.status(form.get("id"))}
+            if action == "cancel":
+                return {"ok": True, **self.uploads.cancel(form.get("id"))}
+            if action == "finish":
+                man = self.uploads.finish(form.get("id"))
+                if man["kind"] == "model":
+                    try:
+                        self._model_dir_add({"path": man["path"], "name": "", "note": man.get("note") or ""})
+                    except LaunchError as e:
+                        raise LaunchError(f"the files are in {man['path']}, but it could not be added to Models: {e}")
+                    marks = self._model_marks()
+                    if man["path"] in marks:
+                        marks[man["path"]]["uploaded"] = True
+                        self._save_marks(marks)
+                    return {"ok": True, "kind": "model", "path": man["path"], "name": man["name"]}
+                task = self.downloads.hash_dataset(man["name"], man["path"], man.get("note") or "", source={"type": "upload"})
+                return {"ok": True, "kind": "data", "path": man["path"], "name": man["name"], "task": task}
+        except (UploadError, dataversions.DataError, downloads.DownloadError) as e:
+            raise LaunchError(str(e))
+        raise LaunchError("unknown action for uploads")
+
     def _data_rows(self, form: dict) -> dict:
         """A page of records from a registered data version, for viewing: at most 50 rows, long values cut short (read in a child process)."""
         v = dataversions.get(dataversions._check_name(form.get("name")), form.get("version"))
@@ -702,7 +742,7 @@ class Launcher:
         out = []
         for path, m in self._model_marks().items():
             if isinstance(m, dict) and m.get("added") and Path(path).is_dir():
-                out.append({"name": Path(path).name, "path": path, "bytes": m.get("bytes") or 0, "date": m.get("date") or 0, "source": "folder"})
+                out.append({"name": Path(path).name, "path": path, "bytes": m.get("bytes") or 0, "date": m.get("date") or 0, "source": "upload" if m.get("uploaded") else "folder"})
         return out
 
     def _model_dir_add(self, form: dict) -> dict:
@@ -1434,7 +1474,7 @@ class Launcher:
     def _launch_form(self, form: dict) -> dict:
         """{'ok', 'job', 'output'} for action 'start' (a job is submitted) or 'check' (limits and preflight only)."""
         kind = form.get("kind")
-        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs, "modeldir": self._model_dir_edit, "jobs": self._hide_jobs}
+        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs, "modeldir": self._model_dir_edit, "jobs": self._hide_jobs, "upload": self._upload}
         if isinstance(kind, str) and kind in files_only:        # these need no Slurm account: they work on files and on Hugging Face
             return files_only[kind](form)
         reason = self.disabled_reason()

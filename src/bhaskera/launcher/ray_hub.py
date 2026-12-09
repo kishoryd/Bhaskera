@@ -400,6 +400,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._api_logout()
         if path == "/api/resume":
             return self._api_resume(query)
+        if path == "/api/upload":
+            return self._api_upload(query)
         if path == "/api/paths" and hub.launcher is not None:
             return self._api_paths(query)
         if path in ("/api/chat", "/api/serve"):
@@ -457,6 +459,40 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         if args.get("fresh") and hasattr(launcher, "forget_options"):
             launcher.forget_options()
         self._json(launcher.options_fast() if hasattr(launcher, "options_fast") else launcher.options())
+
+    def _api_upload(self, query: str) -> None:
+        """/api/upload?id=U&file=I&offset=N (POST, raw bytes): one piece of a file sent from the user's computer.
+        The piece is written to disk as it is read; nothing large is held in memory. Any problem becomes an answer
+        to the page, never a crash of the page's server."""
+        launcher = self.hub.launcher
+        if launcher is None or self.command != "POST":
+            return self._json({"error": "not available"}, 404)
+        if not self._comes_from_our_page():
+            self.close_connection = True
+            return self._json({"error": "this request does not come from the ExaAI page"}, 403)
+        from .uploads import CHUNK_MAX, Behind, UploadError
+        try:
+            length = self._body_length()
+        except ValueError:
+            return self._json({"error": "the size of the piece is missing"}, 400)
+        if length > CHUNK_MAX:
+            self.close_connection = True                       # do not read a body this large
+            return self._json({"error": f"a piece is at most {CHUNK_MAX // 2**20} MB"}, 413)
+        args = _query_args(query)
+        try:
+            self._json({"ok": True, **launcher.uploads.write(args.get("id"), args.get("file"), args.get("offset"), length, self.rfile)})
+        except Behind as e:
+            self.close_connection = True                       # the piece was not read
+            self._json({"error": str(e), "have": e.size}, 409)
+        except (UploadError, launch.LaunchError) as e:
+            self.close_connection = True
+            self._json({"error": str(e)}, 400)
+        except OSError as e:
+            self.close_connection = True
+            self._json({"error": f"the file could not be written: {e.strerror or e}"}, 507 if getattr(e, "errno", 0) in (28, 122) else 500)
+        except Exception as e:                                 # never let one piece take the page's server down
+            self.close_connection = True
+            self._json({"error": f"the piece could not be saved: {e}"[:300]}, 500)
 
     def _api_resume(self, query: str) -> None:
         """/api/resume?run=ID: what a stopped run left behind, and whether it can be resumed."""
