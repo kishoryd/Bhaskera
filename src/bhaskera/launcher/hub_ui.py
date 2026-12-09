@@ -1205,7 +1205,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div id="cmpempty" class="card note-card">Nothing to compare yet.</div>
   </div>
   <div class="view" data-view="registry" hidden>
-    <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or merged.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="model-add" aria-haspopup="menu">Add model<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+    <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or saved as full models.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="model-add" aria-haspopup="menu">Add model<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="modsec">
     <span class="count" id="modcount" hidden>0</span>
     <h3 class="subhead">Trained <span class="muted" id="modn"></span></h3>
@@ -1214,7 +1214,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th class="num">Eval loss</th><th></th></tr></thead>
       <tbody id="models"></tbody>
     </table></div></div>
-    <h3 class="subhead">Downloaded and merged <span class="muted" id="mdirn"></span></h3>
+    <h3 class="subhead">Model folders <span class="muted" id="mdirn"></span></h3>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:22%"><col style="width:26%"><col style="width:22%"><col style="width:8%"><col style="width:12%"><col style="width:10%"></colgroup>
       <thead><tr><th>Model</th><th>Source</th><th>Folder</th><th class="num">Size</th><th style="padding-left:24px">Added</th><th></th></tr></thead>
@@ -1258,7 +1258,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <button type="button" class="choice" data-k="serve"><b>Deploy model</b><span>Talk to the tuned model, the base model, or both</span></button>
     <button type="button" class="choice" data-k="eval"><b>Benchmark</b><span>Test one or more models, with the standard tests or your own</span></button>
     <button type="button" class="choice" data-k="register"><b>Register model</b><span>Keep a trained model under a name in the model registry</span></button>
-    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Estimate resources, merge a model, clean data, or run an LLM judge</span></button>
+    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Estimate resources, save as full model, clean data, or run an LLM judge</span></button>
   </div>
   <div class="startdesc" id="startdesc"></div>
   <div class="dlgbody">
@@ -1594,7 +1594,7 @@ function renderRuns(){
     } else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job){
       items.push('<button class="btn small" data-start="resume" data-run="'+esc(r.run_id)+'">Resume</button>');
     }
-    if(r.has_adapter&&r.status!=="RUNNING"&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) items.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(r.run_id)+'" title="Merge the trained adapter into the base model: a full model folder">Merge model</button>');
+    if(r.has_adapter&&r.status!=="RUNNING"&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) items.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(r.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
     if(r.status!=="RUNNING"||r.stale) items.push('<button class="btn small" data-rm="'+esc(r.run_id)+'" title="Take this run off the list (MLflow keeps it hidden, so it can be restored)">Remove</button>');
     var act='<div class="runact">'+rowMenu("run:"+r.run_id,items)+'</div>';
     return '<tr><td>'+(PROXY&&!(state.portal&&state.portal.mlflow)?'<span class="run">'+esc(r.name)+'</span>':'<a class="run" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>')+(r.group?' <span class="chip">'+esc(r.group)+'</span>':"")+(r.dataset?' <span class="chip" title="The data this run trained on'+(r.dataset.status==="changed"?" (the files differed from the registered version when it started)":"")+'">'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+(r.dataset.status==="changed"?" ⚠":"")+'</span>':"")+'</td>'+
@@ -1935,11 +1935,11 @@ $("#guideclose").addEventListener("click", function(){ $("#guide").close(); });
 function renderModelDirs(){
   var ds=(pathOpts&&pathOpts.model_dirs)||[]; $("#mdirn").textContent=ds.length?"· "+ds.length:"";
   $("#modeldirs").innerHTML=ds.length?ds.map(function(m){
-    var from=m.source==="merged"?'Merged'+(m.base?' · base '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
+    var from=m.source==="merged"?'Full model'+(m.base?' · from '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
     var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
       '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
     return '<tr'+(m.note?' title="'+esc(m.note)+'"':'')+'><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="muted">&#9998;</span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
-  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(pathOpts?'No downloaded or merged model yet.':'Loading …')+'</td></tr>';
+  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(pathOpts?'No downloaded or full model yet.':'Loading …')+'</td></tr>';
 }
 function modelDetails(path){
   var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0];
@@ -1953,7 +1953,7 @@ function modelDetails(path){
       ["Licence",esc(d.license||"")],["Files",d.files+" ("+d.weight_files+" weight file"+(d.weight_files===1?"":"s")+"), "+formatBytes(d.bytes)],
       ["Folder",'<span class="mono" style="word-break:break-all">'+esc(d.path)+'</span>']];
     var h=analysisCard("What it holds",'<table>'+rows.filter(function(x){ return x[1]; }).map(function(x){ return kv(x[0],x[1]); }).join("")+'</table>');
-    if(d.merged) h+=analysisCard("Merged",'<table>'+kv("Base model",'<span class="mono" style="word-break:break-all">'+esc(d.merged.base)+'</span>')+kv("Adapter",'<span class="mono" style="word-break:break-all">'+esc(d.merged.adapter)+'</span>')+(d.merged.rank?kv("LoRA rank",esc(d.merged.rank)+(d.merged.alpha?" (alpha "+esc(d.merged.alpha)+")":"")):"")+'</table>');
+    if(d.merged) h+=analysisCard("Saved as full model",'<table>'+kv("Base model",'<span class="mono" style="word-break:break-all">'+esc(d.merged.base)+'</span>')+kv("Adapter",'<span class="mono" style="word-break:break-all">'+esc(d.merged.adapter)+'</span>')+(d.merged.rank?kv("LoRA rank",esc(d.merged.rank)+(d.merged.alpha?" (alpha "+esc(d.merged.alpha)+")":"")):"")+'</table>');
     if(m&&m.note) h+=analysisCard("Note",esc(m.note));
     $("#anabody").innerHTML=h;
   }).catch(function(){ $("#anabody").innerHTML='<div class="note-card">The page could not reach the hub.</div>'; });
@@ -2017,7 +2017,7 @@ function renderModels(){
   var ok={}; (state&&state.runs||[]).forEach(function(r){ if(r.has_adapter) ok[r.run_id]=1; });
   $("#models").innerHTML=rows.length?rows.map(function(x){
     var v=x.v, mitems=['<button class="btn small" data-ana="model" data-n="'+esc(x.name)+'" data-v="'+esc(v.version)+'">Analyse</button>'];
-    var vr=findRun(v.run_id); if(vr&&vr.has_adapter&&(vr.eval_loss!=null||(vr.lm_scores&&Object.keys(vr.lm_scores).length))) mitems.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(v.run_id)+'">Merge model</button>');
+    var vr=findRun(v.run_id); if(vr&&vr.has_adapter&&(vr.eval_loss!=null||(vr.lm_scores&&Object.keys(vr.lm_scores).length))) mitems.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(v.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
     var act='<div class="runact">'+rowMenu("model:"+x.name+":"+v.version,mitems)+'</div>';
     return '<tr'+(v.note?' title="'+esc(v.note)+'"':"")+'><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="muted" title="A hand-off note is kept with this version. Hover over the row to read it.">&#9998;</span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
@@ -2099,7 +2099,7 @@ function offer(){
   offers.register={ic:"save",t:"Register model",d:"Keep a trained model under a name and version",attrs:'data-open="register"'};
   offers.recommend={ic:"wrench",t:"Estimate resources",d:"Method, GPUs and nodes for a model size",attrs:'data-open="tools" data-tool="recommend"'};
   offers.modeladd={ic:"save",t:"Add a folder",d:"A model already on the cluster, or one you removed",attrs:'data-act="model-add"'};
-  offers.export={ic:"box",t:"Merge model",d:"Join a trained adapter with its base model into one model folder",attrs:'data-open="tools" data-tool="export"'};
+  offers.export={ic:"box",t:"Save as full model",d:"Your trained adapter plus its base model, as one model that runs on its own",attrs:'data-open="tools" data-tool="export"'};
   offers.clean={ic:"data",t:"Clean and filter data",d:"Drop broken rows and duplicates, mask personal data",attrs:'data-open="tools" data-tool="clean"'};
   offers.judge={ic:"compare",t:"LLM judge",d:"A stronger model scores the answers, or code tests check them",attrs:'data-open="tools" data-tool="judge"'};
   offers.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs, the model registry and the GPU charts",href:MLFLOW,off:PROXY&&!pl.mlflow,
@@ -2766,7 +2766,7 @@ function renderStart(){
   Array.prototype.forEach.call($("#startkind").querySelectorAll(".choice"), function(b){ b.setAttribute("aria-pressed", b.getAttribute("data-k")===k?"true":"false"); });
   var ds=$("#startkind .choice[data-k="+k+"] span"); $("#startdesc").textContent=ds?ds.textContent:"";
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
-  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Estimate resources",export:"Merge model",clean:"Clean and filter data",judge:"LLM judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
+  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Estimate resources",export:"Save as full model",clean:"Clean and filter data",judge:"LLM judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
   if(k==="tools") $("#startdesc").textContent=({recommend:"Method, GPUs, nodes and time for a model",export:"Fold the adapter into the base model, as a Hugging Face folder",clean:"Drop broken rows and duplicates, mask personal data",judge:"A stronger model scores the answers, or code tests check them"})[launchForm.tl.tool]||"";
   if(k==="recipe"&&!launchForm.rc.prepOnly){ var vl=launchForm.rc.kind==="multimodal"; $("#starttitle").textContent=vl?"Fine-tune a vision-language model":"Fine-tune a language model"; $("#startdesc").textContent=vl?"A model that reads images, video or audio with text":"A model that reads and writes text"; }
   if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Tokenize data"; $("#startdesc").textContent="Turn raw files into training data"; }
@@ -3036,7 +3036,7 @@ function toolsForm(o){
        '<div class="srow"><label class="lbl" for="f-ttokens">Training tokens, in billions (optional)</label><input id="f-ttokens" type="number" min="0.001" step="any" value="'+esc(t.tokensB||"")+'" placeholder="for example 1.2"><div class="sub">1 means one billion tokens: the dataset size times the epochs. Adds an estimate of the training time.</div></div>';
   } else if(t.tool==="export"){
     h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>'+
-       '<div class="srow"><label class="lbl" for="f-tname">Folder name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="merged-my-model" maxlength="64"><div class="sub">Written to <code>exports/&lt;name&gt;</code> in your run folder: an ordinary Hugging Face model folder with the adapter added in, ready for vLLM or to share. Runs as a CPU job.</div></div>';
+       '<div class="srow"><label class="lbl" for="f-tname">Folder name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="my-model-full" maxlength="64"><div class="sub">Written to <code>exports/&lt;name&gt;</code> in your run folder: an ordinary Hugging Face model folder with the adapter added in, ready for vLLM or to share. Runs as a CPU job.</div></div>';
   } else if(t.tool==="clean"){
     var saved=((pathOpts&&pathOpts.datasets)||[]).map(function(d){ return {name:d.name,v:d.versions[0]}; }).filter(function(x){ return x.v&&x.v.kind!=="tokenized"&&x.v.status!=="missing"; });
     var key=function(x){ return x.name+" v"+x.v.version; };
