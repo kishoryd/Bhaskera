@@ -77,6 +77,17 @@ def token(env: Optional[dict] = None) -> Optional[str]:
     return None
 
 
+def token_path(env: Optional[dict] = None) -> Optional[Path]:
+    """The saved file the key is read from (None when the key comes only from $HF_TOKEN or there is none)."""
+    for f in (token_file(env), Path.home() / ".cache" / "huggingface" / "token"):
+        try:
+            if f.read_text().strip():
+                return f
+        except OSError:
+            continue
+    return None
+
+
 def _whoami(tok: str) -> dict:
     from huggingface_hub import HfApi
     return HfApi(token=tok).whoami()
@@ -539,10 +550,28 @@ class Manager:
         if via is None and info_fn is None:
             via = route(self._env)
         self._set(tid, via=via)
+        keyfile = None
+        if via and tok:
+            # ssh does not carry HF_TOKEN to the other node, so it is told where the key file is (a path, never the key itself).
+            # A key given only in the environment is written to a private file on the shared folder for this download.
+            keyfile = token_path(self._env) if not (self._env.get("HF_TOKEN") or self._env.get("HUGGING_FACE_HUB_TOKEN")) else None
+            if keyfile is None:
+                keyfile = paths.state_dir() / f"hf-key-{tid}"
+                keyfile.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w") as fh:
+                    fh.write(tok)
+                self._set(tid, keyfile_tmp=str(keyfile))
+            args += ["--token-file", str(keyfile)]
         cmd = _remote(via, args, self._env, tty=True, python=self._python) if via else [self._python, "-m", "bhaskera.downloads", *args]
         try:
             proc = self._popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         except OSError as e:
+            if self._get(tid).get("keyfile_tmp"):
+                try:
+                    os.unlink(self._get(tid)["keyfile_tmp"])
+                except OSError:
+                    pass
             self._set(tid, state="failed", message=f"could not start the download: {e}", finished=time.time())
             return self._get(tid)
         with self._lock:
@@ -564,6 +593,12 @@ class Manager:
             self._set(tid, done=_tree_bytes(dest), message="downloading" + (f" on {self._get(tid).get('via')}" if self._get(tid).get("via") else ""))
             time.sleep(max(2.0, 4 * (time.monotonic() - t0)))          # a folder of very many files is counted less often
         reader.join(timeout=2)
+        tmp = self._get(tid).get("keyfile_tmp")
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
         if stop.is_set():
             self._set(tid, state="cancelled", message="cancelled; start the same download again to continue from where it stopped", finished=time.time(), done=_tree_bytes(dest))
             return
@@ -615,8 +650,15 @@ class Manager:
 # ---------------------------------------------------------------- the process that downloads
 def _run(args) -> int:
     from huggingface_hub import snapshot_download
+    tok = os.environ.get("HF_TOKEN") or None
+    if not tok and getattr(args, "token_file", None):
+        try:
+            tok = Path(args.token_file).read_text().strip() or None
+        except OSError:
+            tok = None
+    tok = tok or token()
     snapshot_download(repo_id=args.repo, repo_type=args.kind, revision=args.revision, local_dir=args.target, max_workers=int(MAX_WORKERS),
-                      token=os.environ.get("HF_TOKEN") or None)
+                      token=tok)
     return 0
 
 
@@ -628,6 +670,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     r.add_argument("--kind", choices=KINDS, required=True, help="model or dataset")
     r.add_argument("--repo", required=True, help="Hugging Face name, for example Qwen/Qwen3-14B")
     r.add_argument("--revision", default="main", help="branch, tag or commit (default main)")
+    r.add_argument("--token-file", help="file holding the Hugging Face key (used when this runs on another node over ssh)")
     r.add_argument("--target", required=True, help="folder to download into")
     sub.add_parser("online", help="exit 0 when this machine can reach Hugging Face")
     pv = sub.add_parser("preview", help="print what a download would fetch, as JSON")

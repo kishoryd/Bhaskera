@@ -661,3 +661,29 @@ def test_a_model_folder_on_disk_can_be_added_and_a_removed_one_brought_back(laun
     paths_now = [m["path"] for m in L._model_dirs()]
     assert sorted(paths_now) == sorted([str(own), str(merged)]) and len(paths_now) == 2
     assert [m["source"] for m in L._model_dirs() if m["path"] == str(merged)] == ["merged"]
+
+
+def test_a_download_on_another_node_is_told_where_the_key_file_is_never_the_key(world, tmp_path, monkeypatch):
+    seen = []
+    target = tmp_path / "m2"
+    monkeypatch.setattr(dl, "preview", lambda *a, **k: {"repo": "meta-llama/x", "revision": "main", "kind": "model", "bytes": 10,
+                                                       "large": False, "via": "login01", "sha": ""})
+
+    def popen(cmd, **kw):
+        seen.append(cmd)
+        return Proc(target, 0, [("config.json", 10)])
+    dl.token_file().parent.mkdir(parents=True, exist_ok=True)
+    dl.token_file().write_text(KEY)
+    m = dl.Manager(popen=popen)
+    m.start_download("model", "meta-llama/x", "main", str(target))
+    wait_for(m, ("done", "failed"))
+    line = " ".join(seen[0])
+    assert KEY not in line and "--token-file" in line and str(dl.token_file()) in line
+    # the downloading side reads it from there
+    import types
+    got = {}
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    import huggingface_hub
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda **kw: got.update(kw))
+    dl._run(types.SimpleNamespace(repo="meta-llama/x", kind="model", revision="main", target=str(target), token_file=str(dl.token_file())))
+    assert got["token"] == KEY
