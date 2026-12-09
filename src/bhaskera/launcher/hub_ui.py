@@ -558,7 +558,7 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .cnodes .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;letter-spacing:.32px;color:var(--tx2)}
 .cnodes .hd b{font-weight:400;color:var(--tx2)}
 .cnodes .hd span{white-space:nowrap;margin-right:12px}.cnodes .hd b{text-align:right}
-.ngrid{display:grid;grid-template-columns:repeat(16,14px);gap:3px}.ngrid.dense{grid-template-columns:repeat(32,6px);gap:2px}.ngrid.dense .nd{border-radius:1px}
+.ngrid{display:grid;grid-template-columns:repeat(16,14px);gap:3px}.ngrid.dense .nd{border-radius:1px}
 .nd{aspect-ratio:1;background:var(--l1);box-shadow:inset 0 0 0 1px var(--bdi);animation:cfadeonly var(--slow) var(--std) both}
 .nd.me{background:var(--ac);box-shadow:none}.nd.other{background:var(--bds);box-shadow:none}
 .nd.held{background:var(--l1);box-shadow:inset 0 0 0 2px var(--bds)}
@@ -3646,6 +3646,16 @@ function expandHosts(list){              // Slurm's short form, gpu[001-003,007]
     if(list.charAt(re.lastIndex)===",") re.lastIndex++; }
   return out;
 }
+/* squares as large as the card allows: fill its width, at most about 150 px tall */
+function fitNodes(n){
+  var g=$("#ngrid"); if(!g||!n) return;
+  var cs=getComputedStyle(g.parentNode), W=(g.parentNode.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0))||300, H=150, best=4, cols=Math.max(1,Math.floor((W+2)/6));
+  for(var sz=16;sz>=4;sz--){ var gap=sz>=8?2:1, c=Math.max(1,Math.floor((W+gap)/(sz+gap))), r=Math.ceil(n/c); if(r*(sz+gap)-gap<=H){ best=sz; cols=c; break; } }
+  var gp=best>=8?2:1;
+  g.style.gridTemplateColumns="repeat("+cols+","+best+"px)"; g.style.gap=gp+"px";
+  g.classList.toggle("dense",best<8);
+}
+window.addEventListener("resize",function(){ var g=$("#ngrid"); if(g) fitNodes(g.children.length); });
 function drawNodes(){
   var d=JS.gpus, ps=((d&&d.partitions)||[]).filter(function(p){return p.up&&p.gpus});
   if(!ps.length){ $("#nhd").textContent=d?"No GPU partition found":"Asking the cluster…"; $("#ngrid").innerHTML=""; $("#cfree").textContent=d?"GPUs: not known":"GPUs: asking…"; return; }
@@ -3671,7 +3681,7 @@ function drawNodes(){
       cells.push([best,grp.map(function(g){ return g[0]+(per>1?" ("+name[g[1]].toLowerCase()+")":""); }).join(", ")+(per>1?"":" · "+name[best])]);
     }
   } else LBL.forEach(function(k){ for(var i=0;i<Math.round(m[k[0]]/per);i++) cells.push([k[0],k[1]+(per>1?" · "+per+" nodes":"")]); });
-  $("#ngrid").classList.toggle("dense",cells.length>128);
+  fitNodes(cells.length);
   $("#ngrid").innerHTML=cells.map(function(c,i){ return '<div class="nd '+c[0]+'" style="animation-delay:'+(i%16*12+Math.floor(i/16)*30)+'ms" title="'+esc(c[1]+" · "+gpu)+'"></div>'; }).join("");
   $("#ngrid").setAttribute("aria-label","Nodes of "+p.partition+": "+m.me+" yours, "+m.other+" other users, "+m.free+" idle, "+m.held+" reserved, "+m.down+" down");
   $("#nhd").textContent=total+" nodes · "+(p.gpus_per_node?p.gpus_per_node+" × ":"")+(p.gpu_name||"GPU"); $("#nhd").title=(p.gpus_per_node||"?")+" GPUs per node";
