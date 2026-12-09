@@ -7,6 +7,9 @@ INDEX_HTML = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ExaAI</title>
+<script>/* pick light or dark before the first paint, so a reload does not flash the other theme */
+(function(){ var t=null; try{ t=localStorage.getItem("bhaskera-theme"); }catch(e){} var q=(location.search.match(/[?&]theme=(light|dark)/)||[])[1];
+  document.documentElement.setAttribute("data-theme", q||t||(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")); })();</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%231F4E79'/%3E%3Crect x='8' y='8' width='4.5' height='20' rx='2.25' fill='%23fff'/%3E%3Crect x='8' y='8' width='19' height='4.5' rx='2.25' fill='%23fff'/%3E%3Crect x='8' y='15.75' width='13' height='4.5' rx='2.25' fill='%23fff'/%3E%3Crect x='8' y='23.5' width='19' height='4.5' rx='2.25' fill='%23fff'/%3E%3Ccircle cx='28.5' cy='18' r='2.6' fill='%238FD0FF'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -1929,7 +1932,7 @@ function renderRegSumOld(rows){
 /* ---- registered models ---- */
 var regModels=null, pathOpts=null;
 function loadModels(){
-  fetch("api/launch",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(o){ regModels=o.models||[]; pathOpts=o; renderModels(); renderMenus(); renderData(); }).catch(function(){});
+  fetch("api/launch",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(o){ regModels=o.models||[]; pathOpts=o; renderModels(); renderMenus(); renderData(); keep("launch",o); }).catch(function(){});
 }
 $("#guideclose").addEventListener("click", function(){ $("#guide").close(); });
 function renderModelDirs(){
@@ -2303,9 +2306,11 @@ function jobsEnded(s){
     gone.forEach(function(id){ if(/tokeniz/i.test(prev[id])) toast("Tokenizing finished (job #"+id+"). The data is now in the training data list of New training job.",{ms:9000}); });
   }).catch(function(){});
 }
+function keep(k,v){ try{ sessionStorage.setItem("exa-"+k,JSON.stringify(v)); }catch(e){} }
+function kept(k){ try{ return JSON.parse(sessionStorage.getItem("exa-"+k)||"null"); }catch(e){ return null; } }
 function refresh(){
   fetch("api/state",{cache:"no-store"}).then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
-    .then(function(s){ state=s; lastOk=Date.now(); render(); clock(); jobsEnded(s); })
+    .then(function(s){ state=s; lastOk=Date.now(); render(); clock(); jobsEnded(s); keep("state",s); })
     .catch(function(){ clock(); });
 }
 $("#q").addEventListener("input", function(e){ query=e.target.value; if(state) renderRuns(); });
@@ -3591,7 +3596,7 @@ function drawNote(rows){
   n.classList.remove("gone");
 }
 function loadGpus(){
-  fetch("api/gpus",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){return r.json()}).then(function(d){ JS.gpus=d; drawNodes(); }).catch(function(){});
+  fetch("api/gpus",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){return r.json()}).then(function(d){ JS.gpus=d; drawNodes(); keep("gpus",d); }).catch(function(){});
 }
 function expandHosts(list){              // Slurm's short form, gpu[001-003,007],cpu5 -> gpu001 gpu002 gpu003 gpu007 cpu5
   var out=[], re=/([^,\[]+)(?:\[([^\]]+)\])?/g, m;
@@ -3896,6 +3901,13 @@ function saveNav(){ try{ localStorage.setItem("exaai-nav2",JSON.stringify(Array.
 loadGpus(); setInterval(loadGpus,30000);
 
 route();                                          /* the page opened at an address like #/serve shows that page, not the home page */
+/* a reload shows the last answers at once (kept for this tab only), then the fresh ones replace them */
+(function(){
+  var st=kept("state"), g=kept("gpus"), o=kept("launch");
+  try{ if(o){ regModels=o.models||[]; pathOpts=o; renderModels(); renderMenus(); renderData(); } }catch(e){}
+  try{ if(st){ state=st; render(); } }catch(e){}
+  try{ if(g){ JS.gpus=g; drawNodes(); } }catch(e){}
+})();
 refresh(); loadModels(); setInterval(loadModels, 30000); setInterval(refresh, 8000); setInterval(clock, 1000);
 
 /* GPUs free on the cluster: asked for when the button is opened, from sinfo through the page's server. */
