@@ -58,7 +58,17 @@ def test_logger_writes_only_the_chosen_level(tmp_path, monkeypatch):
     finally:
         mlflow.end_run()
     written = set(mlflow.tracking.MlflowClient().get_run(run.info.run_id).data.metrics)
-    assert written == _kept("essential")
+    assert written == {("system/" + n if mm.is_system(n) else n) for n in _kept("essential")}
+    assert "loss" in written and "system/cluster_gpu_power_w_sum" in written and "cluster_gpu_power_w_sum" not in written
+
+
+def test_hardware_readings_are_system_metrics_and_training_curves_are_not():
+    for n in ("cluster_gpu_temp_c_max", "cluster_gpu_power_w_sum", "cluster_gpu_mem_used_gib_max", "gpu_0_util_pct",
+              "cuda_allocated_gib", "sys_cpu_pct", "proc_rss_mib"):
+        assert mm.is_system(n), n
+    for n in ("loss", "lr", "grad_norm", "eval_loss", "eval_accuracy", "throughput_tokens_per_sec", "throughput_mfu_pct",
+              "time_step_s", "model_trainable_params", "epoch"):
+        assert not mm.is_system(n), n
 
 
 def test_adapter_options_reach_the_config():

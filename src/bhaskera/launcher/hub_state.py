@@ -419,7 +419,8 @@ def recent_runs(store: str | Path, limit: int = 40, now: Optional[float] = None)
         metrics = run / "metrics"
         stale = status == "RUNNING" and now - _newest_mtime(metrics, meta) > STALE_AFTER_S
         adapter = (run / "artifacts" / "adapter" / "adapter_config.json").exists()
-        energy = _energy_kwh(metrics / "cluster_gpu_power_w_sum")
+        power = metrics / "system" / "cluster_gpu_power_w_sum"      # system/ since runs keep hardware readings apart
+        energy = _energy_kwh(power if power.is_file() else metrics / "cluster_gpu_power_w_sum")
         runs.append({
             "energy_kwh": round(energy[0], 3) if energy else None, "avg_kw": round(energy[1], 2) if energy else None,
             "has_adapter": adapter, "lm_eval": _lm_eval_deltas(metrics), "lm_scores": _lm_eval_scores(metrics),

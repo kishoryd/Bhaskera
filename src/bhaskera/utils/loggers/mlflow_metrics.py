@@ -25,6 +25,16 @@ ESSENTIAL = frozenset({
 _DETAILED_PREFIXES = ("throughput_", "time_", "loss_", "cluster_", "cuda_", "model_", "eval_")
 
 
+# Hardware readings: GPU load, memory, temperature and power, CUDA memory, the process and the host. They are written as
+# "system/<name>", so MLflow shows them under System metrics and the run's Model metrics hold only training curves.
+_SYSTEM_PREFIXES = ("cluster_", "gpu_", "cuda_", "sys_", "proc_")
+
+
+def is_system(name: str) -> bool:
+    """Whether ``name`` (already written with underscores, before any node_ prefix) is a hardware reading."""
+    return name.startswith(_SYSTEM_PREFIXES)
+
+
 def normalize_level(value) -> str:
     """The level named in the recipe; anything unknown falls back to the default."""
     level = str(value or "essential").strip().lower()
