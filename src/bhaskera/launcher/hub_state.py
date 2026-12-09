@@ -192,6 +192,43 @@ def parse_sinfo_nodes(text: str) -> dict:
     return out
 
 
+def expand_hostlist(text: str) -> list[str]:
+    """Slurm's short form to names: cbcn[0001-0003,0007],gpu5 -> cbcn0001 cbcn0002 cbcn0003 cbcn0007 gpu5 (zero padding kept)."""
+    out, depth, cur, parts = [], 0, "", []
+    for ch in text.strip():
+        if ch == "," and depth == 0:
+            parts.append(cur); cur = ""
+            continue
+        depth += ch == "["; depth -= ch == "]"
+        cur += ch
+    if cur:
+        parts.append(cur)
+    for part in parts:
+        m = re.fullmatch(r"([^\[]*)\[([^\]]+)\](.*)", part)
+        if not m:
+            out.append(part)
+            continue
+        head, body, tail = m.groups()
+        for r in body.split(","):
+            a, _, b = r.partition("-")
+            if b and a.isdigit() and b.isdigit():
+                out.extend(f"{head}{str(i).zfill(len(a))}{tail}" for i in range(int(a), int(b) + 1))
+            else:
+                out.append(head + a + tail)
+    return out
+
+
+def grouped_to_nodes(text: str) -> str:
+    """`sinfo -h -o '%R|%t|%N'` (one line per partition and state, fast) as the per-node lines parse_sinfo_nodes reads.
+    `sinfo -N` gives the same, but takes about a minute on a large cluster."""
+    lines = []
+    for line in text.splitlines():
+        p = line.strip().split("|")
+        if len(p) >= 3 and p[2].strip():
+            lines.extend(f"{n}|{p[0].strip()}|{p[1].strip()}" for n in expand_hostlist(p[2]))
+    return "\n".join(lines)
+
+
 def gpu_availability() -> dict:
     """What the GPU partitions of the cluster have free right now (empty when sinfo is not there)."""
     try:
@@ -214,7 +251,7 @@ def gpu_availability() -> dict:
         if r["partition"] in sizes:
             r["min_nodes"], r["max_nodes"] = sizes[r["partition"]]
     try:
-        names = parse_sinfo_nodes(subprocess.run(["sinfo", "-h", "-N", "-o", "%N|%R|%t"], capture_output=True, text=True, timeout=30).stdout)
+        names = parse_sinfo_nodes(grouped_to_nodes(subprocess.run(["sinfo", "-h", "-o", "%R|%t|%N"], capture_output=True, text=True, timeout=30).stdout))
     except (OSError, subprocess.SubprocessError):
         names = {}
     for r in rows:

@@ -300,3 +300,10 @@ def test_reserved_nodes_are_reserved_and_planned_ones_busy():
     from bhaskera.launcher.hub_state import parse_sinfo_nodes
     out = parse_sinfo_nodes("g1|gpu|plnd\ng2|gpu|resv\ng3|gpu|drng\ng4|gpu|inval\ng5|gpu|down*\ng6|gpu|idle\n")
     assert out["gpu"] == {"free": ["g6"], "reserved": ["g2"], "busy": ["g1", "g3"], "down": ["g4", "g5"]}
+
+
+def test_hostlists_expand_and_grouped_sinfo_gives_node_states():
+    from bhaskera.launcher.hub_state import expand_hostlist, grouped_to_nodes, parse_sinfo_nodes
+    assert expand_hostlist("cbcn[0009-0011,0020],cbhm0317,gpu[7]") == ["cbcn0009", "cbcn0010", "cbcn0011", "cbcn0020", "cbhm0317", "gpu7"]
+    out = parse_sinfo_nodes(grouped_to_nodes("gpu|idle|g[01-02]\ngpu|resv|g03\ngpu|plnd|g[04,06]\ngpu|down*|g05\n"))
+    assert out["gpu"] == {"free": ["g01", "g02"], "reserved": ["g03"], "busy": ["g04", "g06"], "down": ["g05"]}
