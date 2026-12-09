@@ -558,7 +558,7 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .cnodes .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;letter-spacing:.32px;color:var(--tx2)}
 .cnodes .hd b{font-weight:400;color:var(--tx2)}
 .cnodes .hd span{white-space:nowrap;margin-right:12px}.cnodes .hd b{text-align:right}
-.ngrid{display:grid;grid-template-columns:repeat(16,14px);gap:3px}
+.ngrid{display:grid;grid-template-columns:repeat(16,14px);gap:3px}.ngrid.dense{grid-template-columns:repeat(32,6px);gap:2px}.ngrid.dense .nd{border-radius:1px}
 .nd{aspect-ratio:1;background:var(--l1);box-shadow:inset 0 0 0 1px var(--bdi);animation:cfadeonly var(--slow) var(--std) both}
 .nd.me{background:var(--ac);box-shadow:none}.nd.other{background:var(--bds);box-shadow:none}
 .nd.held{background:var(--l1);box-shadow:inset 0 0 0 2px var(--bds)}
@@ -3658,9 +3658,20 @@ function drawNodes(){
   if(nn){                                                     // real node names: each square names its nodes
     var own={}; jrows().forEach(function(r){ if((r.st==="running"||r.st==="serving")&&r.j&&r.j.node_list) expandHosts(r.j.node_list).forEach(function(h){ own[h]=1; }); });
     var by={me:(nn.busy||[]).filter(function(h){return own[h]}),other:(nn.busy||[]).filter(function(h){return !own[h]}),free:nn.free||[],held:nn.reserved||[],down:nn.down||[]};
-    total=by.me.length+by.other.length+by.free.length+by.held.length+by.down.length; per=total>128?4:1;
-    LBL.forEach(function(k){ var l=by[k[0]]; for(var i=0;i<l.length;i+=per) cells.push([k[0],l.slice(i,i+per).join(", ")+" · "+k[1]]); });
+    total=by.me.length+by.other.length+by.free.length+by.held.length+by.down.length; per=total>512?Math.ceil(total/512):1;   // one square per node up to 512 nodes
+    // squares in node order (gpu001, gpu002 …), each coloured by its node's state; a square of several nodes takes the most common state
+    var all=[], name={}, rank={me:0,other:1,held:2,down:3,free:4};
+    LBL.forEach(function(k){ name[k[0]]=k[1]; by[k[0]].forEach(function(h){ all.push([h,k[0]]); }); });
+    var key=function(h){ return h.replace(/\d+/g,function(d){ return ("0000000000"+d).slice(-10); }); };
+    all.sort(function(a,b){ var x=key(a[0]), y=key(b[0]); return x<y?-1:x>y?1:0; });
+    for(var i=0;i<all.length;i+=per){
+      var grp=all.slice(i,i+per), cnt={}, best=null;
+      grp.forEach(function(g){ cnt[g[1]]=(cnt[g[1]]||0)+1; });
+      Object.keys(cnt).forEach(function(k){ if(best===null||cnt[k]>cnt[best]||(cnt[k]===cnt[best]&&rank[k]<rank[best])) best=k; });
+      cells.push([best,grp.map(function(g){ return g[0]+(per>1?" ("+name[g[1]].toLowerCase()+")":""); }).join(", ")+(per>1?"":" · "+name[best])]);
+    }
   } else LBL.forEach(function(k){ for(var i=0;i<Math.round(m[k[0]]/per);i++) cells.push([k[0],k[1]+(per>1?" · "+per+" nodes":"")]); });
+  $("#ngrid").classList.toggle("dense",cells.length>128);
   $("#ngrid").innerHTML=cells.map(function(c,i){ return '<div class="nd '+c[0]+'" style="animation-delay:'+(i%16*12+Math.floor(i/16)*30)+'ms" title="'+esc(c[1]+" · "+gpu)+'"></div>'; }).join("");
   $("#ngrid").setAttribute("aria-label","Nodes of "+p.partition+": "+m.me+" yours, "+m.other+" other users, "+m.free+" idle, "+m.held+" reserved, "+m.down+" down");
   $("#nhd").textContent=total+" nodes · "+(p.gpus_per_node?p.gpus_per_node+" × ":"")+(p.gpu_name||"GPU"); $("#nhd").title=(p.gpus_per_node||"?")+" GPUs per node";
