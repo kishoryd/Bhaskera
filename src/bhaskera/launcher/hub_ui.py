@@ -1225,6 +1225,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:22%"><col style="width:26%"><col style="width:22%"><col style="width:8%"><col style="width:12%"><col style="width:10%"></colgroup>
       <thead><tr><th>Model</th><th>Source</th><th>Folder</th><th class="num">Size</th><th style="padding-left:24px">Added</th><th></th></tr></thead>
+      <tbody id="modeldl"></tbody>
       <tbody id="modeldirs"></tbody>
     </table></div></div>
   </section>
@@ -1236,6 +1237,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="card tablebox">
       <div class="scroll"><table>
         <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th></th></tr></thead>
+        <tbody id="datadl"></tbody>
         <tbody id="datarows"></tbody>
       </table></div>
     </div>
@@ -1664,6 +1666,8 @@ function showTask(){
   var t=TASK, box=$("#dl-prog");
   var dls=TASKS.filter(function(x){return x.kind==="download";}).slice().reverse();      // newest first
   var ended=dls.filter(function(x){return !live(x);}).length;
+  if($("#modeldirs")) renderModelDirs();
+  if($("#datadl")) $("#datadl").innerHTML=dlRows("dataset",false,2);
   if(box) box.innerHTML=(ended?'<div style="display:flex;justify-content:flex-end"><button class="btn small" id="dl-clear" type="button">Clear finished</button></div>':"")+dls.slice(0,8).map(taskLine).join("");
   var hs=TASKS.filter(function(x){return x.kind==="hash";}); if(hs.length) t=hs[hs.length-1];       // the dataset line shows the newest fingerprint task
   $("#data-prog").textContent=(t.kind==="hash"&&t.state!=="idle")?(t.state==="hashing"?(t.message+(t.total?" · "+Math.min(100,Math.round(100*(t.done||0)/t.total))+"%":"")):t.message):"";
@@ -1784,7 +1788,7 @@ function dataRows(){
       '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="See the records, 20 at a time">View rows</button>','<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Details, history and runs that used it">Analyse</button>','<button class="btn small" data-dv="edit" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Rename, version name or note">Edit</button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Check the data is still in its folder">Verify</button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'" title="Register the current files as the next version">New version</button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Remove from the list; files stay on disk">Remove</button>']))+'</div></td></tr>');
   }); });
   $("#datacount").textContent=n;
-  return rows.length?rows.join(""):'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>';
+  return rows.length?rows.join(""):(TASKS.some(function(t){ return t.kind==="download"&&t.what==="dataset"&&live(t); })?'':'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>');
 }
 function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); showTask(); }
 function renderDataDlg(){
@@ -1939,14 +1943,31 @@ function loadModels(){
   fetch("api/launch",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(o){ regModels=o.models||[]; pathOpts=o; renderModels(); renderMenus(); renderData(); keep("launch",o); }).catch(function(){});
 }
 $("#guideclose").addEventListener("click", function(){ $("#guide").close(); });
+/* a download in progress as a table row: name, where from, folder, progress bar (span columns), Cancel */
+function dlRows(what,folder,span){
+  return TASKS.filter(function(t){ return t.kind==="download"&&t.what===what&&live(t); }).map(function(t){
+    var pr=t.total?Math.min(100,Math.round(100*(t.done||0)/t.total)):null, tg=t.target||"";
+    return '<tr><td><b>'+esc(String(t.repo||"").split("/").pop())+'</b></td><td class="muted ell" title="'+esc(t.repo||"")+'">Downloading · '+esc(t.repo||"")+'</td>'+(folder?'<td class="mono muted ell" title="'+esc(tg)+'">'+esc(tg.split("/").slice(-2).join("/"))+'</td>':'')+
+      '<td colspan="'+span+'"><div class="bar" style="margin:0 0 4px" title="'+esc(t.message||"")+'"><i style="width:'+(pr==null?8:pr)+'%"></i></div><span class="muted" style="font-size:12px">'+(pr!=null?pr+"% · "+formatBytes(Math.min(t.done||0,t.total))+" of "+formatBytes(t.total):esc(t.message||"Starting…"))+'</span></td>'+
+      '<td><div class="runact"><button class="btn small" data-dl-cancel="'+esc(t.id)+'" type="button">Cancel</button></div></td></tr>';
+  }).join("");
+}
+document.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("[data-dl-cancel]"); if(!b||b.closest("#dlbody")) return;
+  b.disabled=true; postLaunch({kind:"download",action:"cancel",id:b.getAttribute("data-dl-cancel")}).then(function(){ watchTask(); });
+});
 function renderModelDirs(){
-  var ds=(pathOpts&&pathOpts.model_dirs)||[]; $("#mdirn").textContent=ds.length?"· "+ds.length:"";
-  $("#modeldirs").innerHTML=ds.length?ds.map(function(m){
+  var dl=TASKS.filter(function(t){ return t.kind==="download"&&t.what==="model"&&live(t); }), busy={};
+  dl.forEach(function(t){ if(t.target) busy[t.target]=1; });
+  var ds=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(m){ return !busy[m.path]; }), n=ds.length+dl.length;
+  $("#mdirn").textContent=n?"· "+n:"";
+  $("#modeldl").innerHTML=dlRows("model",true,2);
+  $("#modeldirs").innerHTML=n?ds.map(function(m){
     var from=m.source==="merged"?'Full model'+(m.base?' · from '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
     var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
       '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
     return '<tr'+(m.note?' title="'+esc(m.note)+'"':'')+'><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="muted">&#9998;</span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
-  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(pathOpts?'No downloaded or full model yet.':'Loading …')+'</td></tr>';
+  }).join(""):(dl.length?'':'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(pathOpts?'No downloaded or full model yet.':'Loading …')+'</td></tr>');
 }
 function modelDetails(path){
   var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0];
@@ -3912,7 +3933,7 @@ route();                                          /* the page opened at an addre
   try{ if(st){ state=st; render(); } }catch(e){}
   try{ if(g){ JS.gpus=g; drawNodes(); } }catch(e){}
 })();
-refresh(); loadModels(); setInterval(loadModels, 30000); setInterval(refresh, 8000); setInterval(clock, 1000);
+refresh(); loadModels(); pollTask(); setInterval(function(){ loadModels(); if(!TASKS.some(live)) pollTask(); }, 30000); setInterval(refresh, 8000); setInterval(clock, 1000);
 
 /* GPUs free on the cluster: asked for when the button is opened, from sinfo through the page's server. */
 function renderGpus(d){
