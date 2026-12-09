@@ -33,6 +33,8 @@ def test_newest_training_numbers_come_from_the_log_tail():
 
 def test_recipe_steps_progress_and_eta(tmp_path):
     assert hs.config_path_from_log(LOG_HEAD) == "recipes/demo.yaml"
+    banner = "=== bhaskera: job 143387, 2 nodes, 4 GPUs, config /h/u/runs/recipes/my-run-1.yaml ===\n=== node check ===\n"
+    assert hs.config_path_from_log(banner) == "/h/u/runs/recipes/my-run-1.yaml"     # stopped at the node check, before training
     recipe = tmp_path / "r.yaml"
     recipe.write_text("model:\n  name: m\ntraining:\n  lr: 0.1\n  max_steps: 400\n  eval_steps: 100\nlora:\n  max_steps: 7\n")
     assert hs.max_steps_of(recipe) == 400                                    # the one under training:, not another section

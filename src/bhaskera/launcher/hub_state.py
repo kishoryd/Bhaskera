@@ -81,7 +81,8 @@ def parse_training(text: str) -> dict:
 
 def config_path_from_log(head: str) -> Optional[str]:
     """The recipe a job runs, from the line the launcher prints at the start of the log."""
-    m = re.search(r"'--config',\s*'([^']+)'", head) or re.search(r"--config\s+(\S+\.ya?ml)", head)
+    m = (re.search(r"'--config',\s*'([^']+)'", head) or re.search(r"--config\s+(\S+\.ya?ml)", head)
+         or re.search(r"^=== bhaskera: job \d+.*?, config (\S+\.ya?ml) ===", head, re.M))      # the job script's first line: there even when it stopped before training
     return m.group(1) if m else None
 
 
