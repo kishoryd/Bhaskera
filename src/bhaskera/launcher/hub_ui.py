@@ -3884,11 +3884,19 @@ function fitNodes(n){
 }
 window.addEventListener("resize",function(){ var g=$("#ngrid"); if(g) fitNodes(g.children.length); });
 document.addEventListener("change",function(e){ if(e.target&&e.target.id==="npart"){ try{ localStorage.setItem("exa-npart",e.target.value); }catch(x){} drawNodes(); } });
+/* the partition shown when none was picked: the one your latest job used, else the one small jobs go to, else the largest */
+function defPart(ps){
+  var has={}; ps.forEach(function(x){ has[x.partition]=x; });
+  var last=jrows().filter(function(r){return r.part&&has[r.part]}).sort(function(a,b){return (+b.id||0)-(+a.id||0)})[0];
+  if(last) return has[last.part];
+  var small=ps.filter(function(x){return x.max_nodes!=null}).sort(function(a,b){return a.max_nodes-b.max_nodes})[0];
+  return small||ps.slice().sort(function(a,b){return b.gpus-a.gpus})[0];
+}
 function drawNodes(){
   var d=JS.gpus, ps=((d&&d.partitions)||[]).filter(function(p){return p.up&&p.gpus});
   if(!ps.length){ $("#nhd").removeAttribute("data-k"); $("#nhd").textContent=d?"No GPU partition found":"Asking the cluster…"; $("#ngrid").innerHTML=""; $("#cfree").textContent=d?"GPUs: not known":"GPUs: asking…"; return; }
   var want=""; try{ want=localStorage.getItem("exa-npart")||""; }catch(e){}
-  var p=ps.filter(function(x){return x.partition===want})[0]||ps.slice().sort(function(a,b){return b.gpus-a.gpus})[0];
+  var p=ps.filter(function(x){return x.partition===want})[0]||defPart(ps);
   var held=p.reserved_nodes||0, total=p.free_nodes+held+p.busy_nodes+p.down_nodes;
   var mine=Math.min(p.busy_nodes,jrows().filter(function(r){return (r.st==="running"||r.st==="serving")&&r.part===p.partition}).reduce(function(a,r){return a+r.nodes},0));
   var m={me:mine,other:p.busy_nodes-mine,free:p.free_nodes,held:held,down:p.down_nodes}, per=total>128?4:1, cells=[];
