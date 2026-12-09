@@ -936,7 +936,7 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{border-radius:var(-
 .ni.topi{height:40px}
 #sidenav{padding-top:4px}
 .kpi .sub{margin-top:auto}
-.cnodes .hd b{font-size:12px}
+.cnodes .hd b{font-size:12px}#npart{font:inherit;color:var(--tx2);background:transparent;border:0;border-bottom:1px solid var(--bd);padding:0 2px;cursor:pointer}
 #sidenav>*{flex-shrink:0}
 body *{letter-spacing:0!important}
 .chipb{border-color:var(--bdi);border-radius:var(--rs);font-size:14px;padding:4px 15px}
@@ -3656,10 +3656,12 @@ function fitNodes(n){
   g.classList.toggle("dense",best<8);
 }
 window.addEventListener("resize",function(){ var g=$("#ngrid"); if(g) fitNodes(g.children.length); });
+document.addEventListener("change",function(e){ if(e.target&&e.target.id==="npart"){ try{ localStorage.setItem("exa-npart",e.target.value); }catch(x){} drawNodes(); } });
 function drawNodes(){
   var d=JS.gpus, ps=((d&&d.partitions)||[]).filter(function(p){return p.up&&p.gpus});
-  if(!ps.length){ $("#nhd").textContent=d?"No GPU partition found":"Asking the cluster…"; $("#ngrid").innerHTML=""; $("#cfree").textContent=d?"GPUs: not known":"GPUs: asking…"; return; }
-  var p=ps.slice().sort(function(a,b){return b.gpus-a.gpus})[0];
+  if(!ps.length){ $("#nhd").removeAttribute("data-k"); $("#nhd").textContent=d?"No GPU partition found":"Asking the cluster…"; $("#ngrid").innerHTML=""; $("#cfree").textContent=d?"GPUs: not known":"GPUs: asking…"; return; }
+  var want=""; try{ want=localStorage.getItem("exa-npart")||""; }catch(e){}
+  var p=ps.filter(function(x){return x.partition===want})[0]||ps.slice().sort(function(a,b){return b.gpus-a.gpus})[0];
   var held=p.reserved_nodes||0, total=p.free_nodes+held+p.busy_nodes+p.down_nodes;
   var mine=Math.min(p.busy_nodes,jrows().filter(function(r){return (r.st==="running"||r.st==="serving")&&r.part===p.partition}).reduce(function(a,r){return a+r.nodes},0));
   var m={me:mine,other:p.busy_nodes-mine,free:p.free_nodes,held:held,down:p.down_nodes}, per=total>128?4:1, cells=[];
@@ -3684,7 +3686,13 @@ function drawNodes(){
   fitNodes(cells.length);
   $("#ngrid").innerHTML=cells.map(function(c,i){ return '<div class="nd '+c[0]+'" style="animation-delay:'+(i%16*12+Math.floor(i/16)*30)+'ms" title="'+esc(c[1]+" · "+gpu)+'"></div>'; }).join("");
   $("#ngrid").setAttribute("aria-label","Nodes of "+p.partition+": "+m.me+" yours, "+m.other+" other users, "+m.free+" idle, "+m.held+" reserved, "+m.down+" down");
-  $("#nhd").textContent=total+" nodes · "+(p.gpus_per_node?p.gpus_per_node+" × ":"")+(p.gpu_name||"GPU"); $("#nhd").title=(p.gpus_per_node||"?")+" GPUs per node";
+  var nk=ps.map(function(x){return x.partition}).join(",")+"|"+p.partition;
+  if($("#nhd").getAttribute("data-k")!==nk||!$("#nhdn")){             // rebuilt only when the partitions change: an open list stays open
+    $("#nhd").innerHTML=(ps.length>1?'<select id="npart" aria-label="Partition shown">'+ps.map(function(x){ return '<option'+(x===p?' selected':'')+'>'+esc(x.partition)+'</option>'; }).join("")+'</select>':esc(p.partition))+' · <span id="nhdn"></span>';
+    $("#nhd").setAttribute("data-k",nk);
+  }
+  $("#nhdn").textContent=total+" nodes";
+  $("#nhd").title=p.partition+": "+total+" nodes, "+(p.gpus_per_node?p.gpus_per_node+" × ":"")+(p.gpu_name||"GPU")+" each";
   $("#n-per").textContent=per>1?"1 square = "+per+" nodes":"";
   $("#n-me").textContent=m.me; $("#n-ot").textContent=m.other; $("#n-fr").textContent=m.free; $("#n-rs").textContent=m.held; $("#n-dn").textContent=m.down;
   if(state) renderSide();
