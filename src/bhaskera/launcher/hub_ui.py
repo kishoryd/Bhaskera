@@ -653,6 +653,19 @@ tr:hover .ovb,tr.on .ovb,.ovb:focus-visible,.ovb[aria-expanded=true]{opacity:1}
 .pop button.two .ic{margin-top:2px}
 .pop .who{padding:12px 16px;border-bottom:1px solid var(--bd);margin-bottom:4px}.pop .who b{display:block;font-weight:600}.pop .who span{font-size:12px;color:var(--tx2)}
 
+/* details panel of the Datasets and Models pages, built like the job panel */
+#rpanel{position:absolute;top:0;right:0;bottom:0;width:440px;max-width:100%;background:var(--l1);display:flex;flex-direction:column;z-index:12;
+  transform:translateX(100%);visibility:hidden;transition:transform var(--mod) var(--out),box-shadow var(--mod) var(--std),visibility 0s var(--mod)}
+body.ropen #rpanel{transform:none;visibility:visible;box-shadow:-6px 0 16px rgba(0,0,0,.08),-3px 0 6px -4px rgba(0,0,0,.12),-9px 0 28px 8px rgba(0,0,0,.05);transition:transform var(--mod) var(--in),box-shadow var(--mod) var(--std),visibility 0s}
+@media (min-width:1584px){body.ropen .content{padding-right:440px;transition:padding var(--mod) var(--in)}}
+#rpanel .pbody{padding:16px 24px 24px}
+#rpanel .dlcard{border:0;border-bottom:1px solid var(--bd);padding:0 0 16px;margin:0 0 16px;background:none}
+#rpanel .dlcard>b{font:600 14px/18px var(--sans);display:block;margin-bottom:8px}
+#rpanel .dlcard table{width:100%;border-collapse:collapse}#rpanel .dlcard td,#rpanel .dlcard th{padding:6px 8px 6px 0;vertical-align:top;font-size:13px}
+#rpanel .pfoot{flex-wrap:wrap}
+#rpanel .pnote{margin:12px 24px 0;padding:8px 12px;background:var(--l2);border-left:3px solid var(--bds);font-size:13px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}
+.mtab tbody tr[data-side],#datarows tr[data-side]{cursor:pointer}
+.mtab tbody tr.on td,#datarows tr.on td{background:var(--sel)}
 /* details panel */
 #panel{position:absolute;top:0;right:0;bottom:0;width:440px;max-width:100%;background:var(--l1);border-left:1px solid var(--bd);display:flex;flex-direction:column;z-index:12;
   transform:translateX(100%);visibility:hidden;transition:transform var(--mod) var(--out),box-shadow var(--mod) var(--std),visibility 0s var(--mod)}
@@ -1268,6 +1281,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="agrid" id="ag-monitor"></div>
   </div>
   </div></div>
+<aside id="rpanel" aria-label="Details"></aside>
 </main>
 <div class="pop" id="pop" role="menu"></div>
 
@@ -1806,14 +1820,14 @@ function dataRows(){
     var cleaned=(v.source&&v.source.type==="cleaned")||/^Cleaned from /.test(v.note||"");
     if(cleaned) src='Cleaned from <span class="mono" title="'+esc((v.source&&v.source.from)||v.note)+'">'+esc((((v.source&&v.source.from)||(v.note||"").replace(/^Cleaned from (\S+).*/,"$1"))||"").split("/").filter(Boolean).slice(-1)[0]||"")+'</span>';
     var content=[v.kind==="tokenized"?"tokenised":cleaned?"cleaned":"raw",v.layout||"",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
-    rows.push('<tr><td>'+(first?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(v.label?' <b>'+esc(v.label)+'</b>':'')+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td>'+
+    rows.push('<tr data-side="data|'+esc(d.name)+'|'+v.version+'"><td>'+(first?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(v.label?' <b>'+esc(v.label)+'</b>':'')+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td>'+
       '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Details, history and runs that used it">Details</button>','<button class="btn small" data-dv="edit" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Rename, version name or note">Edit</button>','<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="See the records, 20 at a time">View rows</button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Check the data is still in its folder">Verify</button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'" title="Register the current files as the next version">New version</button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Remove from the list; files stay on disk">Remove</button>']))+'</div></td></tr>');
   }); });
   $("#datacount").textContent=n; rfTabs("d",cnt);
   if(!rows.length&&n) return '<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>';
   return rows.length?rows.join(""):(TASKS.some(function(t){ return t.kind==="download"&&t.what==="dataset"&&live(t); })?'':'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>');
 }
-function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); showTask(); }
+function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); showTask(); sideMark(); }
 function renderDataDlg(){
   var names=((pathOpts&&pathOpts.datasets)||[]).map(function(d){return d.name});
   $("#databody").innerHTML='<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" data-path="data" value="'+esc(datasetDraft.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background.</div></div>'+
@@ -1833,7 +1847,7 @@ $("#datago").addEventListener("click",function(){
     if(r.j&&r.j.task){ TASK=r.j.task; $("#databox").close(); showTask(); watchTask(); } else { datasetDraft.msg=(r.j&&r.j.error)||"Could not register that."; renderDataDlg(); }
   }).catch(function(){ datasetDraft.msg="The page could not reach the hub."; renderDataDlg(); });
 });
-$("#datarows").addEventListener("click",function(e){
+function dataAct(e){
   var t=e.target.closest("button[data-dv]"); if(!t) return;
   var a=t.getAttribute("data-dv"), n=t.getAttribute("data-n");
   if(a==="new"){ openData(n,t.getAttribute("data-p")); return; }
@@ -1846,7 +1860,8 @@ $("#datarows").addEventListener("click",function(e){
     if(t.getAttribute("data-sure")!=="1"){ var keep=t.innerHTML; t.setAttribute("data-sure","1"); t.innerHTML='Sure? Remove'; setTimeout(function(){ t.removeAttribute("data-sure"); t.innerHTML=keep; },4000); return; }
     postLaunch({kind:"dataset",action:"remove",name:n,version:t.getAttribute("data-v")}).then(function(r){ toast(r.j&&r.j.removed?"Removed "+n+" v"+r.j.version+" from the list. The files were not touched.":((r.j&&r.j.error)||"Could not remove that.")); loadModels(); });
   }
-});
+}
+$("#datarows").addEventListener("click",dataAct); $("#rpanel").addEventListener("click",dataAct);
 
 function editData(n,ver){
   var f=findData(n,ver); if(!f) return;
@@ -1897,12 +1912,10 @@ function findData(name,ver){
   return v?{d:d,v:v}:null;
 }
 function runLink(r){ return (PROXY&&!(state.portal&&state.portal.mlflow))?esc(r.name):'<a href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>'; }
-function analyseModel(name,ver){
+function analyseModel(name,ver,keep){
   var m=(regModels||[]).filter(function(x){ return x.name===name; })[0]; if(!m) return;
   var refs=(m.refs||[]).slice(), ref=refs.filter(function(x){ return String(x.version)===String(ver); })[0]; if(!ref) return;
   var r=findRun(ref.run_id), h='';
-  h+='<div style="margin-bottom:10px"><span style="font:500 20px var(--serif)">'+esc(name)+' v'+esc(ref.version)+'</span> '+(ref.aliases||[]).map(function(a){ return '<span class="chip">'+esc(a)+'</span>'; }).join(" ")+'</div>';
-  if(ref.note) h+='<div class="muted" style="margin-bottom:10px">'+esc(ref.note)+'</div>';
   var base=(ref.base_model||"").split("/").filter(Boolean).pop();
   var facts=kv("Base model",esc(base||"–"))+kv("Trained in run",r?runLink(r):'<span class="mono">'+esc(String(ref.run_id).slice(0,12))+'</span> <span class="muted">(not in this store)</span>');
   if(r){
@@ -1922,12 +1935,15 @@ function analyseModel(name,ver){
   if(others.length) h+=analysisCard("Other versions of "+name,'<table><thead><tr><th style="text-align:left">Version</th><th style="text-align:left">Aliases</th><th class="num">Eval loss</th><th></th></tr></thead><tbody>'+others.map(function(x){
       return '<tr><td>v'+esc(x.version)+'</td><td>'+(x.aliases||[]).map(function(a){ return '<span class="chip">'+esc(a)+'</span>'; }).join(" ")+'</td><td class="num">'+esc(x.eval_loss||"–")+'</td><td><button class="btn small" data-ana="model" data-n="'+esc(name)+'" data-v="'+esc(x.version)+'" type="button">Details</button></td></tr>';
     }).join("")+'</tbody></table>');
-  openAna(name+" v"+ref.version,h);
+  var acts=[], full=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(d){ return d.source==="merged"&&d.run===ref.run_id; });
+  if(full.length) h=analysisCard("Saved as full model",'<table>'+full.map(function(d){ return kv(d.name,'<span class="mono" style="word-break:break-all">'+esc(d.path)+'</span>'); }).join("")+'</table>')+h;
+  if(r&&r.has_adapter){ acts.push(xb("",'data-start="serve" data-run="'+esc(ref.run_id)+'"',"Chat"),xb("x2",'data-start="eval" data-run="'+esc(ref.run_id)+'"',"Benchmark")); }
+  if(r&&r.has_adapter&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+esc(ref.run_id)+'"',"Save as full model"));
+  sideOpen({key:"model|"+name+"|"+ref.version,sub:"Trained model · v"+ref.version,title:name,tags:(ref.aliases||[]).map(function(a){ return '<span class="chip">'+esc(a)+'</span>'; }).join(" "),note:ref.note,html:h,actions:acts,keep:keep});
 }
-function analyseData(name,ver){
+function analyseData(name,ver,keep){
   var f=findData(name,ver); if(!f) return; var v=f.v, d=f.d;
-  var h='<div style="margin-bottom:10px"><span style="font:500 20px var(--serif)">'+esc(name)+' v'+esc(v.version)+'</span></div>';
-  if(v.note) h+='<div class="muted" style="margin-bottom:10px">'+esc(v.note)+'</div>';
+  var h='';
   var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):"Your own files";
   var facts=kv("Kind",v.kind==="tokenized"?"tokenised":((v.source&&v.source.type==="cleaned")||/^Cleaned from /.test(v.note||""))?"cleaned":"raw")+(v.label?kv("Version name",esc(v.label)):"")+(v.layout?kv("Layout",esc(v.layout)):"")+(v.rows!=null?kv("Rows",Number(v.rows).toLocaleString()):"")+(v.seq_len?kv("Sequence length",esc(v.seq_len)):"")+(v.tokenizer?kv("Tokenizer",esc(v.tokenizer)):"")+kv("Size",formatBytes(v.bytes))+kv("Registered",ago(v.created))+kv("Source",src)+kv("Folder",'<span class="mono" style="word-break:break-all">'+esc(v.path||"")+'</span>');
   h+=analysisCard("What it holds",'<table>'+facts+'</table>');
@@ -1944,14 +1960,44 @@ function analyseData(name,ver){
   h+=analysisCard("All versions of "+name,'<table><thead><tr><th style="text-align:left">Version</th><th class="num">Rows</th><th class="num">Size</th><th style="text-align:left">Registered</th><th></th></tr></thead><tbody>'+d.versions.map(function(x){
       return '<tr><td>v'+esc(x.version)+(x===d.versions[0]?' <span class="chip">latest</span>':'')+'</td><td class="num">'+(x.rows!=null?Number(x.rows).toLocaleString():"–")+'</td><td class="num">'+formatBytes(x.bytes)+'</td><td class="muted">'+ago(x.created)+'</td><td>'+(x===v?'<span class="muted">shown</span>':'<button class="btn small" data-ana="data" data-n="'+esc(name)+'" data-v="'+esc(x.version)+'" type="button">Details</button>')+'</td></tr>';
     }).join("")+'</tbody></table>');
-  openAna("Data: "+name+" v"+v.version,h);
+  var nv=esc(name), vv=esc(v.version), acts=[xb("",'data-dv="rows" data-n="'+nv+'" data-v="'+vv+'"',"View rows"),xb("x2",'data-dv="edit" data-n="'+nv+'" data-v="'+vv+'"',"Edit"),xb("x2",'data-dv="verify" data-n="'+nv+'" data-v="'+vv+'"',"Verify")];
+  if(d.versions[0]===v) acts.push(xb("x2",'data-dv="new" data-n="'+nv+'" data-p="'+esc(v.path)+'"',"New version"));
+  acts.push(xb("danger",'data-dv="remove" data-n="'+nv+'" data-v="'+vv+'"',"Remove"));
+  sideOpen({key:"data|"+name+"|"+v.version,sub:"Dataset · v"+v.version+(d.versions[0]===v?" · latest":""),title:name+(v.label?" · "+v.label:""),note:v.note,html:h,actions:acts,keep:keep});
 }
+/* ---- right-side panel for one dataset version, trained model version or model folder ---- */
+var RS=null;
+function sideOpen(o){
+  RS=o; var keep=o.keep&&$("#rpanel .pbody")?$("#rpanel .pbody").scrollTop:0;
+  $("#rpanel").innerHTML='<div class="phd"><div class="w"><small>'+esc(o.sub)+'</small><h2>'+esc(o.title)+'</h2>'+(o.tags||"")+'</div><button class="ibtn" id="rpclose" type="button" aria-label="Close details">'+ic("close")+'</button></div>'+
+    (o.note?'<div class="pnote">'+esc(o.note)+'</div>':'')+'<div class="pbody" id="rpbody">'+o.html+'</div>'+(o.actions&&o.actions.length?'<div class="pfoot">'+o.actions.join("")+'</div>':'');
+  document.body.classList.add("ropen"); if(keep) $("#rpanel .pbody").scrollTop=keep;
+  sideMark();
+}
+function sideClose(){ RS=null; document.body.classList.remove("ropen"); sideMark(); }
+function sideMark(){ document.querySelectorAll("tr[data-side]").forEach(function(tr){ tr.classList.toggle("on",!!RS&&tr.getAttribute("data-side")===RS.key); }); }
+function sideRefresh(){
+  if(!RS||!document.body.classList.contains("ropen")) return;
+  var k=RS.key.split("|");
+  if(k[0]==="data"){ if(findData(k[1],k[2])) analyseData(k[1],k[2],true); else sideClose(); }
+  else if(k[0]==="model"){ var m=(regModels||[]).filter(function(x){ return x.name===k[1]; })[0]; if(m&&(m.refs||[]).some(function(x){ return String(x.version)===k[2]; })) analyseModel(k[1],k[2],true); else sideClose(); }
+  else if(k[0]==="mdir"){ if(!((pathOpts&&pathOpts.model_dirs)||[]).some(function(x){ return x.path===k[1]; })) sideClose(); }
+}
+function xb(cls,attrs,label){ return '<button class="xbtn'+(cls?" "+cls:"")+'" type="button" '+attrs+'>'+label+'</button>'; }
+document.addEventListener("click",function(e){
+  var t=e.target;
+  if(t.closest&&t.closest("#rpclose")){ sideClose(); return; }
+  var tr=t.closest&&t.closest("tr[data-side]"); if(!tr||t.closest("button,a,input,summary,details,.runact,.noteic")) return;
+  var k=tr.getAttribute("data-side"); if(RS&&RS.key===k&&document.body.classList.contains("ropen")){ sideClose(); return; }
+  var p=k.split("|"); if(p[0]==="data") analyseData(p[1],p[2]); else if(p[0]==="model") analyseModel(p[1],p[2]); else modelDetails(p[1]);
+});
+document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&RS&&!document.querySelector("dialog[open]")&&!popFor) sideClose(); });
 function openAna(title,html){ $("#anatitle").textContent=title; $("#anabody").innerHTML=html; if(!$("#anabox").open) $("#anabox").showModal(); $("#anabody").scrollTop=0; }
 $("#anaclose").addEventListener("click",function(){ $("#anabox").close(); });
 document.addEventListener("click",function(e){
   var b=e.target.closest&&e.target.closest("[data-ana]"); if(!b) return;
   var n=b.getAttribute("data-n"), v=b.getAttribute("data-v");
-  if(b.getAttribute("data-ana")==="model") analyseModel(n,v); else analyseData(n,v);
+  closeRowMenus(); if(b.getAttribute("data-ana")==="model") analyseModel(n,v); else analyseData(n,v);
 });
 
 function renderRegSum(){ return; }
@@ -1964,7 +2010,7 @@ function renderRegSumOld(rows){
 /* ---- registered models ---- */
 var regModels=null, pathOpts=null;
 function loadModels(){
-  fetch("api/launch",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(o){ regModels=o.models||[]; pathOpts=o; renderModels(); renderMenus(); renderData(); keep("launch",o); }).catch(function(){});
+  fetch("api/launch",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(o){ regModels=o.models||[]; pathOpts=o; renderModels(); renderMenus(); renderData(); keep("launch",o); sideRefresh(); }).catch(function(){});
 }
 $("#guideclose").addEventListener("click", function(){ $("#guide").close(); });
 /* a download in progress as a row of the Models or Datasets table, laid out like the rows under it */
@@ -2017,14 +2063,18 @@ function renderModelDirs(){
     var from=m.source==="merged"?'Full model'+(m.base?' · from '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
     var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
       '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
-    return '<tr><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="noteic" title="'+esc(m.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
+    return '<tr data-side="mdir|'+esc(m.path)+'"><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="noteic" title="'+esc(m.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
   }).join(""):(dl.length?'':'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(!pathOpts?'Loading …':all.length?'Nothing matches the filter.':'No downloaded or full model yet.')+'</td></tr>');
 }
 function modelDetails(path){
   var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0];
-  openAna("Model: "+(m?m.name:path),'<div class="note-card">Reading the folder…</div>');
+  var from=!m?"":m.source==="merged"?"Full model"+(m.base?" · from "+m.base:""):m.source==="folder"?"Added folder":"Hugging Face · "+(m.repo||"");
+  var acts=[xb("",'data-md="edit" data-p="'+esc(path)+'"',"Edit"),xb("x2",'data-md="remove" data-p="'+esc(path)+'"',"Remove")].concat(m&&m.deletable?[xb("danger",'data-md="delete" data-p="'+esc(path)+'"',"Delete files")]:[]);
+  var o={key:"mdir|"+path,sub:"Model folder"+(from?" · "+from:""),title:m?m.name:path.split("/").pop(),note:m&&m.note,actions:acts};
+  sideOpen(Object.assign({html:'<div class="muted">Reading the folder…</div>'},o));
+  var mine=function(){ return RS&&RS.key===o.key; };
   postLaunch({kind:"modeldir",action:"details",path:path}).then(function(r){
-    var d=r.j||{}; if(!d.ok){ $("#anabody").innerHTML='<div class="note-card">'+esc(d.error||"Could not read the folder.")+'</div>'; return; }
+    if(!mine()) return; var d=r.j||{}; if(!d.ok){ $("#rpbody").innerHTML='<div class="note-card">'+esc(d.error||"Could not read the folder.")+'</div>'; return; }
     var num=function(x){ return x==null||x===""?null:Number(x).toLocaleString(); };
     var rows=[["Architecture",esc(d.architecture||"–")],["Kind",d.multimodal?"vision-language (images, video or audio with text)":"language model"],
       ["Parameters",d.params_b!=null?"about "+d.params_b+" billion":null],["Precision",esc(d.dtype||"")],["Context length",num(d.context)?num(d.context)+" tokens":null],
@@ -2033,9 +2083,8 @@ function modelDetails(path){
       ["Folder",'<span class="mono" style="word-break:break-all">'+esc(d.path)+'</span>']];
     var h=analysisCard("What it holds",'<table>'+rows.filter(function(x){ return x[1]; }).map(function(x){ return kv(x[0],x[1]); }).join("")+'</table>');
     if(d.merged) h+=analysisCard("Saved as full model",'<table>'+kv("Base model",'<span class="mono" style="word-break:break-all">'+esc(d.merged.base)+'</span>')+kv("Adapter",'<span class="mono" style="word-break:break-all">'+esc(d.merged.adapter)+'</span>')+(d.merged.rank?kv("LoRA rank",esc(d.merged.rank)+(d.merged.alpha?" (alpha "+esc(d.merged.alpha)+")":"")):"")+'</table>');
-    if(m&&m.note) h+=analysisCard("Note",esc(m.note));
-    $("#anabody").innerHTML=h;
-  }).catch(function(){ $("#anabody").innerHTML='<div class="note-card">The page could not reach the hub.</div>'; });
+    $("#rpbody").innerHTML=h;
+  }).catch(function(){ if(mine()) $("#rpbody").innerHTML='<div class="note-card">The page could not reach the hub.</div>'; });
 }
 function addModelDir(){
   var rm=(pathOpts&&pathOpts.model_removed)||[];
@@ -2105,8 +2154,9 @@ function renderModels(){
     var vr=findRun(v.run_id); if(vr&&vr.has_adapter&&(vr.eval_loss!=null||(vr.lm_scores&&Object.keys(vr.lm_scores).length))) mitems.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(v.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
     var act='<div class="runact">'+rowMenu("model:"+x.name+":"+v.version,mitems)+'</div>';
-    return '<tr><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="noteic" title="'+esc(v.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td>'+((full[v.run_id]||[]).map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")||'<span class="muted">–</span>')+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
+    return '<tr data-side="model|'+esc(x.name)+'|'+esc(v.version)+'"><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="noteic" title="'+esc(v.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td>'+((full[v.run_id]||[]).map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")||'<span class="muted">–</span>')+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
   }).join(""):'<tr><td colspan="7" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":allrows.length?'Nothing matches the filter.':'No trained model is registered yet. Use Register model on a finished run.')+'</td></tr>';
+  sideMark();
 }
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
@@ -2118,7 +2168,7 @@ function route(){
   Array.prototype.forEach.call(document.querySelectorAll(".view"),function(v){ v.hidden=v.getAttribute("data-view")!==r; });
   Array.prototype.forEach.call(document.querySelectorAll("#sidenav .ni"),function(g){ var on=g.getAttribute("data-nav")===r; g.classList.toggle("on",on); if(on) g.setAttribute("aria-current","page"); else g.removeAttribute("aria-current"); });
   if(r!=="home"&&JS.sel!=null) jselect(null);
-  closePop(); document.body.classList.remove("nav");
+  closePop(); document.body.classList.remove("nav"); if(RS&&!((r==="datasets"&&RS.key.indexOf("data|")===0)||(r==="registry"&&RS.key.indexOf("data|")!==0))) sideClose();
   var ng=$("#ngrid"); if(ng&&ng.children.length) fitNodes(ng.children.length);
   setTitle();
   var sc=pendingScroll, t; pendingScroll=null; t=sc&&document.querySelector(sc);
@@ -2628,7 +2678,7 @@ $("#chat-files").addEventListener("click", function(e){ var b=e.target.closest("
 $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b&&!b.disabled) setMode(b.getAttribute("data-m")); });
 $("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
 function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
-["#runs","#jobs","#models","#datasec","#chat-info","#pop"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
+["#runs","#jobs","#models","#datasec","#chat-info","#pop","#rpanel"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
 
 /* ---- cancel a job, close a chat server ---- */
 function doCancel(id,label,btn){
