@@ -1399,6 +1399,8 @@ document.addEventListener("toggle",function(e){
     openRowMenu=d.getAttribute("data-menu-id"); placeRowMenu(d);
   } else if(openRowMenu===d.getAttribute("data-menu-id")) openRowMenu=null;
 },true);
+// A table redraw (timers) recreates an open menu; put it back under its button.
+new MutationObserver(function(){ document.querySelectorAll(".rowmenu[open]").forEach(placeRowMenu); }).observe(document.body,{childList:true,subtree:true});
 function closeRowMenus(){ document.querySelectorAll(".rowmenu[open]").forEach(function(o){ o.open=false; }); }
 document.addEventListener("click",function(e){
   var inside=e.target.closest&&e.target.closest(".rowmenu");
@@ -1934,9 +1936,7 @@ function renderModelDirs(){
   var ds=(pathOpts&&pathOpts.model_dirs)||[]; $("#mdirn").textContent=ds.length?"· "+ds.length:"";
   $("#modeldirs").innerHTML=ds.length?ds.map(function(m){
     var from=m.source==="merged"?'Merged with Export'+(m.base?' · base '+esc(m.base):''):'Hugging Face · '+esc(m.repo||"");
-    var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-start="serve" data-run="m:'+esc(m.path)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="m:'+esc(m.path)+'">Benchmark</button>',
-      '<button class="btn small" data-md="train" data-p="'+esc(m.path)+'" title="Create a recipe that fine-tunes this model">Train from this model</button>',
-      '<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
+    var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
       '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
     return '<tr'+(m.note?' title="'+esc(m.note)+'"':'')+'><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="muted">&#9998;</span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
   }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(pathOpts?'No downloaded or merged model yet.':'Loading …')+'</td></tr>';
@@ -1985,10 +1985,6 @@ document.addEventListener("click",function(e){
   var p=b.getAttribute("data-p"), md=b.getAttribute("data-md");
   if(md==="edit"){ closeRowMenus(); editModelDir(p); return; }
   if(md==="details"){ closeRowMenus(); modelDetails(p); return; }
-  if(md==="train"){ closeRowMenus(); var cm=((pathOpts&&pathOpts.model_catalog)||[]).filter(function(x){ return x.path===p; })[0];
-    launchForm.rc.kind=(cm&&cm.kind)||"text"; launchForm.rc.model=p; launchForm.rc.modelOther=!cm; launchForm.rc.prepOnly=false; launchForm.rc.dataMode="";
-    if(launchForm.rc.method==="custom"||(launchForm.rc.kind==="multimodal"&&launchForm.rc.method==="qlora")) launchForm.rc.method=launchForm.rc.kind==="multimodal"?"fsdp":"qlora";
-    openStart("recipe"); return; }
   if(md==="delete"){ closeRowMenus(); var dm=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===p; })[0], fname=p.split("/").filter(Boolean).pop();
     openAna("Delete files of "+(dm?dm.name:fname),'<div style="margin-bottom:10px">This deletes <span class="mono">'+esc(p)+'</span>'+(dm?' ('+formatBytes(dm.bytes)+')':'')+' from disk. It cannot be undone. Jobs and recipes that use this folder will stop working.</div>'+
       '<div class="srow"><label class="lbl" for="md-confirm">Type <b>'+esc(fname)+'</b> to confirm</label><input id="md-confirm" type="text" autocomplete="off" spellcheck="false"></div>'+
