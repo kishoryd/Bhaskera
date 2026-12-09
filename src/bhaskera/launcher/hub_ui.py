@@ -635,6 +635,7 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .prog span{font-size:12px;letter-spacing:.32px}
 .ovb{width:48px;height:48px;border:0;background:none;color:var(--tx);display:grid;place-items:center;opacity:0;transition:opacity var(--fast) var(--std),background-color var(--fast) var(--std)}
 tr:hover .ovb,tr.on .ovb,.ovb:focus-visible,.ovb[aria-expanded=true]{opacity:1}
+.rowmenu>summary.ovb{display:grid;margin-left:auto}.rowmenu[open]>summary.ovb,tr.sel .ovb,tr[aria-selected=true] .ovb{opacity:1}
 .ovb:hover{background:var(--bdi)}
 .pg{display:flex;align-items:stretch;height:48px;border-top:1px solid var(--bd);font-size:14px;color:var(--tx2)}
 .pg>*{display:flex;align-items:center;padding:0 16px;border-right:1px solid var(--bd)}
@@ -671,6 +672,7 @@ body.ropen #rpanel{transform:none;visibility:visible;box-shadow:-6px 0 16px rgba
 #rpanel .dlcard>b{font:600 14px/18px var(--sans);display:block;margin-bottom:8px}
 #rpanel .dlcard table{width:100%;border-collapse:collapse}#rpanel .dlcard td,#rpanel .dlcard th{padding:6px 8px 6px 0;vertical-align:top;font-size:13px}
 #rpanel .pfoot{flex-wrap:wrap}
+#rpanel .dlcard td,#rpanel .dlcard code{overflow-wrap:anywhere;word-break:break-word}#rpanel .pbody{overflow-x:hidden}
 #rpanel .dlcard td.muted:first-child{width:140px}
 #rpanel .pnote{margin:12px 24px 0;padding:8px 12px;background:var(--l2);border-left:3px solid var(--bds);font-size:13px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}
 .mtab tbody tr[data-side],#datarows tr[data-side],#runs tr[data-side]{cursor:pointer}
@@ -1482,11 +1484,11 @@ function badge(st){
   var icon={RUNNING:"running",FINISHED:"completed",COMPLETED:"completed",PENDING:"queued",COMPLETING:"running",SCHEDULED:"queued",FAILED:"failed",NODE_FAIL:"failed",OUT_OF_MEMORY:"failed",BOOT_FAIL:"failed"}[st]||"cancelled";
   return '<span class="st">'+stIcon(icon)+esc(label)+'</span>';                     /* the same small icon and plain word everywhere */
 }
-/* A small "Actions" menu for a table row: click it to see what can be done with the run. */
+/* The row's three-dot menu, as on the Jobs list: shown on hover, click it to see what can be done. */
 var openRowMenu=null;
 function rowMenu(key,items){
   if(!items.length) return "";
-  return '<details class="rowmenu" data-menu-id="'+esc(key)+'"'+(openRowMenu===key?" open":"")+'><summary class="btn small">Actions<svg viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3"/></svg></summary><div class="rowmenu-list">'+items.join("")+'</div></details>';
+  return '<details class="rowmenu" data-menu-id="'+esc(key)+'"'+(openRowMenu===key?" open":"")+'><summary class="ovb" aria-label="Actions" aria-haspopup="menu">'+ic("over","f")+'</summary><div class="rowmenu-list">'+items.join("")+'</div></details>';
 }
 function placeRowMenu(d){
   var sm=d.querySelector("summary").getBoundingClientRect(), l=d.querySelector(".rowmenu-list");
