@@ -357,7 +357,7 @@ class Launcher:
     def path_hints(self, prefix: str, kind: str) -> list[str]:
         """Completions for a path box on the page (see pathhint)."""
         from . import pathhint
-        return pathhint.suggest(prefix, kind if kind in ("dir", "data", "file") else "dir", pathhint.starts(self.kit, self._env))
+        return pathhint.suggest(prefix, kind if kind in ("dir", "data", "file") else "dir", pathhint.starts(self.kit, self._env), pathhint.hidden_roots(self._env))
 
     def refresh_models(self) -> list[dict]:
         """Load the registry list now (at start-up in the background, and right after a model is registered)."""

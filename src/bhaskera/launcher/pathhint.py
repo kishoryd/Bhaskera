@@ -14,20 +14,36 @@ MAX_RESULTS = 60
 MAX_SCAN = 5000
 
 
+def hidden_roots(env: dict) -> list[str]:
+    """Folders never offered: where the software is installed (the module's own files, not the user's)."""
+    out = []
+    home = env.get("BHASKERA_HOME", "")
+    for p in (home, os.path.dirname(home.rstrip("/")) if home else "", env.get("BHASKERA_DIR", ""), os.path.dirname(os.path.dirname(home.rstrip("/"))) if home else ""):
+        if p and p not in ("/", "/home", "/scratch") and os.path.isabs(p):
+            out.append(os.path.realpath(p).rstrip("/") + "/")
+    return out
+
+
 def starts(kit: Optional[Path], env: dict) -> list[str]:
-    """The folders an empty box offers: the run folder, home, scratch and the shared model and data folders, when they exist."""
+    """The folders an empty box offers: your home folder and your scratch folder, nothing else."""
+    from .. import paths
     user = env.get("USER", "")
+    prof = paths._profile_runs_folder(env)
+    scratch = [env.get("SCRATCH", ""), f"/scratch/{user}" if user else "", str(prof.parent) if prof else ""]
     found: list[str] = []
-    for p in (str(kit) if kit else "", os.path.expanduser("~"), env.get("SCRATCH", ""), f"/scratch/{user}" if user else "",
-              env.get("BHASKERA_DATA", ""), env.get("BHASKERA_MODELS", "")):
+    home = os.path.realpath(os.path.expanduser("~")).rstrip("/") + "/"
+    if os.path.isdir(home):
+        found.append(home)
+    for p in scratch:
         if p and os.path.isdir(p):
             q = os.path.realpath(p).rstrip("/") + "/"
-            if q not in found:
+            if q not in found and not q.startswith(home):
                 found.append(q)
+                break                                                     # one scratch folder
     return found
 
 
-def suggest(prefix: str, kind: str, start_dirs: Iterable[str]) -> list[str]:
+def suggest(prefix: str, kind: str, start_dirs: Iterable[str], hide: Iterable[str] = ()) -> list[str]:
     """Up to MAX_RESULTS paths that complete ``prefix``: folders end with '/'. ``kind`` is dir (folders only), data (folders and data files)
     or file (folders and every file)."""
     prefix = (prefix or "").strip()
@@ -56,6 +72,11 @@ def suggest(prefix: str, kind: str, start_dirs: Iterable[str]) -> list[str]:
                 except OSError:
                     continue
                 if is_dir:
+                    real = os.path.realpath(os.path.join(folder, name)).rstrip("/") + "/"
+                    if any(real.startswith(h) for h in hide):
+                        continue                                          # the software's own install folders
+                    if not os.access(os.path.join(folder, name), os.R_OK | os.X_OK):
+                        continue                                          # someone else's folder you cannot open
                     dirs.append(base_shown + name + "/")
                 elif kind == "file" or (kind == "data" and name.lower().endswith(DATA_EXT)):
                     files.append(base_shown + name)
