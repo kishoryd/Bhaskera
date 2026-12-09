@@ -988,6 +988,11 @@ th.num{font-size:inherit;font-weight:600}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
 .hcard .hlinks{display:flex;gap:20px}
+.pgz{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.hcard .pg{padding:0 16px;height:56px}
+#pgz{padding:0}
+.pgz select{height:32px;padding:0 8px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);font:inherit;cursor:pointer}
+.pgz select:hover{border-color:#4096ff}
 .sx{all:unset;cursor:pointer;color:var(--tx3);width:18px;height:18px;display:grid;place-items:center;font-size:16px;line-height:1;flex:none}
 .sx:hover{color:var(--tx)}
 .sx:focus-visible{outline:2px solid var(--ac)}
@@ -1209,7 +1214,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
         </tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
-      <div class="pg"><span>Items per page: 25</span><span class="grow" id="pgc"></span><span id="pgn"></span><button type="button" id="pgprev" disabled aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" id="pgnext" disabled aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>
+      <div class="pg"><span id="pgz"></span><span class="grow" id="pgc"></span><span id="pgn"></span><button type="button" id="pgprev" disabled aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" id="pgnext" disabled aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>
     </section>
     <aside id="panel" aria-label="Job details"></aside>
   </div>
@@ -1217,8 +1222,8 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="phead"><h1 id="home-title">Home</h1><p id="home-meta"></p></div>
     <div class="hstrip" id="sumrow"></div>
     <div class="hgrid">
-      <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
-      <section class="hcard"><div class="hch"><h2>Recently added</h2><span class="hlinks"><button type="button" class="mi hlink" data-go="datasets">Datasets</button><button type="button" class="mi hlink" data-go="registry">Models</button></span></div><div id="home-new"></div></section>
+      <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div><div id="pg-hr"></div></section>
+      <section class="hcard"><div class="hch"><h2>Recently added</h2><span class="hlinks"><button type="button" class="mi hlink" data-go="datasets">Datasets</button><button type="button" class="mi hlink" data-go="registry">Models</button></span></div><div id="home-new"></div><div id="pg-ha"></div></section>
     </div>
   </div>
   <div class="view" data-view="train" hidden>
@@ -2129,11 +2134,15 @@ document.addEventListener("click",function(e){
   b.disabled=true; postLaunch({kind:"download",action:"cancel",id:b.getAttribute("data-dl-cancel")}).then(function(){ watchTask(); });
 });
 /* ---- pages of 25 rows under the Datasets, Models and Training tables, like the Jobs list ---- */
-var PG={}, PGS=25, PG_DRAW={d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
+var PG={}, PGS=25, PG_SIZES=[5,10,25,50,100], PG_DEF={hr:5,ha:5};
+function pgSize(k){ var n=0; try{ n=+localStorage.getItem("exa-pgs-"+k)||0; }catch(e){} return PG_SIZES.indexOf(n)>=0?n:(PG_DEF[k]||PGS); }
+function pgSel(k){ var z=pgSize(k); return '<label class="pgz">Items per page<select data-pgs="'+k+'" aria-label="Items per page">'+PG_SIZES.map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
+document.addEventListener("change",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-pgs"); if(!k) return; try{ localStorage.setItem("exa-pgs-"+k,e.target.value); }catch(x){} if(k==="j"){ JS.page=0; drawJobs(true); } else { PG[k]=0; PG_DRAW[k](); } });
+var PG_DRAW={hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
 function pageOf(k,list){
-  var pages=Math.max(1,Math.ceil(list.length/PGS)); if((PG[k]||0)>=pages) PG[k]=pages-1; var p=PG[k]||0, from=p*PGS, part=list.slice(from,from+PGS);
+  var z=pgSize(k), pages=Math.max(1,Math.ceil(list.length/z)); if((PG[k]||0)>=pages) PG[k]=pages-1; var p=PG[k]||0, from=p*z, part=list.slice(from,from+z);
   var el=document.getElementById("pg-"+k);
-  if(el) el.innerHTML=list.length?'<div class="pg"><span>Items per page: '+PGS+'</span><span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+(list.length===1?" item":" items")+'</span><span>'+(p+1)+' of '+pages+(pages===1?" page":" pages")+'</span>'+
+  if(el) el.innerHTML=list.length?'<div class="pg">'+pgSel(k)+'<span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+(list.length===1?" item":" items")+'</span><span>'+(p+1)+' of '+pages+(pages===1?" page":" pages")+'</span>'+
     '<button type="button" data-pg="'+k+':-1"'+(p===0?" disabled":"")+' aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" data-pg="'+k+':1"'+(p>=pages-1?" disabled":"")+' aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>':'';
   return part;
 }
@@ -2409,17 +2418,17 @@ function renderMenus(){
     item("Models",(regModels||[]).length+nfold+'<small>'+(regModels||[]).length+' trained</small>','data-go="registry"')+
     item("Datasets",nds,'data-go="datasets"')+
     (cr&&!cr.error&&cr.used!=null?item("GPU hours used",Math.round(+cr.used||0).toLocaleString("en-US")+(cr.total?'<small>of '+Math.round(cr.total).toLocaleString("en-US")+'</small>':''),'data-go="cluster"'):"");
-  // recent runs: five, newest first
-  var recent=runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); }).slice(0,5);
+  // recent runs, newest first, a page at a time
+  var recent=pageOf("hr",runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); }));
   $("#home-runs").innerHTML=recent.length?'<ul class="hlist">'+recent.map(function(r){
       return '<li data-hrun="'+esc(r.run_id)+'"><div class="hm"><b>'+esc(r.name)+'</b><span>'+(r.started?"started "+ago(r.started):"")+(r.eval_loss!=null?" · eval loss "+formatNumber(r.eval_loss,3):r.loss!=null?" · loss "+formatNumber(r.loss,3):"")+'</span></div>'+runBadge(r)+'</li>'; }).join("")+'</ul>'
     :'<div class="hempty">No runs yet.</div>';
-  // recently added: four newest models and datasets
+  // recently added models and datasets, newest first
   var added=[];
   ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ added.push({t:m.date||0,h:'<li data-hgo="mdir" data-p="'+esc(m.path)+'"><div class="hm"><b><span class="htag m">Model</span>'+esc(m.name)+'</b><span>'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":"Hugging Face · "+esc(m.repo||""))+'</span></div><span class="hr">'+(m.date?ago(m.date):"")+'</span></li>'}); });
   ((pathOpts&&pathOpts.datasets)||[]).forEach(function(d){ var v=d.versions[0]; added.push({t:v.created||0,h:'<li data-hgo="data" data-n="'+esc(d.name)+'" data-v="'+esc(v.version)+'"><div class="hm"><b><span class="htag d">Dataset</span>'+esc(d.name)+' v'+esc(v.version)+'</b><span>'+(v.kind==="tokenized"?"Tokenised":"Raw")+(v.rows!=null?" · "+Number(v.rows).toLocaleString()+" rows":"")+'</span></div><span class="hr">'+(v.created?ago(v.created):"")+'</span></li>'}); });
   added.sort(function(a,b){ return b.t-a.t; });
-  $("#home-new").innerHTML=added.length?'<ul class="hlist">'+added.slice(0,4).map(function(x){ return x.h; }).join("")+'</ul>':'<div class="hempty">No models or datasets yet.</div>';
+  $("#home-new").innerHTML=added.length?'<ul class="hlist">'+pageOf("ha",added).map(function(x){ return x.h; }).join("")+'</ul>':'<div class="hempty">No models or datasets yet.</div>';
 }
 document.addEventListener("click",function(e){
   var t=e.target, li;
@@ -3701,7 +3710,7 @@ $("#startgo").addEventListener("click", function(){ if(launchForm.kind==="recipe
 
 /* ---- Jobs page (console design): table of running, queued and ended jobs, a details panel, the node map ---- */
 var JS={tab:"all",q:"",kinds:[],sort:{k:"id",dir:-1},sel:null,checked:{},page:0,ptab:"Summary",gpus:null,logFor:null,logLines:null,logTimer:null,batchArmed:0,dismissed:null};
-var PAGE_SIZE=25;
+
 var JKIND={train:"Fine-tuning",tokenize:"Data preparation",eval:"Benchmark",judge:"Judging",serve:"Endpoint",tool:"Tool",other:"Other job"};
 var JSTATE={serving:{t:"Serving",o:0},running:{t:"Running",o:1},queued:{t:"Queued",o:2},failed:{t:"Failed",o:3},completed:{t:"Completed",o:4},cancelled:{t:"Cancelled",o:5}};
 var FAIL_LABEL={TIMEOUT:"Time limit reached",NODE_FAIL:"A node failed",OUT_OF_MEMORY:"Out of memory",BOOT_FAIL:"A node did not start",PREEMPTED:"Preempted",DEADLINE:"Deadline passed"};
@@ -3789,9 +3798,9 @@ function drawTabs(rows){
 }
 function setTab(t){ JS.tab=t; JS.page=0; drawJobs(true); }
 function drawJobs(anim){
-  var all=jrows(), r=jvisible(all), pages=Math.max(1,Math.ceil(r.length/PAGE_SIZE));
+  var all=jrows(), r=jvisible(all), pages=Math.max(1,Math.ceil(r.length/pgSize("j")));
   if(JS.page>=pages) JS.page=pages-1;
-  var from=JS.page*PAGE_SIZE, part=r.slice(from,from+PAGE_SIZE);
+  var from=JS.page*pgSize("j"), part=r.slice(from,from+pgSize("j"));
   drawTabs(all);
   $("#rows").innerHTML=part.length?part.map(function(x,i){
     var p=jprog(x), chk=!!JS.checked[x.id];
@@ -3807,6 +3816,7 @@ function drawJobs(anim){
       '<td class="ov"><button class="ovb" data-ov="'+x.id+'" aria-label="Actions for '+esc(x.name)+'" aria-haspopup="menu" aria-expanded="false">'+ic("over","f")+'</button></td></tr>';
   }).join(""):'<tr><td colspan="8" class="xempty">'+(all.length?'<b>No jobs match</b>Clear the filter or pick another tab.':
       '<b>No jobs yet</b>Start one from Training, Datasets or Evaluation. Jobs from the last 24 hours are listed here.')+'</td></tr>';
+  $("#pgz").innerHTML=pgSel("j");
   $("#pgc").textContent=r.length?(from+1)+"–"+(from+part.length)+" of "+r.length+(r.length===1?" item":" items"):"0 items";
   $("#pgn").textContent=(JS.page+1)+" of "+pages+(pages===1?" page":" pages");
   $("#pgprev").disabled=JS.page===0; $("#pgnext").disabled=JS.page>=pages-1;
@@ -3891,13 +3901,10 @@ function fitNodes(n){
 }
 window.addEventListener("resize",function(){ var g=$("#ngrid"); if(g) fitNodes(g.children.length); });
 document.addEventListener("change",function(e){ if(e.target&&e.target.id==="npart"){ try{ localStorage.setItem("exa-npart",e.target.value); }catch(x){} drawNodes(); } });
-/* the partition shown when none was picked: the one your latest job used, else the one small jobs go to, else the largest */
+/* the partition shown when none was picked: the one the largest jobs go to (from the cluster profile), else the one with the most GPUs */
 function defPart(ps){
-  var has={}; ps.forEach(function(x){ has[x.partition]=x; });
-  var last=jrows().filter(function(r){return r.part&&has[r.part]}).sort(function(a,b){return (+b.id||0)-(+a.id||0)})[0];
-  if(last) return has[last.part];
-  var small=ps.filter(function(x){return x.max_nodes!=null}).sort(function(a,b){return a.max_nodes-b.max_nodes})[0];
-  return small||ps.slice().sort(function(a,b){return b.gpus-a.gpus})[0];
+  var big=ps.filter(function(x){return x.min_nodes!=null}).sort(function(a,b){return b.min_nodes-a.min_nodes})[0];
+  return big||ps.slice().sort(function(a,b){return b.gpus-a.gpus})[0];
 }
 function drawNodes(){
   var d=JS.gpus, ps=((d&&d.partitions)||[]).filter(function(p){return p.up&&p.gpus});
@@ -4263,7 +4270,7 @@ document.addEventListener("keydown",function(e){
   if(typing||routeName()!=="home") return;
   if(/^(ArrowDown|ArrowUp|j|k)$/.test(e.key)){
     var r=jvisible(), i=r.map(function(x){return x.id}).indexOf(JS.sel), n=/ArrowDown|j/.test(e.key)?i+1:i-1;
-    if(n>=0&&n<r.length){ e.preventDefault(); JS.page=Math.floor(n/PAGE_SIZE); drawJobs(false); jselect(r[n].id,true); var tr=$('#rows tr[data-id="'+r[n].id+'"]'); if(tr) tr.scrollIntoView({block:"nearest",behavior:"smooth"}); }
+    if(n>=0&&n<r.length){ e.preventDefault(); JS.page=Math.floor(n/pgSize("j")); drawJobs(false); jselect(r[n].id,true); var tr=$('#rows tr[data-id="'+r[n].id+'"]'); if(tr) tr.scrollIntoView({block:"nearest",behavior:"smooth"}); }
   }
 });
 addEventListener("resize",function(){ cink($("#stabs")); cink($("#panel .ptabs")); closePop(); });
