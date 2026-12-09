@@ -674,6 +674,7 @@ body.ropen #rpanel{transform:none;visibility:visible;box-shadow:-6px 0 16px rgba
 #rpanel .dlcard td.muted:first-child{width:140px}
 #rpanel .pnote{margin:12px 24px 0;padding:8px 12px;background:var(--l2);border-left:3px solid var(--bds);font-size:13px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}
 .mtab tbody tr[data-side],#datarows tr[data-side],#runs tr[data-side]{cursor:pointer}
+#evsec{margin-bottom:24px}.evup{color:var(--okc)}.evdown{color:var(--badc)}
 .mtab tbody tr.on td,#datarows tr.on td,#runs tr.on td{background:var(--sel)}
 /* details panel */
 #panel{position:absolute;top:0;right:0;bottom:0;width:440px;max-width:100%;background:var(--l1);border-left:1px solid var(--bd);display:flex;flex-direction:column;z-index:12;
@@ -1278,6 +1279,13 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </div>
   <div class="view" data-view="evaluate" hidden>
     <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+  <section id="evsec" hidden>
+    <div class="card tablebox"><div class="scroll"><table class="mtab">
+      <colgroup><col style="width:26%"><col style="width:18%"><col style="width:10%"><col style="width:16%"><col style="width:18%"><col style="width:12%"></colgroup>
+      <thead><tr><th>Model</th><th>Registered as</th><th class="num">Tests</th><th class="num">Change vs base</th><th>Best test</th><th>Trained</th></tr></thead>
+      <tbody id="evrows"></tbody>
+    </table></div><div id="pg-ev"></div></div>
+  </section>
   <section id="cmpsec" hidden>
     <h2>Compare models</h2>
     <div class="card" id="cmp" style="padding:14px 16px"></div>
@@ -2033,6 +2041,7 @@ function sideRefresh(){
   if(k[0]==="data"){ if(findData(k[1],k[2])) analyseData(k[1],k[2],true); else sideClose(); }
   else if(k[0]==="model"){ var m=(regModels||[]).filter(function(x){ return x.name===k[1]; })[0]; if(m&&(m.refs||[]).some(function(x){ return String(x.version)===k[2]; })) analyseModel(k[1],k[2],true); else sideClose(); }
   else if(k[0]==="run"){ if(findRun(k[1])) runDetails(k[1],true); else sideClose(); }
+  else if(k[0]==="eval"){ if(findRun(k[1])) evDetails(k[1],true); else sideClose(); }
   else if(k[0]==="mdir"){ if(!((pathOpts&&pathOpts.model_dirs)||[]).some(function(x){ return x.path===k[1]; })) sideClose(); }
 }
 function runDetails(id,keep){
@@ -2058,13 +2067,28 @@ function runDetails(id,keep){
   if(!done?r.stale:true) acts.push(xb("danger",'data-rm="'+rid+'"',"Remove"));
   sideOpen({key:"run|"+r.run_id,sub:"Training run"+(r.job?" · #"+r.job:""),title:r.name,tags:r.group?'<span class="chip">'+esc(r.group)+'</span>':"",html:h,actions:acts,keep:keep});
 }
+function evDetails(id,keep){
+  var r=findRun(id); if(!r) return; var sc=r.lm_scores||{}, ks=Object.keys(sc).sort(), st=evStats(r);
+  var reg=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(x){ if(x.run_id===r.run_id) reg.push(m.name+" v"+x.version); }); });
+  var pct=function(v){ return v==null?"–":formatNumber(100*v,1); };
+  var h=analysisCard("Summary",'<table>'+kv("Tests",String(st.n))+kv("Average change",evChange(st.avg)+' <span class="muted">points vs the base model</span>')+(st.best?kv("Best gain",esc(st.best.k.replace(/_/g," "))+" "+evChange(st.best.d)):"")+(reg.length?kv("Registered as",reg.map(function(n){ return '<span class="chip">'+esc(n)+'</span>'; }).join(" ")):"")+kv("Trained",(r.started?ago(r.started):"–")+(r.job?' <span class="muted">· job #'+esc(r.job)+'</span>':""))+'</table>');
+  h+=analysisCard("Scores",'<table><thead><tr><th style="text-align:left">Test</th><th class="num">Base</th><th class="num">This model</th><th class="num">Change</th></tr></thead><tbody>'+ks.map(function(k){ var x=sc[k]||{}, dl=(x.base!=null&&x.tuned!=null)?x.tuned-x.base:null;
+    return '<tr><td>'+esc(k.replace(/_/g," "))+'</td><td class="num">'+pct(x.base)+'</td><td class="num"><b style="font-weight:500">'+pct(x.tuned)+'</b></td><td class="num">'+evChange(dl)+'</td></tr>'; }).join("")+'</tbody></table><div class="muted" style="font-size:12px;margin-top:8px">Scores are percent. Change is in points against the base model the run started from.</div>');
+  h+=analysisCard("Training",'<table>'+kv("Final training loss",formatNumber(r.loss,3))+kv("Best eval loss",formatNumber(r.eval_loss,3))+(r.dataset?kv("Data",esc(r.dataset.name)+" v"+esc(r.dataset.version)):"")+'</table>');
+  var rid=esc(r.run_id), on=!!compareSelection[r.run_id], acts=[];
+  acts.push(xb(on?"x2":"",'data-cmp="'+rid+'"',on?"Remove from comparison":"Add to comparison"));
+  if(r.has_adapter) acts.push(xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark again"),xb("x2",'data-start="serve" data-run="'+rid+'"',"Chat"));
+  if(r.has_adapter&&!reg.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'"',"Register model"));
+  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>');
+  sideOpen({key:"eval|"+r.run_id,sub:"Benchmark results",title:r.name,html:h,actions:acts,keep:keep});
+}
 function xb(cls,attrs,label){ return '<button class="xbtn'+(cls?" "+cls:"")+'" type="button" '+attrs+'>'+label+'</button>'; }
 document.addEventListener("click",function(e){
   var t=e.target;
   if(t.closest&&t.closest("#rpclose")){ sideClose(); return; }
   var tr=t.closest&&t.closest("tr[data-side]"); if(!tr||t.closest("button,a,input,summary,details,.runact,.noteic")) return;
   var k=tr.getAttribute("data-side"); if(RS&&RS.key===k&&document.body.classList.contains("ropen")){ sideClose(); return; }
-  var p=k.split("|"); if(p[0]==="data") analyseData(p[1],p[2]); else if(p[0]==="model") analyseModel(p[1],p[2]); else if(p[0]==="run") runDetails(p[1]); else modelDetails(p[1]);
+  var p=k.split("|"); if(p[0]==="data") analyseData(p[1],p[2]); else if(p[0]==="model") analyseModel(p[1],p[2]); else if(p[0]==="run") runDetails(p[1]); else if(p[0]==="eval") evDetails(p[1]); else modelDetails(p[1]);
 });
 document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&RS&&!document.querySelector("dialog[open]")&&!popFor) sideClose(); });
 function openAna(title,html){ $("#anatitle").textContent=title; $("#anabody").innerHTML=html; if(!$("#anabox").open) $("#anabox").showModal(); $("#anabody").scrollTop=0; }
@@ -2106,7 +2130,7 @@ document.addEventListener("click",function(e){
   b.disabled=true; postLaunch({kind:"download",action:"cancel",id:b.getAttribute("data-dl-cancel")}).then(function(){ watchTask(); });
 });
 /* ---- pages of 25 rows under the Datasets, Models and Training tables, like the Jobs list ---- */
-var PG={}, PGS=25, PG_DRAW={d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); }};
+var PG={}, PGS=25, PG_DRAW={d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
 function pageOf(k,list){
   var pages=Math.max(1,Math.ceil(list.length/PGS)); if((PG[k]||0)>=pages) PG[k]=pages-1; var p=PG[k]||0, from=p*PGS, part=list.slice(from,from+PGS);
   var el=document.getElementById("pg-"+k);
@@ -2255,7 +2279,7 @@ function route(){
   Array.prototype.forEach.call(document.querySelectorAll(".view"),function(v){ v.hidden=v.getAttribute("data-view")!==r; });
   Array.prototype.forEach.call(document.querySelectorAll("#sidenav .ni"),function(g){ var on=g.getAttribute("data-nav")===r; g.classList.toggle("on",on); if(on) g.setAttribute("aria-current","page"); else g.removeAttribute("aria-current"); });
   if(r!=="home"&&JS.sel!=null) jselect(null);
-  closePop(); document.body.classList.remove("nav"); if(RS&&({data:"datasets",run:"train",model:"registry",mdir:"registry"})[RS.key.split("|")[0]]!==r) sideClose();
+  closePop(); document.body.classList.remove("nav"); if(RS&&({data:"datasets",run:"train",model:"registry",mdir:"registry",eval:"evaluate"})[RS.key.split("|")[0]]!==r) sideClose();
   var ng=$("#ngrid"); if(ng&&ng.children.length) fitNodes(ng.children.length);
   setTitle();
   var sc=pendingScroll, t; pendingScroll=null; t=sc&&document.querySelector(sc);
@@ -2489,8 +2513,19 @@ $("#bye-ok").addEventListener("click",function(){
 
 /* ---- compare benchmarked models ---- */
 var compareSelection={};
+function evStats(r){
+  var sc=r.lm_scores||{}, ks=Object.keys(sc), d=[], best=null;
+  ks.forEach(function(k){ var x=sc[k]; if(x&&x.tuned!=null&&x.base!=null){ d.push(x.tuned-x.base); if(!best||x.tuned-x.base>best.d) best={k:k,d:x.tuned-x.base}; } });
+  return {n:ks.length,avg:d.length?d.reduce(function(a,b){return a+b},0)/d.length:null,best:best};
+}
+function evChange(v){ return v==null?'<span class="muted">–</span>':'<span class="'+(v>0.005?"evup":v<-0.005?"evdown":"muted")+'">'+(v>=0?"+":"")+(100*v).toFixed(1)+'</span>'; }
 function renderCompare(){
   var runs=(state.runs||[]).filter(function(r){return r.lm_scores&&Object.keys(r.lm_scores).length});
+  $("#evsec").hidden=!runs.length;
+  var reg={}; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ (reg[v.run_id]=reg[v.run_id]||[]).push(m.name+" v"+v.version); }); });
+  $("#evrows").innerHTML=pageOf("ev",runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); })).map(function(r){ var st=evStats(r);
+    return '<tr data-side="eval|'+esc(r.run_id)+'"><td><b>'+esc(r.name)+'</b></td><td class="muted">'+esc((reg[r.run_id]||[]).join(", ")||"–")+'</td><td class="num">'+st.n+'</td><td class="num">'+evChange(st.avg)+'</td><td class="muted">'+(st.best?esc(st.best.k.replace(/_/g," "))+" "+evChange(st.best.d):"–")+'</td><td class="muted">'+(r.started?ago(r.started):"")+'</td></tr>'; }).join("");
+  sideMark(); if(RS&&RS.key.indexOf("eval|")===0) sideRefresh();
   $("#cmpsec").hidden=!runs.length; $("#cmpempty").hidden=runs.length>0; if(!runs.length) return;
   var chosen=runs.filter(function(r){return compareSelection[r.run_id]});
   var keys=[]; chosen.forEach(function(r){ Object.keys(r.lm_scores).forEach(function(k){ if(keys.indexOf(k)<0) keys.push(k); }); }); keys.sort();
@@ -2508,7 +2543,7 @@ function renderCompare(){
   }
   $("#cmp").innerHTML=h;
 }
-$("#cmp").addEventListener("click", function(e){ var b=e.target.closest("[data-cmp]"); if(!b) return; var id=b.getAttribute("data-cmp"); compareSelection[id]=!compareSelection[id]; renderCompare(); });
+document.addEventListener("click", function(e){ var b=e.target.closest&&e.target.closest("[data-cmp]"); if(!b||!b.closest("#cmp,#rpanel")) return; var id=b.getAttribute("data-cmp"); compareSelection[id]=!compareSelection[id]; renderCompare(); if(b.closest("#rpanel")) evDetails(id,true); });
 
 /* ---- side panel ---- */
 function renderSide(){
@@ -2814,7 +2849,7 @@ $("#chat-files").addEventListener("click", function(e){ var b=e.target.closest("
 $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b&&!b.disabled) setMode(b.getAttribute("data-m")); });
 $("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
 function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
-["#runs","#jobs","#models","#datasec","#chat-info","#pop","#rpanel"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
+["#runs","#jobs","#models","#datasec","#chat-info","#pop","#rpanel","#home-next","#home-attn"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
 
 /* ---- cancel a job, close a chat server ---- */
 function doCancel(id,label,btn){
