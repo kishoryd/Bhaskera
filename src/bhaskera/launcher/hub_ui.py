@@ -4120,8 +4120,7 @@ function newJobMenu(){
 }
 function rowPop(r){
   var L=jlinks(r), live=/running|serving|queued/.test(r.st);
-  return '<button type="button" role="menuitem" data-jopen="'+r.id+'">Open details</button>'+
-    (L.mlflow?'<a role="menuitem" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow</a>':'')+
+  return (L.mlflow?'<a role="menuitem" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow</a>':'')+
     (L.ray?'<a role="menuitem" href="'+esc(L.ray)+'" target="_blank" rel="noopener">Ray Dashboard</a>':'')+
     (r.st==="serving"&&r.j.serve&&r.j.serve.ready?'<button type="button" role="menuitem" data-chat="'+r.id+'">Open chat</button>':'')+
     '<button type="button" role="menuitem" data-log="'+r.id+'" data-name="'+esc(r.name)+'">Show log</button>'+
