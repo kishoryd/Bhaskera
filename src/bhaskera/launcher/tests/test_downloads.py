@@ -610,3 +610,25 @@ def test_a_model_folder_can_be_renamed_and_taken_off_the_list(launcher, tmp_path
         L.launch({"kind": "modeldir", "action": "remove", "path": "/etc"})
     L.launch({"kind": "modeldir", "action": "remove", "path": p})
     assert L._model_dirs() == [] and merged.is_dir()
+
+
+def test_model_details_and_deleting_only_inside_the_run_folder(launcher, tmp_path, monkeypatch, world):
+    kit, L = launcher
+    merged = kit / "exports" / "merged-c"
+    merged.mkdir(parents=True)
+    (merged / "config.json").write_text(json.dumps({"architectures": ["Qwen3ForCausalLM"], "torch_dtype": "bfloat16", "max_position_embeddings": 40960,
+                                                    "num_hidden_layers": 40}))
+    (merged / "model.safetensors").write_bytes(b"0" * 4000)
+    (merged / "export_info.json").write_text(json.dumps({"base_model": "/m/Qwen3-14B", "adapter": "/r/a", "rank": 16, "alpha": 32}))
+    outside = tmp_path / "shared" / "Qwen3-0.6B"
+    outside.mkdir(parents=True)
+    (outside / "config.json").write_text("{}")
+    monkeypatch.setattr(dl, "records", lambda: [{"kind": "model", "repo": "Qwen/Qwen3-0.6B", "path": str(outside), "date": 1}])
+    monkeypatch.setattr(L, "_jobs_using", lambda p: [])
+    d = L.launch({"kind": "modeldir", "action": "details", "path": str(merged)})
+    assert d["architecture"] == "Qwen3ForCausalLM" and d["context"] == 40960 and d["params_b"] == 0.0 and d["merged"]["rank"] == 16 and d["deletable"]
+    with pytest.raises(launch.LaunchError, match="not inside your run folder"):
+        L.launch({"kind": "modeldir", "action": "delete", "path": str(outside), "confirm": "Qwen3-0.6B"})
+    with pytest.raises(launch.LaunchError, match="type the folder name"):
+        L.launch({"kind": "modeldir", "action": "delete", "path": str(merged), "confirm": "nope"})
+    assert L.launch({"kind": "modeldir", "action": "delete", "path": str(merged), "confirm": "merged-c"})["ok"] and not merged.exists() and outside.is_dir()

@@ -390,6 +390,16 @@ def _remember(rec: dict) -> None:
     os.replace(tmp, f)
 
 
+def forget_record(path: str) -> None:
+    """Drop the download records of a folder (after it was deleted)."""
+    f = records_file()
+    data = [r for r in records() if r.get("path") != path]
+    if f.exists():
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1))
+        os.replace(tmp, f)
+
+
 def downloaded_models() -> list[str]:
     """Folders of models downloaded from this page that still exist."""
     return [r["path"] for r in records() if r.get("kind") == "model" and (Path(r["path"]) / "config.json").is_file()]

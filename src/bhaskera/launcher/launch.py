@@ -697,6 +697,10 @@ class Launcher:
             mark.update(name=name.strip(), note=(note or "").strip())
         elif action == "remove":
             mark["hidden"] = True
+        elif action == "details":
+            return {"ok": True, **self._model_details(Path(path))}
+        elif action == "delete":
+            return self._model_delete(Path(path), form.get("confirm"))
         else:
             raise LaunchError("unknown action for model folders")
         marks[path] = mark
@@ -708,6 +712,72 @@ class Launcher:
         self.forget_options()
         return {"ok": True, "path": path, **mark}
 
+    def _model_details(self, d: Path) -> dict:
+        """What a model folder holds, from its config.json, weight index, README and (merged ones) export_info.json."""
+        def read(name):
+            try:
+                return json.loads((d / name).read_text())
+            except (OSError, ValueError):
+                return {}
+        cfg = read("config.json")
+        text = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
+        files = [f for f in d.rglob("*") if f.is_file() and ".cache" not in f.relative_to(d).parts]
+        weights = [f for f in files if f.suffix in (".safetensors", ".bin")]
+        wbytes = sum(f.stat().st_size for f in weights)
+        dtype = str(cfg.get("torch_dtype") or text.get("torch_dtype") or cfg.get("dtype") or "")
+        per = {"bfloat16": 2, "float16": 2, "float32": 4}.get(dtype, 2)
+        lic = ""
+        try:
+            head = (d / "README.md").read_text(errors="replace")[:4000]
+            m = re.search(r"^license:\s*(\S+)", head, re.M)
+            lic = m.group(1) if m else ""
+        except OSError:
+            pass
+        out = {"architecture": ", ".join(cfg.get("architectures") or []) or cfg.get("model_type", ""), "model_type": cfg.get("model_type", ""),
+               "params_b": round(wbytes / per / 1e9, 2) if wbytes else None, "dtype": dtype,
+               "context": text.get("max_position_embeddings"), "layers": text.get("num_hidden_layers"), "hidden": text.get("hidden_size"),
+               "vocab": text.get("vocab_size"), "experts": text.get("num_experts") or text.get("num_local_experts"),
+               "multimodal": any(k in cfg for k in ("vision_config", "audio_config")), "files": len(files), "weight_files": len(weights),
+               "bytes": sum(f.stat().st_size for f in files), "license": lic, "path": str(d), "deletable": self._may_delete(d)}
+        info = read("export_info.json")
+        if info:
+            out["merged"] = {"base": info.get("base_model", ""), "adapter": info.get("adapter", ""), "rank": info.get("rank"), "alpha": info.get("alpha")}
+        return out
+
+    def _may_delete(self, d: Path) -> bool:
+        try:
+            r = d.resolve()
+            return bool(self.kit) and r != self.kit.resolve() and self.kit.resolve() in r.parents and (r / "config.json").is_file()
+        except OSError:
+            return False
+
+    def _model_delete(self, d: Path, confirm) -> dict:
+        """Delete a model folder inside the run folder, after its folder name was typed. Never a shared or outside folder."""
+        import shutil
+        if not self._may_delete(d):
+            raise LaunchError(f"{d} is not inside your run folder: only models you downloaded or merged into it can be deleted here")
+        if confirm != d.name:
+            raise LaunchError(f"type the folder name ({d.name}) to confirm")
+        busy = [j for j in self._jobs_using(str(d))]
+        if busy:
+            raise LaunchError(f"job {busy[0]} is using this model: stop it first")
+        shutil.rmtree(d)
+        marks = self._model_marks()
+        if str(d) in marks:
+            del marks[str(d)]
+            (paths.state_dir() / "model_folders.json").write_text(json.dumps(marks, indent=1))
+        downloads.forget_record(str(d))
+        self.forget_options()
+        return {"ok": True, "deleted": str(d)}
+
+    def _jobs_using(self, path: str) -> list[str]:
+        """Your running or queued jobs whose command line names this folder (best effort; empty when Slurm cannot be asked)."""
+        try:
+            out = subprocess.run(["squeue", "--me", "-h", "-o", "%i|%o"], capture_output=True, text=True, timeout=15).stdout
+        except (OSError, subprocess.SubprocessError):
+            return []
+        return [ln.split("|", 1)[0] for ln in out.splitlines() if path in ln]
+
     def _model_dirs(self, all_: bool = False) -> list[dict]:
         """Model folders of your own for the Models page: downloaded from Hugging Face and merged with Export."""
         rows = [{"name": Path(r["path"]).name, "path": r["path"], "bytes": r.get("bytes") or 0, "date": r.get("date") or 0, "source": "huggingface",
@@ -718,7 +788,7 @@ class Launcher:
             m = marks.get(e["path"]) or {}
             if m.get("hidden") and not all_:
                 continue
-            out.append({**e, "folder": e["name"], "name": m.get("name") or e["name"], "note": m.get("note", "")})
+            out.append({**e, "folder": e["name"], "name": m.get("name") or e["name"], "note": m.get("note", ""), "deletable": self._may_delete(Path(e["path"]))})
         return out
 
     def _model_folders(self) -> list[str]:

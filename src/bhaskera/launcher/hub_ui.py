@@ -107,7 +107,7 @@ h2 .count{font:12px var(--mono);color:var(--muted)}
 .actions{display:flex;flex-wrap:wrap;gap:8px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;border:1px solid var(--border-strong);background:var(--surface);color:var(--text);border-radius:var(--radius-sm);padding:5px 13px;font-weight:550;font-size:13px;transition:background .12s,border-color .12s,color .12s}
 .btn:hover{background:var(--surface-2);border-color:var(--text)}
-.btn.primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.btn.danger{background:var(--bad);color:#fff;border-color:var(--bad)}.btn.primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .btn.primary:hover{background:var(--accent);border-color:var(--accent);color:#fff}
 .btn[aria-disabled=true]{opacity:.4;pointer-events:none}
 .btn:disabled{opacity:.4;pointer-events:none}
@@ -1934,10 +1934,29 @@ function renderModelDirs(){
   var ds=(pathOpts&&pathOpts.model_dirs)||[]; $("#mdirn").textContent=ds.length?"· "+ds.length:"";
   $("#modeldirs").innerHTML=ds.length?ds.map(function(m){
     var from=m.source==="merged"?'Merged with Export'+(m.base?' · base '+esc(m.base):''):'Hugging Face · '+esc(m.repo||"");
-    var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-start="serve" data-run="m:'+esc(m.path)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="m:'+esc(m.path)+'">Benchmark</button>',
-      '<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'])+'</div>';
+    var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-start="serve" data-run="m:'+esc(m.path)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="m:'+esc(m.path)+'">Benchmark</button>',
+      '<button class="btn small" data-md="train" data-p="'+esc(m.path)+'" title="Create a recipe that fine-tunes this model">Train from this model</button>',
+      '<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
+      '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
     return '<tr'+(m.note?' title="'+esc(m.note)+'"':'')+'><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="muted">&#9998;</span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
   }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(pathOpts?'No downloaded or merged model yet.':'Loading …')+'</td></tr>';
+}
+function modelDetails(path){
+  var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0];
+  openAna("Model: "+(m?m.name:path),'<div class="note-card">Reading the folder…</div>');
+  postLaunch({kind:"modeldir",action:"details",path:path}).then(function(r){
+    var d=r.j||{}; if(!d.ok){ $("#anabody").innerHTML='<div class="note-card">'+esc(d.error||"Could not read the folder.")+'</div>'; return; }
+    var num=function(x){ return x==null||x===""?null:Number(x).toLocaleString(); };
+    var rows=[["Architecture",esc(d.architecture||"–")],["Kind",d.multimodal?"vision-language (images, video or audio with text)":"language model"],
+      ["Parameters",d.params_b!=null?"about "+d.params_b+" billion":null],["Precision",esc(d.dtype||"")],["Context length",num(d.context)?num(d.context)+" tokens":null],
+      ["Layers",num(d.layers)],["Hidden size",num(d.hidden)],["Experts",num(d.experts)],["Vocabulary",num(d.vocab)?num(d.vocab)+" tokens":null],
+      ["Licence",esc(d.license||"")],["Files",d.files+" ("+d.weight_files+" weight file"+(d.weight_files===1?"":"s")+"), "+formatBytes(d.bytes)],
+      ["Folder",'<span class="mono" style="word-break:break-all">'+esc(d.path)+'</span>']];
+    var h=analysisCard("What it holds",'<table>'+rows.filter(function(x){ return x[1]; }).map(function(x){ return kv(x[0],x[1]); }).join("")+'</table>');
+    if(d.merged) h+=analysisCard("Merged with Export",'<table>'+kv("Base model",'<span class="mono" style="word-break:break-all">'+esc(d.merged.base)+'</span>')+kv("Adapter",'<span class="mono" style="word-break:break-all">'+esc(d.merged.adapter)+'</span>')+(d.merged.rank?kv("LoRA rank",esc(d.merged.rank)+(d.merged.alpha?" (alpha "+esc(d.merged.alpha)+")":"")):"")+'</table>');
+    if(m&&m.note) h+=analysisCard("Note",esc(m.note));
+    $("#anabody").innerHTML=h;
+  }).catch(function(){ $("#anabody").innerHTML='<div class="note-card">The page could not reach the hub.</div>'; });
 }
 function editModelDir(path){
   var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0]; if(!m) return;
@@ -1955,9 +1974,26 @@ document.addEventListener("click",function(e){
     }).catch(function(){ $("#me-msg").textContent="The page could not reach the hub."; });
     return;
   }
+  if(t.id==="md-del"){
+    var dp=$("#anabody").getAttribute("data-mpath");
+    postLaunch({kind:"modeldir",action:"delete",path:dp,confirm:$("#md-confirm").value.trim()}).then(function(r){
+      if(r.j&&r.j.ok){ $("#anabox").close(); toast("Deleted "+dp+"."); loadModels(); } else $("#md-msg").textContent=(r.j&&r.j.error)||"Could not delete it.";
+    }).catch(function(){ $("#md-msg").textContent="The page could not reach the hub."; });
+    return;
+  }
   if(!b) return;
-  var p=b.getAttribute("data-p");
-  if(b.getAttribute("data-md")==="edit"){ closeRowMenus(); editModelDir(p); return; }
+  var p=b.getAttribute("data-p"), md=b.getAttribute("data-md");
+  if(md==="edit"){ closeRowMenus(); editModelDir(p); return; }
+  if(md==="details"){ closeRowMenus(); modelDetails(p); return; }
+  if(md==="train"){ closeRowMenus(); var cm=((pathOpts&&pathOpts.model_catalog)||[]).filter(function(x){ return x.path===p; })[0];
+    launchForm.rc.kind=(cm&&cm.kind)||"text"; launchForm.rc.model=p; launchForm.rc.modelOther=!cm; launchForm.rc.prepOnly=false; launchForm.rc.dataMode="";
+    if(launchForm.rc.method==="custom"||(launchForm.rc.kind==="multimodal"&&launchForm.rc.method==="qlora")) launchForm.rc.method=launchForm.rc.kind==="multimodal"?"fsdp":"qlora";
+    openStart("recipe"); return; }
+  if(md==="delete"){ closeRowMenus(); var dm=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===p; })[0], fname=p.split("/").filter(Boolean).pop();
+    openAna("Delete files of "+(dm?dm.name:fname),'<div style="margin-bottom:10px">This deletes <span class="mono">'+esc(p)+'</span>'+(dm?' ('+formatBytes(dm.bytes)+')':'')+' from disk. It cannot be undone. Jobs and recipes that use this folder will stop working.</div>'+
+      '<div class="srow"><label class="lbl" for="md-confirm">Type <b>'+esc(fname)+'</b> to confirm</label><input id="md-confirm" type="text" autocomplete="off" spellcheck="false"></div>'+
+      '<div id="md-msg" class="sub" style="color:var(--bad)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn danger" type="button" id="md-del">Delete files</button></div>');
+    $("#anabody").setAttribute("data-mpath",p); return; }
   if(b.getAttribute("data-sure")!=="1"){ b.setAttribute("data-sure","1"); b.textContent="Sure? Remove"; setTimeout(function(){ b.removeAttribute("data-sure"); b.textContent="Remove"; },4000); return; }
   postLaunch({kind:"modeldir",action:"remove",path:p}).then(function(r){ closeRowMenus(); toast(r.j&&r.j.ok?"Removed from the list. The files were not touched.":((r.j&&r.j.error)||"Could not remove that.")); loadModels(); });
 });
