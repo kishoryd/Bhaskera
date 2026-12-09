@@ -151,7 +151,7 @@ td a.run:hover{text-decoration:underline;text-underline-offset:3px}
 .rowmenu{display:inline-block}.rowmenu>summary{list-style:none;cursor:pointer;user-select:none}.rowmenu>summary::-webkit-details-marker{display:none}
 .rowmenu>summary svg{width:10px;height:10px;margin-left:2px;fill:none;stroke:currentColor;stroke-width:1.6;transition:transform .15s}.rowmenu[open]>summary svg{transform:rotate(180deg)}
 .rowmenu-list{position:fixed;z-index:60;min-width:160px;display:flex;flex-direction:column;gap:2px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:0;box-shadow:var(--shadow-2);text-align:left}
-.rowmenu-list .btn{justify-content:flex-start;width:100%;border-color:transparent;background:transparent}.rowsview{border-collapse:collapse;font-size:12px;width:100%}.rowsview th{position:sticky;top:0;background:var(--surface-2);text-align:left;padding:6px 10px;white-space:nowrap}.rowsview td{padding:6px 10px;border-top:1px solid var(--border);vertical-align:top;max-width:420px;white-space:pre-wrap;word-break:break-word}.rowmenu-list .btn:hover{background:var(--surface-2)}
+.rowmenu-list .btn{justify-content:flex-start;width:100%;border-color:transparent;background:transparent}.subhead{font-size:14px;font-weight:600;margin:24px 0 8px}.rowsview{border-collapse:collapse;font-size:12px;width:100%}.rowsview th{position:sticky;top:0;background:var(--surface-2);text-align:left;padding:6px 10px;white-space:nowrap}.rowsview td{padding:6px 10px;border-top:1px solid var(--border);vertical-align:top;max-width:420px;white-space:pre-wrap;word-break:break-word}.rowmenu-list .btn:hover{background:var(--surface-2)}
 .runact .btn.primary{background:transparent;color:var(--accent);border-color:var(--accent)}
 .runact .btn.primary:hover{background:var(--accent);color:#fff}
 .quiet{padding:26px 22px;color:var(--muted);background:var(--surface);border:1px dashed var(--border-strong);border-radius:var(--radius);display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;justify-content:space-between}
@@ -1212,6 +1212,11 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th class="num">Eval loss</th><th></th></tr></thead>
       <tbody id="models"></tbody>
     </table></div></div>
+    <h3 class="subhead">Model folders</h3>
+    <div class="card tablebox"><div class="scroll"><table>
+      <thead><tr><th>Model</th><th>Where it came from</th><th class="num">Size</th><th>Folder</th><th>Added</th><th></th></tr></thead>
+      <tbody id="modeldirs"></tbody>
+    </table></div></div>
   </section>
   </div>
   <div class="view" data-view="datasets" hidden>
@@ -1922,7 +1927,16 @@ function loadModels(){
   fetch("api/launch",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(o){ regModels=o.models||[]; pathOpts=o; renderModels(); renderMenus(); renderData(); }).catch(function(){});
 }
 $("#guideclose").addEventListener("click", function(){ $("#guide").close(); });
+function renderModelDirs(){
+  var ds=(pathOpts&&pathOpts.model_dirs)||[];
+  $("#modeldirs").innerHTML=ds.length?ds.map(function(m){
+    var from=m.source==="merged"?'Merged'+(m.base?' from '+esc(m.base):'')+' with Export':'Hugging Face '+esc(m.repo||"");
+    var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-start="serve" data-run="m:'+esc(m.path)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="m:'+esc(m.path)+'">Benchmark</button>'])+'</div>';
+    return '<tr><td><b>'+esc(m.name)+'</b></td><td class="muted">'+from+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="mono muted" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="muted">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
+  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(pathOpts?'No downloaded or merged model yet.':'Loading …')+'</td></tr>';
+}
 function renderModels(){
+  renderModelDirs();
   var rows=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ rows.push({name:m.name,v:v}); }); });
   $("#modcount").textContent=(regModels||[]).length;
   renderRegSum(rows);

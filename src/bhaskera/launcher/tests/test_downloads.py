@@ -577,3 +577,19 @@ def test_the_answering_node_checks_gated_access_too(monkeypatch):
     import huggingface_hub
     monkeypatch.setattr(huggingface_hub, "HfApi", lambda token=None: type("A", (), {"model_info": lambda self, *a, **k: Info()})())
     assert dl._local_preview("model", "org/gated", "main")["access"] == "granted" and calls == [False]
+
+
+def test_models_page_lists_downloaded_and_merged_model_folders(launcher, tmp_path, monkeypatch):
+    kit, L = launcher
+    merged = kit / "exports" / "merged-a"
+    merged.mkdir(parents=True)
+    (merged / "config.json").write_text("{}")
+    (merged / "export_info.json").write_text(json.dumps({"base_model": "/m/Qwen3-14B", "adapter": "/r/adapter"}))
+    (kit / "exports" / "half-done").mkdir()                       # no config.json yet: not listed
+    got = tmp_path / "models" / "Qwen3-0.6B"
+    got.mkdir(parents=True)
+    monkeypatch.setattr(dl, "records", lambda: [{"kind": "model", "repo": "Qwen/Qwen3-0.6B", "path": str(got), "bytes": 5, "date": 1},
+                                                {"kind": "dataset", "repo": "x/y", "path": str(tmp_path), "date": 2}])
+    rows = L._model_dirs()
+    assert [(r["name"], r["source"]) for r in rows] == [("merged-a", "merged"), ("Qwen3-0.6B", "huggingface")]
+    assert rows[0]["base"] == "Qwen3-14B"

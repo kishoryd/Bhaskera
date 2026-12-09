@@ -224,7 +224,7 @@ class Launcher:
         return {"enabled": not reason, "reason": reason, "recipes": recipes, "runs": runs, "stopped": self._stopped(), "models": self._models(),
                 "caches": caches, "model_folders": self._model_folders(), "model_catalog": catalog, "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
                 "starters": self._starters(), "schema": self._schema(), "own_tests": self._own_tests(),
-                "datasets": self._datasets(), "downloaded": downloads.records(),
+                "datasets": self._datasets(), "downloaded": downloads.records(), "model_dirs": self._model_dirs(),
                 "partitions": rules, "starts_per_hour": STARTS_PER_HOUR, "vllm": _vllm_ready(self._env), "sglang": _sglang_ready(self._env),
                 "gpus_per_node": prof.gpus_per_node, "default_hours": 2, "max_nodes": MAX_NODES, "max_hours": MAX_HOURS}
 
@@ -643,12 +643,40 @@ class Launcher:
             return []
 
     def _model_catalog(self) -> list[dict]:
-        """The base models to choose from: those shared on this cluster and those your own recipes use, with their kind and size."""
+        """The base models to choose from: those shared on this cluster, those your own recipes use, downloaded and merged ones."""
         try:
             from . import recipes
-            return recipes.model_catalog(recipes.shared_folders(self._env, "models"), recipes.suggested_models(self._recipe_files()) + [m for m in downloads.downloaded_models() if m not in recipes.suggested_models(self._recipe_files())])
+            mine = recipes.suggested_models(self._recipe_files())
+            extra = downloads.downloaded_models() + [e["path"] for e in self._exports()]
+            return recipes.model_catalog(recipes.shared_folders(self._env, "models"), mine + [m for m in extra if m not in mine])
         except Exception:
             return []
+
+    def _exports(self) -> list[dict]:
+        """Models merged with Export (exports/<name> in the run folder), newest first."""
+        out = []
+        root = self.kit / "exports" if self.kit else None
+        if not root or not root.is_dir():
+            return out
+        for d in root.iterdir():
+            try:
+                if not (d / "config.json").is_file():
+                    continue
+                info = {}
+                if (d / "export_info.json").is_file():
+                    info = json.loads((d / "export_info.json").read_text())
+                size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
+                out.append({"name": d.name, "path": str(d), "bytes": size, "date": int(d.stat().st_mtime), "source": "merged",
+                            "base": Path(str(info.get("base_model") or "")).name, "adapter": str(info.get("adapter") or "")})
+            except (OSError, ValueError):
+                continue
+        return sorted(out, key=lambda e: -e["date"])
+
+    def _model_dirs(self) -> list[dict]:
+        """Model folders of your own for the Models page: downloaded from Hugging Face and merged with Export."""
+        rows = [{"name": Path(r["path"]).name, "path": r["path"], "bytes": r.get("bytes") or 0, "date": r.get("date") or 0, "source": "huggingface",
+                 "repo": r.get("repo", "")} for r in downloads.records() if r.get("kind") == "model" and Path(str(r.get("path", ""))).is_dir()]
+        return sorted(rows + self._exports(), key=lambda e: -(e["date"] or 0))
 
     def _model_folders(self) -> list[str]:
         try:
