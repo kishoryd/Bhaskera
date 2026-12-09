@@ -1133,7 +1133,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
         <label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter jobs</span><input id="jq" placeholder="Filter by name, kind, partition or job ID" autocomplete="off"></label>
         <div class="tabs" id="stabs" role="tablist"></div>
         <button class="ddb" id="b-kind" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="kind-l">All kinds</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
-        <div class="batch" id="batch"><span class="cnt" id="bcnt"></span><button type="button" id="b-bcancel">Cancel jobs</button><button type="button" id="b-blogs"><svg class="ic"><use href="#i-down"/></svg>Download logs</button><span class="sep"></span><button type="button" id="b-bclear">Clear</button></div>
+        <div class="batch" id="batch"><span class="cnt" id="bcnt"></span><button type="button" id="b-bcancel">Cancel jobs</button><button type="button" id="b-bhide">Remove from list</button><button type="button" id="b-blogs"><svg class="ic"><use href="#i-down"/></svg>Download logs</button><span class="sep"></span><button type="button" id="b-bclear">Clear</button></div>
       </div>
       <div class="tw"><table>
         <thead><tr>
@@ -3865,7 +3865,8 @@ function rowPop(r){
     '<button type="button" role="menuitem" data-log="'+r.id+'" data-name="'+esc(r.name)+'">Show log</button>'+
     '<button type="button" role="menuitem" data-jcopy="'+r.id+'">Copy job ID<small>'+r.id+'</small></button>'+
     (live?'<hr><button type="button" role="menuitem" class="danger" data-jopen="'+r.id+'" data-jcancel="1">'+(r.st==="serving"?"Stop endpoint…":"Cancel job…")+'</button>':
-      (r.st==="failed"&&r.k==="train"?'<hr><button type="button" role="menuitem" data-start="resume"'+(r.run&&r.run.run_id?' data-run="'+esc(r.run.run_id)+'"':'')+'>Resume</button>':''));
+      (r.st==="failed"&&r.k==="train"?'<hr><button type="button" role="menuitem" data-start="resume"'+(r.run&&r.run.run_id?' data-run="'+esc(r.run.run_id)+'"':'')+'>Resume</button>':'')+
+      '<hr><button type="button" role="menuitem" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove from list</button>');
 }
 function kindPop(){
   var present={}; jrows().forEach(function(r){ present[r.kind]=1; });
@@ -3882,6 +3883,17 @@ function batchCancel(){
   Promise.all(live.map(function(r){ return api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify({action:"start",kind:"cancel",job:String(r.id)})}).then(function(x){ return x.j&&x.j.ok; }).catch(function(){ return false; }); }))
     .then(function(ok){ var n=ok.filter(Boolean).length; toast(n+" of "+live.length+(live.length===1?" job":" jobs")+" cancelled."+(n<live.length?" Open a job that is still listed to see why.":"")); JS.checked={}; refresh(); });
 }
+function hideJobs(ids){
+  postLaunch({kind:"jobs",action:"remove",ids:ids}).then(function(r){
+    if(r.j&&r.j.ok){ ids.forEach(function(i){ delete JS.checked[i]; }); if(JS.sel!=null&&ids.indexOf(String(JS.sel))>=0) jselect(null); toast(ids.length===1?"Removed from the list.":ids.length+" jobs removed from the list."); refresh(); }
+    else toast((r.j&&r.j.error)||"Could not remove that.");
+  }).catch(function(){ toast("The page could not reach the hub."); });
+}
+function batchHide(){
+  var ids=Object.keys(JS.checked).filter(function(k){return JS.checked[k]}).map(Number), ended=jrows().filter(function(r){ return ids.indexOf(r.id)>=0&&!/running|serving|queued/.test(r.st); });
+  if(!ended.length){ toast("Only jobs that have ended can be removed from the list."); return; }
+  hideJobs(ended.map(function(r){ return String(r.id); }));
+}
 function batchLogs(){
   var ids=Object.keys(JS.checked).filter(function(k){return JS.checked[k]});
   toast("Collecting "+ids.length+(ids.length===1?" log":" logs")+" …",{busy:true});
@@ -3893,6 +3905,7 @@ document.addEventListener("click",function(e){
   var t=e.target, b;
   if(t.closest("#pop")){
     if((b=t.closest("[data-jopen]"))){ closePop(); go("home"); jselect(Number(b.getAttribute("data-jopen"))); if(b.getAttribute("data-jcancel")) setTimeout(function(){ var c=$("#panel [data-cancel]"); if(c) c.focus(); },300); return; }
+    if((b=t.closest("[data-jhide]"))){ closePop(); hideJobs([b.getAttribute("data-jhide")]); return; }
     if((b=t.closest("[data-jcopy]"))){ closePop(); copyText(b.getAttribute("data-jcopy"),"Job ID copied."); return; }
     var kc=t.closest("input[data-k]");
     if(kc){ var k=kc.getAttribute("data-k"), i=JS.kinds.indexOf(k); if(kc.checked&&i<0) JS.kinds.push(k); if(!kc.checked&&i>=0) JS.kinds.splice(i,1); kindLabel(); JS.page=0; drawJobs(true); return; }
@@ -3923,6 +3936,7 @@ document.addEventListener("click",function(e){
   if((b=t.closest("#fnote-v"))){ jselect(Number(b.getAttribute("data-jopen"))); return; }
   if((b=t.closest("#fnote-x"))){ JS.dismissed=b.getAttribute("data-id"); try{ sessionStorage.setItem("exaai-note-dismissed",JS.dismissed); }catch(_){ } $("#fnote").classList.add("gone"); return; }
   if(t.closest("#b-bcancel")){ batchCancel(); return; }
+  if(t.closest("#b-bhide")){ batchHide(); return; }
   if(t.closest("#b-blogs")){ batchLogs(); return; }
   if(t.closest("#b-bclear")){ JS.checked={}; document.querySelectorAll("input[data-c]").forEach(function(c){ c.checked=false; }); syncChecks(); return; }
   if((b=t.closest(".ngh"))){ var g=b.parentNode; g.classList.toggle("closed"); b.setAttribute("aria-expanded",!g.classList.contains("closed")); saveNav(); return; }

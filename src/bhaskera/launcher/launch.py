@@ -545,6 +545,17 @@ class Launcher:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for Hugging Face access")
 
+    def _hide_jobs(self, form: dict) -> dict:
+        """Take ended jobs off the Jobs page. Nothing is cancelled or deleted: Slurm, the logs and MLflow keep everything."""
+        ids = form.get("ids")
+        if form.get("action") != "remove" or not isinstance(ids, list) or not ids or len(ids) > 500 or not all(isinstance(i, (str, int)) and str(i).isdigit() for i in ids):
+            raise LaunchError("choose the jobs to remove from the list")
+        from .hub_state import hide_jobs
+        n = hide_jobs([str(i) for i in ids])
+        if self.after_change:
+            self.after_change()
+        return {"ok": True, "removed": n}
+
     def _remove_runs(self, form: dict) -> dict:
         """Take runs off the page: MLflow marks them deleted (they can be restored with `mlflow` tools). Only ExaAI's own runs that are not
         running; never another tool's run, and never one whose job is still alive."""
@@ -1389,7 +1400,7 @@ class Launcher:
     def _launch_form(self, form: dict) -> dict:
         """{'ok', 'job', 'output'} for action 'start' (a job is submitted) or 'check' (limits and preflight only)."""
         kind = form.get("kind")
-        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs, "modeldir": self._model_dir_edit}
+        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs, "modeldir": self._model_dir_edit, "jobs": self._hide_jobs}
         if isinstance(kind, str) and kind in files_only:        # these need no Slurm account: they work on files and on Hugging Face
             return files_only[kind](form)
         reason = self.disabled_reason()

@@ -603,7 +603,8 @@ class StateBuilder:
     def _ended(self) -> list[dict]:
         """Jobs that ended in the last day, with the reason for those that did not complete (read from their logs)."""
         out = []
-        for job in self._list_ended()[:20]:
+        hidden = hidden_jobs()
+        for job in [j for j in self._list_ended() if j["id"] not in hidden][:20]:
             item = dict(job)
             log = ended_log(job)
             item["log"] = str(log) if log else ""
@@ -632,6 +633,33 @@ class StateBuilder:
 
 ENDED_STATES = {"COMPLETED", "FAILED", "CANCELLED", "TIMEOUT", "NODE_FAIL", "OUT_OF_MEMORY", "PREEMPTED", "BOOT_FAIL", "DEADLINE"}
 _TASKS = ("train", "serve", "eval", "judge", "tokenize", "tool")
+
+
+def _hidden_file() -> Path:
+    from .. import paths
+    return paths.state_dir() / "hidden_jobs.json"
+
+
+def hidden_jobs() -> set:
+    """Ended jobs the user took off the Jobs page (their logs and results stay)."""
+    try:
+        data = json.loads(_hidden_file().read_text())
+        return {str(i) for i in data} if isinstance(data, list) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def hide_jobs(ids: list) -> int:
+    """Take ended jobs off the Jobs page. Kept per user; only the newest 2000 ids are remembered."""
+    keep = [i for i in json.loads(_hidden_file().read_text())] if _hidden_file().is_file() else []
+    new = [i for i in dict.fromkeys(str(i) for i in ids) if i.isdigit() and i not in set(map(str, keep))]
+    keep = (list(map(str, keep)) + new)[-2000:]
+    f = _hidden_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_text(json.dumps(keep))
+    tmp.replace(f)
+    return len(new)
 
 
 def parse_sacct(text: str, run_folder: str = "") -> list[dict]:
