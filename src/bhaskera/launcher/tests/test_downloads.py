@@ -157,7 +157,7 @@ def test_the_preview_reports_size_licence_and_access_without_downloading(world):
         raise GatedRepoError("403")
     with pytest.raises(dl.DownloadError, match="needs access"):
         dl.preview("model", "a/b", None, info_fn=gated)
-    with pytest.raises(dl.DownloadError, match="^Downloads still run on a login node that has internet.$"):
+    with pytest.raises(dl.DownloadError, match="^Hugging Face could not be reached just now"):
         dl.preview("model", "a/b", None, info_fn=lambda *a: (_ for _ in ()).throw(ConnectionError("Name resolution failed")))
 
 
@@ -687,3 +687,23 @@ def test_a_download_on_another_node_is_told_where_the_key_file_is_never_the_key(
     monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda **kw: got.update(kw))
     dl._run(types.SimpleNamespace(repo="meta-llama/x", kind="model", revision="main", target=str(target), token_file=str(dl.token_file())))
     assert got["token"] == KEY
+
+
+def test_a_lookup_on_another_node_gets_the_key_file_and_the_cli_reads_it(world, tmp_path, monkeypatch):
+    dl.token_file().parent.mkdir(parents=True, exist_ok=True)
+    dl.token_file().write_text(KEY)
+    monkeypatch.setattr(dl, "route", lambda env=None: "login01")
+    seen = []
+
+    class Done:
+        returncode, stderr = 0, ""
+        stdout = json.dumps({"repo": "a/b", "revision": "main", "kind": "model", "bytes": 1, "large": False}) + "\n"
+    monkeypatch.setattr(dl.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or Done())
+    out = dl.preview("model", "a/b", None)
+    line = " ".join(seen[0])
+    assert out["via"] == "login01" and "--token-file" in line and KEY not in line
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setattr(dl, "_local_preview", lambda *a: {"key": dl.os.environ.get("HF_TOKEN")})
+    dl.main(["preview", "--kind", "model", "--repo", "a/b", "--token-file", str(dl.token_file())])
+    assert dl.os.environ.get("HF_TOKEN") == KEY
+    monkeypatch.delenv("HF_TOKEN", raising=False)

@@ -203,7 +203,7 @@ def _failure(e: Exception, signing_in: bool = False) -> str:
     if "401" in text and signing_in:
         return "Hugging Face did not accept this key"
     if _offline(e):
-        return "Downloads still run on a login node that has internet."
+        return "Hugging Face could not be reached just now (the network was slow or the connection dropped): try again in a moment"
     return text[:300] or name
 
 
@@ -322,7 +322,9 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
         if host:                                               # this machine has no internet: ask one that has
             import json as _json
             try:
-                done = subprocess.run(_remote(host, ["preview", "--kind", kind, "--repo", repo, "--revision", rev], env), capture_output=True, text=True,
+                kf = token_path(env) if tok else None               # ssh does not carry HF_TOKEN: the key file's path, never the key
+                extra = ["--token-file", str(kf)] if kf else []
+                done = subprocess.run(_remote(host, ["preview", "--kind", kind, "--repo", repo, "--revision", rev, *extra], env), capture_output=True, text=True,
                                       timeout=60, stdin=subprocess.DEVNULL)
             except (OSError, subprocess.SubprocessError) as e:
                 raise DownloadError(f"could not reach {host} to look the repository up: {e}")
@@ -331,15 +333,20 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
             out = _json.loads(done.stdout.strip().splitlines()[-1])
             out["via"] = host
             return out
-    try:
-        if info_fn is not None:
-            info = info_fn(kind, repo, rev, tok)
-        else:
-            from huggingface_hub import HfApi
-            api = HfApi(token=tok)
-            info = (api.model_info if kind == "model" else api.dataset_info)(repo, revision=rev, files_metadata=True)
-    except Exception as e:
-        raise DownloadError(_failure(e))
+    for attempt in (1, 2, 3):                                  # a dropped connection is often gone a moment later
+        try:
+            if info_fn is not None:
+                info = info_fn(kind, repo, rev, tok)
+            else:
+                from huggingface_hub import HfApi
+                api = HfApi(token=tok)
+                info = (api.model_info if kind == "model" else api.dataset_info)(repo, revision=rev, files_metadata=True)
+            break
+        except Exception as e:
+            if attempt < 3 and _offline(e) and info_fn is None:
+                time.sleep(2 * attempt)
+                continue
+            raise DownloadError(_failure(e))
     files = sorted(((getattr(s, "rfilename", ""), int(getattr(s, "size", 0) or 0)) for s in (info.siblings or [])), key=lambda x: -x[1])
     total = sum(s for _, s in files)
     card = getattr(info, "card_data", None)
@@ -677,12 +684,20 @@ def main(argv: Optional[list[str]] = None) -> int:
     pv.add_argument("--kind", choices=KINDS, required=True, help="model or dataset")
     pv.add_argument("--repo", required=True, help="Hugging Face name, for example Qwen/Qwen3-14B")
     pv.add_argument("--revision", default="main", help="branch, tag or commit (default main)")
+    pv.add_argument("--token-file", help="file holding the Hugging Face key (used when this runs on another node over ssh)")
     g = sub.add_parser("get", help="download into a folder, on a machine that has internet (this one, else one from download_hosts)")
     g.add_argument("--kind", choices=KINDS, required=True, help="model or dataset")
     g.add_argument("--repo", required=True, help="Hugging Face name, for example Qwen/Qwen3-14B")
     g.add_argument("--revision", default="main", help="branch, tag or commit (default main)")
     g.add_argument("--target", required=True, help="folder to download into")
     args = ap.parse_args(argv)
+    if getattr(args, "token_file", None) and not os.environ.get("HF_TOKEN"):
+        try:
+            key = Path(args.token_file).read_text().strip()
+            if key:
+                os.environ["HF_TOKEN"] = key                        # read from the file the page named; never on a command line
+        except OSError:
+            pass
     if args.cmd == "online":
         return 0 if internet_ok() else 1
     try:
