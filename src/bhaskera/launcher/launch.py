@@ -678,7 +678,8 @@ class Launcher:
                     info = json.loads((d / "export_info.json").read_text())
                 size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
                 out.append({"name": d.name, "path": str(d), "bytes": size, "date": int(d.stat().st_mtime), "source": "merged",
-                            "base": Path(str(info.get("base_model") or "")).name, "adapter": str(info.get("adapter") or "")})
+                            "base": Path(str(info.get("base_model") or "")).name, "adapter": str(info.get("adapter") or ""),
+                            "run": str(info.get("run") or "") or next(iter(re.findall(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])", str(info.get("adapter") or ""))), "")})
             except (OSError, ValueError):
                 continue
         return sorted(out, key=lambda e: -e["date"])

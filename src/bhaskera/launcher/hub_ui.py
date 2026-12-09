@@ -1224,8 +1224,8 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <span class="count" id="modcount" hidden>0</span>
     <h3 class="subhead">Trained <span class="muted" id="modn"></span></h3>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:24%"><col style="width:10%"><col style="width:28%"><col style="width:14%"><col style="width:12%"><col style="width:12%"></colgroup>
-      <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th class="num">Eval loss</th><th></th></tr></thead>
+      <colgroup><col style="width:20%"><col style="width:8%"><col style="width:20%"><col style="width:12%"><col style="width:18%"><col style="width:10%"><col style="width:12%"></colgroup>
+      <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th>Full model</th><th class="num">Eval loss</th><th></th></tr></thead>
       <tbody id="models"></tbody>
     </table></div></div>
     <h3 class="subhead">Model folders <span class="muted" id="mdirn"></span></h3>
@@ -2059,13 +2059,14 @@ function renderModels(){
   $("#modcount").textContent=(regModels||[]).length; $("#modn").textContent=(regModels||[]).length?"· "+(regModels||[]).length:"";
   renderRegSum(rows);
   var ok={}; (state&&state.runs||[]).forEach(function(r){ if(r.has_adapter) ok[r.run_id]=1; });
+  var full={}; ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(d){ if(d.source==="merged"&&d.run) (full[d.run]=full[d.run]||[]).push(d); });
   $("#models").innerHTML=rows.length?rows.map(function(x){
     var v=x.v, mitems=['<button class="btn small" data-ana="model" data-n="'+esc(x.name)+'" data-v="'+esc(v.version)+'">Details</button>'];
     var vr=findRun(v.run_id); if(vr&&vr.has_adapter&&(vr.eval_loss!=null||(vr.lm_scores&&Object.keys(vr.lm_scores).length))) mitems.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(v.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
     var act='<div class="runact">'+rowMenu("model:"+x.name+":"+v.version,mitems)+'</div>';
-    return '<tr'+(v.note?' title="'+esc(v.note)+'"':"")+'><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="muted" title="A hand-off note is kept with this version. Hover over the row to read it.">&#9998;</span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
-  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No trained model is registered yet. Use Register model on a finished run.')+'</td></tr>';
+    return '<tr'+(v.note?' title="'+esc(v.note)+'"':"")+'><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="muted" title="A hand-off note is kept with this version. Hover over the row to read it.">&#9998;</span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td>'+((full[v.run_id]||[]).map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")||'<span class="muted">–</span>')+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
+  }).join(""):'<tr><td colspan="7" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No trained model is registered yet. Use Register model on a finished run.')+'</td></tr>';
 }
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
@@ -2078,6 +2079,7 @@ function route(){
   Array.prototype.forEach.call(document.querySelectorAll("#sidenav .ni"),function(g){ var on=g.getAttribute("data-nav")===r; g.classList.toggle("on",on); if(on) g.setAttribute("aria-current","page"); else g.removeAttribute("aria-current"); });
   if(r!=="home"&&JS.sel!=null) jselect(null);
   closePop(); document.body.classList.remove("nav");
+  var ng=$("#ngrid"); if(ng&&ng.children.length) fitNodes(ng.children.length);
   setTitle();
   var sc=pendingScroll, t; pendingScroll=null; t=sc&&document.querySelector(sc);
   if(t&&!t.hidden){ if(t.tagName==="DETAILS") t.open=true; t.scrollIntoView({block:"start"}); } else $("#content").scrollTop=0;
@@ -3649,8 +3651,8 @@ function expandHosts(list){              // Slurm's short form, gpu[001-003,007]
 }
 /* squares as large as the card allows: fill its width, at most about 150 px tall */
 function fitNodes(n){
-  var g=$("#ngrid"); if(!g||!n) return;
-  var cs=getComputedStyle(g.parentNode), W=(g.parentNode.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0))||300, H=150, best=4, cols=Math.max(1,Math.floor((W+2)/6));
+  var g=$("#ngrid"); if(!g||!n||!g.parentNode.clientWidth) return;
+  var cs=getComputedStyle(g.parentNode), W=Math.max(60,g.parentNode.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0)), H=150, best=4, cols=Math.max(1,Math.floor((W+2)/6));
   for(var sz=16;sz>=4;sz--){ var gap=sz>=8?2:1, c=Math.max(1,Math.floor((W+gap)/(sz+gap))), r=Math.ceil(n/c); if(r*(sz+gap)-gap<=H){ best=sz; cols=c; break; } }
   var gp=best>=8?2:1;
   g.style.gridTemplateColumns="repeat("+cols+","+best+"px)"; g.style.gap=gp+"px";

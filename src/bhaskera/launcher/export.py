@@ -399,6 +399,12 @@ def main(argv: Optional[list[str]] = None) -> int:
             model, adapter = resolve_source(args)
             print(f"merging {adapter} into {model}")
             info = merge(model, adapter, args.out)
+            if getattr(args, "run", None):
+                try:  # remember which trained run this full model came from (the Models page links them)
+                    info_file = Path(args.out) / "export_info.json"
+                    info_file.write_text(json.dumps({**info, "run": args.run}, indent=1))
+                except OSError:
+                    pass
             print(f"wrote {args.out}: {info['merged_weights']} weights merged (rank {info['rank']}), {info['weight_files']} weight files, "
                   f"tokenizer and config copied")
             if args.check:

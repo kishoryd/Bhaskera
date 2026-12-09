@@ -592,7 +592,12 @@ def test_models_page_lists_downloaded_and_merged_model_folders(launcher, tmp_pat
                                                 {"kind": "dataset", "repo": "x/y", "path": str(tmp_path), "date": 2}])
     rows = L._model_dirs()
     assert [(r["name"], r["source"]) for r in rows] == [("merged-a", "merged"), ("Qwen3-0.6B", "huggingface")]
-    assert rows[0]["base"] == "Qwen3-14B"
+    assert rows[0]["base"] == "Qwen3-14B" and rows[0]["run"] == ""
+    rid = "0123456789abcdef0123456789abcdef"
+    (merged / "export_info.json").write_text(json.dumps({"base_model": "/m/Qwen3-14B", "adapter": f"/mlruns/1/{rid}/artifacts/adapter"}))
+    assert L._model_dirs()[0]["run"] == rid                       # older exports: the run id inside the adapter path
+    (merged / "export_info.json").write_text(json.dumps({"base_model": "/m/Qwen3-14B", "adapter": "/r/a", "run": "abc"}))
+    assert L._model_dirs()[0]["run"] == "abc"
 
 
 def test_a_model_folder_can_be_renamed_and_taken_off_the_list(launcher, tmp_path, monkeypatch, world):
