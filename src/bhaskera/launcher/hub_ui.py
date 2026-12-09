@@ -3863,7 +3863,6 @@ function rowPop(r){
     (L.ray?'<a role="menuitem" href="'+esc(L.ray)+'" target="_blank" rel="noopener">Ray Dashboard</a>':'')+
     (r.st==="serving"&&r.j.serve&&r.j.serve.ready?'<button type="button" role="menuitem" data-chat="'+r.id+'">Open chat</button>':'')+
     '<button type="button" role="menuitem" data-log="'+r.id+'" data-name="'+esc(r.name)+'">Show log</button>'+
-    '<button type="button" role="menuitem" data-jcopy="'+r.id+'">Copy job ID<small>'+r.id+'</small></button>'+
     (live?'<hr><button type="button" role="menuitem" class="danger" data-jopen="'+r.id+'" data-jcancel="1">'+(r.st==="serving"?"Stop endpoint…":"Cancel job…")+'</button>':
       (r.st==="failed"&&r.k==="train"?'<hr><button type="button" role="menuitem" data-start="resume"'+(r.run&&r.run.run_id?' data-run="'+esc(r.run.run_id)+'"':'')+'>Resume</button>':'')+
       '<hr><button type="button" role="menuitem" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove from list</button>');
