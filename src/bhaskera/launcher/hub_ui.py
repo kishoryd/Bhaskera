@@ -1804,7 +1804,7 @@ function dataRows(){
 function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); showTask(); }
 function renderDataDlg(){
   var names=((pathOpts&&pathOpts.datasets)||[]).map(function(d){return d.name});
-  $("#databody").innerHTML='<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" value="'+esc(datasetDraft.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background.</div></div>'+
+  $("#databody").innerHTML='<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" data-path="data" value="'+esc(datasetDraft.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background.</div></div>'+
     '<div class="dlrow"><label for="dv-name">Name</label><input id="dv-name" type="text" list="dv-names" value="'+esc(datasetDraft.name)+'" placeholder="Filled in from the folder" spellcheck="false" autocomplete="off"><datalist id="dv-names">'+names.map(function(n){return '<option value="'+esc(n)+'">'}).join("")+'</datalist><div class="sub">Letters, digits, . _ - . Pick an existing name from the list to add a new version of it.</div></div>'+
     '<div class="dlrow"><label for="dv-note">Note (optional)</label><textarea id="dv-note" rows="2" maxlength="2000" placeholder="What changed in this version">'+esc(datasetDraft.note)+'</textarea></div>'+
     (datasetDraft.msg?'<div style="color:var(--bad)">'+esc(datasetDraft.msg)+'</div>':"");
@@ -2004,7 +2004,7 @@ function modelDetails(path){
 }
 function addModelDir(){
   var rm=(pathOpts&&pathOpts.model_removed)||[];
-  openAna("Add a model folder",'<div class="srow"><label class="lbl" for="ma-path">Folder</label><input id="ma-path" type="text" spellcheck="false" autocomplete="off" placeholder="/scratch/…/models/Qwen3-8B"><div class="sub">The folder that holds config.json and the weight files (.safetensors or .bin). The files stay where they are.</div></div>'+
+  openAna("Add a model folder",'<div class="srow"><label class="lbl" for="ma-path">Folder</label><input id="ma-path" type="text" data-path="dir" spellcheck="false" autocomplete="off" placeholder="/scratch/…/models/Qwen3-8B"><div class="sub">The folder that holds config.json and the weight files (.safetensors or .bin). The files stay where they are.</div></div>'+
     '<div class="srow"><label class="lbl" for="ma-name">Name (optional)</label><input id="ma-name" type="text" maxlength="64"><div class="sub">Shown on the Models page. Leave empty to use the folder name.</div></div>'+
     '<div class="srow"><label class="lbl" for="ma-note">Note (optional)</label><textarea id="ma-note" rows="3" maxlength="2000" style="width:100%"></textarea></div>'+
     (rm.length?'<div class="srow"><label class="lbl">Removed earlier</label><div class="chips" style="display:flex;flex-wrap:wrap;gap:6px">'+rm.map(function(m){ return '<button class="btn small" type="button" data-ma-back="'+esc(m.path)+'" title="'+esc(m.path)+'">'+esc(m.name)+'</button>'; }).join("")+'</div><div class="sub">Click one to put it back on the list.</div></div>':'')+
