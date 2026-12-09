@@ -635,7 +635,7 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .prog span{font-size:12px;letter-spacing:.32px}
 .ovb{width:48px;height:48px;border:0;background:none;color:var(--tx);display:grid;place-items:center;opacity:0;transition:opacity var(--fast) var(--std),background-color var(--fast) var(--std)}
 tr:hover .ovb,tr.on .ovb,.ovb:focus-visible,.ovb[aria-expanded=true]{opacity:1}
-.rowmenu>summary.ovb{display:grid;margin-left:auto}.rowmenu[open]>summary.ovb,tr.sel .ovb,tr[aria-selected=true] .ovb{opacity:1}
+.rowmenu>summary.ovb{display:grid;margin-left:auto}.rowmenu>summary.ovb .ic{width:16px;height:16px;fill:currentColor}.rowmenu[open]>summary.ovb,tr.sel .ovb,tr[aria-selected=true] .ovb{opacity:1}
 .ovb:hover{background:var(--bdi)}
 .pg{display:flex;align-items:stretch;height:48px;border-top:1px solid var(--bd);font-size:14px;color:var(--tx2)}
 .pg>*{display:flex;align-items:center;padding:0 16px;border-right:1px solid var(--bd)}
@@ -1286,8 +1286,8 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="evsec" hidden>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:26%"><col style="width:18%"><col style="width:10%"><col style="width:16%"><col style="width:18%"><col style="width:12%"></colgroup>
-      <thead><tr><th>Model</th><th>Registered as</th><th class="num">Tests</th><th class="num">Change vs base</th><th>Best test</th><th>Trained</th></tr></thead>
+      <colgroup><col style="width:25%"><col style="width:18%"><col style="width:9%"><col style="width:15%"><col style="width:18%"><col style="width:11%"><col style="width:56px"></colgroup>
+      <thead><tr><th>Model</th><th>Registered as</th><th class="num">Tests</th><th class="num">Change vs base</th><th>Best test</th><th>Trained</th><th><span class="vh">Actions</span></th></tr></thead>
       <tbody id="evrows"></tbody>
     </table></div><div id="pg-ev"></div></div>
   </section>
@@ -2500,12 +2500,21 @@ function evStats(r){
   return {n:ks.length,avg:d.length?d.reduce(function(a,b){return a+b},0)/d.length:null,best:best};
 }
 function evChange(v){ return v==null?'<span class="muted">–</span>':'<span class="'+(v>0.005?"evup":v<-0.005?"evdown":"muted")+'">'+(v>=0?"+":"")+(100*v).toFixed(1)+'</span>'; }
+/* the Evaluation row's menu: the same actions as its side panel */
+function evItems(r,reg){
+  var rid=esc(r.run_id), on=!!compareSelection[r.run_id], it=[], b=function(a,l){ return '<button class="btn small" '+a+'>'+l+'</button>'; };
+  it.push(b('data-cmp="'+rid+'"',on?"Remove from comparison":"Add to comparison"));
+  if(r.has_adapter) it.push(b('data-start="eval" data-run="'+rid+'"',"Benchmark again"),b('data-start="serve" data-run="'+rid+'"',"Chat"));
+  if(r.has_adapter&&!reg.length) it.push(b('data-start="register" data-run="'+rid+'"',"Register model"));
+  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) it.push('<a class="btn small" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">Open in MLflow</a>');
+  return it;
+}
 function renderCompare(){
   var runs=(state.runs||[]).filter(function(r){return r.lm_scores&&Object.keys(r.lm_scores).length});
   $("#evsec").hidden=!runs.length;
   var reg={}; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ (reg[v.run_id]=reg[v.run_id]||[]).push(m.name+" v"+v.version); }); });
   $("#evrows").innerHTML=pageOf("ev",runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); })).map(function(r){ var st=evStats(r);
-    return '<tr data-side="eval|'+esc(r.run_id)+'"><td><b>'+esc(r.name)+'</b></td><td class="muted">'+esc((reg[r.run_id]||[]).join(", ")||"–")+'</td><td class="num">'+st.n+'</td><td class="num">'+evChange(st.avg)+'</td><td class="muted">'+(st.best?esc(st.best.k.replace(/_/g," "))+" "+evChange(st.best.d):"–")+'</td><td class="muted">'+(r.started?ago(r.started):"")+'</td></tr>'; }).join("");
+    return '<tr data-side="eval|'+esc(r.run_id)+'"><td><b>'+esc(r.name)+'</b></td><td class="muted">'+esc((reg[r.run_id]||[]).join(", ")||"–")+'</td><td class="num">'+st.n+'</td><td class="num">'+evChange(st.avg)+'</td><td class="muted">'+(st.best?esc(st.best.k.replace(/_/g," "))+" "+evChange(st.best.d):"–")+'</td><td class="muted">'+(r.started?ago(r.started):"")+'</td><td><div class="runact">'+rowMenu("eval:"+r.run_id,evItems(r,reg[r.run_id]||[]))+'</div></td></tr>'; }).join("");
   sideMark(); if(RS&&RS.key.indexOf("eval|")===0) sideRefresh();
   $("#cmpsec").hidden=!runs.length; $("#cmpempty").hidden=runs.length>0; if(!runs.length) return;
   var chosen=runs.filter(function(r){return compareSelection[r.run_id]});
@@ -2524,7 +2533,7 @@ function renderCompare(){
   }
   $("#cmp").innerHTML=h;
 }
-document.addEventListener("click", function(e){ var b=e.target.closest&&e.target.closest("[data-cmp]"); if(!b||!b.closest("#cmp,#rpanel")) return; var id=b.getAttribute("data-cmp"); compareSelection[id]=!compareSelection[id]; renderCompare(); if(b.closest("#rpanel")) evDetails(id,true); });
+document.addEventListener("click", function(e){ var b=e.target.closest&&e.target.closest("[data-cmp]"); if(!b||!b.closest("#cmp,#rpanel,#evrows")) return; closeRowMenus(); var id=b.getAttribute("data-cmp"); compareSelection[id]=!compareSelection[id]; renderCompare(); if(b.closest("#rpanel")) evDetails(id,true); });
 
 /* ---- side panel ---- */
 function renderSide(){
@@ -2830,7 +2839,7 @@ $("#chat-files").addEventListener("click", function(e){ var b=e.target.closest("
 $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b&&!b.disabled) setMode(b.getAttribute("data-m")); });
 $("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
 function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
-["#runs","#jobs","#models","#datasec","#chat-info","#pop","#rpanel"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
+["#runs","#jobs","#models","#datasec","#evrows","#chat-info","#pop","#rpanel"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
 
 /* ---- cancel a job, close a chat server ---- */
 function doCancel(id,label,btn){
