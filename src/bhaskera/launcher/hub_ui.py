@@ -988,6 +988,13 @@ th.num{font-size:inherit;font-weight:600}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
 .hcard .hlinks{display:flex;gap:20px}
+.sx{all:unset;cursor:pointer;color:var(--tx3);width:18px;height:18px;display:grid;place-items:center;font-size:16px;line-height:1;flex:none}
+.sx:hover{color:var(--tx)}
+.sx:focus-visible{outline:2px solid var(--ac)}
+.fclr{all:unset;cursor:pointer;color:var(--link);font-size:14px;white-space:nowrap;padding:0 8px;align-self:center}
+.fclr:hover{color:#4096ff}
+.fclr:focus-visible{outline:2px solid var(--ac)}
+.sx[hidden],.fclr[hidden]{display:none}
 .hgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
 .hcol{display:flex;flex-direction:column;gap:24px;min-width:0}
 .hstrip{display:flex;background:var(--l1);border-radius:var(--r);box-shadow:var(--sh);margin:0 0 24px;overflow:hidden}
@@ -1186,7 +1193,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       <div class="tb">
         <label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter jobs</span><input id="jq" placeholder="Filter by name, kind, partition or job ID" autocomplete="off"></label>
         <div class="tabs" id="stabs" role="tablist"></div>
-        <button class="ddb" id="b-kind" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="kind-l">All kinds</span><svg class="ic chev"><use href="#i-chev"/></svg></button>
+        <button class="ddb" id="b-kind" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="kind-l">All kinds</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="j" hidden>Clear filters</button>
         <div class="batch" id="batch"><span class="cnt" id="bcnt"></span><button type="button" id="b-bcancel">Cancel jobs</button><button type="button" id="b-bhide">Remove from list</button><button type="button" id="b-blogs"><svg class="ic"><use href="#i-down"/></svg>Download logs</button><span class="sep"></span><button type="button" id="b-bclear">Clear</button></div>
       </div>
       <div class="tw"><table>
@@ -1224,7 +1231,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
         <div class="seg" id="filter" role="group" aria-label="Filter by status">
           <button data-f="" aria-pressed="true">All</button><button data-f="FINISHED" aria-pressed="false">Finished</button>
           <button data-f="FAILED" aria-pressed="false">Failed</button><button data-f="KILLED" aria-pressed="false">Killed</button>
-        </div>
+        </div><button type="button" class="fclr" data-fclr="r" hidden>Clear filters</button>
       </div>
       <div class="scroll"><table>
         <thead id="runhead"></thead>
@@ -1287,7 +1294,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or saved as full models.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="model-add" aria-haspopup="menu">Add model<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="modsec">
     <span class="count" id="modcount" hidden>0</span>
-    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="mq" data-fq="m" placeholder="Filter by name, base model, run or folder" autocomplete="off"></label><div class="tabs" id="mtabs" role="tablist"></div><button class="ddb" id="b-msrc" data-fsrc="m" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="msrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="mq" data-fq="m" placeholder="Filter by name, base model, run or folder" autocomplete="off"></label><div class="tabs" id="mtabs" role="tablist"></div><button class="ddb" id="b-msrc" data-fsrc="m" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="msrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="m" hidden>Clear filters</button></div></div>
     <div id="msec-t">
     <h3 class="subhead">Trained <span class="muted" id="modn"></span></h3>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
@@ -1310,7 +1317,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="phead phbtn"><div><h1>Datasets</h1><p>Dataset versions and the runs that used them. <span id="data-prog" class="muted"></span></p></div><div class="phact"><button class="btn" type="button" data-menu="data-process" aria-haspopup="menu">Process data<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="datasec">
     <span class="count" id="datacount" hidden>0</span>
-    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="dq" data-fq="d" placeholder="Filter by name, version, note or folder" autocomplete="off"></label><div class="tabs" id="dtabs" role="tablist"></div><button class="ddb" id="b-dsrc" data-fsrc="d" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="dsrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="dq" data-fq="d" placeholder="Filter by name, version, note or folder" autocomplete="off"></label><div class="tabs" id="dtabs" role="tablist"></div><button class="ddb" id="b-dsrc" data-fsrc="d" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="dsrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="d" hidden>Clear filters</button></div></div>
     <div class="card tablebox">
       <div class="scroll"><table>
         <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th></th></tr></thead>
@@ -4276,6 +4283,30 @@ route();                                          /* the page opened at an addre
 })();
 refresh(); loadModels(); pollTask(); setInterval(function(){ loadModels(); if(!TASKS.some(live)) pollTask(); }, 30000); setInterval(refresh, 8000); setInterval(clock, 1000);
 
+/* clearing: a cross in each search box, and "Clear filters" when any filter of a list is set */
+["gsearch","jq","mq","dq"].forEach(function(id){
+  var i=$("#"+id); if(!i) return;
+  var x=document.createElement("button"); x.type="button"; x.className="sx"; x.hidden=true; x.setAttribute("aria-label","Clear search"); x.textContent="\u00d7";
+  i.parentNode.insertBefore(x,i.nextSibling);
+  x.addEventListener("click",function(e){ e.preventDefault(); i.value=""; i.dispatchEvent(new Event("input",{bubbles:true})); i.focus(); });
+  i.addEventListener("input",function(){ x.hidden=!i.value; });
+});
+function fclrOn(k){
+  if(k==="j") return !!(JS.q||JS.tab!=="all"||JS.kinds.length);
+  if(k==="r") return !!(query||filter);
+  return !!(RF[k].q||RF[k].tab!=="all"||RF[k].src.length);
+}
+function fclrSync(){ Array.prototype.forEach.call(document.querySelectorAll("[data-fclr]"),function(b){ b.hidden=!fclrOn(b.getAttribute("data-fclr")); }); }
+function fclrDo(k){
+  var sx=function(id){ var i=$("#"+id); i.value=""; var x=i.nextSibling; if(x&&x.className==="sx") x.hidden=true; };
+  if(k==="j"){ JS.q=""; sx("jq"); JS.tab="all"; JS.kinds=[]; kindLabel(); JS.page=0; drawJobs(true); }
+  else if(k==="r"){ query=""; $("#q").value=""; filter=""; PG.r=0; Array.prototype.forEach.call($("#filter").querySelectorAll("button"),function(x){ x.setAttribute("aria-pressed",x.getAttribute("data-f")===""?"true":"false"); }); if(state) renderRuns(); }
+  else { RF[k]={q:"",tab:"all",src:[]}; sx(k+"q"); rfDraw(k); }
+  fclrSync();
+}
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("[data-fclr]"); if(b){ fclrDo(b.getAttribute("data-fclr")); return; } setTimeout(fclrSync,0); });
+document.addEventListener("input",function(){ setTimeout(fclrSync,0); });
+document.addEventListener("change",function(){ setTimeout(fclrSync,0); });
 /* GPUs free on the cluster: asked for when the button is opened, from sinfo through the page's server. */
 function renderGpus(d){
   var rows=(d.partitions||[]);
