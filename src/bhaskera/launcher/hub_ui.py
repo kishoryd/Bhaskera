@@ -1695,8 +1695,7 @@ function pollTask(){
 }
 function doneLine(x){                     /* short: the folder is on the Models or Datasets page */
   var r=x.result||{}, n=String(x.repo||x.name||"").split("/").pop();
-  if(x.kind==="download"&&r.dataset) return "Downloaded "+n+" and added it as "+r.dataset+" v"+r.version+".";
-  if(x.kind==="download") return "Downloaded "+n+".";
+  if(x.kind==="download") return "Downloaded "+(r.dataset||n);
   return String(x.message||"Done.").split(/ (?:to|in|at) \//)[0];
 }
 function watchTask(){ clearTimeout(taskTimer); taskTimer=setTimeout(pollTask,400); }
