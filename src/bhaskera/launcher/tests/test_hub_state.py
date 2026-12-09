@@ -296,7 +296,7 @@ def test_node_names_by_state_follow_sinfo():
     assert out["debug"]["busy"] == ["gpu001"]
 
 
-def test_reserved_and_planned_nodes_are_not_free():
+def test_reserved_nodes_are_reserved_and_planned_ones_busy():
     from bhaskera.launcher.hub_state import parse_sinfo_nodes
     out = parse_sinfo_nodes("g1|gpu|plnd\ng2|gpu|resv\ng3|gpu|drng\ng4|gpu|inval\ng5|gpu|down*\ng6|gpu|idle\n")
-    assert out["gpu"] == {"free": ["g6"], "reserved": ["g1", "g2"], "busy": ["g3"], "down": ["g4", "g5"]}
+    assert out["gpu"] == {"free": ["g6"], "reserved": ["g2"], "busy": ["g1", "g3"], "down": ["g4", "g5"]}

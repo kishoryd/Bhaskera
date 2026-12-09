@@ -165,17 +165,17 @@ def parse_sinfo_gpus(text: str) -> list[dict]:
     return [r for r in parts.values() if r["gpus"]]
 
 
-# sinfo's %F counts reserved and planned nodes as idle, but nobody else can start a job on them: a reservation holds them for its users,
-# a planned node is held for a waiting job. Here only idle is free, those two are "reserved", and draining nodes still run jobs (busy).
+# sinfo's %F counts reserved and planned nodes as idle, but nobody else can start a job on them. Here only idle is free; a reservation's
+# nodes are "reserved"; a planned node is held for a waiting job of someone else, so it is busy, like draining nodes that still run jobs.
 # Everything else (down, drain, fail, maint, inval ...) is down.
 _FREE = {"idle"}
-_HELD = {"plnd", "planned", "resv", "reserved"}
-_BUSY = {"alloc", "mix", "comp", "completing", "allocated", "mixed", "drng", "draining"}
+_HELD = {"resv", "reserved"}
+_BUSY = {"alloc", "mix", "comp", "completing", "allocated", "mixed", "drng", "draining", "plnd", "planned"}
 
 
 def parse_sinfo_nodes(text: str) -> dict:
     """Node names by partition and state, from `sinfo -h -N -o '%N|%R|%t'`: {partition: {"free": [...], "reserved": [...], "busy": [...], "down": [...]}}.
-    Free is idle only; reserved and planned nodes are "reserved"; mixed and draining count as busy; every other state is down."""
+    Free is idle only; reserved nodes are "reserved"; mixed, draining and planned count as busy; every other state is down."""
     out: dict[str, dict] = {}
     for line in text.splitlines():
         p = line.strip().split("|")
@@ -220,9 +220,9 @@ def gpu_availability() -> dict:
     for r in rows:
         if r["partition"] in names:
             nn = r["node_names"] = names[r["partition"]]
-            held = len(nn["reserved"])                    # %F counted these as idle: they are not free to start a job on
-            r["reserved_nodes"] = held
-            r["free_nodes"] = max(0, r["free_nodes"] - held)
+            # %F counts reserved and planned nodes as idle; the node states say what they really are
+            r["free_nodes"], r["reserved_nodes"] = len(nn["free"]), len(nn["reserved"])
+            r["busy_nodes"], r["down_nodes"] = len(nn["busy"]), len(nn["down"])
             r["free_gpus"] = r["free_nodes"] * (r.get("gpus_per_node") or 0)
     return {"partitions": rows, "free_gpus": sum(r["free_gpus"] for r in rows if r["up"])}
 

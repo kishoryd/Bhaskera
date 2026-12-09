@@ -1110,7 +1110,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       <div class="cnodes">
         <div class="hd"><span>Cluster now</span><b id="nhd">Asking the cluster…</b></div>
         <div class="ngrid" id="ngrid" role="img"></div>
-        <div class="lg"><span><i style="background:var(--ac)"></i>Your jobs <b id="n-me">–</b></span><span><i style="background:var(--bds)"></i>Other users <b id="n-ot">–</b></span><span><i style="box-shadow:inset 0 0 0 1px var(--bdi)"></i>Idle <b id="n-fr">–</b></span><span title="Held by a reservation or for a waiting job: you cannot start a job on them"><i style="box-shadow:inset 0 0 0 2px var(--bds)"></i>Reserved <b id="n-rs">–</b></span><span><i style="background:repeating-linear-gradient(135deg,var(--badc) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--badc)"></i>Down <b id="n-dn">–</b></span><span class="muted" id="n-per" style="margin-left:auto"></span></div>
+        <div class="lg"><span><i style="background:var(--ac)"></i>Your jobs <b id="n-me">–</b></span><span><i style="background:var(--bds)"></i>Other users <b id="n-ot">–</b></span><span><i style="box-shadow:inset 0 0 0 1px var(--bdi)"></i>Idle <b id="n-fr">–</b></span><span title="Held by a reservation for other users: you cannot start a job on them"><i style="box-shadow:inset 0 0 0 2px var(--bds)"></i>Reserved <b id="n-rs">–</b></span><span><i style="background:repeating-linear-gradient(135deg,var(--badc) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--badc)"></i>Down <b id="n-dn">–</b></span><span class="muted" id="n-per" style="margin-left:auto"></span></div>
       </div>
     </section>
     <section class="dt" aria-labelledby="dt-h">
