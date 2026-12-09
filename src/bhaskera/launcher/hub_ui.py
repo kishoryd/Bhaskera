@@ -558,7 +558,8 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .cnodes .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;letter-spacing:.32px;color:var(--tx2)}
 .cnodes .hd b{font-weight:400;color:var(--tx2)}
 .cnodes .hd span{white-space:nowrap;margin-right:12px}.cnodes .hd b{text-align:right}
-.card.ftb{margin-bottom:16px;padding:0}.ftb .tb{padding:12px 16px}
+.card.ftb{margin-bottom:16px;padding:0}
+[id^=pg-] .pg{padding:0;height:56px}[id^=pg-] .pg>span:first-child{padding-left:0}.ftb .tb{padding:12px 16px}
 .noteic{display:inline-flex;vertical-align:-2px;margin-left:4px;color:var(--muted,#6f6f6f);cursor:help}.noteic svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .ngrid{display:grid;grid-template-columns:repeat(16,14px);gap:3px}.ngrid.dense .nd{border-radius:1px}
 .nd{aspect-ratio:1;background:var(--l1);box-shadow:inset 0 0 0 1px var(--bdi);animation:cfadeonly var(--slow) var(--std) both}
@@ -1190,6 +1191,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
         <thead id="runhead"></thead>
         <tbody id="runs"></tbody>
       </table></div>
+      <div id="pg-r"></div>
       <div class="runfoot" id="runfoot" hidden></div>
     </div>
   </section>
@@ -1246,7 +1248,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       <colgroup><col style="width:20%"><col style="width:8%"><col style="width:20%"><col style="width:12%"><col style="width:18%"><col style="width:10%"><col style="width:12%"></colgroup>
       <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th>Full model</th><th class="num">Eval loss</th><th></th></tr></thead>
       <tbody id="models"></tbody>
-    </table></div></div>
+    </table></div><div id="pg-mt"></div></div>
     </div><div id="msec-f">
     <h3 class="subhead">Model folders <span class="muted" id="mdirn"></span></h3>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
@@ -1254,7 +1256,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       <thead><tr><th>Model</th><th>Source</th><th>Folder</th><th class="num">Size</th><th style="padding-left:24px">Added</th><th></th></tr></thead>
       <tbody id="modeldl"></tbody>
       <tbody id="modeldirs"></tbody>
-    </table></div></div>
+    </table></div><div id="pg-mf"></div></div>
     </div>
   </section>
   </div>
@@ -1269,6 +1271,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
         <tbody id="datadl"></tbody>
         <tbody id="datarows"></tbody>
       </table></div>
+      <div id="pg-d"></div>
     </div>
   </section>
   </div>
@@ -1625,7 +1628,7 @@ function renderRuns(){
   $("#runtools").hidden=(state.runs||[]).length<=6;
   var all=state.runs||[], hasEval=all.some(function(r){return r.eval_loss!=null}), hasBench=all.some(function(r){return r.lm_eval&&Object.keys(r.lm_eval).length}), hasEnergy=all.some(function(r){return r.energy_kwh!=null});
   $("#runhead").innerHTML='<tr><th>Run</th><th>Status</th><th>Started</th>'+(hasEval?'<th class="num">Eval loss</th>':'')+(hasEnergy?'<th class="num" title="Energy the GPUs of the run used, worked out from the power they drew. CPUs, fans and the network are not counted.">GPU energy</th>':'')+(hasBench?'<th>Benchmarks</th>':'')+'<th></th></tr>';
-  var shown=rows.slice(0,runShow);
+  var shown=pageOf("r",rows);
   $("#runs").innerHTML = rows.length ? shown.map(function(r){
     var items=[];
     if(r.has_adapter&&r.status!=="RUNNING"){
@@ -1644,11 +1647,6 @@ function renderRuns(){
 var runShow=10;
 function runFoot(rows,all){
   var f=$("#runfoot"), bad=all.filter(function(r){return r.status==="FAILED"||r.status==="KILLED"||r.stale}), h="";
-  if(rows.length>10){
-    h+='<span class="muted">Showing '+Math.min(runShow,rows.length)+' of '+rows.length+'</span>';
-    if(runShow<rows.length) h+='<button class="btn small" data-rows="more">Show 10 more</button><button class="btn small" data-rows="all">Show all '+rows.length+'</button>';
-    if(runShow>10) h+='<button class="btn small" data-rows="less">Show fewer</button>';
-  }
   h+='<span class="spacer"></span>';
   if(bad.length) h+='<button class="btn small" data-clear="bad" data-ids="'+bad.map(function(r){return r.run_id}).join(",")+'" title="Take the failed, killed and stalled runs off the list (MLflow keeps them hidden)">Clear failed and stalled ('+bad.length+')</button>';
   f.innerHTML=h; f.hidden=!h.replace(/<span class="spacer"><\/span>/,"");
@@ -1812,20 +1810,22 @@ $("#dlbody").addEventListener("click",function(e){
 
 var datasetDraft={name:"",path:"",note:"",msg:""};
 function dataRows(){
-  var ds=(pathOpts&&pathOpts.datasets)||[], rows=[], n=0, cnt={all:0,tokenized:0,raw:0};
-  ds.forEach(function(d){ var shown=0; d.versions.forEach(function(v,i){
+  var ds=(pathOpts&&pathOpts.datasets)||[], rows=[], n=0, cnt={all:0,tokenized:0,raw:0}, hits=[];
+  ds.forEach(function(d){ d.versions.forEach(function(v,i){
     n++;
     var isClean=(v.source&&v.source.type==="cleaned")||/^Cleaned from /.test(v.note||""), kind=v.kind==="tokenized"?"tokenized":"raw";
     cnt.all++; cnt[kind]++;
-    if(!rfHit("d",[d.name,"v"+v.version,v.label,v.note,v.path,v.source&&v.source.repo,v.layout,v.tokenizer].join(" "),kind,isClean?"cleaned":v.source&&v.source.type==="huggingface"?"huggingface":"folder")) return;
-    var first=!shown++;
+    if(rfHit("d",[d.name,"v"+v.version,v.label,v.note,v.path,v.source&&v.source.repo,v.layout,v.tokenizer].join(" "),kind,isClean?"cleaned":v.source&&v.source.type==="huggingface"?"huggingface":"folder")) hits.push({d:d,v:v,i:i});
+  }); });
+  var prevD=null;
+  pageOf("d",hits).forEach(function(h){ var d=h.d, v=h.v, i=h.i, first=prevD!==d; prevD=d;
     var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):'<span class="mono" title="'+esc(v.path)+'">'+esc((v.path||"").split("/").slice(-2).join("/"))+'</span>';
     var cleaned=(v.source&&v.source.type==="cleaned")||/^Cleaned from /.test(v.note||"");
     if(cleaned) src='Cleaned from <span class="mono" title="'+esc((v.source&&v.source.from)||v.note)+'">'+esc((((v.source&&v.source.from)||(v.note||"").replace(/^Cleaned from (\S+).*/,"$1"))||"").split("/").filter(Boolean).slice(-1)[0]||"")+'</span>';
     var content=[v.kind==="tokenized"?"tokenised":cleaned?"cleaned":"raw",v.layout||"",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
     rows.push('<tr data-side="data|'+esc(d.name)+'|'+v.version+'"><td>'+(first?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(v.label?' <b>'+esc(v.label)+'</b>':'')+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td>'+
       '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Details, history and runs that used it">Details</button>','<button class="btn small" data-dv="edit" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Rename, version name or note">Edit</button>','<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="See the records, 20 at a time">View rows</button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Check the data is still in its folder">Verify</button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'" title="Register the current files as the next version">New version</button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Remove from the list; files stay on disk">Remove</button>']))+'</div></td></tr>');
-  }); });
+  });
   $("#datacount").textContent=n; rfTabs("d",cnt);
   if(!rows.length&&n) return '<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>';
   return rows.length?rows.join(""):(TASKS.some(function(t){ return t.kind==="download"&&t.what==="dataset"&&live(t); })?'':'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>');
@@ -2057,6 +2057,16 @@ document.addEventListener("click",function(e){
   var b=e.target.closest&&e.target.closest("[data-dl-cancel]"); if(!b||b.closest("#dlbody")) return;
   b.disabled=true; postLaunch({kind:"download",action:"cancel",id:b.getAttribute("data-dl-cancel")}).then(function(){ watchTask(); });
 });
+/* ---- pages of 25 rows under the Datasets, Models and Training tables, like the Jobs list ---- */
+var PG={}, PGS=25, PG_DRAW={d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); }};
+function pageOf(k,list){
+  var pages=Math.max(1,Math.ceil(list.length/PGS)); if((PG[k]||0)>=pages) PG[k]=pages-1; var p=PG[k]||0, from=p*PGS, part=list.slice(from,from+PGS);
+  var el=document.getElementById("pg-"+k);
+  if(el) el.innerHTML=list.length?'<div class="pg"><span>Items per page: '+PGS+'</span><span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+(list.length===1?" item":" items")+'</span><span>'+(p+1)+' of '+pages+(pages===1?" page":" pages")+'</span>'+
+    '<button type="button" data-pg="'+k+':-1"'+(p===0?" disabled":"")+' aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" data-pg="'+k+':1"'+(p>=pages-1?" disabled":"")+' aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>':'';
+  return part;
+}
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("[data-pg]"); if(!b||b.disabled) return; var a=b.getAttribute("data-pg").split(":"); PG[a[0]]=Math.max(0,(PG[a[0]]||0)+Number(a[1])); PG_DRAW[a[0]](); });
 /* ---- filters of the Models and Datasets pages: text, a tab and sources, like the Jobs list ---- */
 var RF={m:{q:"",tab:"all",src:[]},d:{q:"",tab:"all",src:[]}};
 var RF_TABS={m:[["all","All"],["trained","Trained"],["folders","Model folders"]],d:[["all","All"],["tokenized","Tokenised"],["raw","Raw"]]};
@@ -2067,7 +2077,7 @@ function rfTabs(k,counts){
   $("#"+k+"src-l").textContent=f.src.length?f.src.length+(f.src.length>1?" sources":" source"):"All sources";
 }
 function rfPop(k){ var f=RF[k]; return '<div class="pmh">Show these sources</div>'+RF_SRC[k].map(function(o){ return '<label><input type="checkbox" data-fs="'+k+':'+o[0]+'"'+(f.src.indexOf(o[0])>=0?" checked":"")+'>'+esc(o[1])+'</label>'; }).join("")+'<hr><button type="button" data-fsclear="'+k+'">Show all sources</button>'; }
-function rfDraw(k){ if(k==="m") renderModels(); else renderData(); }
+function rfDraw(k){ if(k==="m"){ PG.mt=0; PG.mf=0; renderModels(); } else { PG.d=0; renderData(); } }
 document.addEventListener("input",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-fq"); if(k){ RF[k].q=e.target.value; rfDraw(k); } });
 document.addEventListener("click",function(e){
   var t=e.target, b;
@@ -2086,7 +2096,8 @@ function renderModelDirs(){
   $("#mdirn").textContent=(ds.length+dl.length)?"· "+(ds.length+dl.length):"";
 
   $("#modeldl").innerHTML=dlRows("model");
-  $("#modeldirs").innerHTML=ds.length||dl.length?ds.map(function(m){
+  var dsp=pageOf("mf",ds);
+  $("#modeldirs").innerHTML=ds.length||dl.length?dsp.map(function(m){
     var from=m.source==="merged"?'Full model'+(m.base?' · from '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
     var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
       '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
@@ -2176,7 +2187,8 @@ function renderModels(){
   renderRegSum(rows);
   var ok={}; (state&&state.runs||[]).forEach(function(r){ if(r.has_adapter) ok[r.run_id]=1; });
   var full={}; ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(d){ if(d.source==="merged"&&d.run) (full[d.run]=full[d.run]||[]).push(d); });
-  $("#models").innerHTML=rows.length?rows.map(function(x){
+  var rpage=pageOf("mt",rows);
+  $("#models").innerHTML=rows.length?rpage.map(function(x){
     var v=x.v, mitems=['<button class="btn small" data-ana="model" data-n="'+esc(x.name)+'" data-v="'+esc(v.version)+'">Details</button>'];
     var vr=findRun(v.run_id); if(vr&&vr.has_adapter&&(vr.eval_loss!=null||(vr.lm_scores&&Object.keys(vr.lm_scores).length))) mitems.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(v.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
@@ -2473,9 +2485,9 @@ function refresh(){
     .then(function(s){ state=s; lastOk=Date.now(); render(); clock(); jobsEnded(s); keep("state",s); })
     .catch(function(){ clock(); });
 }
-$("#q").addEventListener("input", function(e){ query=e.target.value; if(state) renderRuns(); });
+$("#q").addEventListener("input", function(e){ query=e.target.value; PG.r=0; if(state) renderRuns(); });
 $("#filter").addEventListener("click", function(e){
-  var b=e.target.closest("button"); if(!b) return; filter=b.getAttribute("data-f");
+  var b=e.target.closest("button"); if(!b) return; filter=b.getAttribute("data-f"); PG.r=0;
   Array.prototype.forEach.call(this.querySelectorAll("button"), function(x){ x.setAttribute("aria-pressed", x===b ? "true":"false"); });
   if(state) renderRuns();
 });
