@@ -558,6 +558,7 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .cnodes .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;letter-spacing:.32px;color:var(--tx2)}
 .cnodes .hd b{font-weight:400;color:var(--tx2)}
 .cnodes .hd span{white-space:nowrap;margin-right:12px}.cnodes .hd b{text-align:right}
+.card.ftb{margin-bottom:16px;padding:0}.ftb .tb{padding:12px 16px}
 .noteic{display:inline-flex;vertical-align:-2px;margin-left:4px;color:var(--muted,#6f6f6f);cursor:help}.noteic svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .ngrid{display:grid;grid-template-columns:repeat(16,14px);gap:3px}.ngrid.dense .nd{border-radius:1px}
 .nd{aspect-ratio:1;background:var(--l1);box-shadow:inset 0 0 0 1px var(--bdi);animation:cfadeonly var(--slow) var(--std) both}
@@ -1223,12 +1224,15 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or saved as full models.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="model-add" aria-haspopup="menu">Add model<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="modsec">
     <span class="count" id="modcount" hidden>0</span>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="mq" data-fq="m" placeholder="Filter by name, base model, run or folder" autocomplete="off"></label><div class="tabs" id="mtabs" role="tablist"></div><button class="ddb" id="b-msrc" data-fsrc="m" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="msrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+    <div id="msec-t">
     <h3 class="subhead">Trained <span class="muted" id="modn"></span></h3>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:20%"><col style="width:8%"><col style="width:20%"><col style="width:12%"><col style="width:18%"><col style="width:10%"><col style="width:12%"></colgroup>
       <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th>Full model</th><th class="num">Eval loss</th><th></th></tr></thead>
       <tbody id="models"></tbody>
     </table></div></div>
+    </div><div id="msec-f">
     <h3 class="subhead">Model folders <span class="muted" id="mdirn"></span></h3>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:22%"><col style="width:26%"><col style="width:22%"><col style="width:8%"><col style="width:12%"><col style="width:10%"></colgroup>
@@ -1236,12 +1240,14 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       <tbody id="modeldl"></tbody>
       <tbody id="modeldirs"></tbody>
     </table></div></div>
+    </div>
   </section>
   </div>
   <div class="view" data-view="datasets" hidden>
     <div class="phead phbtn"><div><h1>Datasets</h1><p>Dataset versions and the runs that used them. <span id="data-prog" class="muted"></span></p></div><div class="phact"><button class="btn" type="button" data-menu="data-process" aria-haspopup="menu">Process data<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="datasec">
     <span class="count" id="datacount" hidden>0</span>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="dq" data-fq="d" placeholder="Filter by name, version, note or folder" autocomplete="off"></label><div class="tabs" id="dtabs" role="tablist"></div><button class="ddb" id="b-dsrc" data-fsrc="d" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="dsrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
     <div class="card tablebox">
       <div class="scroll"><table>
         <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th></th></tr></thead>
@@ -1789,17 +1795,22 @@ $("#dlbody").addEventListener("click",function(e){
 
 var datasetDraft={name:"",path:"",note:"",msg:""};
 function dataRows(){
-  var ds=(pathOpts&&pathOpts.datasets)||[], rows=[], n=0;
-  ds.forEach(function(d){ d.versions.forEach(function(v,i){
+  var ds=(pathOpts&&pathOpts.datasets)||[], rows=[], n=0, cnt={all:0,tokenized:0,raw:0};
+  ds.forEach(function(d){ var shown=0; d.versions.forEach(function(v,i){
     n++;
+    var isClean=(v.source&&v.source.type==="cleaned")||/^Cleaned from /.test(v.note||""), kind=v.kind==="tokenized"?"tokenized":"raw";
+    cnt.all++; cnt[kind]++;
+    if(!rfHit("d",[d.name,"v"+v.version,v.label,v.note,v.path,v.source&&v.source.repo,v.layout,v.tokenizer].join(" "),kind,isClean?"cleaned":v.source&&v.source.type==="huggingface"?"huggingface":"folder")) return;
+    var first=!shown++;
     var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):'<span class="mono" title="'+esc(v.path)+'">'+esc((v.path||"").split("/").slice(-2).join("/"))+'</span>';
     var cleaned=(v.source&&v.source.type==="cleaned")||/^Cleaned from /.test(v.note||"");
     if(cleaned) src='Cleaned from <span class="mono" title="'+esc((v.source&&v.source.from)||v.note)+'">'+esc((((v.source&&v.source.from)||(v.note||"").replace(/^Cleaned from (\S+).*/,"$1"))||"").split("/").filter(Boolean).slice(-1)[0]||"")+'</span>';
     var content=[v.kind==="tokenized"?"tokenised":cleaned?"cleaned":"raw",v.layout||"",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
-    rows.push('<tr><td>'+(i===0?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(v.label?' <b>'+esc(v.label)+'</b>':'')+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td>'+
+    rows.push('<tr><td>'+(first?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(v.label?' <b>'+esc(v.label)+'</b>':'')+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td>'+
       '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-ana="data" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Details, history and runs that used it">Details</button>','<button class="btn small" data-dv="edit" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Rename, version name or note">Edit</button>','<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="See the records, 20 at a time">View rows</button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Check the data is still in its folder">Verify</button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'" title="Register the current files as the next version">New version</button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Remove from the list; files stay on disk">Remove</button>']))+'</div></td></tr>');
   }); });
-  $("#datacount").textContent=n;
+  $("#datacount").textContent=n; rfTabs("d",cnt);
+  if(!rows.length&&n) return '<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>';
   return rows.length?rows.join(""):(TASKS.some(function(t){ return t.kind==="download"&&t.what==="dataset"&&live(t); })?'':'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>');
 }
 function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); showTask(); }
@@ -1973,18 +1984,41 @@ document.addEventListener("click",function(e){
   var b=e.target.closest&&e.target.closest("[data-dl-cancel]"); if(!b||b.closest("#dlbody")) return;
   b.disabled=true; postLaunch({kind:"download",action:"cancel",id:b.getAttribute("data-dl-cancel")}).then(function(){ watchTask(); });
 });
+/* ---- filters of the Models and Datasets pages: text, a tab and sources, like the Jobs list ---- */
+var RF={m:{q:"",tab:"all",src:[]},d:{q:"",tab:"all",src:[]}};
+var RF_TABS={m:[["all","All"],["trained","Trained"],["folders","Model folders"]],d:[["all","All"],["tokenized","Tokenised"],["raw","Raw"]]};
+var RF_SRC={m:[["trained","Trained"],["huggingface","Hugging Face"],["merged","Full model"],["folder","Added folder"]],d:[["huggingface","Hugging Face"],["folder","Folder"],["cleaned","Cleaned"]]};
+function rfHit(k,text,tab,src){ var f=RF[k]; return (f.tab==="all"||f.tab===tab)&&(!f.src.length||f.src.indexOf(src)>=0)&&(!f.q||String(text).toLowerCase().indexOf(f.q.toLowerCase())>=0); }
+function rfTabs(k,counts){
+  var f=RF[k]; $("#"+k+"tabs").innerHTML=RF_TABS[k].map(function(t){ return '<button role="tab" data-ft="'+k+':'+t[0]+'" aria-selected="'+(f.tab===t[0])+'" class="'+(f.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(counts[t[0]]||0)+'</span></button>'; }).join("");
+  $("#"+k+"src-l").textContent=f.src.length?f.src.length+(f.src.length>1?" sources":" source"):"All sources";
+}
+function rfPop(k){ var f=RF[k]; return '<div class="pmh">Show these sources</div>'+RF_SRC[k].map(function(o){ return '<label><input type="checkbox" data-fs="'+k+':'+o[0]+'"'+(f.src.indexOf(o[0])>=0?" checked":"")+'>'+esc(o[1])+'</label>'; }).join("")+'<hr><button type="button" data-fsclear="'+k+'">Show all sources</button>'; }
+function rfDraw(k){ if(k==="m") renderModels(); else renderData(); }
+document.addEventListener("input",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-fq"); if(k){ RF[k].q=e.target.value; rfDraw(k); } });
+document.addEventListener("click",function(e){
+  var t=e.target, b;
+  if((b=t.closest&&t.closest("[data-ft]"))){ var a=b.getAttribute("data-ft").split(":"); RF[a[0]].tab=a[1]; rfDraw(a[0]); return; }
+  if((b=t.closest&&t.closest("[data-fsrc]"))){ popFor===b?closePop():openPop(b,rfPop(b.getAttribute("data-fsrc"))); return; }
+  if((b=t.closest&&t.closest("[data-fsclear]"))){ var k=b.getAttribute("data-fsclear"); RF[k].src=[]; rfDraw(k); closePop(); return; }
+});
+document.addEventListener("change",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-fs"); if(!v) return; var a=v.split(":"), l=RF[a[0]].src, i=l.indexOf(a[1]);
+  if(e.target.checked&&i<0) l.push(a[1]); if(!e.target.checked&&i>=0) l.splice(i,1); rfDraw(a[0]); });
 function renderModelDirs(){
   var dl=TASKS.filter(function(t){ return t.kind==="download"&&t.what==="model"&&live(t); }), busy={};
   dl.forEach(function(t){ if(t.target) busy[t.target]=1; });
-  var ds=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(m){ return !busy[m.path]; }), n=ds.length+dl.length;
-  $("#mdirn").textContent=n?"· "+n:"";
+  var all=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(m){ return !busy[m.path]; }), n=all.length+dl.length;
+  var ds=all.filter(function(m){ return rfHit("m",[m.name,m.folder,m.path,m.repo,m.base,m.note].join(" "),"folders",m.source); });
+  renderModelDirs.total=all.length; renderModelDirs.shown=ds.length;
+  $("#mdirn").textContent=(ds.length+dl.length)?"· "+(ds.length+dl.length):"";
+
   $("#modeldl").innerHTML=dlRows("model");
-  $("#modeldirs").innerHTML=n?ds.map(function(m){
+  $("#modeldirs").innerHTML=ds.length||dl.length?ds.map(function(m){
     var from=m.source==="merged"?'Full model'+(m.base?' · from '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
     var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
       '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
-    return '<tr'+(m.note?' title="'+esc(m.note)+'"':'')+'><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="muted">&#9998;</span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
-  }).join(""):(dl.length?'':'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(pathOpts?'No downloaded or full model yet.':'Loading …')+'</td></tr>');
+    return '<tr><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="noteic" title="'+esc(m.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
+  }).join(""):(dl.length?'':'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(!pathOpts?'Loading …':all.length?'Nothing matches the filter.':'No downloaded or full model yet.')+'</td></tr>');
 }
 function modelDetails(path){
   var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0];
@@ -2056,7 +2090,12 @@ document.addEventListener("click",function(e){
 });
 function renderModels(){
   renderModelDirs();
-  var rows=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ rows.push({name:m.name,v:v}); }); });
+  var allrows=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ allrows.push({name:m.name,v:v}); }); });
+  var rows=allrows.filter(function(x){ var v=x.v; return rfHit("m",[x.name,"v"+v.version,v.run_name,v.run_id,v.base_model,(v.aliases||[]).join(" "),v.note].join(" "),"trained","trained"); });
+  rfTabs("m",{all:allrows.length+(renderModelDirs.total||0),trained:allrows.length,folders:renderModelDirs.total||0});
+  var fon=!!(RF.m.q||RF.m.src.length), fshown=renderModelDirs.shown||0;
+  $("#msec-t").hidden=RF.m.tab==="folders"||(RF.m.src.length>0&&RF.m.src.indexOf("trained")<0)||(fon&&!rows.length&&fshown>0);
+  $("#msec-f").hidden=RF.m.tab==="trained"||(RF.m.src.length===1&&RF.m.src[0]==="trained")||(fon&&!fshown&&rows.length>0);
   $("#modcount").textContent=(regModels||[]).length; $("#modn").textContent=(regModels||[]).length?"· "+(regModels||[]).length:"";
   renderRegSum(rows);
   var ok={}; (state&&state.runs||[]).forEach(function(r){ if(r.has_adapter) ok[r.run_id]=1; });
@@ -2067,7 +2106,7 @@ function renderModels(){
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
     var act='<div class="runact">'+rowMenu("model:"+x.name+":"+v.version,mitems)+'</div>';
     return '<tr><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="noteic" title="'+esc(v.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td>'+((full[v.run_id]||[]).map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")||'<span class="muted">–</span>')+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
-  }).join(""):'<tr><td colspan="7" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No trained model is registered yet. Use Register model on a finished run.')+'</td></tr>';
+  }).join(""):'<tr><td colspan="7" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":allrows.length?'Nothing matches the filter.':'No trained model is registered yet. Use Register model on a finished run.')+'</td></tr>';
 }
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
