@@ -987,6 +987,7 @@ th.num{font-size:inherit;font-weight:600}
 .hch h2{margin:0;font:600 16px/24px var(--sans);color:var(--tx)}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
+.hcard .hlinks{display:flex;gap:20px}
 .hgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
 .hcol{display:flex;flex-direction:column;gap:24px;min-width:0}
 .hstrip{display:flex;background:var(--l1);border-radius:var(--r);box-shadow:var(--sh);margin:0 0 24px;overflow:hidden}
@@ -1210,7 +1211,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="hstrip" id="sumrow"></div>
     <div class="hgrid">
       <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
-      <section class="hcard"><div class="hch"><h2>Recently added</h2><button type="button" class="mi hlink" data-go="registry">Models</button></div><div id="home-new"></div></section>
+      <section class="hcard"><div class="hch"><h2>Recently added</h2><span class="hlinks"><button type="button" class="mi hlink" data-go="datasets">Datasets</button><button type="button" class="mi hlink" data-go="registry">Models</button></span></div><div id="home-new"></div></section>
     </div>
   </div>
   <div class="view" data-view="train" hidden>
