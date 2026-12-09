@@ -632,3 +632,32 @@ def test_model_details_and_deleting_only_inside_the_run_folder(launcher, tmp_pat
     with pytest.raises(launch.LaunchError, match="type the folder name"):
         L.launch({"kind": "modeldir", "action": "delete", "path": str(merged), "confirm": "nope"})
     assert L.launch({"kind": "modeldir", "action": "delete", "path": str(merged), "confirm": "merged-c"})["ok"] and not merged.exists() and outside.is_dir()
+
+
+def test_a_model_folder_on_disk_can_be_added_and_a_removed_one_brought_back(launcher, tmp_path, monkeypatch, world):
+    kit, L = launcher
+    monkeypatch.setattr(dl, "records", lambda: [])
+    own = tmp_path / "shared" / "Qwen3-8B"
+    own.mkdir(parents=True)
+    with pytest.raises(launch.LaunchError, match="no config.json"):
+        L.launch({"kind": "modeldir", "action": "add", "path": str(own)})
+    (own / "config.json").write_text("{}")
+    with pytest.raises(launch.LaunchError, match="no weight files"):
+        L.launch({"kind": "modeldir", "action": "add", "path": str(own)})
+    (own / "model.safetensors").write_bytes(b"0" * 100)
+    with pytest.raises(launch.LaunchError, match="full path"):
+        L.launch({"kind": "modeldir", "action": "add", "path": "models/Qwen3-8B"})
+    r = L.launch({"kind": "modeldir", "action": "add", "path": str(own), "name": "Base 8B"})
+    assert r["ok"] and r["name"] == "Base 8B"
+    row = L._model_dirs()[0]
+    assert (row["name"], row["source"], row["folder"]) == ("Base 8B", "folder", "Qwen3-8B") and row["bytes"] >= 102
+    merged = kit / "exports" / "merged-d"
+    merged.mkdir(parents=True)
+    (merged / "config.json").write_text("{}")
+    (merged / "model.safetensors").write_bytes(b"0")
+    L.launch({"kind": "modeldir", "action": "remove", "path": str(merged)})
+    assert [m["path"] for m in L._model_dirs()] == [str(own)]
+    L.launch({"kind": "modeldir", "action": "add", "path": str(merged)})
+    paths_now = [m["path"] for m in L._model_dirs()]
+    assert sorted(paths_now) == sorted([str(own), str(merged)]) and len(paths_now) == 2
+    assert [m["source"] for m in L._model_dirs() if m["path"] == str(merged)] == ["merged"]

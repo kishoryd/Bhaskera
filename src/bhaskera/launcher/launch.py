@@ -224,7 +224,7 @@ class Launcher:
         return {"enabled": not reason, "reason": reason, "recipes": recipes, "runs": runs, "stopped": self._stopped(), "models": self._models(),
                 "caches": caches, "model_folders": self._model_folders(), "model_catalog": catalog, "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
                 "starters": self._starters(), "schema": self._schema(), "own_tests": self._own_tests(),
-                "datasets": self._datasets(), "downloaded": downloads.records(), "model_dirs": self._model_dirs(),
+                "datasets": self._datasets(), "downloaded": downloads.records(), "model_dirs": self._model_dirs(), "model_removed": [m for m in self._model_dirs(all_=True) if (self._model_marks().get(m["path"]) or {}).get("hidden")],
                 "partitions": rules, "starts_per_hour": STARTS_PER_HOUR, "vllm": _vllm_ready(self._env), "sglang": _sglang_ready(self._env),
                 "gpus_per_node": prof.gpus_per_node, "default_hours": 2, "max_nodes": MAX_NODES, "max_hours": MAX_HOURS}
 
@@ -647,7 +647,7 @@ class Launcher:
         try:
             from . import recipes
             mine = recipes.suggested_models(self._recipe_files())
-            extra = downloads.downloaded_models() + [e["path"] for e in self._exports()]
+            extra = downloads.downloaded_models() + [e["path"] for e in self._exports()] + [e["path"] for e in self._added_dirs()]
             return recipes.model_catalog(recipes.shared_folders(self._env, "models"), mine + [m for m in extra if m not in mine])
         except Exception:
             return []
@@ -679,8 +679,63 @@ class Launcher:
         except (OSError, ValueError):
             return {}
 
+    def _added_dirs(self) -> list[dict]:
+        """Model folders added by hand with "Add a model folder" (kept in model_folders.json)."""
+        out = []
+        for path, m in self._model_marks().items():
+            if isinstance(m, dict) and m.get("added") and Path(path).is_dir():
+                out.append({"name": Path(path).name, "path": path, "bytes": m.get("bytes") or 0, "date": m.get("date") or 0, "source": "folder"})
+        return out
+
+    def _model_dir_add(self, form: dict) -> dict:
+        """Put a model folder that is already on the cluster on the Models page, or bring back one that was removed."""
+        raw = form.get("path")
+        if not isinstance(raw, str) or not raw.strip():
+            raise LaunchError("give the path of the model folder")
+        d = Path(os.path.expanduser(raw.strip()))
+        if not d.is_absolute():
+            raise LaunchError("give the full path of the folder, starting with / or ~")
+        if not d.is_dir():
+            raise LaunchError(f"{d} is not a folder you can read")
+        if not (d / "config.json").is_file():
+            raise LaunchError(f"{d} has no config.json: give the folder that holds the model's config and weight files")
+        if not any(d.glob("*.safetensors")) and not any(d.glob("*.bin")):
+            raise LaunchError(f"{d} has no weight files (.safetensors or .bin)")
+        name, note = form.get("name") or "", form.get("note") or ""
+        if not isinstance(name, str) or len(name) > 64 or any(ord(c) < 32 for c in name):
+            raise LaunchError("the name is at most 64 characters on one line")
+        if not isinstance(note, str) or len(note) > 2000:
+            raise LaunchError("the note is text of at most 2000 characters")
+        path = str(d)
+        marks = self._model_marks()
+        mark = dict(marks.get(path) or {})
+        mark.pop("hidden", None)
+        if name.strip():
+            mark["name"] = name.strip()
+        if note.strip():
+            mark["note"] = note.strip()
+        if path not in {m["path"] for m in self._model_dirs(all_=True)} or mark.get("added"):
+            try:
+                size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file() and ".cache" not in f.relative_to(d).parts)
+            except OSError:
+                size = 0
+            mark.update(added=True, bytes=size, date=int(time.time()))
+        marks[path] = mark
+        self._save_marks(marks)
+        return {"ok": True, "path": path, "name": mark.get("name") or d.name}
+
+    def _save_marks(self, marks: dict) -> None:
+        f = paths.state_dir() / "model_folders.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps(marks, indent=1))
+        tmp.replace(f)
+        self.forget_options()
+
     def _model_dir_edit(self, form: dict) -> dict:
         """Name and note of a downloaded or merged model, or take it off the list (its files stay). Kept per user in model_folders.json."""
+        if form.get("action") == "add":
+            return self._model_dir_add(form)
         path = form.get("path")
         known = {m["path"] for m in self._model_dirs(all_=True)}
         if not isinstance(path, str) or path not in known:
@@ -704,12 +759,7 @@ class Launcher:
         else:
             raise LaunchError("unknown action for model folders")
         marks[path] = mark
-        f = paths.state_dir() / "model_folders.json"
-        f.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f.with_name(f.name + ".tmp")
-        tmp.write_text(json.dumps(marks, indent=1))
-        tmp.replace(f)
-        self.forget_options()
+        self._save_marks(marks)
         return {"ok": True, "path": path, **mark}
 
     def _model_details(self, d: Path) -> dict:
@@ -784,7 +834,11 @@ class Launcher:
                  "repo": r.get("repo", "")} for r in downloads.records() if r.get("kind") == "model" and Path(str(r.get("path", ""))).is_dir()]
         marks = self._model_marks()
         out = []
-        for e in sorted(rows + self._exports(), key=lambda e: -(e["date"] or 0)):
+        seen = {e["path"] for e in rows}
+        merged = self._exports()
+        seen |= {e["path"] for e in merged}
+        added = [e for e in self._added_dirs() if e["path"] not in seen]
+        for e in sorted(rows + merged + added, key=lambda e: -(e["date"] or 0)):
             m = marks.get(e["path"]) or {}
             if m.get("hidden") and not all_:
                 continue

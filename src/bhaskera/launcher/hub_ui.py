@@ -1935,7 +1935,7 @@ $("#guideclose").addEventListener("click", function(){ $("#guide").close(); });
 function renderModelDirs(){
   var ds=(pathOpts&&pathOpts.model_dirs)||[]; $("#mdirn").textContent=ds.length?"· "+ds.length:"";
   $("#modeldirs").innerHTML=ds.length?ds.map(function(m){
-    var from=m.source==="merged"?'Merged with Export'+(m.base?' · base '+esc(m.base):''):'Hugging Face · '+esc(m.repo||"");
+    var from=m.source==="merged"?'Merged with Export'+(m.base?' · base '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
     var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
       '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
     return '<tr'+(m.note?' title="'+esc(m.note)+'"':'')+'><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="muted">&#9998;</span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
@@ -1958,6 +1958,20 @@ function modelDetails(path){
     $("#anabody").innerHTML=h;
   }).catch(function(){ $("#anabody").innerHTML='<div class="note-card">The page could not reach the hub.</div>'; });
 }
+function addModelDir(){
+  var rm=(pathOpts&&pathOpts.model_removed)||[];
+  openAna("Add a model folder",'<div class="srow"><label class="lbl" for="ma-path">Folder</label><input id="ma-path" type="text" spellcheck="false" autocomplete="off" placeholder="/scratch/…/models/Qwen3-8B"><div class="sub">The folder that holds config.json and the weight files (.safetensors or .bin). The files stay where they are.</div></div>'+
+    '<div class="srow"><label class="lbl" for="ma-name">Name (optional)</label><input id="ma-name" type="text" maxlength="64"><div class="sub">Shown on the Models page. Leave empty to use the folder name.</div></div>'+
+    '<div class="srow"><label class="lbl" for="ma-note">Note (optional)</label><textarea id="ma-note" rows="3" maxlength="2000" style="width:100%"></textarea></div>'+
+    (rm.length?'<div class="srow"><label class="lbl">Removed earlier</label><div class="chips" style="display:flex;flex-wrap:wrap;gap:6px">'+rm.map(function(m){ return '<button class="btn small" type="button" data-ma-back="'+esc(m.path)+'" title="'+esc(m.path)+'">'+esc(m.name)+'</button>'; }).join("")+'</div><div class="sub">Click one to put it back on the list.</div></div>':'')+
+    '<div id="ma-msg" class="sub" style="color:var(--bad)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn primary" type="button" id="ma-go">Add</button></div>');
+  tipify($("#anabody"));
+}
+function sendModelAdd(path,name,note){
+  postLaunch({kind:"modeldir",action:"add",path:path,name:name||"",note:note||""}).then(function(r){
+    if(r.j&&r.j.ok){ $("#anabox").close(); toast("Added "+r.j.name+" to Models."); loadModels(); } else $("#ma-msg").textContent=(r.j&&r.j.error)||"Could not add that folder.";
+  }).catch(function(){ $("#ma-msg").textContent="The page could not reach the hub."; });
+}
 function editModelDir(path){
   var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0]; if(!m) return;
   openAna("Edit "+m.name,'<div class="srow"><label class="lbl" for="me-name">Name</label><input id="me-name" type="text" maxlength="64" value="'+esc(m.name)+'"><div class="sub">The name shown on this page. The folder on disk keeps its name ('+esc(m.folder||"")+').</div></div>'+
@@ -1974,6 +1988,8 @@ document.addEventListener("click",function(e){
     }).catch(function(){ $("#me-msg").textContent="The page could not reach the hub."; });
     return;
   }
+  if(t.id==="ma-go"){ sendModelAdd($("#ma-path").value.trim(),$("#ma-name").value,$("#ma-note").value); return; }
+  if(t.getAttribute&&t.getAttribute("data-ma-back")){ sendModelAdd(t.getAttribute("data-ma-back")); return; }
   if(t.id==="md-del"){
     var dp=$("#anabody").getAttribute("data-mpath");
     postLaunch({kind:"modeldir",action:"delete",path:dp,confirm:$("#md-confirm").value.trim()}).then(function(r){
@@ -2082,6 +2098,7 @@ function offer(){
   offers.bench={ic:"bench",t:"Benchmark",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
   offers.register={ic:"save",t:"Register model",d:"Keep a trained model under a name and version",attrs:'data-open="register"'};
   offers.recommend={ic:"wrench",t:"Estimate resources",d:"Method, GPUs and nodes for a model size",attrs:'data-open="tools" data-tool="recommend"'};
+  offers.modeladd={ic:"save",t:"Add a model folder",d:"A model already on the cluster, or one you removed",attrs:'data-act="model-add"'};
   offers.export={ic:"box",t:"Export merged weights",d:"Fold the adapter into the base model, as a Hugging Face folder",attrs:'data-open="tools" data-tool="export"'};
   offers.clean={ic:"data",t:"Clean and filter data",d:"Drop broken rows and duplicates, mask personal data",attrs:'data-open="tools" data-tool="clean"'};
   offers.judge={ic:"compare",t:"LLM judge",d:"A stronger model scores the answers, or code tests check them",attrs:'data-open="tools" data-tool="judge"'};
@@ -2162,6 +2179,7 @@ document.addEventListener("click",function(e){
   }
   if(act&&act.indexOf("dl-")===0){ openDl(act.slice(3)); return; }
   if(act==="data-register"){ openData(); return; }
+  if(act==="model-add"){ addModelDir(); return; }
   if(kind){
     launchForm.hours="";
     if(it.getAttribute("data-tool")) launchForm.tl.tool=it.getAttribute("data-tool");
@@ -3772,7 +3790,7 @@ function pageMenu(name){
     "train-new":popGroup("Fine-tune",[o.text,o.image])+"<hr>"+popGroup("",[o.train,o.sweep])+"<hr>"+popGroup("",[P.cpt,P.distil,P.pref]),
     "train-more":popGroup("",[o.resume,o.recommend]),
     "eval-new":popGroup("",[o.bench,o.judge,P.agent]),
-    "model-more":popGroup("",[DL.model,o.export])})[name]||"";
+    "model-more":popGroup("",[DL.model,o.modeladd,o.export])})[name]||"";
 }
 function newJobMenu(){
   var o=offer(), P=PLANNED;
