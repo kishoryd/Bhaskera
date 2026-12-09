@@ -165,23 +165,25 @@ def parse_sinfo_gpus(text: str) -> list[dict]:
     return [r for r in parts.values() if r["gpus"]]
 
 
-# The same split as sinfo's own %F counts (allocated/idle/other): planned (held for a waiting job) and reserved nodes count as idle there,
-# draining nodes still run jobs. Everything else (down, drain, fail, maint, inval ...) is down.
-_FREE = {"idle", "plnd", "planned", "resv", "reserved"}
+# sinfo's %F counts reserved and planned nodes as idle, but nobody else can start a job on them: a reservation holds them for its users,
+# a planned node is held for a waiting job. Here only idle is free, those two are "reserved", and draining nodes still run jobs (busy).
+# Everything else (down, drain, fail, maint, inval ...) is down.
+_FREE = {"idle"}
+_HELD = {"plnd", "planned", "resv", "reserved"}
 _BUSY = {"alloc", "mix", "comp", "completing", "allocated", "mixed", "drng", "draining"}
 
 
 def parse_sinfo_nodes(text: str) -> dict:
-    """Node names by partition and state, from `sinfo -h -N -o '%N|%R|%t'`: {partition: {"free": [...], "busy": [...], "down": [...]}}.
-    Busy and free follow sinfo's own %F counts (mixed counts as busy); every other state (down, drain, fail, maint ...) is down."""
+    """Node names by partition and state, from `sinfo -h -N -o '%N|%R|%t'`: {partition: {"free": [...], "reserved": [...], "busy": [...], "down": [...]}}.
+    Free is idle only; reserved and planned nodes are "reserved"; mixed and draining count as busy; every other state is down."""
     out: dict[str, dict] = {}
     for line in text.splitlines():
         p = line.strip().split("|")
         if len(p) < 3 or not p[0]:
             continue
         st = p[2].strip().rstrip("*~#!%$@^-+").lower()
-        kind = "free" if st in _FREE else "busy" if st in _BUSY else "down"
-        names = out.setdefault(p[1].strip(), {"free": [], "busy": [], "down": []})[kind]
+        kind = "free" if st in _FREE else "reserved" if st in _HELD else "busy" if st in _BUSY else "down"
+        names = out.setdefault(p[1].strip(), {"free": [], "reserved": [], "busy": [], "down": []})[kind]
         if p[0] not in names:
             names.append(p[0])
     for groups in out.values():
@@ -217,7 +219,11 @@ def gpu_availability() -> dict:
         names = {}
     for r in rows:
         if r["partition"] in names:
-            r["node_names"] = names[r["partition"]]
+            nn = r["node_names"] = names[r["partition"]]
+            held = len(nn["reserved"])                    # %F counted these as idle: they are not free to start a job on
+            r["reserved_nodes"] = held
+            r["free_nodes"] = max(0, r["free_nodes"] - held)
+            r["free_gpus"] = r["free_nodes"] * (r.get("gpus_per_node") or 0)
     return {"partitions": rows, "free_gpus": sum(r["free_gpus"] for r in rows if r["up"])}
 
 
