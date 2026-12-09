@@ -632,7 +632,7 @@ def test_model_details_and_deleting_only_inside_the_run_folder(launcher, tmp_pat
     monkeypatch.setattr(L, "_jobs_using", lambda p: [])
     d = L.launch({"kind": "modeldir", "action": "details", "path": str(merged)})
     assert d["architecture"] == "Qwen3ForCausalLM" and d["context"] == 40960 and d["params_b"] == 0.0 and d["merged"]["rank"] == 16 and d["deletable"]
-    with pytest.raises(launch.LaunchError, match="not inside your run folder"):
+    with pytest.raises(launch.LaunchError, match="cannot be deleted here"):
         L.launch({"kind": "modeldir", "action": "delete", "path": str(outside), "confirm": "Qwen3-0.6B"})
     with pytest.raises(launch.LaunchError, match="type the folder name"):
         L.launch({"kind": "modeldir", "action": "delete", "path": str(merged), "confirm": "nope"})
@@ -656,6 +656,7 @@ def test_a_model_folder_on_disk_can_be_added_and_a_removed_one_brought_back(laun
     assert r["ok"] and r["name"] == "Base 8B"
     row = L._model_dirs()[0]
     assert (row["name"], row["source"], row["folder"]) == ("Base 8B", "folder", "Qwen3-8B") and row["bytes"] >= 102
+    assert row["deletable"]                                       # a folder you added and own can be deleted from the page
     merged = kit / "exports" / "merged-d"
     merged.mkdir(parents=True)
     (merged / "config.json").write_text("{}")

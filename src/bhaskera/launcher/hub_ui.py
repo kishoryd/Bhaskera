@@ -558,6 +558,7 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .cnodes .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;letter-spacing:.32px;color:var(--tx2)}
 .cnodes .hd b{font-weight:400;color:var(--tx2)}
 .cnodes .hd span{white-space:nowrap;margin-right:12px}.cnodes .hd b{text-align:right}
+.noteic{display:inline-flex;vertical-align:-2px;margin-left:4px;color:var(--muted,#6f6f6f);cursor:help}.noteic svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 .ngrid{display:grid;grid-template-columns:repeat(16,14px);gap:3px}.ngrid.dense .nd{border-radius:1px}
 .nd{aspect-ratio:1;background:var(--l1);box-shadow:inset 0 0 0 1px var(--bdi);animation:cfadeonly var(--slow) var(--std) both}
 .nd.me{background:var(--ac);box-shadow:none}.nd.other{background:var(--bds);box-shadow:none}
@@ -2065,7 +2066,7 @@ function renderModels(){
     var vr=findRun(v.run_id); if(vr&&vr.has_adapter&&(vr.eval_loss!=null||(vr.lm_scores&&Object.keys(vr.lm_scores).length))) mitems.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(v.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
     var act='<div class="runact">'+rowMenu("model:"+x.name+":"+v.version,mitems)+'</div>';
-    return '<tr'+(v.note?' title="'+esc(v.note)+'"':"")+'><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="muted" title="A hand-off note is kept with this version. Hover over the row to read it.">&#9998;</span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td>'+((full[v.run_id]||[]).map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")||'<span class="muted">–</span>')+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
+    return '<tr><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="noteic" title="'+esc(v.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td>'+((full[v.run_id]||[]).map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")||'<span class="muted">–</span>')+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
   }).join(""):'<tr><td colspan="7" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No trained model is registered yet. Use Register model on a finished run.')+'</td></tr>';
 }
 

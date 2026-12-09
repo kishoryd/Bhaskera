@@ -51,6 +51,12 @@ def _methods() -> dict:
     return METHODS
 
 
+
+def _card_note(text) -> str:
+    """The note kept with a registered version, without the command-line hint older versions carry."""
+    lines = [x for x in str(text or "").splitlines() if not x.startswith("Use: the adapter needs the base model")]
+    return "\n".join(lines).strip()[:900]
+
 class LaunchError(ValueError):
     """The form is not acceptable; the text says why, in words for the person who filled it in."""
 
@@ -372,7 +378,7 @@ class Launcher:
             return [{"name": m["name"], "versions": len(m["versions"]), "aliases": sorted({a for v in m["versions"] for a in v["aliases"]}),
                      "refs": [{"ref": f"{m['name']}:{v['version']}", "version": v["version"], "run_id": v["run_id"], "aliases": v["aliases"],
                                "run_name": v["tags"].get("run_name", ""), "base_model": v["tags"].get("base_model", ""),
-                               "eval_loss": v["tags"].get("eval_loss", ""), "eval_accuracy": v["tags"].get("eval_accuracy", ""), "note": (v.get("description") or "")[:900]} for v in m["versions"]]}
+                               "eval_loss": v["tags"].get("eval_loss", ""), "eval_accuracy": v["tags"].get("eval_accuracy", ""), "note": _card_note(v.get("description"))} for v in m["versions"]]}
                     for m in ours if m["versions"]]
         except Exception:
             return []
@@ -809,7 +815,17 @@ class Launcher:
     def _may_delete(self, d: Path) -> bool:
         try:
             r = d.resolve()
-            return bool(self.kit) and r != self.kit.resolve() and self.kit.resolve() in r.parents and (r / "config.json").is_file()
+            if not (r / "config.json").is_file():
+                return False
+            if self.kit and r != self.kit.resolve() and self.kit.resolve() in r.parents:
+                return True
+            # a model folder added from elsewhere: only one you own, in a folder you can write, never an install or top-level folder
+            from . import pathhint
+            hidden = [Path(h).resolve() for h in pathhint.hidden_roots(self._env)]
+            home = Path.home().resolve()
+            return any(Path(e["path"]).resolve() == r for e in self._added_dirs()) \
+                and r.stat().st_uid == os.getuid() and os.access(r.parent, os.W_OK) and len(r.parts) > 3 and r != home \
+                and not any(h == r or h in r.parents for h in hidden)
         except OSError:
             return False
 
@@ -817,7 +833,7 @@ class Launcher:
         """Delete a model folder inside the run folder, after its folder name was typed. Never a shared or outside folder."""
         import shutil
         if not self._may_delete(d):
-            raise LaunchError(f"{d} is not inside your run folder: only models you downloaded or merged into it can be deleted here")
+            raise LaunchError(f"{d} cannot be deleted here: only model folders of your own (in your run folder, or added by you) can be")
         if confirm != d.name:
             raise LaunchError(f"type the folder name ({d.name}) to confirm")
         busy = [j for j in self._jobs_using(str(d))]

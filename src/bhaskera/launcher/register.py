@@ -90,7 +90,6 @@ def model_card(run, run_id: str, note: str = "") -> str:
     res = [f"{k.replace('_', ' ')} {m[k]:.4f}" for k in ("eval_loss", "eval_accuracy") if k in m]
     res += [f"{k[len('lmeval_'):-len('_tuned')].replace('_', ' ')} {m[k]:.3f}" for k in sorted(m) if k.startswith("lmeval_") and k.endswith("_tuned")][:8]
     lines.append("Results: " + ("; ".join(res) if res else "not evaluated yet"))
-    lines.append("Use: the adapter needs the base model above at the same path. ./submit.sh serve --run <name>:<version> to chat, ./submit.sh eval --run <name>:<version> to test.")
     return "\n".join(lines)
 
 
