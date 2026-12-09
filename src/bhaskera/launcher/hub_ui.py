@@ -1804,16 +1804,17 @@ function dataRows(){
 function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); showTask(); }
 function renderDataDlg(){
   var names=((pathOpts&&pathOpts.datasets)||[]).map(function(d){return d.name});
-  $("#databody").innerHTML='<div class="dlrow"><label for="dv-name">Name</label><input id="dv-name" type="text" list="dv-names" value="'+esc(datasetDraft.name)+'" placeholder="support-tickets" spellcheck="false" autocomplete="off"><datalist id="dv-names">'+names.map(function(n){return '<option value="'+esc(n)+'">'}).join("")+'</datalist><div class="sub">Letters, digits, . _ - . A name that exists gets its next version when the content differs.</div></div>'+
-    '<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" value="'+esc(datasetDraft.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background.</div></div>'+
+  $("#databody").innerHTML='<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" value="'+esc(datasetDraft.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background.</div></div>'+
+    '<div class="dlrow"><label for="dv-name">Name</label><input id="dv-name" type="text" list="dv-names" value="'+esc(datasetDraft.name)+'" placeholder="Filled in from the folder" spellcheck="false" autocomplete="off"><datalist id="dv-names">'+names.map(function(n){return '<option value="'+esc(n)+'">'}).join("")+'</datalist><div class="sub">Letters, digits, . _ - . Pick an existing name from the list to add a new version of it.</div></div>'+
     '<div class="dlrow"><label for="dv-note">Note (optional)</label><textarea id="dv-note" rows="2" maxlength="2000" placeholder="What changed in this version">'+esc(datasetDraft.note)+'</textarea></div>'+
     (datasetDraft.msg?'<div style="color:var(--bad)">'+esc(datasetDraft.msg)+'</div>':"");
   tipify($("#databody"));
   $("#datago").disabled=false;
 }
-function openData(name,path){ datasetDraft={name:name||"",path:path||"",note:"",msg:""}; renderDataDlg(); $("#databox").showModal(); }
+function openData(name,path){ datasetDraft={name:name||"",path:path||"",note:"",msg:"",named:!!name}; renderDataDlg(); $("#databox").showModal(); }
 $("#dataclose").addEventListener("click",function(){ $("#databox").close(); });
-$("#databody").addEventListener("input",function(e){ var id=e.target.id; if(id==="dv-name") datasetDraft.name=e.target.value; else if(id==="dv-path") datasetDraft.path=e.target.value; else if(id==="dv-note") datasetDraft.note=e.target.value; });
+$("#databody").addEventListener("input",function(e){ var id=e.target.id; if(id==="dv-name"){ datasetDraft.name=e.target.value; datasetDraft.named=!!e.target.value; } else if(id==="dv-path"){ datasetDraft.path=e.target.value;
+    if(!datasetDraft.named){ var base=e.target.value.replace(/\/+$/,"").split("/").pop().replace(/\.(jsonl?|parquet|csv|arrow|txt)$/i,"").replace(/[^A-Za-z0-9._-]+/g,"-").replace(/^[-.]+/,"").slice(0,64); datasetDraft.name=base; var ni=$("#dv-name"); if(ni) ni.value=base; } } else if(id==="dv-note") datasetDraft.note=e.target.value; });
 $("#datago").addEventListener("click",function(){
   $("#datago").disabled=true; datasetDraft.msg="";
   postLaunch({kind:"dataset",action:"add",name:datasetDraft.name.trim(),path:datasetDraft.path.trim(),note:datasetDraft.note}).then(function(r){
