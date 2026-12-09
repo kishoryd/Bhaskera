@@ -10,6 +10,9 @@ INDEX_HTML = r"""<!doctype html>
 <script>/* pick light or dark before the first paint, so a reload does not flash the other theme */
 (function(){ var t=null; try{ t=localStorage.getItem("bhaskera-theme"); }catch(e){} var q=(location.search.match(/[?&]theme=(light|dark)/)||[])[1];
   document.documentElement.setAttribute("data-theme", q||t||(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")); })();</script>
+<script>/* show the page named in the address from the first paint (route() takes over once the page has loaded) */
+(function(){ var m=/^#\/(\w+)/.exec(location.hash||""), r=m?m[1]:"home";
+  document.write('<style id="preroute">.view:not([data-view="'+r+'"]){display:none!important}.view[data-view="'+r+'"]{display:block!important}</style>'); })();</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%231F4E79'/%3E%3Crect x='8' y='8' width='4.5' height='20' rx='2.25' fill='%23fff'/%3E%3Crect x='8' y='8' width='19' height='4.5' rx='2.25' fill='%23fff'/%3E%3Crect x='8' y='15.75' width='13' height='4.5' rx='2.25' fill='%23fff'/%3E%3Crect x='8' y='23.5' width='19' height='4.5' rx='2.25' fill='%23fff'/%3E%3Ccircle cx='28.5' cy='18' r='2.6' fill='%238FD0FF'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -1089,6 +1092,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   <button type="button" class="ni topi" data-go="mlflow" data-nav="mlflow"><svg class="ic"><use href="#i-chart"/></svg>MLflow</button>
   <div class="nfoot"><div class="live" title="The page refreshes by itself"><span class="dot" id="dot"></span><span id="updated">connecting…</span></div><span id="nver">ExaAI · powered by Bhaskera</span><br>© 2026 C-DAC · <a id="nav-docs" href="#" target="_blank" rel="noopener">Documentation</a></div>
 </nav>
+<script>(function(){ var m=/^#\/(\w+)/.exec(location.hash||""), b=document.querySelector('#sidenav .ni[data-nav="'+(m?m[1]:"home")+'"]'); if(b) b.classList.add("on"); })();</script>
 <div class="scrim" id="scrim"></div>
 
 <main>
@@ -2032,7 +2036,7 @@ var PAGES={home:"Jobs",overview:"Home",train:"Training",datasets:"Datasets",eval
 function routeName(){ var m=/^#\/(\w+)/.exec(location.hash||""); return m&&PAGES[m[1]]?m[1]:"home"; }
 function setTitle(){ var r=routeName(); document.title=(state&&state.cluster?"ExaAI · "+state.cluster:"ExaAI")+" · "+PAGES[r]; }
 function route(){
-  var r=routeName();
+  var r=routeName(), pre=document.getElementById("preroute"); if(pre) pre.remove();
   Array.prototype.forEach.call(document.querySelectorAll(".view"),function(v){ v.hidden=v.getAttribute("data-view")!==r; });
   Array.prototype.forEach.call(document.querySelectorAll("#sidenav .ni"),function(g){ var on=g.getAttribute("data-nav")===r; g.classList.toggle("on",on); if(on) g.setAttribute("aria-current","page"); else g.removeAttribute("aria-current"); });
   if(r!=="home"&&JS.sel!=null) jselect(null);
