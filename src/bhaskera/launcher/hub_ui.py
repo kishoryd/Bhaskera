@@ -3595,8 +3595,8 @@ function showResult(cls,title,body){
 }
 function toast(msg,o){ o=o||{}; var t=$("#toast"); t.textContent=msg; t.hidden=false; t.classList.toggle("busy",!!o.busy); clearTimeout(toast.t); clearInterval(toast.tick); if(!o.sticky) toast.t=setTimeout(function(){ t.hidden=true; t.classList.remove("busy"); },o.ms||6000); }
 /* A message that stays, with a spinner and the seconds so far, until done() replaces it: the person always sees that something is happening. */
-function busyToast(text){ var t0=Date.now(), show=function(){ var s=Math.round((Date.now()-t0)/1000); toast((typeof text==="function"?text(s):text)+(s>=1?" · "+s+" s":""),{sticky:true,busy:true}); };
-  show(); var iv=setInterval(show,1000); toast.tick=iv; return function(){ clearInterval(iv); }; }
+function busyToast(text){ var t0=Date.now(), iv=null, show=function(){ var s=Math.round((Date.now()-t0)/1000); toast.tick=null; toast((typeof text==="function"?text(s):text)+(s>=1?" · "+s+" s":""),{sticky:true,busy:true}); toast.tick=iv; };   /* toast() stops the running timer: hide ours from it while redrawing */
+  show(); iv=setInterval(show,1000); toast.tick=iv; return function(){ clearInterval(iv); }; }
 function send(action){
   if(launchForm.busy) return;
   if(launchForm.kind==="eval"&&launchForm.evalSel.length>1){ sendEvalMany(action); return; }
