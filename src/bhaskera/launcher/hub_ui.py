@@ -663,9 +663,10 @@ body.ropen #rpanel{transform:none;visibility:visible;box-shadow:-6px 0 16px rgba
 #rpanel .dlcard>b{font:600 14px/18px var(--sans);display:block;margin-bottom:8px}
 #rpanel .dlcard table{width:100%;border-collapse:collapse}#rpanel .dlcard td,#rpanel .dlcard th{padding:6px 8px 6px 0;vertical-align:top;font-size:13px}
 #rpanel .pfoot{flex-wrap:wrap}
+#rpanel .dlcard td.muted:first-child{width:140px}
 #rpanel .pnote{margin:12px 24px 0;padding:8px 12px;background:var(--l2);border-left:3px solid var(--bds);font-size:13px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}
-.mtab tbody tr[data-side],#datarows tr[data-side]{cursor:pointer}
-.mtab tbody tr.on td,#datarows tr.on td{background:var(--sel)}
+.mtab tbody tr[data-side],#datarows tr[data-side],#runs tr[data-side]{cursor:pointer}
+.mtab tbody tr.on td,#datarows tr.on td,#runs tr.on td{background:var(--sel)}
 /* details panel */
 #panel{position:absolute;top:0;right:0;bottom:0;width:440px;max-width:100%;background:var(--l1);border-left:1px solid var(--bd);display:flex;flex-direction:column;z-index:12;
   transform:translateX(100%);visibility:hidden;transition:transform var(--mod) var(--out),box-shadow var(--mod) var(--std),visibility 0s var(--mod)}
@@ -1634,10 +1635,10 @@ function renderRuns(){
     if(r.has_adapter&&r.status!=="RUNNING"&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) items.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(r.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
     if(r.status!=="RUNNING"||r.stale) items.push('<button class="btn small" data-rm="'+esc(r.run_id)+'" title="Take this run off the list (MLflow keeps it hidden, so it can be restored)">Remove</button>');
     var act='<div class="runact">'+rowMenu("run:"+r.run_id,items)+'</div>';
-    return '<tr><td>'+(PROXY&&!(state.portal&&state.portal.mlflow)?'<span class="run">'+esc(r.name)+'</span>':'<a class="run" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>')+(r.group?' <span class="chip">'+esc(r.group)+'</span>':"")+(r.dataset?' <span class="chip" title="The data this run trained on'+(r.dataset.status==="changed"?" (the files differed from the registered version when it started)":"")+'">'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+(r.dataset.status==="changed"?" ⚠":"")+'</span>':"")+'</td>'+
+    return '<tr data-side="run|'+esc(r.run_id)+'"><td>'+(PROXY&&!(state.portal&&state.portal.mlflow)?'<span class="run">'+esc(r.name)+'</span>':'<a class="run" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>')+(r.group?' <span class="chip">'+esc(r.group)+'</span>':"")+(r.dataset?' <span class="chip" title="The data this run trained on'+(r.dataset.status==="changed"?" (the files differed from the registered version when it started)":"")+'">'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+(r.dataset.status==="changed"?" ⚠":"")+'</span>':"")+'</td>'+
       '<td>'+runBadge(r)+'</td><td class="muted">'+ago(r.started)+'</td>'+(hasEval?'<td class="num">'+formatNumber(r.eval_loss,3)+'</td>':'')+(hasEnergy?'<td class="num">'+formatEnergy(r.energy_kwh)+'</td>':'')+(hasBench?'<td>'+bench(r)+'</td>':'')+'<td>'+act+'</td></tr>';
   }).join("") : '<tr><td colspan="6" class="muted" style="text-align:center;padding:26px">'+(all.length?"No runs match.":"No runs yet.")+'</td></tr>';
-  runFoot(rows,all);
+  runFoot(rows,all); sideMark(); if(RS&&RS.key.indexOf("run|")===0) sideRefresh();
 }
 var runShow=10;
 function runFoot(rows,all){
@@ -1661,11 +1662,12 @@ function removeRuns(ids,btn){
     refresh();
   }).catch(function(){ toast("The page could not reach the hub."); if(btn) btn.disabled=false; });
 }
-$("#runs").addEventListener("click",function(e){
+function runRmClick(e){
   var b=e.target.closest("button[data-rm]"); if(!b) return;
   if(b.getAttribute("data-sure")!=="1"){ b.setAttribute("data-sure","1"); b.textContent="Sure? Remove"; setTimeout(function(){ if(b.isConnected){ b.removeAttribute("data-sure"); b.textContent="Remove"; } },4000); return; }
   removeRuns([b.getAttribute("data-rm")],b);
-});
+}
+$("#runs").addEventListener("click",runRmClick); $("#rpanel").addEventListener("click",runRmClick);
 $("#runfoot").addEventListener("click",function(e){
   var b=e.target.closest("button"); if(!b) return;
   var m=b.getAttribute("data-rows");
@@ -1981,7 +1983,31 @@ function sideRefresh(){
   var k=RS.key.split("|");
   if(k[0]==="data"){ if(findData(k[1],k[2])) analyseData(k[1],k[2],true); else sideClose(); }
   else if(k[0]==="model"){ var m=(regModels||[]).filter(function(x){ return x.name===k[1]; })[0]; if(m&&(m.refs||[]).some(function(x){ return String(x.version)===k[2]; })) analyseModel(k[1],k[2],true); else sideClose(); }
+  else if(k[0]==="run"){ if(findRun(k[1])) runDetails(k[1],true); else sideClose(); }
   else if(k[0]==="mdir"){ if(!((pathOpts&&pathOpts.model_dirs)||[]).some(function(x){ return x.path===k[1]; })) sideClose(); }
+}
+function runDetails(id,keep){
+  var r=findRun(id); if(!r) return;
+  var facts=kv("Status",runBadge(r))+kv("Started",r.started?ago(r.started):"–")+kv("Training time",r.duration_s!=null?dur(r.duration_s):"–")+(r.job?kv("Slurm job",'<span class="mono">#'+esc(r.job)+'</span>'):"")+(r.group?kv("Group",esc(r.group)):"")+kv("Run ID",'<span class="mono" style="word-break:break-all">'+esc(r.run_id)+'</span>');
+  var h=analysisCard("Summary",'<table>'+facts+'</table>');
+  var mt=kv("Final training loss",formatNumber(r.loss,3))+kv("Best eval loss",formatNumber(r.eval_loss,3))+(r.eval_acc!=null?kv("Eval accuracy",formatNumber(100*r.eval_acc,1)+" %"):"")+(r.mfu!=null?kv("GPU use (MFU)",formatNumber(r.mfu,1)+" %"):"")+(r.energy_kwh!=null?kv("GPU energy",formatEnergy(r.energy_kwh)+(r.avg_kw!=null?' <span class="muted">at '+formatNumber(r.avg_kw,2)+' kW on average</span>':"")):"");
+  h+=analysisCard("Results",'<table>'+mt+'</table>');
+  var sc=r.lm_scores||{}, keys=Object.keys(sc);
+  if(keys.length) h+=analysisCard("Benchmarks",'<table><thead><tr><th style="text-align:left">Test</th><th class="num">Base</th><th class="num">This run</th><th class="num">Change</th></tr></thead><tbody>'+keys.map(function(k){
+      var b=sc[k].base, t=sc[k].tuned, dl=(b!=null&&t!=null)?t-b:null;
+      return '<tr><td>'+esc(k.replace(/_/g," "))+'</td><td class="num">'+(b!=null?formatNumber(100*b,1):"–")+'</td><td class="num">'+(t!=null?formatNumber(100*t,1):"–")+'</td><td class="num">'+(dl!=null?(dl>=0?"+":"")+formatNumber(100*dl,1):"–")+'</td></tr>'; }).join("")+'</tbody></table>');
+  h+=analysisCard("Trained on",r.dataset?'<b>'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+'</b>'+(r.dataset.status==="changed"?' <span class="muted">(the files differed from the registered version)</span>':''):'<span class="muted">This run did not record a registered dataset.</span>');
+  var saved=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(x){ if(x.run_id===r.run_id) saved.push(m.name+" v"+x.version); }); });
+  var full=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(d){ return d.source==="merged"&&d.run===r.run_id; });
+  h+=analysisCard("Saved as",(saved.length||full.length)?'<table>'+(saved.length?kv("Registered",saved.map(function(n){ return '<span class="chip">'+esc(n)+'</span>'; }).join(" ")):"")+(full.length?kv("Full model",full.map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")):"")+'</table>':'<span class="muted">Not registered or saved as a full model yet.</span>');
+  var rid=esc(r.run_id), acts=[], done=r.status!=="RUNNING";
+  if(r.has_adapter&&done) acts.push(xb("",'data-start="serve" data-run="'+rid+'"',"Chat"),xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark"));
+  else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job) acts.push(xb("",'data-start="resume" data-run="'+rid+'"',"Resume"));
+  if(r.has_adapter&&done&&!saved.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'"',"Register model"));
+  if(r.has_adapter&&done&&(r.eval_loss!=null||keys.length)) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+rid+'"',"Save as full model"));
+  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>');
+  if(!done?r.stale:true) acts.push(xb("danger",'data-rm="'+rid+'"',"Remove"));
+  sideOpen({key:"run|"+r.run_id,sub:"Training run"+(r.job?" · #"+r.job:""),title:r.name,tags:r.group?'<span class="chip">'+esc(r.group)+'</span>':"",html:h,actions:acts,keep:keep});
 }
 function xb(cls,attrs,label){ return '<button class="xbtn'+(cls?" "+cls:"")+'" type="button" '+attrs+'>'+label+'</button>'; }
 document.addEventListener("click",function(e){
@@ -1989,7 +2015,7 @@ document.addEventListener("click",function(e){
   if(t.closest&&t.closest("#rpclose")){ sideClose(); return; }
   var tr=t.closest&&t.closest("tr[data-side]"); if(!tr||t.closest("button,a,input,summary,details,.runact,.noteic")) return;
   var k=tr.getAttribute("data-side"); if(RS&&RS.key===k&&document.body.classList.contains("ropen")){ sideClose(); return; }
-  var p=k.split("|"); if(p[0]==="data") analyseData(p[1],p[2]); else if(p[0]==="model") analyseModel(p[1],p[2]); else modelDetails(p[1]);
+  var p=k.split("|"); if(p[0]==="data") analyseData(p[1],p[2]); else if(p[0]==="model") analyseModel(p[1],p[2]); else if(p[0]==="run") runDetails(p[1]); else modelDetails(p[1]);
 });
 document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&RS&&!document.querySelector("dialog[open]")&&!popFor) sideClose(); });
 function openAna(title,html){ $("#anatitle").textContent=title; $("#anabody").innerHTML=html; if(!$("#anabox").open) $("#anabox").showModal(); $("#anabody").scrollTop=0; }
@@ -2168,7 +2194,7 @@ function route(){
   Array.prototype.forEach.call(document.querySelectorAll(".view"),function(v){ v.hidden=v.getAttribute("data-view")!==r; });
   Array.prototype.forEach.call(document.querySelectorAll("#sidenav .ni"),function(g){ var on=g.getAttribute("data-nav")===r; g.classList.toggle("on",on); if(on) g.setAttribute("aria-current","page"); else g.removeAttribute("aria-current"); });
   if(r!=="home"&&JS.sel!=null) jselect(null);
-  closePop(); document.body.classList.remove("nav"); if(RS&&!((r==="datasets"&&RS.key.indexOf("data|")===0)||(r==="registry"&&RS.key.indexOf("data|")!==0))) sideClose();
+  closePop(); document.body.classList.remove("nav"); if(RS&&({data:"datasets",run:"train",model:"registry",mdir:"registry"})[RS.key.split("|")[0]]!==r) sideClose();
   var ng=$("#ngrid"); if(ng&&ng.children.length) fitNodes(ng.children.length);
   setTitle();
   var sc=pendingScroll, t; pendingScroll=null; t=sc&&document.querySelector(sc);
