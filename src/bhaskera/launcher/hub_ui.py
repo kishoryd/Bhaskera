@@ -1734,7 +1734,6 @@ function renderDl(){
       '<div class="muted" style="margin-top:4px">Largest: '+pv.largest.slice(0,3).map(function(f){return esc(f.name)+" ("+formatBytes(f.bytes)+")"}).join(", ")+'</div>'+
       (pv.large?'<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="dl-confirm"'+(downloadState.confirm?" checked":"")+'> This is a large download on this machine. Go ahead.</label>':"")+'</div>';
   }
-  h+='<div id="dl-prog"></div>';
   $("#dlbody").innerHTML=h; tipify($("#dlbody")); showTask();
 }
 function loadHfStatus(){ postLaunch({kind:"hf",action:"status"}).then(function(r){ downloadState.hf=r.j&&!r.j.error?r.j:{signed_in:false}; if($("#dlbox").open) renderDl(); }).catch(function(){ downloadState.hf={signed_in:false}; if($("#dlbox").open) renderDl(); }); }
@@ -1774,7 +1773,7 @@ $("#dlbody").addEventListener("click",function(e){
   if(t.id==="dl-go"){
     downloadState.msg=""; t.disabled=true;
     postLaunch({kind:"download",action:"start",what:downloadState.what,repo:downloadState.repo.trim(),revision:"",target:downloadState.target.trim(),confirm_large:downloadState.confirm,label:downloadState.what==="dataset"?(downloadState.label||""):""}).then(function(r){
-      if(r.j&&r.j.task){ TASK=r.j.task; TASKS=r.j.tasks||[r.j.task]; downloadState.preview=null; downloadState.confirm=false; downloadState.repo=""; downloadState.target=""; renderDl(); watchTask(); toast("Download started. You can start another one."); } else { downloadState.msg=(r.j&&r.j.error)||"Could not start the download."; renderDl(); }
+      if(r.j&&r.j.task){ TASK=r.j.task; TASKS=r.j.tasks||[r.j.task]; downloadState.preview=null; downloadState.confirm=false; downloadState.repo=""; downloadState.target=""; var pg=downloadState.what==="model"?"registry":"datasets"; $("#dlbox").close(); go(pg); showTask(); watchTask(); toast("Download started."); } else { downloadState.msg=(r.j&&r.j.error)||"Could not start the download."; renderDl(); }
     }).catch(function(){ downloadState.msg="The page could not reach the hub."; renderDl(); });
     return;
   }
