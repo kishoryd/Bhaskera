@@ -1205,7 +1205,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div id="cmpempty" class="card note-card">Nothing to compare yet.</div>
   </div>
   <div class="view" data-view="registry" hidden>
-    <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or merged.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-open="register">Register model</button></div></div>
+    <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or merged.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="model-add" aria-haspopup="menu">Add model<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="modsec">
     <span class="count" id="modcount" hidden>0</span>
     <h3 class="subhead">Trained <span class="muted" id="modn"></span></h3>
@@ -2098,7 +2098,7 @@ function offer(){
   offers.bench={ic:"bench",t:"Benchmark",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
   offers.register={ic:"save",t:"Register model",d:"Keep a trained model under a name and version",attrs:'data-open="register"'};
   offers.recommend={ic:"wrench",t:"Estimate resources",d:"Method, GPUs and nodes for a model size",attrs:'data-open="tools" data-tool="recommend"'};
-  offers.modeladd={ic:"save",t:"Add a model folder",d:"A model already on the cluster, or one you removed",attrs:'data-act="model-add"'};
+  offers.modeladd={ic:"save",t:"Add a folder",d:"A model already on the cluster, or one you removed",attrs:'data-act="model-add"'};
   offers.export={ic:"box",t:"Export merged weights",d:"Fold the adapter into the base model, as a Hugging Face folder",attrs:'data-open="tools" data-tool="export"'};
   offers.clean={ic:"data",t:"Clean and filter data",d:"Drop broken rows and duplicates, mask personal data",attrs:'data-open="tools" data-tool="clean"'};
   offers.judge={ic:"compare",t:"LLM judge",d:"A stronger model scores the answers, or code tests check them",attrs:'data-open="tools" data-tool="judge"'};
@@ -3790,7 +3790,8 @@ function pageMenu(name){
     "train-new":popGroup("Fine-tune",[o.text,o.image])+"<hr>"+popGroup("",[o.train,o.sweep])+"<hr>"+popGroup("",[P.cpt,P.distil,P.pref]),
     "train-more":popGroup("",[o.resume,o.recommend]),
     "eval-new":popGroup("",[o.bench,o.judge,P.agent]),
-    "model-more":popGroup("",[DL.model,o.modeladd,o.export])})[name]||"";
+    "model-add":popGroup("",[DL.model,o.modeladd]),
+    "model-more":popGroup("",[o.register,o.export])+"<hr>"+popGroup("",[DEPLOY,o.bench])})[name]||"";
 }
 function newJobMenu(){
   var o=offer(), P=PLANNED;
