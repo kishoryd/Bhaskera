@@ -1465,9 +1465,9 @@ function runBadge(r){                             /* the run's state the way the
   return '<span class="st">'+stIcon(m[0])+esc(m[1])+'</span>';
 }
 function badge(st){
-  var cls={RUNNING:"b-ok",FINISHED:"b-ok",COMPLETED:"b-ok",PENDING:"b-warn",COMPLETING:"b-info",FAILED:"b-bad",KILLED:"b-bad",TIMEOUT:"b-warn",NODE_FAIL:"b-bad",OUT_OF_MEMORY:"b-bad",SCHEDULED:"b-info"}[st]||"b-mute";
   var label={RUNNING:"Running",FINISHED:"Finished",COMPLETED:"Completed",PENDING:"Queued",COMPLETING:"Finishing",FAILED:"Failed",KILLED:"Killed",CANCELLED:"Cancelled",TIMEOUT:"Time limit",NODE_FAIL:"Node failure",OUT_OF_MEMORY:"Out of memory"}[st]||st;
-  return '<span class="badge '+cls+'">'+esc(label)+'</span>';
+  var icon={RUNNING:"running",FINISHED:"completed",COMPLETED:"completed",PENDING:"queued",COMPLETING:"running",SCHEDULED:"queued",FAILED:"failed",NODE_FAIL:"failed",OUT_OF_MEMORY:"failed",BOOT_FAIL:"failed"}[st]||"cancelled";
+  return '<span class="st">'+stIcon(icon)+esc(label)+'</span>';                     /* the same small icon and plain word everywhere */
 }
 /* A small "Actions" menu for a table row: click it to see what can be done with the run. */
 var openRowMenu=null;
@@ -1509,7 +1509,7 @@ function bench(r){
   if(!keys.length) return '<span class="muted">–</span>';
   var title=keys.map(function(k){return k.replace(/_/g," ")+": "+(d[k]>=0?"+":"")+(100*d[k]).toFixed(1)+" points"}).join("\n");
   var avg=keys.reduce(function(a,k){return a+d[k]},0)/keys.length;
-  return '<span title="'+esc(title)+'" class="'+(avg>0.005?"badge b-ok":avg<-0.005?"badge b-bad":"badge b-mute")+'">'+keys.length+(keys.length===1?" task ":" tasks ")+(avg>=0?"+":"")+(100*avg).toFixed(1)+' pts</span>';
+  return '<span title="'+esc(title)+'">'+keys.length+(keys.length===1?" test ":" tests ")+'<span class="'+(avg>0.005?"evup":avg<-0.005?"evdown":"muted")+'">'+(avg>=0?"+":"")+(100*avg).toFixed(1)+' pts</span></span>';
 }
 function runUrl(r){ return MLFLOW+"#/experiments/"+r.experiment_id+"/runs/"+r.run_id; }
 /* MLflow, linked page by page so every part of it is one click away (MLflow 3 page addresses). */
