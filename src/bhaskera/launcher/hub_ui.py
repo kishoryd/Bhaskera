@@ -1403,7 +1403,7 @@ function closeRowMenus(){ document.querySelectorAll(".rowmenu[open]").forEach(fu
 document.addEventListener("click",function(e){
   var inside=e.target.closest&&e.target.closest(".rowmenu");
   if(!inside){ closeRowMenus(); return; }
-  var b=e.target.closest("button"); if(b&&!b.hasAttribute("data-rm")&&b.getAttribute("data-dv")!=="remove") setTimeout(closeRowMenus,0);    // "Remove" asks "Sure?" first, so its menu stays open
+  var b=e.target.closest("button"); if(b&&!b.hasAttribute("data-rm")&&b.getAttribute("data-dv")!=="remove"&&b.getAttribute("data-md")!=="remove") setTimeout(closeRowMenus,0);    // "Remove" asks "Sure?" first, so its menu stays open
 });
 window.addEventListener("resize",closeRowMenus); window.addEventListener("scroll",closeRowMenus,true);
 function link(href,label,icon,primary,why){
@@ -1934,10 +1934,33 @@ function renderModelDirs(){
   var ds=(pathOpts&&pathOpts.model_dirs)||[]; $("#mdirn").textContent=ds.length?"· "+ds.length:"";
   $("#modeldirs").innerHTML=ds.length?ds.map(function(m){
     var from=m.source==="merged"?'Merged with Export'+(m.base?' · base '+esc(m.base):''):'Hugging Face · '+esc(m.repo||"");
-    var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-start="serve" data-run="m:'+esc(m.path)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="m:'+esc(m.path)+'">Benchmark</button>'])+'</div>';
-    return '<tr><td><b>'+esc(m.name)+'</b></td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
+    var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-start="serve" data-run="m:'+esc(m.path)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="m:'+esc(m.path)+'">Benchmark</button>',
+      '<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'])+'</div>';
+    return '<tr'+(m.note?' title="'+esc(m.note)+'"':'')+'><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="muted">&#9998;</span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
   }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(pathOpts?'No downloaded or merged model yet.':'Loading …')+'</td></tr>';
 }
+function editModelDir(path){
+  var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0]; if(!m) return;
+  openAna("Edit "+m.name,'<div class="srow"><label class="lbl" for="me-name">Name</label><input id="me-name" type="text" maxlength="64" value="'+esc(m.name)+'"><div class="sub">The name shown on this page. The folder on disk keeps its name ('+esc(m.folder||"")+').</div></div>'+
+    '<div class="srow"><label class="lbl" for="me-note">Note</label><textarea id="me-note" rows="4" maxlength="2000" style="width:100%">'+esc(m.note||"")+'</textarea></div>'+
+    '<div id="me-msg" class="sub" style="color:var(--bad)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn primary" type="button" id="me-save">Save</button></div>');
+  $("#anabody").setAttribute("data-mpath",path); tipify($("#anabody"));
+}
+document.addEventListener("click",function(e){
+  var t=e.target, b=t.closest&&t.closest("[data-md]");
+  if(t.id==="me-cancel"){ $("#anabox").close(); return; }
+  if(t.id==="me-save"){
+    postLaunch({kind:"modeldir",action:"edit",path:$("#anabody").getAttribute("data-mpath"),name:$("#me-name").value,note:$("#me-note").value}).then(function(r){
+      if(r.j&&r.j.ok){ $("#anabox").close(); toast("Saved."); loadModels(); } else $("#me-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
+    }).catch(function(){ $("#me-msg").textContent="The page could not reach the hub."; });
+    return;
+  }
+  if(!b) return;
+  var p=b.getAttribute("data-p");
+  if(b.getAttribute("data-md")==="edit"){ closeRowMenus(); editModelDir(p); return; }
+  if(b.getAttribute("data-sure")!=="1"){ b.setAttribute("data-sure","1"); b.textContent="Sure? Remove"; setTimeout(function(){ b.removeAttribute("data-sure"); b.textContent="Remove"; },4000); return; }
+  postLaunch({kind:"modeldir",action:"remove",path:p}).then(function(r){ closeRowMenus(); toast(r.j&&r.j.ok?"Removed from the list. The files were not touched.":((r.j&&r.j.error)||"Could not remove that.")); loadModels(); });
+});
 function renderModels(){
   renderModelDirs();
   var rows=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ rows.push({name:m.name,v:v}); }); });

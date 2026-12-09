@@ -593,3 +593,20 @@ def test_models_page_lists_downloaded_and_merged_model_folders(launcher, tmp_pat
     rows = L._model_dirs()
     assert [(r["name"], r["source"]) for r in rows] == [("merged-a", "merged"), ("Qwen3-0.6B", "huggingface")]
     assert rows[0]["base"] == "Qwen3-14B"
+
+
+def test_a_model_folder_can_be_renamed_and_taken_off_the_list(launcher, tmp_path, monkeypatch, world):
+    kit, L = launcher
+    merged = kit / "exports" / "merged-b"
+    merged.mkdir(parents=True)
+    (merged / "config.json").write_text("{}")
+    monkeypatch.setattr(dl, "records", lambda: [])
+    p = str(merged)
+    r = L.launch({"kind": "modeldir", "action": "edit", "path": p, "name": "My tuned Qwen", "note": "for the demo"})
+    assert r["name"] == "My tuned Qwen"
+    row = L._model_dirs()[0]
+    assert row["name"] == "My tuned Qwen" and row["folder"] == "merged-b" and row["note"] == "for the demo"
+    with pytest.raises(launch.LaunchError, match="not on the list"):
+        L.launch({"kind": "modeldir", "action": "remove", "path": "/etc"})
+    L.launch({"kind": "modeldir", "action": "remove", "path": p})
+    assert L._model_dirs() == [] and merged.is_dir()

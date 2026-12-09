@@ -672,11 +672,54 @@ class Launcher:
                 continue
         return sorted(out, key=lambda e: -e["date"])
 
-    def _model_dirs(self) -> list[dict]:
+    def _model_marks(self) -> dict:
+        try:
+            data = json.loads((paths.state_dir() / "model_folders.json").read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _model_dir_edit(self, form: dict) -> dict:
+        """Name and note of a downloaded or merged model, or take it off the list (its files stay). Kept per user in model_folders.json."""
+        path = form.get("path")
+        known = {m["path"] for m in self._model_dirs(all_=True)}
+        if not isinstance(path, str) or path not in known:
+            raise LaunchError("that model folder is not on the list")
+        marks = self._model_marks()
+        mark = dict(marks.get(path) or {})
+        action = form.get("action")
+        if action == "edit":
+            name, note = form.get("name"), form.get("note")
+            if not isinstance(name, str) or not name.strip() or len(name) > 64 or any(ord(c) < 32 for c in name):
+                raise LaunchError("the name is 1 to 64 characters on one line")
+            if note is not None and (not isinstance(note, str) or len(note) > 2000):
+                raise LaunchError("the note is text of at most 2000 characters")
+            mark.update(name=name.strip(), note=(note or "").strip())
+        elif action == "remove":
+            mark["hidden"] = True
+        else:
+            raise LaunchError("unknown action for model folders")
+        marks[path] = mark
+        f = paths.state_dir() / "model_folders.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps(marks, indent=1))
+        tmp.replace(f)
+        self.forget_options()
+        return {"ok": True, "path": path, **mark}
+
+    def _model_dirs(self, all_: bool = False) -> list[dict]:
         """Model folders of your own for the Models page: downloaded from Hugging Face and merged with Export."""
         rows = [{"name": Path(r["path"]).name, "path": r["path"], "bytes": r.get("bytes") or 0, "date": r.get("date") or 0, "source": "huggingface",
                  "repo": r.get("repo", "")} for r in downloads.records() if r.get("kind") == "model" and Path(str(r.get("path", ""))).is_dir()]
-        return sorted(rows + self._exports(), key=lambda e: -(e["date"] or 0))
+        marks = self._model_marks()
+        out = []
+        for e in sorted(rows + self._exports(), key=lambda e: -(e["date"] or 0)):
+            m = marks.get(e["path"]) or {}
+            if m.get("hidden") and not all_:
+                continue
+            out.append({**e, "folder": e["name"], "name": m.get("name") or e["name"], "note": m.get("note", "")})
+        return out
 
     def _model_folders(self) -> list[str]:
         try:
@@ -1222,7 +1265,7 @@ class Launcher:
     def _launch_form(self, form: dict) -> dict:
         """{'ok', 'job', 'output'} for action 'start' (a job is submitted) or 'check' (limits and preflight only)."""
         kind = form.get("kind")
-        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs}
+        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs, "modeldir": self._model_dir_edit}
         if isinstance(kind, str) and kind in files_only:        # these need no Slurm account: they work on files and on Hugging Face
             return files_only[kind](form)
         reason = self.disabled_reason()
