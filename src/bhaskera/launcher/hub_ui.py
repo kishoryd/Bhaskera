@@ -1258,7 +1258,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <button type="button" class="choice" data-k="serve"><b>Deploy model</b><span>Talk to the tuned model, the base model, or both</span></button>
     <button type="button" class="choice" data-k="eval"><b>Benchmark</b><span>Test one or more models, with the standard tests or your own</span></button>
     <button type="button" class="choice" data-k="register"><b>Register model</b><span>Keep a trained model under a name in the model registry</span></button>
-    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Estimate resources, export merged weights, clean data, or run an LLM judge</span></button>
+    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Estimate resources, merge a model, clean data, or run an LLM judge</span></button>
   </div>
   <div class="startdesc" id="startdesc"></div>
   <div class="dlgbody">
@@ -1935,7 +1935,7 @@ $("#guideclose").addEventListener("click", function(){ $("#guide").close(); });
 function renderModelDirs(){
   var ds=(pathOpts&&pathOpts.model_dirs)||[]; $("#mdirn").textContent=ds.length?"· "+ds.length:"";
   $("#modeldirs").innerHTML=ds.length?ds.map(function(m){
-    var from=m.source==="merged"?'Merged with Export'+(m.base?' · base '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
+    var from=m.source==="merged"?'Merged'+(m.base?' · base '+esc(m.base):''):m.source==="folder"?'Added folder':'Hugging Face · '+esc(m.repo||"");
     var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="details" data-p="'+esc(m.path)+'" title="Architecture, size, precision, files and licence">Details</button>','<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
       '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
     return '<tr'+(m.note?' title="'+esc(m.note)+'"':'')+'><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="muted">&#9998;</span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
@@ -1953,7 +1953,7 @@ function modelDetails(path){
       ["Licence",esc(d.license||"")],["Files",d.files+" ("+d.weight_files+" weight file"+(d.weight_files===1?"":"s")+"), "+formatBytes(d.bytes)],
       ["Folder",'<span class="mono" style="word-break:break-all">'+esc(d.path)+'</span>']];
     var h=analysisCard("What it holds",'<table>'+rows.filter(function(x){ return x[1]; }).map(function(x){ return kv(x[0],x[1]); }).join("")+'</table>');
-    if(d.merged) h+=analysisCard("Merged with Export",'<table>'+kv("Base model",'<span class="mono" style="word-break:break-all">'+esc(d.merged.base)+'</span>')+kv("Adapter",'<span class="mono" style="word-break:break-all">'+esc(d.merged.adapter)+'</span>')+(d.merged.rank?kv("LoRA rank",esc(d.merged.rank)+(d.merged.alpha?" (alpha "+esc(d.merged.alpha)+")":"")):"")+'</table>');
+    if(d.merged) h+=analysisCard("Merged",'<table>'+kv("Base model",'<span class="mono" style="word-break:break-all">'+esc(d.merged.base)+'</span>')+kv("Adapter",'<span class="mono" style="word-break:break-all">'+esc(d.merged.adapter)+'</span>')+(d.merged.rank?kv("LoRA rank",esc(d.merged.rank)+(d.merged.alpha?" (alpha "+esc(d.merged.alpha)+")":"")):"")+'</table>');
     if(m&&m.note) h+=analysisCard("Note",esc(m.note));
     $("#anabody").innerHTML=h;
   }).catch(function(){ $("#anabody").innerHTML='<div class="note-card">The page could not reach the hub.</div>'; });
@@ -2099,7 +2099,7 @@ function offer(){
   offers.register={ic:"save",t:"Register model",d:"Keep a trained model under a name and version",attrs:'data-open="register"'};
   offers.recommend={ic:"wrench",t:"Estimate resources",d:"Method, GPUs and nodes for a model size",attrs:'data-open="tools" data-tool="recommend"'};
   offers.modeladd={ic:"save",t:"Add a folder",d:"A model already on the cluster, or one you removed",attrs:'data-act="model-add"'};
-  offers.export={ic:"box",t:"Export merged weights",d:"Fold the adapter into the base model, as a Hugging Face folder",attrs:'data-open="tools" data-tool="export"'};
+  offers.export={ic:"box",t:"Merge model",d:"Join a trained adapter with its base model into one model folder",attrs:'data-open="tools" data-tool="export"'};
   offers.clean={ic:"data",t:"Clean and filter data",d:"Drop broken rows and duplicates, mask personal data",attrs:'data-open="tools" data-tool="clean"'};
   offers.judge={ic:"compare",t:"LLM judge",d:"A stronger model scores the answers, or code tests check them",attrs:'data-open="tools" data-tool="judge"'};
   offers.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs, the model registry and the GPU charts",href:MLFLOW,off:PROXY&&!pl.mlflow,
@@ -2766,7 +2766,7 @@ function renderStart(){
   Array.prototype.forEach.call($("#startkind").querySelectorAll(".choice"), function(b){ b.setAttribute("aria-pressed", b.getAttribute("data-k")===k?"true":"false"); });
   var ds=$("#startkind .choice[data-k="+k+"] span"); $("#startdesc").textContent=ds?ds.textContent:"";
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
-  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Estimate resources",export:"Export merged weights",clean:"Clean and filter data",judge:"LLM judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
+  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Estimate resources",export:"Merge model",clean:"Clean and filter data",judge:"LLM judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
   if(k==="tools") $("#startdesc").textContent=({recommend:"Method, GPUs, nodes and time for a model",export:"Fold the adapter into the base model, as a Hugging Face folder",clean:"Drop broken rows and duplicates, mask personal data",judge:"A stronger model scores the answers, or code tests check them"})[launchForm.tl.tool]||"";
   if(k==="recipe"&&!launchForm.rc.prepOnly){ var vl=launchForm.rc.kind==="multimodal"; $("#starttitle").textContent=vl?"Fine-tune a vision-language model":"Fine-tune a language model"; $("#startdesc").textContent=vl?"A model that reads images, video or audio with text":"A model that reads and writes text"; }
   if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Tokenize data"; $("#startdesc").textContent="Turn raw files into training data"; }
@@ -3791,7 +3791,7 @@ function pageMenu(name){
     "train-more":popGroup("",[o.resume,o.recommend]),
     "eval-new":popGroup("",[o.bench,o.judge,P.agent]),
     "model-add":popGroup("",[DL.model,o.modeladd]),
-    "model-more":popGroup("",[o.register,o.export])+"<hr>"+popGroup("",[DEPLOY,o.bench])})[name]||"";
+    "model-more":popGroup("",[o.register,o.export])})[name]||"";
 }
 function newJobMenu(){
   var o=offer(), P=PLANNED;
