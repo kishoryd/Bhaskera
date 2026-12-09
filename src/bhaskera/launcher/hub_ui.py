@@ -995,6 +995,18 @@ th.num{font-size:inherit;font-weight:600}
 .hlist .hr{font-size:12px;color:var(--tx3);white-space:nowrap}
 .hlist .btn{flex-shrink:0}
 .hlist li>svg{width:16px;height:16px;flex-shrink:0}
+.hcount{display:inline-block;min-width:22px;padding:0 7px;margin-left:6px;border-radius:11px;font:600 12px/20px var(--sans);text-align:center;vertical-align:2px;background:var(--badc);color:#fff}
+.hcount:empty{display:none}.hcount.live{background:var(--ac)}
+#home-attn-card.on{box-shadow:inset 3px 0 0 var(--badc),var(--sh)}
+#home-attn-card.on .hch{background:var(--badbg)}
+#home-attn .hm span.why{color:var(--tx2)}
+.hlist .hm b span.htag{display:inline-block;vertical-align:1px}
+.hok{display:flex;align-items:center;gap:10px;padding:22px 24px;color:var(--tx2)}.hok svg{width:20px;height:20px;flex-shrink:0}
+.hbar{display:block;height:4px;background:var(--l3);border-radius:2px;margin-top:6px;overflow:hidden}.hbar i{display:block;height:100%;background:var(--ac);border-radius:2px}
+.hbar.q i{background:var(--tx3)}
+.htag{display:inline-block;padding:0 6px;margin-right:6px;border-radius:3px;font-size:11px;line-height:18px;font-weight:500}
+.htag.m{background:var(--acs);color:var(--ac)}.htag.d{background:#f6ffed;color:#389e0d}
+:root[data-theme=dark] .htag.d{background:#162312;color:#73d13d}
 .htable tbody tr[data-side]{cursor:pointer}
 .htable{width:100%;border-collapse:collapse}
 .htable th{background:var(--th);text-align:left;font-weight:600;padding:12px 24px;border-bottom:1px solid var(--bd);font-size:14px;color:var(--tx)}
@@ -1188,11 +1200,11 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <aside id="panel" aria-label="Job details"></aside>
   </div>
   <div class="view" data-view="overview" hidden>
-    <div class="phead phbtn"><div><h1 id="home-title">Home</h1><p id="home-meta"></p></div><div class="phact"><button class="btn" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="train-new" aria-haspopup="menu">New training job<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+    <div class="phead"><h1 id="home-title">Home</h1><p id="home-meta"></p></div>
     <div class="sumrow hstats" id="sumrow"></div>
     <div class="hgrid">
-      <section class="hcard"><div class="hch"><h2>Needs attention <span class="muted" id="home-attn-n"></span></h2><button type="button" class="mi hlink" data-go="home" data-scroll="#jobs">All jobs</button></div><div id="home-attn"></div></section>
-      <section class="hcard"><div class="hch"><h2>Running now <span class="muted" id="home-live-n"></span></h2><button type="button" class="mi hlink" data-go="cluster">Cluster</button></div><div id="home-live"></div></section>
+      <section class="hcard" id="home-attn-card"><div class="hch"><h2>Needs attention <span class="hcount" id="home-attn-n"></span></h2><button type="button" class="mi hlink" data-go="home" data-scroll="#jobs">All jobs</button></div><div id="home-attn"></div></section>
+      <section class="hcard"><div class="hch"><h2>Running now <span class="hcount live" id="home-live-n"></span></h2><button type="button" class="mi hlink" data-go="cluster">Cluster</button></div><div id="home-live"></div></section>
     </div>
     <div class="hgrid">
       <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
@@ -2363,24 +2375,24 @@ function renderMenus(){
   // needs attention: failed jobs (Restart or Resume right here), stalled runs, a full disk
   var attn=[];
   failed.forEach(function(r){ var why=(r.j.reason||[])[0]; if(why&&/no known cause/i.test(why)) why=null;
-    attn.push('<li data-hjob="'+r.id+'">'+stIcon("failed")+'<div class="hm"><b>'+esc(r.name)+'</b><span title="'+esc(why||"")+'">'+esc(why?plainWhy(why):r.kind+" · #"+r.id+" stopped with an error")+'</span></div>'+
-      (r.k==="train"?(canResume(r)?'<button class="btn small" type="button" data-start="resume" data-run="'+esc(r.run.run_id)+'">Resume</button>':'<button class="btn small" type="button" data-hjob="'+r.id+'">Restart…</button>'):'<span class="hr">'+(r.end?when(r.end):"")+'</span>')+'</li>'); });
-  runs.filter(function(r){ return r.stale; }).slice(0,3).forEach(function(r){ attn.push('<li data-hrun="'+esc(r.run_id)+'">'+stIcon("cancelled")+'<div class="hm"><b>'+esc(r.name)+'</b><span>Stalled: the run stopped logging while its job was gone</span></div><span class="hr">'+ago(r.started)+'</span></li>'); });
+    attn.push('<li data-hjob="'+r.id+'">'+stIcon("failed")+'<div class="hm"><b>'+esc(r.name)+'</b><span class="why" title="'+esc(why||"")+'">'+esc(why?plainWhy(why):r.kind+" · #"+r.id+" stopped with an error")+'</span></div>'+
+      (r.k==="train"?(canResume(r)?'<button class="btn small primary" type="button" data-start="resume" data-run="'+esc(r.run.run_id)+'">Resume</button>':'<button class="btn small primary" type="button" data-hjob="'+r.id+'">Restart…</button>'):'<span class="hr">'+(r.end?when(r.end):"")+'</span>')+'</li>'); });
+  runs.filter(function(r){ return r.stale; }).slice(0,3).forEach(function(r){ attn.push('<li data-hrun="'+esc(r.run_id)+'">'+stIcon("cancelled")+'<div class="hm"><b>'+esc(r.name)+'</b><span class="why">Stalled: the run stopped logging while its job was gone</span></div><span class="hr">'+ago(r.started)+'</span></li>'); });
   if(dk&&dk.low) attn.push('<li>'+stIcon("failed")+'<div class="hm"><b>Disk almost full</b><span>'+esc(dk.path)+': '+dk.free_gb+' GB free of '+dk.total_gb+' GB</span></div></li>');
-  $("#home-attn-n").textContent=attn.length?"· "+attn.length:"";
-  $("#home-attn").innerHTML=attn.length?'<ul class="hlist">'+attn.join("")+'</ul>':'<div class="hempty">Nothing needs attention.</div>';
-  $("#home-live-n").textContent=live.length?"· "+live.length:"";
+  $("#home-attn-n").textContent=attn.length||""; $("#home-attn-card").classList.toggle("on",attn.length>0);
+  $("#home-attn").innerHTML=attn.length?'<ul class="hlist">'+attn.join("")+'</ul>':'<div class="hok"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="var(--okc)"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="#fff" stroke-width="1.6"/></svg>All clear: no failed jobs or stalled runs.</div>';
+  $("#home-live-n").textContent=live.length||"";
   $("#home-live").innerHTML=live.length?'<ul class="hlist">'+live.slice(0,6).map(function(r){ var t=(r.j.detail&&r.j.detail.train)||{};
-      return '<li data-hjob="'+r.id+'">'+stIcon(r.st)+'<div class="hm"><b>'+esc(r.name)+'</b><span>'+esc(r.kind+(r.nodes?" · "+r.nodes+(r.nodes===1?" node":" nodes"):"")+(r.part?" · "+r.part:""))+'</span></div><span class="hr">'+(t.progress!=null?Math.round(100*t.progress)+" %":r.secs!=null?hms(r.secs):JSTATE[r.st].t)+'</span></li>'; }).join("")+'</ul>'
-    :'<div class="hempty">Nothing running. Use New training job to start one.</div>';
+      return '<li data-hjob="'+r.id+'">'+stIcon(r.st)+'<div class="hm"><b>'+esc(r.name)+'</b><span>'+esc(r.kind+(r.nodes?" · "+r.nodes+(r.nodes===1?" node":" nodes"):"")+(r.part?" · "+r.part:""))+'</span>'+(r.st==="queued"?'<span class="hbar q"><i style="width:8%"></i></span>':t.progress!=null?'<span class="hbar"><i style="width:'+Math.max(2,Math.round(100*t.progress))+'%"></i></span>':'')+'</div><span class="hr">'+(t.progress!=null?Math.round(100*t.progress)+" %":r.secs!=null?hms(r.secs):JSTATE[r.st].t)+'</span></li>'; }).join("")+'</ul>'
+    :'<div class="hempty">Nothing running right now.</div>';
   var recent=runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); }).slice(0,6), anyEval=recent.some(function(r){return r.eval_loss!=null});
   $("#home-runs").innerHTML=recent.length?'<table class="htable"><thead><tr><th>Run</th><th>Status</th><th>Started</th>'+(anyEval?'<th class="num">Eval loss</th>':'')+'</tr></thead><tbody>'+recent.map(function(r){
       return '<tr data-side="run|'+esc(r.run_id)+'"><td><b style="font-weight:500">'+esc(r.name)+'</b></td><td>'+runBadge(r)+'</td><td class="muted">'+ago(r.started)+'</td>'+(anyEval?'<td class="num">'+formatNumber(r.eval_loss,3)+'</td>':'')+'</tr>'; }).join("")+'</tbody></table>'
     :'<div class="hempty">No runs yet.</div>';
   // recently added: model folders, trained versions and dataset versions, newest first
   var added=[];
-  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ added.push({t:m.date||0,h:'<li data-hgo="mdir" data-p="'+esc(m.path)+'"><div class="hm"><b>'+esc(m.name)+'</b><span>Model · '+(m.source==="merged"?"full model":m.source==="folder"?"added folder":"Hugging Face")+'</span></div><span class="hr">'+(m.date?ago(m.date):"")+'</span></li>'}); });
-  ((pathOpts&&pathOpts.datasets)||[]).forEach(function(d){ var v=d.versions[0]; added.push({t:v.created||0,h:'<li data-hgo="data" data-n="'+esc(d.name)+'" data-v="'+esc(v.version)+'"><div class="hm"><b>'+esc(d.name)+' v'+esc(v.version)+'</b><span>Dataset · '+(v.kind==="tokenized"?"tokenised":"raw")+(v.rows!=null?" · "+Number(v.rows).toLocaleString()+" rows":"")+'</span></div><span class="hr">'+(v.created?ago(v.created):"")+'</span></li>'}); });
+  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ added.push({t:m.date||0,h:'<li data-hgo="mdir" data-p="'+esc(m.path)+'"><div class="hm"><b><span class="htag m">Model</span>'+esc(m.name)+'</b><span>'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":"Hugging Face · "+esc(m.repo||""))+'</span></div><span class="hr">'+(m.date?ago(m.date):"")+'</span></li>'}); });
+  ((pathOpts&&pathOpts.datasets)||[]).forEach(function(d){ var v=d.versions[0]; added.push({t:v.created||0,h:'<li data-hgo="data" data-n="'+esc(d.name)+'" data-v="'+esc(v.version)+'"><div class="hm"><b><span class="htag d">Dataset</span>'+esc(d.name)+' v'+esc(v.version)+'</b><span>'+(v.kind==="tokenized"?"Tokenised":"Raw")+(v.rows!=null?" · "+Number(v.rows).toLocaleString()+" rows":"")+'</span></div><span class="hr">'+(v.created?ago(v.created):"")+'</span></li>'}); });
   added.sort(function(a,b){ return b.t-a.t; });
   $("#home-new").innerHTML=added.length?'<ul class="hlist">'+added.slice(0,6).map(function(x){ return x.h; }).join("")+'</ul>':'<div class="hempty">No models or datasets yet. Use Add dataset, or Add model on Models.</div>';
 }
