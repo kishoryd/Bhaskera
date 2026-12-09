@@ -987,7 +987,7 @@ th.num{font-size:inherit;font-weight:600}
 .hch h2{margin:0;font:600 16px/24px var(--sans);color:var(--tx)}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
-.hgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:24px;align-items:start}
+.hgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
 .hcol{display:flex;flex-direction:column;gap:24px;min-width:0}
 .hstrip{display:flex;background:var(--l1);border-radius:var(--r);box-shadow:var(--sh);margin:0 0 24px;overflow:hidden}
 .hstrip button,.hstrip>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;padding:20px 24px;border:0;background:none;text-align:left;color:var(--tx);font:inherit;cursor:pointer;border-left:1px solid var(--bd)}
@@ -1006,9 +1006,6 @@ th.num{font-size:inherit;font-weight:600}
 .hlist li>svg{width:16px;height:16px;flex-shrink:0}
 .hcount{display:inline-block;min-width:22px;padding:0 7px;margin-left:6px;border-radius:11px;font:600 12px/20px var(--sans);text-align:center;vertical-align:2px;background:var(--badc);color:#fff}
 .hcount:empty{display:none}.hcount.live{background:var(--ac)}
-#home-attn-card.on{box-shadow:inset 3px 0 0 var(--badc),var(--sh)}
-#home-attn-card.on .hch{background:var(--badbg)}
-#home-attn .hm span.why{color:var(--tx2)}
 .hlist .hm b span.htag{display:inline-block;vertical-align:1px}
 .hok{display:flex;align-items:center;gap:10px;padding:22px 24px;color:var(--tx2)}.hok svg{width:20px;height:20px;flex-shrink:0}
 .hbar{display:block;height:4px;background:var(--l3);border-radius:2px;margin-top:6px;overflow:hidden}.hbar i{display:block;height:100%;background:var(--ac);border-radius:2px}
@@ -1212,14 +1209,8 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="phead"><h1 id="home-title">Home</h1><p id="home-meta"></p></div>
     <div class="hstrip" id="sumrow"></div>
     <div class="hgrid">
-      <div class="hcol">
-        <section class="hcard" id="home-live-card" hidden><div class="hch"><h2>Running now <span class="hcount live" id="home-live-n"></span></h2><button type="button" class="mi hlink" data-go="home" data-scroll="#jobs">All jobs</button></div><div id="home-live"></div></section>
-        <section class="hcard" id="home-attn-card"><div class="hch"><h2>Needs attention <span class="hcount" id="home-attn-n"></span></h2><button type="button" class="mi hlink" data-go="home" data-scroll="#jobs">All jobs</button></div><div id="home-attn"></div></section>
-        <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
-      </div>
-      <div class="hcol">
-        <section class="hcard"><div class="hch"><h2>Recently added</h2><button type="button" class="mi hlink" data-go="registry">Models</button></div><div id="home-new"></div></section>
-      </div>
+      <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
+      <section class="hcard"><div class="hch"><h2>Recently added</h2><button type="button" class="mi hlink" data-go="registry">Models</button></div><div id="home-new"></div></section>
     </div>
   </div>
   <div class="view" data-view="train" hidden>
@@ -2403,26 +2394,12 @@ function renderMenus(){
   // one line of status instead of a wall of tiles
   var gs=JS.gsum, gfree=gs?gs.f:null, gall=gs?gs.g:0;
   var cr=s.credits, item=function(k,v,attrs,cls){ return '<button type="button" '+attrs+'><span class="k">'+esc(k)+'</span><span class="v'+(cls?" "+cls:"")+'">'+v+'</span></button>'; };
-  $("#sumrow").innerHTML=item("Running",running+(queued?'<small>+ '+queued+' queued</small>':''),'data-go="home" data-scroll="#jobs"')+
-    item("Failed today",failed.length,'data-go="home" data-scroll="#jobs"',failed.length?"bad":"")+
-    (gfree!=null?item("GPUs free · "+gs.p,gfree.toLocaleString()+'<small>of '+gall.toLocaleString()+'</small>','data-go="cluster"'):"")+
+  var nfold=((pathOpts&&pathOpts.model_dirs)||[]).length, nds=((pathOpts&&pathOpts.datasets)||[]).length;
+  $("#sumrow").innerHTML=(gfree!=null?item("GPUs free · "+gs.p,gfree.toLocaleString()+'<small>of '+gall.toLocaleString()+'</small>','data-go="cluster"'):"")+
     item("Training runs",runs.length,'data-go="train" data-scroll="#runsec"')+
+    item("Models",(regModels||[]).length+nfold+'<small>'+(regModels||[]).length+' trained</small>','data-go="registry"')+
+    item("Datasets",nds,'data-go="datasets"')+
     (cr&&!cr.error&&cr.used!=null?item("GPU hours used",Math.round(+cr.used||0).toLocaleString("en-US")+(cr.total?'<small>of '+Math.round(cr.total).toLocaleString("en-US")+'</small>':''),'data-go="cluster"'):"");
-  // running now: only when something runs
-  $("#home-live-card").hidden=!live.length; $("#home-live-n").textContent=live.length||"";
-  $("#home-live").innerHTML='<ul class="hlist">'+live.slice(0,4).map(function(r){ var t=(r.j.detail&&r.j.detail.train)||{};
-      return '<li data-hjob="'+r.id+'">'+stIcon(r.st)+'<div class="hm"><b>'+esc(r.name)+'</b><span>'+esc(r.kind+(r.nodes?" · "+r.nodes+(r.nodes===1?" node":" nodes"):""))+'</span>'+(r.st==="queued"?'<span class="hbar q"><i style="width:8%"></i></span>':t.progress!=null?'<span class="hbar"><i style="width:'+Math.max(2,Math.round(100*t.progress))+'%"></i></span>':'')+'</div><span class="hr">'+(t.progress!=null?Math.round(100*t.progress)+" %":r.st==="queued"?"waiting":r.secs!=null?hms(r.secs):"")+'</span></li>'; }).join("")+'</ul>';
-  // needs attention: at most three rows; stalled runs folded into one
-  var attn=[];
-  failed.forEach(function(r){ var why=(r.j.reason||[])[0]; if(why&&/no known cause/i.test(why)) why=null;
-    attn.push('<li data-hjob="'+r.id+'">'+stIcon("failed")+'<div class="hm"><b>'+esc(r.name)+'</b><span class="why" title="'+esc(why||"")+'">'+esc(why?plainWhy(why):r.kind+" stopped with an error")+'</span></div>'+
-      (r.k==="train"?(canResume(r)?'<button class="btn small primary" type="button" data-start="resume" data-run="'+esc(r.run.run_id)+'">Resume</button>':'<button class="btn small primary" type="button" data-hjob="'+r.id+'">Restart…</button>'):'<span class="hr">'+(r.end?when(r.end):"")+'</span>')+'</li>'); });
-  var stale=runs.filter(function(r){ return r.stale; });
-  if(stale.length) attn.push('<li data-go="train" data-scroll="#runsec">'+stIcon("cancelled")+'<div class="hm"><b>'+stale.length+(stale.length===1?" run stalled":" runs stalled")+'</b><span class="why">They stopped logging after their job ended. Review or clear them on Training.</span></div><span class="hr">Review</span></li>');
-  if(dk&&dk.low) attn.unshift('<li>'+stIcon("failed")+'<div class="hm"><b>Disk almost full</b><span class="why">'+esc(dk.path)+': '+dk.free_gb+' GB free of '+dk.total_gb+' GB</span></div></li>');
-  $("#home-attn-n").textContent=attn.length||""; $("#home-attn-card").classList.toggle("on",attn.length>0);
-  $("#home-attn").innerHTML=attn.length?'<ul class="hlist">'+attn.slice(0,3).join("")+'</ul>'+(attn.length>3?'<div class="hmore">'+(attn.length-3)+' more · <button type="button" data-go="home" data-scroll="#jobs">See them on Jobs</button></div>':''):
-    '<div class="hok"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="var(--okc)"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="#fff" stroke-width="1.6"/></svg>All clear: nothing failed or stalled.</div>';
   // recent runs: five, newest first
   var recent=runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); }).slice(0,5);
   $("#home-runs").innerHTML=recent.length?'<ul class="hlist">'+recent.map(function(r){
@@ -2437,7 +2414,7 @@ function renderMenus(){
 }
 document.addEventListener("click",function(e){
   var t=e.target, li;
-  if(!t.closest||!t.closest("#home-attn,#home-live,#home-new,#home-runs")) return;
+  if(!t.closest||!t.closest("#home-new,#home-runs")) return;
   if(t.closest("[data-start]")) return;
   if((li=t.closest("[data-hrun]"))){ go("train"); runDetails(li.getAttribute("data-hrun")); return; }
   if((li=t.closest("[data-hjob]"))){ go("home"); jselect(Number(li.getAttribute("data-hjob"))); return; }
@@ -2833,7 +2810,7 @@ $("#chat-files").addEventListener("click", function(e){ var b=e.target.closest("
 $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b&&!b.disabled) setMode(b.getAttribute("data-m")); });
 $("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
 function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
-["#runs","#jobs","#models","#datasec","#chat-info","#pop","#rpanel","#home-attn"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
+["#runs","#jobs","#models","#datasec","#chat-info","#pop","#rpanel"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
 
 /* ---- cancel a job, close a chat server ---- */
 function doCancel(id,label,btn){
