@@ -986,9 +986,17 @@ th.num{font-size:inherit;font-weight:600}
 .hch h2{margin:0;font:600 16px/24px var(--sans);color:var(--tx)}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
-.hgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;margin-bottom:16px}
+.hgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:24px;align-items:start}
+.hcol{display:flex;flex-direction:column;gap:24px;min-width:0}
+.hstrip{display:flex;background:var(--l1);border-radius:var(--r);box-shadow:var(--sh);margin:0 0 24px;overflow:hidden}
+.hstrip button,.hstrip>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;padding:20px 24px;border:0;background:none;text-align:left;color:var(--tx);font:inherit;cursor:pointer;border-left:1px solid var(--bd)}
+.hstrip>:first-child{border-left:0}.hstrip button:hover{background:var(--l2)}
+.hstrip .k{font-size:13px;color:var(--tx3)}.hstrip .v{font:400 26px/32px var(--sans)}.hstrip .v small{font-size:13px;color:var(--tx3);margin-left:4px}
+.hstrip .v.bad{color:var(--badc)}
+.hnext li{align-items:flex-start}.hnext .hm b{white-space:normal}.hnext .hm span{white-space:normal}
+.hmore{padding:12px 24px;font-size:13px;color:var(--tx3);border-top:1px solid var(--bd)}.hmore button{border:0;background:none;color:var(--link);padding:0;cursor:pointer;font:inherit}
 .hlist{margin:0;padding:0;list-style:none}
-.hlist li{display:flex;align-items:center;gap:12px;padding:12px 24px;border-bottom:1px solid var(--bd);cursor:pointer;min-width:0}
+.hlist li{display:flex;align-items:center;gap:14px;padding:16px 24px;border-bottom:1px solid var(--bd);cursor:pointer;min-width:0}
 .hlist li:last-child{border-bottom:0}.hlist li:hover{background:var(--l2)}
 .hlist .hm{flex:1;min-width:0}.hlist .hm b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hlist .hm span{display:block;font-size:12px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1201,14 +1209,17 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </div>
   <div class="view" data-view="overview" hidden>
     <div class="phead"><h1 id="home-title">Home</h1><p id="home-meta"></p></div>
-    <div class="sumrow hstats" id="sumrow"></div>
+    <div class="hstrip" id="sumrow"></div>
     <div class="hgrid">
-      <section class="hcard" id="home-attn-card"><div class="hch"><h2>Needs attention <span class="hcount" id="home-attn-n"></span></h2><button type="button" class="mi hlink" data-go="home" data-scroll="#jobs">All jobs</button></div><div id="home-attn"></div></section>
-      <section class="hcard"><div class="hch"><h2>Running now <span class="hcount live" id="home-live-n"></span></h2><button type="button" class="mi hlink" data-go="cluster">Cluster</button></div><div id="home-live"></div></section>
-    </div>
-    <div class="hgrid">
-      <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
-      <section class="hcard"><div class="hch"><h2>Recently added</h2><button type="button" class="mi hlink" data-go="registry">Models</button></div><div id="home-new"></div></section>
+      <div class="hcol">
+        <section class="hcard" id="home-live-card" hidden><div class="hch"><h2>Running now <span class="hcount live" id="home-live-n"></span></h2><button type="button" class="mi hlink" data-go="home" data-scroll="#jobs">All jobs</button></div><div id="home-live"></div></section>
+        <section class="hcard" id="home-attn-card"><div class="hch"><h2>Needs attention <span class="hcount" id="home-attn-n"></span></h2><button type="button" class="mi hlink" data-go="home" data-scroll="#jobs">All jobs</button></div><div id="home-attn"></div></section>
+        <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
+      </div>
+      <div class="hcol">
+        <section class="hcard"><div class="hch"><h2>Next steps</h2></div><div id="home-next"></div></section>
+        <section class="hcard"><div class="hch"><h2>Recently added</h2><button type="button" class="mi hlink" data-go="registry">Models</button></div><div id="home-new"></div></section>
+      </div>
     </div>
   </div>
   <div class="view" data-view="train" hidden>
@@ -2365,40 +2376,60 @@ function renderMenus(){
   var fin=runs.filter(function(r){return r.status==="FINISHED"}).length, bad=runs.filter(function(r){return r.status==="FAILED"||r.status==="KILLED"}).length;
   var nver=0; (regModels||[]).forEach(function(m){ nver+=(m.refs||[]).length; });
   var jr=jrows(), live=jr.filter(function(r){ return r.st==="running"||r.st==="queued"||r.st==="serving"; }), failed=jr.filter(function(r){ return r.st==="failed"; });
-  var nfold=((pathOpts&&pathOpts.model_dirs)||[]).length, nds=((pathOpts&&pathOpts.datasets)||[]).length, nds_v=0; ((pathOpts&&pathOpts.datasets)||[]).forEach(function(d){ nds_v+=d.versions.length; });
   $("#home-meta").textContent=(s.user?"Account "+s.user:"")+(s.cluster?" · "+s.cluster:"");
-  $("#sumrow").innerHTML=tile("Running now",running,queued?queued+" queued":"Nothing waiting",'data-go="home" data-scroll="#jobs"')+
-    tile("Failed, last 24 h",failed.length,failed.length?"See below":"Nothing failed",'data-go="home" data-scroll="#jobs"')+
-    tile("Training runs",runs.length,fin+" finished",'data-go="train" data-scroll="#runsec"')+
-    tile("Models",(regModels||[]).length+nfold,(regModels||[]).length+" trained · "+nfold+(nfold===1?" folder":" folders"),'data-go="registry"')+
-    tile("Datasets",nds,nds_v+(nds_v===1?" version":" versions"),'data-go="datasets"')+creditTile(s.credits);
-  // needs attention: failed jobs (Restart or Resume right here), stalled runs, a full disk
+  // one line of status instead of a wall of tiles
+  var gs=JS.gsum, gfree=gs?gs.f:null, gall=gs?gs.g:0;
+  var cr=s.credits, item=function(k,v,attrs,cls){ return '<button type="button" '+attrs+'><span class="k">'+esc(k)+'</span><span class="v'+(cls?" "+cls:"")+'">'+v+'</span></button>'; };
+  $("#sumrow").innerHTML=item("Running",running+(queued?'<small>+ '+queued+' queued</small>':''),'data-go="home" data-scroll="#jobs"')+
+    item("Failed today",failed.length,'data-go="home" data-scroll="#jobs"',failed.length?"bad":"")+
+    (gfree!=null?item("GPUs free · "+gs.p,gfree.toLocaleString()+'<small>of '+gall.toLocaleString()+'</small>','data-go="cluster"'):"")+
+    item("Training runs",runs.length,'data-go="train" data-scroll="#runsec"')+
+    (cr&&!cr.error&&cr.used!=null?item("GPU hours used",Math.round(+cr.used||0).toLocaleString("en-US")+(cr.total?'<small>of '+Math.round(cr.total).toLocaleString("en-US")+'</small>':''),'data-go="cluster"'):"");
+  // running now: only when something runs
+  $("#home-live-card").hidden=!live.length; $("#home-live-n").textContent=live.length||"";
+  $("#home-live").innerHTML='<ul class="hlist">'+live.slice(0,4).map(function(r){ var t=(r.j.detail&&r.j.detail.train)||{};
+      return '<li data-hjob="'+r.id+'">'+stIcon(r.st)+'<div class="hm"><b>'+esc(r.name)+'</b><span>'+esc(r.kind+(r.nodes?" · "+r.nodes+(r.nodes===1?" node":" nodes"):""))+'</span>'+(r.st==="queued"?'<span class="hbar q"><i style="width:8%"></i></span>':t.progress!=null?'<span class="hbar"><i style="width:'+Math.max(2,Math.round(100*t.progress))+'%"></i></span>':'')+'</div><span class="hr">'+(t.progress!=null?Math.round(100*t.progress)+" %":r.st==="queued"?"waiting":r.secs!=null?hms(r.secs):"")+'</span></li>'; }).join("")+'</ul>';
+  // needs attention: at most three rows; stalled runs folded into one
   var attn=[];
   failed.forEach(function(r){ var why=(r.j.reason||[])[0]; if(why&&/no known cause/i.test(why)) why=null;
-    attn.push('<li data-hjob="'+r.id+'">'+stIcon("failed")+'<div class="hm"><b>'+esc(r.name)+'</b><span class="why" title="'+esc(why||"")+'">'+esc(why?plainWhy(why):r.kind+" · #"+r.id+" stopped with an error")+'</span></div>'+
+    attn.push('<li data-hjob="'+r.id+'">'+stIcon("failed")+'<div class="hm"><b>'+esc(r.name)+'</b><span class="why" title="'+esc(why||"")+'">'+esc(why?plainWhy(why):r.kind+" stopped with an error")+'</span></div>'+
       (r.k==="train"?(canResume(r)?'<button class="btn small primary" type="button" data-start="resume" data-run="'+esc(r.run.run_id)+'">Resume</button>':'<button class="btn small primary" type="button" data-hjob="'+r.id+'">Restart…</button>'):'<span class="hr">'+(r.end?when(r.end):"")+'</span>')+'</li>'); });
-  runs.filter(function(r){ return r.stale; }).slice(0,3).forEach(function(r){ attn.push('<li data-hrun="'+esc(r.run_id)+'">'+stIcon("cancelled")+'<div class="hm"><b>'+esc(r.name)+'</b><span class="why">Stalled: the run stopped logging while its job was gone</span></div><span class="hr">'+ago(r.started)+'</span></li>'); });
-  if(dk&&dk.low) attn.push('<li>'+stIcon("failed")+'<div class="hm"><b>Disk almost full</b><span>'+esc(dk.path)+': '+dk.free_gb+' GB free of '+dk.total_gb+' GB</span></div></li>');
+  var stale=runs.filter(function(r){ return r.stale; });
+  if(stale.length) attn.push('<li data-go="train" data-scroll="#runsec">'+stIcon("cancelled")+'<div class="hm"><b>'+stale.length+(stale.length===1?" run stalled":" runs stalled")+'</b><span class="why">They stopped logging after their job ended. Review or clear them on Training.</span></div><span class="hr">Review</span></li>');
+  if(dk&&dk.low) attn.unshift('<li>'+stIcon("failed")+'<div class="hm"><b>Disk almost full</b><span class="why">'+esc(dk.path)+': '+dk.free_gb+' GB free of '+dk.total_gb+' GB</span></div></li>');
   $("#home-attn-n").textContent=attn.length||""; $("#home-attn-card").classList.toggle("on",attn.length>0);
-  $("#home-attn").innerHTML=attn.length?'<ul class="hlist">'+attn.join("")+'</ul>':'<div class="hok"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="var(--okc)"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="#fff" stroke-width="1.6"/></svg>All clear: no failed jobs or stalled runs.</div>';
-  $("#home-live-n").textContent=live.length||"";
-  $("#home-live").innerHTML=live.length?'<ul class="hlist">'+live.slice(0,6).map(function(r){ var t=(r.j.detail&&r.j.detail.train)||{};
-      return '<li data-hjob="'+r.id+'">'+stIcon(r.st)+'<div class="hm"><b>'+esc(r.name)+'</b><span>'+esc(r.kind+(r.nodes?" · "+r.nodes+(r.nodes===1?" node":" nodes"):"")+(r.part?" · "+r.part:""))+'</span>'+(r.st==="queued"?'<span class="hbar q"><i style="width:8%"></i></span>':t.progress!=null?'<span class="hbar"><i style="width:'+Math.max(2,Math.round(100*t.progress))+'%"></i></span>':'')+'</div><span class="hr">'+(t.progress!=null?Math.round(100*t.progress)+" %":r.secs!=null?hms(r.secs):JSTATE[r.st].t)+'</span></li>'; }).join("")+'</ul>'
-    :'<div class="hempty">Nothing running right now.</div>';
-  var recent=runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); }).slice(0,6), anyEval=recent.some(function(r){return r.eval_loss!=null});
-  $("#home-runs").innerHTML=recent.length?'<table class="htable"><thead><tr><th>Run</th><th>Status</th><th>Started</th>'+(anyEval?'<th class="num">Eval loss</th>':'')+'</tr></thead><tbody>'+recent.map(function(r){
-      return '<tr data-side="run|'+esc(r.run_id)+'"><td><b style="font-weight:500">'+esc(r.name)+'</b></td><td>'+runBadge(r)+'</td><td class="muted">'+ago(r.started)+'</td>'+(anyEval?'<td class="num">'+formatNumber(r.eval_loss,3)+'</td>':'')+'</tr>'; }).join("")+'</tbody></table>'
+  $("#home-attn").innerHTML=attn.length?'<ul class="hlist">'+attn.slice(0,3).join("")+'</ul>'+(attn.length>3?'<div class="hmore">'+(attn.length-3)+' more · <button type="button" data-go="home" data-scroll="#jobs">See them on Jobs</button></div>':''):
+    '<div class="hok"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="var(--okc)"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="#fff" stroke-width="1.6"/></svg>All clear: nothing failed or stalled.</div>';
+  // recent runs: five, newest first
+  var recent=runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); }).slice(0,5);
+  $("#home-runs").innerHTML=recent.length?'<ul class="hlist">'+recent.map(function(r){
+      return '<li data-hrun="'+esc(r.run_id)+'"><div class="hm"><b>'+esc(r.name)+'</b><span>'+(r.started?"started "+ago(r.started):"")+(r.eval_loss!=null?" · eval loss "+formatNumber(r.eval_loss,3):r.loss!=null?" · loss "+formatNumber(r.loss,3):"")+'</span></div>'+runBadge(r)+'</li>'; }).join("")+'</ul>'
     :'<div class="hempty">No runs yet.</div>';
-  // recently added: model folders, trained versions and dataset versions, newest first
+  // next steps: what to do with what you have
+  var reg={}; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ reg[v.run_id]=m.name+" v"+v.version; }); });
+  var full={}; ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(d){ if(d.source==="merged"&&d.run) full[d.run]=1; });
+  var done=runs.filter(function(r){ return r.status==="FINISHED"&&r.has_adapter; }).sort(function(a,b){ return (b.started||0)-(a.started||0); }), steps=[];
+  var step=function(t,d,btn){ steps.push('<li><div class="hm"><b>'+t+'</b><span>'+d+'</span></div>'+btn+'</li>'); };
+  var nreg=done.filter(function(r){ return !reg[r.run_id]; })[0];
+  if(nreg) step("Register "+esc(nreg.name),"Finished "+ago(nreg.started)+". Registering keeps the adapter with a name and version, ready to chat with or share.",'<button class="btn small primary" type="button" data-start="register" data-run="'+esc(nreg.run_id)+'">Register</button>');
+  var nb=done.filter(function(r){ return reg[r.run_id]&&!(r.lm_scores&&Object.keys(r.lm_scores).length); })[0];
+  if(nb) step("Benchmark "+esc(reg[nb.run_id]),"See how it compares with its base model on standard tests.",'<button class="btn small" type="button" data-start="eval" data-run="'+esc(nb.run_id)+'">Benchmark</button>');
+  var nf=done.filter(function(r){ return reg[r.run_id]&&!full[r.run_id]&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length)); })[0];
+  if(nf&&steps.length<3) step("Save "+esc(reg[nf.run_id])+" as a full model","One folder that runs on its own in vLLM or anywhere else, without the adapter.",'<button class="btn small" type="button" data-start="tools" data-tool="export" data-run="'+esc(nf.run_id)+'">Save</button>');
+  if(!((pathOpts&&pathOpts.datasets)||[]).length&&steps.length<3) step("Add your first dataset","From Hugging Face or a folder of your own files.",'<button class="btn small" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset</button>');
+  if(!runs.length&&steps.length<3) step("Start your first training job","Pick a model and a dataset; the page fills in the rest.",'<button class="btn small primary" type="button" data-menu="train-new" aria-haspopup="menu">New training job</button>');
+  if(done[0]&&steps.length<3) step("Chat with "+esc(reg[done[0].run_id]||done[0].name),"Try your latest model in the chat window.",'<button class="btn small" type="button" data-start="serve" data-run="'+esc(done[0].run_id)+'">Chat</button>');
+  $("#home-next").innerHTML=steps.length?'<ul class="hlist hnext">'+steps.slice(0,3).join("")+'</ul>':'<div class="hempty">You are all caught up.</div>';
+  // recently added: four newest models and datasets
   var added=[];
   ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ added.push({t:m.date||0,h:'<li data-hgo="mdir" data-p="'+esc(m.path)+'"><div class="hm"><b><span class="htag m">Model</span>'+esc(m.name)+'</b><span>'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":"Hugging Face · "+esc(m.repo||""))+'</span></div><span class="hr">'+(m.date?ago(m.date):"")+'</span></li>'}); });
   ((pathOpts&&pathOpts.datasets)||[]).forEach(function(d){ var v=d.versions[0]; added.push({t:v.created||0,h:'<li data-hgo="data" data-n="'+esc(d.name)+'" data-v="'+esc(v.version)+'"><div class="hm"><b><span class="htag d">Dataset</span>'+esc(d.name)+' v'+esc(v.version)+'</b><span>'+(v.kind==="tokenized"?"Tokenised":"Raw")+(v.rows!=null?" · "+Number(v.rows).toLocaleString()+" rows":"")+'</span></div><span class="hr">'+(v.created?ago(v.created):"")+'</span></li>'}); });
   added.sort(function(a,b){ return b.t-a.t; });
-  $("#home-new").innerHTML=added.length?'<ul class="hlist">'+added.slice(0,6).map(function(x){ return x.h; }).join("")+'</ul>':'<div class="hempty">No models or datasets yet. Use Add dataset, or Add model on Models.</div>';
+  $("#home-new").innerHTML=added.length?'<ul class="hlist">'+added.slice(0,4).map(function(x){ return x.h; }).join("")+'</ul>':'<div class="hempty">No models or datasets yet.</div>';
 }
 document.addEventListener("click",function(e){
   var t=e.target, li;
-  if(!t.closest||!t.closest("#home-attn,#home-live,#home-new")) return;
+  if(!t.closest||!t.closest("#home-attn,#home-live,#home-new,#home-runs")) return;
   if(t.closest("[data-start]")) return;
   if((li=t.closest("[data-hrun]"))){ go("train"); runDetails(li.getAttribute("data-hrun")); return; }
   if((li=t.closest("[data-hjob]"))){ go("home"); jselect(Number(li.getAttribute("data-hjob"))); return; }
@@ -2408,7 +2439,7 @@ var MENUS={docs:"",user:""};
 function closeMenus(){ closePop(); }
 $("#brand").addEventListener("click",function(e){ e.preventDefault(); closeMenus(); go("home"); });
 document.addEventListener("click",function(e){
-  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.phact [data-open],.ni,.xmi"); if(!it||it.classList.contains("off")) return;
+  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.phact [data-open],.ni,.xmi,.hstrip [data-go],.hlist [data-go],.hmore [data-go]"); if(!it||it.classList.contains("off")) return;
   closeMenus();
   var kind=it.getAttribute("data-open"), gp=it.getAttribute("data-go"), sc=it.getAttribute("data-scroll"), dg=it.getAttribute("data-dialog"), act=it.getAttribute("data-act");
   if(act==="logout"){ askLogout(); return; }
@@ -3893,6 +3924,7 @@ function drawNodes(){
   $("#nhd").title=p.partition+": "+total+" nodes, "+(p.gpus_per_node?p.gpus_per_node+" × ":"")+(p.gpu_name||"GPU")+" each";
   $("#n-per").textContent=per>1?"1 square = "+per+" nodes":"";
   $("#n-me").textContent=m.me; $("#n-ot").textContent=m.other; $("#n-fr").textContent=m.free; $("#n-rs").textContent=m.held; $("#n-dn").textContent=m.down;
+  JS.gsum={f:p.free_gpus,g:p.gpus,p:p.partition};
   if(state) renderSide();
   $("#cfree").textContent=p.free_gpus+" of "+p.gpus+" GPUs free";
   $("#gpubtn").title="Free GPUs in "+p.partition+" (whole idle nodes; reserved nodes are not counted). Click for every partition.";
