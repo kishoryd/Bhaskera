@@ -1686,12 +1686,18 @@ function pollTask(){
     var changed=false;
     list.forEach(function(x){
       if((before[x.id]==="running"||before[x.id]==="hashing")&&!live(x)){
-        changed=true; toast(x.state==="done"?x.message:(x.state==="cancelled"?"Cancelled.":"Did not finish: "+x.message));
+        changed=true; toast(x.state==="done"?doneLine(x):(x.state==="cancelled"?"Cancelled.":"Did not finish: "+x.message));
       }
     });
     if(changed) loadModels();
     if(list.some(live)){ clearTimeout(taskTimer); taskTimer=setTimeout(pollTask,2000); }
   }).catch(function(){ clearTimeout(taskTimer); taskTimer=setTimeout(pollTask,5000); });
+}
+function doneLine(x){                     /* short: the folder is on the Models or Datasets page */
+  var r=x.result||{}, n=String(x.repo||x.name||"").split("/").pop();
+  if(x.kind==="download"&&r.dataset) return "Downloaded "+n+" and added it as "+r.dataset+" v"+r.version+".";
+  if(x.kind==="download") return "Downloaded "+n+".";
+  return String(x.message||"Done.").split(/ (?:to|in|at) \//)[0];
 }
 function watchTask(){ clearTimeout(taskTimer); taskTimer=setTimeout(pollTask,400); }
 
