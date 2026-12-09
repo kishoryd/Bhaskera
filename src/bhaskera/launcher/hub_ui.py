@@ -151,7 +151,7 @@ td a.run:hover{text-decoration:underline;text-underline-offset:3px}
 .rowmenu{display:inline-block}.rowmenu>summary{list-style:none;cursor:pointer;user-select:none}.rowmenu>summary::-webkit-details-marker{display:none}
 .rowmenu>summary svg{width:10px;height:10px;margin-left:2px;fill:none;stroke:currentColor;stroke-width:1.6;transition:transform .15s}.rowmenu[open]>summary svg{transform:rotate(180deg)}
 .rowmenu-list{position:fixed;z-index:60;min-width:160px;display:flex;flex-direction:column;gap:2px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:0;box-shadow:var(--shadow-2);text-align:left}
-.rowmenu-list .btn{justify-content:flex-start;width:100%;border-color:transparent;background:transparent}.subhead{font-size:14px;font-weight:600;margin:24px 0 8px}.rowsview{border-collapse:collapse;font-size:12px;width:100%}.rowsview th{position:sticky;top:0;background:var(--surface-2);text-align:left;padding:6px 10px;white-space:nowrap}.rowsview td{padding:6px 10px;border-top:1px solid var(--border);vertical-align:top;max-width:420px;white-space:pre-wrap;word-break:break-word}.rowmenu-list .btn:hover{background:var(--surface-2)}
+.rowmenu-list .btn{justify-content:flex-start;width:100%;border-color:transparent;background:transparent}.subhead{font-size:14px;font-weight:600;margin:20px 0 8px}.subhead:first-of-type{margin-top:4px}.mtab{table-layout:fixed;width:100%}.mtab td.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rowsview{border-collapse:collapse;font-size:12px;width:100%}.rowsview th{position:sticky;top:0;background:var(--surface-2);text-align:left;padding:6px 10px;white-space:nowrap}.rowsview td{padding:6px 10px;border-top:1px solid var(--border);vertical-align:top;max-width:420px;white-space:pre-wrap;word-break:break-word}.rowmenu-list .btn:hover{background:var(--surface-2)}
 .runact .btn.primary{background:transparent;color:var(--accent);border-color:var(--accent)}
 .runact .btn.primary:hover{background:var(--accent);color:#fff}
 .quiet{padding:26px 22px;color:var(--muted);background:var(--surface);border:1px dashed var(--border-strong);border-radius:var(--radius);display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;justify-content:space-between}
@@ -1205,16 +1205,19 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div id="cmpempty" class="card note-card">Nothing to compare yet.</div>
   </div>
   <div class="view" data-view="registry" hidden>
-    <div class="phead phbtn"><div><h1>Models</h1><p>Registered models and their versions. Open a row to see how it was trained.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-open="register">Register model</button></div></div>
+    <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or merged.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-open="register">Register model</button></div></div>
   <section id="modsec">
     <span class="count" id="modcount" hidden>0</span>
-    <div class="card tablebox"><div class="scroll"><table>
+    <h3 class="subhead">Trained <span class="muted" id="modn"></span></h3>
+    <div class="card tablebox"><div class="scroll"><table class="mtab">
+      <colgroup><col style="width:24%"><col style="width:10%"><col style="width:28%"><col style="width:14%"><col style="width:12%"><col style="width:12%"></colgroup>
       <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th class="num">Eval loss</th><th></th></tr></thead>
       <tbody id="models"></tbody>
     </table></div></div>
-    <h3 class="subhead">Model folders</h3>
-    <div class="card tablebox"><div class="scroll"><table>
-      <thead><tr><th>Model</th><th>Where it came from</th><th class="num">Size</th><th>Folder</th><th>Added</th><th></th></tr></thead>
+    <h3 class="subhead">Downloaded and merged <span class="muted" id="mdirn"></span></h3>
+    <div class="card tablebox"><div class="scroll"><table class="mtab">
+      <colgroup><col style="width:22%"><col style="width:26%"><col style="width:22%"><col style="width:8%"><col style="width:12%"><col style="width:10%"></colgroup>
+      <thead><tr><th>Model</th><th>Source</th><th>Folder</th><th class="num">Size</th><th style="padding-left:24px">Added</th><th></th></tr></thead>
       <tbody id="modeldirs"></tbody>
     </table></div></div>
   </section>
@@ -1928,17 +1931,17 @@ function loadModels(){
 }
 $("#guideclose").addEventListener("click", function(){ $("#guide").close(); });
 function renderModelDirs(){
-  var ds=(pathOpts&&pathOpts.model_dirs)||[];
+  var ds=(pathOpts&&pathOpts.model_dirs)||[]; $("#mdirn").textContent=ds.length?"· "+ds.length:"";
   $("#modeldirs").innerHTML=ds.length?ds.map(function(m){
-    var from=m.source==="merged"?'Merged'+(m.base?' from '+esc(m.base):'')+' with Export':'Hugging Face '+esc(m.repo||"");
+    var from=m.source==="merged"?'Merged with Export'+(m.base?' · base '+esc(m.base):''):'Hugging Face · '+esc(m.repo||"");
     var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-start="serve" data-run="m:'+esc(m.path)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="m:'+esc(m.path)+'">Benchmark</button>'])+'</div>';
-    return '<tr><td><b>'+esc(m.name)+'</b></td><td class="muted">'+from+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="mono muted" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="muted">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
+    return '<tr><td><b>'+esc(m.name)+'</b></td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
   }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(pathOpts?'No downloaded or merged model yet.':'Loading …')+'</td></tr>';
 }
 function renderModels(){
   renderModelDirs();
   var rows=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ rows.push({name:m.name,v:v}); }); });
-  $("#modcount").textContent=(regModels||[]).length;
+  $("#modcount").textContent=(regModels||[]).length; $("#modn").textContent=(regModels||[]).length?"· "+(regModels||[]).length:"";
   renderRegSum(rows);
   var ok={}; (state&&state.runs||[]).forEach(function(r){ if(r.has_adapter) ok[r.run_id]=1; });
   $("#models").innerHTML=rows.length?rows.map(function(x){
@@ -1947,7 +1950,7 @@ function renderModels(){
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
     var act='<div class="runact">'+rowMenu("model:"+x.name+":"+v.version,mitems)+'</div>';
     return '<tr'+(v.note?' title="'+esc(v.note)+'"':"")+'><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="muted" title="A hand-off note is kept with this version. Hover over the row to read it.">&#9998;</span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
-  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No model is registered yet.')+'</td></tr>';
+  }).join(""):'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":'No trained model is registered yet. Use Register model on a finished run.')+'</td></tr>';
 }
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
