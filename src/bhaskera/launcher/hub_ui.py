@@ -936,6 +936,7 @@ body.open #panel{box-shadow:-6px 0 16px rgba(0,0,0,.08),-3px 0 6px -4px rgba(0,0
 .pfoot .xbtn.danger{background:var(--l1);color:#ff4d4f;box-shadow:0 0 0 1px #ff4d4f inset}
 .pfoot .xbtn.danger:hover{background:#fff2f0}
 .pfoot .xbtn.danger.confirm{background:#ff4d4f;color:#fff}
+.pfoot .xbtn[data-restart].confirm{background:#1677ff;color:#fff;box-shadow:none}
 dialog,.dlg,.modal{border-radius:var(--r)}
 .tag{border-radius:4px;height:22px;padding:0 7px;border:1px solid var(--bdi);background:var(--l2);font-size:12px;letter-spacing:0}
 
@@ -1629,7 +1630,7 @@ function renderRuns(){
     var items=[];
     if(r.has_adapter&&r.status!=="RUNNING"){
       items.push('<button class="btn small" data-start="serve" data-run="'+esc(r.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(r.run_id)+'">Benchmark</button>');
-    } else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job){
+    } else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job&&inStopped(r.run_id)){
       items.push('<button class="btn small" data-start="resume" data-run="'+esc(r.run_id)+'">Resume</button>');
     }
     if(r.has_adapter&&r.status!=="RUNNING"&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) items.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(r.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
@@ -2002,7 +2003,7 @@ function runDetails(id,keep){
   h+=analysisCard("Saved as",(saved.length||full.length)?'<table>'+(saved.length?kv("Registered",saved.map(function(n){ return '<span class="chip">'+esc(n)+'</span>'; }).join(" ")):"")+(full.length?kv("Full model",full.map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")):"")+'</table>':'<span class="muted">Not registered or saved as a full model yet.</span>');
   var rid=esc(r.run_id), acts=[], done=r.status!=="RUNNING";
   if(r.has_adapter&&done) acts.push(xb("",'data-start="serve" data-run="'+rid+'"',"Chat"),xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark"));
-  else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job) acts.push(xb("",'data-start="resume" data-run="'+rid+'"',"Resume"));
+  else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job&&inStopped(r.run_id)) acts.push(xb("",'data-start="resume" data-run="'+rid+'"',"Resume"));
   if(r.has_adapter&&done&&!saved.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'"',"Register model"));
   if(r.has_adapter&&done&&(r.eval_loss!=null||keys.length)) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+rid+'"',"Save as full model"));
   if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>');
@@ -3897,6 +3898,23 @@ function loadPanelLog(){
   }).catch(function(){ JS.logLines=["The log could not be loaded."]; paintLog(); });
 }
 function stopPanelLog(){ clearInterval(JS.logTimer); JS.logTimer=null; JS.logFor=null; JS.logLines=null; }
+/* Restart: the same training job again from the start, confirmed and sent from the job panel itself */
+function inStopped(id){ return !!(pathOpts&&(pathOpts.stopped||[]).some(function(x){ return x.run_id===id; })); }
+function canResume(r){ return !!(r.run&&r.run.run_id&&inStopped(r.run.run_id)); }
+var rearm={id:null,until:0};
+function restartXbtn(r,primary){
+  var on=rearm.id===String(r.id)&&Date.now()<rearm.until;
+  return '<button class="xbtn'+(primary?"":" x2")+(on?" confirm":"")+'" type="button" data-restart="'+r.id+'" title="Send the same job again from the start: same recipe and node count. Faulty nodes are skipped.">'+(on?"Click again to restart":"Restart"+ic("redo"))+'</button>';
+}
+document.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("[data-restart]"); if(!b||b.disabled) return;
+  var id=b.getAttribute("data-restart");
+  if(!(rearm.id===id&&Date.now()<rearm.until)){ rearm={id:id,until:Date.now()+4000}; b.classList.add("confirm"); b.textContent="Click again to restart"; setTimeout(function(){ if(b.isConnected&&rearm.id===id){ rearm={id:null,until:0}; b.classList.remove("confirm"); b.innerHTML="Restart"+ic("redo"); } },4000); return; }
+  rearm={id:null,until:0}; b.disabled=true; b.textContent="Restarting…";
+  postLaunch({kind:"restart",job:id,action:"start",wait:true}).then(function(r){ var j=r.j||{};
+    if(j.ok&&j.job){ toast("Restarted as job "+j.job+"."); refresh(); } else { toast(j.error||j.output||"Could not restart it."); b.disabled=false; b.innerHTML="Restart"+ic("redo"); }
+  }).catch(function(){ toast("The page could not reach the hub."); b.disabled=false; b.innerHTML="Restart"+ic("redo"); });
+});
 function cancelXbtn(r,label){
   var on=armed.id===String(r.id)&&Date.now()<armed.until;
   return '<button class="xbtn danger'+(on?" confirm":"")+'" type="button" data-cancel="'+r.id+'" data-label="'+esc(label)+'">'+(on?"Click again to "+label.toLowerCase():esc(label)+ic("stop"))+'</button>';
@@ -3907,7 +3925,7 @@ function jactions(r){
   if(r.st==="serving"){ if(r.j.serve&&r.j.serve.ready) a.push('<a class="xbtn" href="#/serve" data-chat="'+r.id+'">Open chat'+ic("chat")+'</a>'); else a.push(logb); a.push(cancelXbtn(r,"Stop endpoint")); }
   else if(r.st==="running"){ a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>':logb); a.push(cancelXbtn(r,"Cancel job")); }
   else if(r.st==="queued"){ a.push(logb); a.push(cancelXbtn(r,"Cancel")); }
-  else if(r.st==="failed"&&r.k==="train"){ a.push('<button class="xbtn" type="button" data-start="resume"'+runAttr+'>Resume'+ic("redo")+'</button>'); a.push(logb); }
+  else if((r.st==="failed"||r.st==="cancelled")&&r.k==="train"){ if(canResume(r)) a.push('<button class="xbtn" type="button" data-start="resume"'+runAttr+'>Resume'+ic("redo")+'</button>'); a.push(restartXbtn(r,!canResume(r))); a.push(logb); }
   else if(r.st==="completed"&&r.k==="train"&&r.run){ a.push('<button class="xbtn" type="button" data-start="register"'+runAttr+'>Register model'+ic("arrow")+'</button>'); a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>':logb); }
   else a.push(logb.replace('class="xbtn x2"','class="xbtn x2 solo"'));
   return a.join("");
@@ -4001,7 +4019,7 @@ function rowPop(r){
     (r.st==="serving"&&r.j.serve&&r.j.serve.ready?'<button type="button" role="menuitem" data-chat="'+r.id+'">Open chat</button>':'')+
     '<button type="button" role="menuitem" data-log="'+r.id+'" data-name="'+esc(r.name)+'">Show log</button>'+
     (live?'<hr><button type="button" role="menuitem" class="danger" data-jopen="'+r.id+'" data-jcancel="1">'+(r.st==="serving"?"Stop endpoint…":"Cancel job…")+'</button>':
-      (r.st==="failed"&&r.k==="train"?'<hr><button type="button" role="menuitem" data-start="resume"'+(r.run&&r.run.run_id?' data-run="'+esc(r.run.run_id)+'"':'')+'>Resume</button>':'')+
+      ((r.st==="failed"||r.st==="cancelled")&&r.k==="train"?'<hr>'+(canResume(r)?'<button type="button" role="menuitem" data-start="resume" data-run="'+esc(r.run.run_id)+'">Resume</button>':'')+'<button type="button" role="menuitem" data-jopen="'+r.id+'">Restart…</button>':'')+
       '<hr><button type="button" role="menuitem" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove from list</button>');
 }
 function kindPop(){

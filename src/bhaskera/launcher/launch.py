@@ -34,7 +34,7 @@ SUBMITTED = re.compile(r"(?i)submitted (?:batch )?job (\d+)")             # subm
 TEST_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 PLACEHOLDER = re.compile(r"<project>|<username>|REPLACE_")
-KINDS = ("train", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask", "sweep", "tool")
+KINDS = ("train", "restart", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask", "sweep", "tool")
 TOOLS = ("recommend", "export", "clean", "judge")
 DATA_FORMATS = ("chatml", "alpaca", "sharegpt", "prompt_completion", "dolly", "qa", "scored_response", "tool_calling", "reasoning", "text")
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
@@ -1093,6 +1093,8 @@ class Launcher:
             return self._build_train(form)
         if kind == "resume":
             return self._build_resume(form)
+        if kind == "restart":
+            return self._build_restart(form)
         return self._build_serve_or_eval(kind, form)
 
     def _build_train(self, form: dict) -> tuple[list[str], dict]:
@@ -1106,6 +1108,21 @@ class Launcher:
         if _context_parallel(recipe) > 1:
             extra["BHASKERA_EXPERIMENTAL"] = "1"            # context parallelism is still marked experimental; choosing it in a recipe is the opt-in
         return [str(recipe), str(nodes)] + ([str(hours)] if hours else []), extra
+
+    def _build_restart(self, form: dict) -> tuple[list[str], dict]:
+        """The same training job again from the start: the recipe its log names, on as many nodes. Faulty nodes stay excluded."""
+        from . import hub_state
+        jid = str(form.get("job") or "")
+        if not jid.isdigit():
+            raise LaunchError("pick an ended training job")
+        job = next((j for j in hub_state.sacct_ended(72) if j["id"] == jid), None)
+        if not job or job.get("kind") != "train":
+            raise LaunchError("only a training job that ended in the last 3 days can be restarted here")
+        log = hub_state.ended_log(job)
+        config = hub_state.config_path_from_log(hub_state.read_head_tail(log)[0]) if log and log.is_file() else None
+        if not config:
+            raise LaunchError("the job's log does not name its recipe: start it again from Training")
+        return self._build_train({"recipe": Path(config).name, "nodes": job.get("node_count") or 1, "auto_restart": form.get("auto_restart")})
 
     def _build_resume(self, form: dict) -> tuple[list[str], dict]:
         run = form.get("run")
