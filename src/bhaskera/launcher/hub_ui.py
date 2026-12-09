@@ -1218,7 +1218,6 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
         <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div></section>
       </div>
       <div class="hcol">
-        <section class="hcard"><div class="hch"><h2>Next steps</h2></div><div id="home-next"></div></section>
         <section class="hcard"><div class="hch"><h2>Recently added</h2><button type="button" class="mi hlink" data-go="registry">Models</button></div><div id="home-new"></div></section>
       </div>
     </div>
@@ -2429,21 +2428,6 @@ function renderMenus(){
   $("#home-runs").innerHTML=recent.length?'<ul class="hlist">'+recent.map(function(r){
       return '<li data-hrun="'+esc(r.run_id)+'"><div class="hm"><b>'+esc(r.name)+'</b><span>'+(r.started?"started "+ago(r.started):"")+(r.eval_loss!=null?" · eval loss "+formatNumber(r.eval_loss,3):r.loss!=null?" · loss "+formatNumber(r.loss,3):"")+'</span></div>'+runBadge(r)+'</li>'; }).join("")+'</ul>'
     :'<div class="hempty">No runs yet.</div>';
-  // next steps: what to do with what you have
-  var reg={}; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ reg[v.run_id]=m.name+" v"+v.version; }); });
-  var full={}; ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(d){ if(d.source==="merged"&&d.run) full[d.run]=1; });
-  var done=runs.filter(function(r){ return r.status==="FINISHED"&&r.has_adapter; }).sort(function(a,b){ return (b.started||0)-(a.started||0); }), steps=[];
-  var step=function(t,d,btn){ steps.push('<li><div class="hm"><b>'+t+'</b><span>'+d+'</span></div>'+btn+'</li>'); };
-  var nreg=done.filter(function(r){ return !reg[r.run_id]; })[0];
-  if(nreg) step("Register "+esc(nreg.name),"Finished "+ago(nreg.started)+". Registering keeps the adapter with a name and version, ready to chat with or share.",'<button class="btn small primary" type="button" data-start="register" data-run="'+esc(nreg.run_id)+'">Register</button>');
-  var nb=done.filter(function(r){ return reg[r.run_id]&&!(r.lm_scores&&Object.keys(r.lm_scores).length); })[0];
-  if(nb) step("Benchmark "+esc(reg[nb.run_id]),"See how it compares with its base model on standard tests.",'<button class="btn small" type="button" data-start="eval" data-run="'+esc(nb.run_id)+'">Benchmark</button>');
-  var nf=done.filter(function(r){ return reg[r.run_id]&&!full[r.run_id]&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length)); })[0];
-  if(nf&&steps.length<3) step("Save "+esc(reg[nf.run_id])+" as a full model","One folder that runs on its own in vLLM or anywhere else, without the adapter.",'<button class="btn small" type="button" data-start="tools" data-tool="export" data-run="'+esc(nf.run_id)+'">Save</button>');
-  if(!((pathOpts&&pathOpts.datasets)||[]).length&&steps.length<3) step("Add your first dataset","From Hugging Face or a folder of your own files.",'<button class="btn small" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset</button>');
-  if(!runs.length&&steps.length<3) step("Start your first training job","Pick a model and a dataset; the page fills in the rest.",'<button class="btn small primary" type="button" data-menu="train-new" aria-haspopup="menu">New training job</button>');
-  if(done[0]&&steps.length<3) step("Chat with "+esc(reg[done[0].run_id]||done[0].name),"Try your latest model in the chat window.",'<button class="btn small" type="button" data-start="serve" data-run="'+esc(done[0].run_id)+'">Chat</button>');
-  $("#home-next").innerHTML=steps.length?'<ul class="hlist hnext">'+steps.slice(0,3).join("")+'</ul>':'<div class="hempty">You are all caught up.</div>';
   // recently added: four newest models and datasets
   var added=[];
   ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ added.push({t:m.date||0,h:'<li data-hgo="mdir" data-p="'+esc(m.path)+'"><div class="hm"><b><span class="htag m">Model</span>'+esc(m.name)+'</b><span>'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":"Hugging Face · "+esc(m.repo||""))+'</span></div><span class="hr">'+(m.date?ago(m.date):"")+'</span></li>'}); });
@@ -2849,7 +2833,7 @@ $("#chat-files").addEventListener("click", function(e){ var b=e.target.closest("
 $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b&&!b.disabled) setMode(b.getAttribute("data-m")); });
 $("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
 function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
-["#runs","#jobs","#models","#datasec","#chat-info","#pop","#rpanel","#home-next","#home-attn"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
+["#runs","#jobs","#models","#datasec","#chat-info","#pop","#rpanel","#home-attn"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
 
 /* ---- cancel a job, close a chat server ---- */
 function doCancel(id,label,btn){
