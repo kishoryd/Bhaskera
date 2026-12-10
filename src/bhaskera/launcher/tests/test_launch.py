@@ -310,7 +310,9 @@ def test_the_page_gets_the_form_options_at_once_and_a_change_clears_them(kit, mo
 def test_benchmark_on_several_nodes_needs_vllm(kit, monkeypatch):
     from bhaskera.launcher import serve_vllm
     m = make(kit)
+    from bhaskera.launcher import evaluate
     monkeypatch.setattr(serve_vllm, "available", lambda env=None: True)
+    monkeypatch.setattr(evaluate, "api_ready", lambda: None)
     args = m.build({"kind": "eval", "run": RUN, "nodes": "4", "gpus": "2"})[0]
     assert args[args.index("--nodes") + 1] == "4" and "--gpus" not in args
     assert "--nodes" not in m.build({"kind": "eval", "run": RUN, "nodes": "1"})[0]
@@ -318,6 +320,10 @@ def test_benchmark_on_several_nodes_needs_vllm(kit, monkeypatch):
         m.build({"kind": "eval", "run": RUN, "nodes": "2", "four_bit": True})
     monkeypatch.setattr(serve_vllm, "available", lambda env=None: False)
     with pytest.raises(launch.LaunchError, match="vLLM"):
+        m.build({"kind": "eval", "run": RUN, "nodes": "2"})
+    monkeypatch.setattr(serve_vllm, "available", lambda env=None: True)
+    monkeypatch.setattr(evaluate, "api_ready", lambda: "tenacity missing: pip install lm-eval[api]")
+    with pytest.raises(launch.LaunchError, match="lm-eval\\[api\\]"):
         m.build({"kind": "eval", "run": RUN, "nodes": "2"})
 
 

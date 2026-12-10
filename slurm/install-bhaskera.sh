@@ -54,7 +54,7 @@ uv pip install av soundfile -c "$KIT/requirements-paramrudra.lock"
 # EleutherAI lm-evaluation-harness, to benchmark a tuned model against its base (needs internet; skip with WITH_EVAL=0).
 # Installed under the benchmark pins, so it cannot change torch, transformers or the other tested versions.
 if [[ "${WITH_EVAL:-1}" == "1" ]]; then
-    uv pip install "lm-eval>=0.4.5" -c "$KIT/requirements-paramrudra.lock"
+    uv pip install "lm-eval[api]>=0.4.5" -c "$KIT/requirements-paramrudra.lock"
 fi
 
 # Prometheus and Grafana for the time-series charts of the Ray Dashboard (needs internet; skip with WITH_CHARTS=0).

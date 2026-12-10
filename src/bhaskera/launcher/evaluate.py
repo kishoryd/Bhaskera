@@ -141,6 +141,14 @@ def eval_context_len(model: str, cap: int = 8192) -> int:
     return min(cap, int(n)) if isinstance(n, int) and n > 0 else cap
 
 
+def api_ready() -> Optional[str]:
+    """None when the harness can ask a server (its "api" extra is installed); else what to install."""
+    import importlib.util
+    missing = [m for m in ("tenacity", "aiohttp", "requests") if importlib.util.find_spec(m) is None]
+    return None if not missing else (f"a benchmark on several nodes needs the harness' server support ({', '.join(missing)} missing): "
+                                     f'pip install "lm-eval[api]>=0.4.5" into the ExaAI environment')
+
+
 class VllmForEval:
     """vLLM serving the model (and the adapter as ``tuned``) over every node of the job, for as long as the benchmark runs."""
 
@@ -552,6 +560,9 @@ def cmd_run(args) -> int:
     if nodes > 1:
         if args.four_bit:
             raise EvalError("4-bit loading is for a benchmark on one node; on several nodes the model is split over them instead")
+        need = api_ready()
+        if need:
+            raise EvalError(need)
         with VllmForEval(model, adapter, nodes=nodes, gpus_per_node=_gpus_per_node(), dtype=args.dtype) as server:
             result = evaluate_pair(model, adapter, tasks, api=server.url, **pair)
         result["nodes"] = nodes

@@ -1374,6 +1374,10 @@ class Launcher:
                 raise LaunchError("a benchmark on several nodes runs the model with vLLM: " + serve_vllm.install_hint())
             if form.get("four_bit") is True:
                 raise LaunchError("4-bit is for one node; on several nodes the model is split over them instead")
+            from . import evaluate
+            need = evaluate.api_ready()
+            if need:
+                raise LaunchError(need)
             args = [a for i, a in enumerate(args) if a != "--gpus" and (i == 0 or args[i - 1] != "--gpus")]
             args += ["--nodes", str(nodes)]
         return args

@@ -34,7 +34,7 @@ dependencies = [
 [project.optional-dependencies]
 wandb     = ["wandb>=0.16"]
 mlflow    = ["mlflow>=2.10"]
-eval      = ["lm-eval>=0.4.5"]     # benchmark a tuned model against its base: python -m bhaskera.launcher.evaluate
+eval      = ["lm-eval[api]>=0.4.5"]     # benchmark a tuned model against its base: python -m bhaskera.launcher.evaluate
 flash     = ["flash-attn>=2.5"]
 dev       = ["pytest>=7", "ruff>=0.4"]
 inference = ["scipy>=1.10"]
