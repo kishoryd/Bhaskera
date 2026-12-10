@@ -1185,6 +1185,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .vhead{display:flex;align-items:center;gap:16px}.vsel{height:32px;max-width:220px;padding:0 8px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
 .dprog{display:block;margin-top:2px;font-size:13px;color:var(--tx2)}.dprog:empty{display:none}
 .pg[hidden]{display:none!important}
+#rpanel .dlcard table{max-width:100%}#rpanel .dlcard td{white-space:normal;overflow-wrap:anywhere}#rpanel .dlcard td.muted{white-space:nowrap;overflow-wrap:normal}   /* long folders wrap inside the panel */
 /* no breadcrumbs: more room for content */
 .crumb,.view .phead::before{display:none!important;content:none!important}
 .agrid:empty{display:none!important}
