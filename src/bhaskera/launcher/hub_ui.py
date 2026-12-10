@@ -4430,8 +4430,9 @@ function cancelXbtn(r,label){
 function jactions(r){
   var L=jlinks(r), a=[], logb='<button class="xbtn x2" type="button" data-log="'+r.id+'" data-name="'+esc(r.name)+'">Open full log'+ic("ext")+'</button>';
   var runAttr=r.run&&r.run.run_id?' data-run="'+esc(r.run.run_id)+'"':'';
+  var rayb=L.ray?'<a class="xbtn x2" href="'+esc(L.ray)+'" target="_blank" rel="noopener">Open in Ray'+ic("ext")+'</a>':'';   /* the job's Ray Dashboard, while its Ray head is up */
   if(r.st==="serving"){ if(r.j.serve&&r.j.serve.ready) a.push('<a class="xbtn" href="#/serve" data-chat="'+r.id+'">Open chat'+ic("chat")+'</a>'); else a.push(logb); a.push(cancelXbtn(r,"Stop endpoint")); }
-  else if(r.st==="running"){ a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>':logb); a.push(cancelXbtn(r,"Cancel job")); }
+  else if(r.st==="running"){ a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>':logb); if(L.ray) a.push(rayb); a.push(cancelXbtn(r,"Cancel job")); }
   else if(r.st==="queued"){ a.push(logb); a.push(cancelXbtn(r,"Cancel")); }
   else if((r.st==="failed"||r.st==="cancelled")&&r.k==="train"){ if(canResume(r)) a.push('<button class="xbtn" type="button" data-start="resume"'+runAttr+'>Resume'+ic("redo")+'</button>'); a.push(restartXbtn(r,!canResume(r))); a.push(logb); }
   else if(r.st==="completed"&&r.k==="train"&&r.run){ a.push('<button class="xbtn" type="button" data-start="register"'+runAttr+'>Register model'+ic("arrow")+'</button>'); a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>':logb); }
