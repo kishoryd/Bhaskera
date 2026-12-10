@@ -105,11 +105,22 @@ def model_args(model: str, adapter: Optional[str] = None, dtype: str = "bfloat16
         if "," in value:
             raise EvalError(f"a comma in {value!r} cannot be passed to the harness; use a path without commas")
     parts = [f"pretrained={model}", f"dtype={dtype}"]
+    if _needs_remote_code(model):                 # the folder brings its own model code (auto_map), as training allowed it
+        parts.append("trust_remote_code=True")
     if adapter:
         parts.append(f"peft={adapter}")
     if four_bit:
         parts.append("load_in_4bit=True")
     return ",".join(parts)
+
+
+def _needs_remote_code(folder: str) -> bool:
+    """True when a local model folder brings its own Python code (``auto_map`` in config.json), like recipes.needs_remote_code."""
+    try:
+        cfg = json.loads((Path(folder) / "config.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(cfg, dict) and bool(cfg.get("auto_map"))
 
 
 def load_harness():
@@ -468,6 +479,25 @@ def cmd_prepare(args) -> int:
     return 0
 
 
+def cmd_cached(args) -> int:
+    """Whether every task's dataset is already in the Hugging Face cache (checked offline, so nothing is downloaded).
+    Prints {"missing": [...]} and exits 0 when nothing is missing, 3 when something is."""
+    os.environ.update(HF_DATASETS_OFFLINE="1", HF_HUB_OFFLINE="1", HF_DATASETS_DISABLE_PROGRESS_BARS="1")
+    tasks = [t for t in args.tasks.split(",") if t]
+    _ev, tasks_mod = load_harness()
+    include = tasks_dir(args.tasks_dir)
+    check_tasks(tasks, include=include)
+    manager = make_manager(tasks_mod, include)
+    missing = []
+    for name in tasks:
+        try:
+            tasks_mod.get_task_dict([name], manager)
+        except Exception:
+            missing.append(name)
+    print(json.dumps({"missing": missing}))
+    return 3 if missing else 0
+
+
 def cmd_show(args) -> int:
     result = json.loads(Path(args.file).read_text())
     print(table(result.get("comparison", [])))
@@ -510,6 +540,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     pr = sub.add_parser("prepare")
     pr.add_argument("--tasks", default=DEFAULT_TASKS, help="comma-separated tests to download")
     pr.add_argument("--tasks-dir", dest="tasks_dir", help="folder of your own tests (default ./tasks)")
+    ca = sub.add_parser("cached", help="are the tests' datasets already downloaded? (checked offline)")
+    ca.add_argument("--tasks", default=DEFAULT_TASKS, help="comma-separated tests")
+    ca.add_argument("--tasks-dir", dest="tasks_dir", help="folder of your own tests (default ./tasks)")
     it = sub.add_parser("init-task", help="write a test definition for your own question/answer JSONL file")
     it.add_argument("--name", required=True, help="name of the new test")
     it.add_argument("--data", required=True, help="JSONL file, one example per line")
@@ -531,7 +564,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if args.action == "media":
             return args.func(args)
-        return {"run": cmd_run, "prepare": cmd_prepare, "show": cmd_show, "init-task": cmd_init_task, "review": cmd_review, "where": cmd_where}[args.action](args)
+        return {"run": cmd_run, "prepare": cmd_prepare, "cached": cmd_cached, "show": cmd_show, "init-task": cmd_init_task, "review": cmd_review, "where": cmd_where}[args.action](args)
     except (EvalError, ValueError) as e:
         print(f"error: {e}")
         return 1
