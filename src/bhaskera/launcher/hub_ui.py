@@ -671,7 +671,7 @@ body.ropen #rpanel{transform:none;visibility:visible;box-shadow:-6px 0 16px rgba
 #rpanel .dlcard{border:0;border-bottom:1px solid var(--bd);padding:0 0 16px;margin:0 0 16px;background:none}
 #rpanel .dlcard>b{font:600 14px/18px var(--sans);display:block;margin-bottom:8px}
 #rpanel .dlcard table{width:100%;border-collapse:collapse}#rpanel .dlcard td,#rpanel .dlcard th{padding:6px 8px 6px 0;vertical-align:top;font-size:13px}
-#rpanel .pfoot{flex-wrap:wrap}
+#rpanel .pfoot{flex-wrap:wrap;gap:6px;padding:12px 16px}#rpanel .pfoot .xbtn{padding:0 10px}
 #rpanel .dlcard td,#rpanel .dlcard code{overflow-wrap:anywhere;word-break:break-word}#rpanel .pbody{overflow-x:hidden}
 #rpanel .dlcard td.muted:first-child{width:140px}
 #rpanel .pnote{margin:12px 24px 0;padding:8px 12px;background:var(--l2);border-left:3px solid var(--bds);font-size:13px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}
@@ -2239,7 +2239,7 @@ function sideRefresh(){
 }
 function runDetails(id,keep){
   var r=findRun(id); if(!r) return;
-  var facts=kv("Status",runBadge(r))+kv("Started",r.started?ago(r.started):"–")+kv("Training time",r.duration_s!=null?dur(r.duration_s):"–")+(r.job?kv("Slurm job",'<span class="mono">#'+esc(r.job)+'</span>'):"")+(r.group?kv("Group",esc(r.group)):"")+kv("Run ID",'<span class="mono" style="word-break:break-all">'+esc(r.run_id)+'</span>');
+  var facts=kv("Status",runBadge(r))+kv("Started",r.started?ago(r.started):"–")+kv("Training time",r.duration_s!=null?dur(r.duration_s):"–")+(r.job?kv("Slurm job",'<span class="mono">#'+esc(r.job)+'</span>'):"")+(r.group?kv("Group",esc(r.group)):"")+kv("Run ID",'<span class="mono" style="word-break:break-all;font-size:12px">'+esc(r.run_id)+'</span>');
   var h=analysisCard("Summary",'<table>'+facts+'</table>');
   var mt=kv("Final training loss",formatNumber(r.loss,3))+kv("Best eval loss",formatNumber(r.eval_loss,3))+(r.eval_acc!=null?kv("Eval accuracy",formatNumber(100*r.eval_acc,1)+" %"):"")+(r.mfu!=null?kv("GPU use (MFU)",formatNumber(r.mfu,1)+" %"):"")+(r.energy_kwh!=null?kv("GPU energy",formatEnergy(r.energy_kwh)+(r.avg_kw!=null?' <span class="muted">at '+formatNumber(r.avg_kw,2)+' kW on average</span>':"")):"");
   h+=analysisCard("Results",'<table>'+mt+'</table>');
@@ -2254,7 +2254,7 @@ function runDetails(id,keep){
   var rid=esc(r.run_id), acts=[], done=r.status!=="RUNNING";
   if(r.has_adapter&&done) acts.push(xb("",'data-start="serve" data-run="'+rid+'"',"Chat"),xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark"));
   else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job&&inStopped(r.run_id)) acts.push(xb("",'data-start="resume" data-run="'+rid+'"',"Resume"));
-  if(r.has_adapter&&done&&!saved.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'"',"Register model"));
+  if(r.has_adapter&&done&&!saved.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'" title="Register this run as a model"',"Register"));
   if(r.has_adapter&&done&&(r.eval_loss!=null||keys.length)) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+rid+'"',"Save as full model"));
   if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>');
   if(!done?r.stale:true) acts.push(xb("danger",'data-rm="'+rid+'"',"Remove"));
@@ -2271,7 +2271,7 @@ function evDetails(id,keep){
   var rid=esc(r.run_id), on=!!compareSelection[r.run_id], acts=[];
   acts.push(xb(on?"x2":"",'data-cmp="'+rid+'"',on?"Remove from comparison":"Add to comparison"));
   if(r.has_adapter) acts.push(xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark again"),xb("x2",'data-start="serve" data-run="'+rid+'"',"Chat"));
-  if(r.has_adapter&&!reg.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'"',"Register model"));
+  if(r.has_adapter&&!reg.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'" title="Register this run as a model"',"Register"));
   if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>');
   sideOpen({key:"eval|"+r.run_id,sub:"Benchmark results",title:r.name,html:h,actions:acts,keep:keep});
 }
