@@ -868,15 +868,16 @@ header.shell{background:var(--hdr);color:var(--hdr-tx);border-bottom:1px solid v
 .xnote .xbtn.ghost,.xnote .ibtn{margin-top:0}
 
 /* statistic cards */
-.overview{gap:16px;background:none;border:0;margin-bottom:24px}
+.overview{grid-template-columns:repeat(4,minmax(130px,1fr)) minmax(430px,2.2fr);gap:16px;background:none;border:0;margin-bottom:24px}
 .kpi,.cnodes{border-radius:var(--r);box-shadow:var(--sh);padding:20px 24px;min-height:0}
+.kpi>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpi>b{white-space:nowrap}
 .kpi span,.cnodes .hd,.cnodes .hd b{font-size:14px;letter-spacing:0;color:var(--tx3)}
 .kpi b{font:400 30px/38px var(--sans);color:var(--tx);margin-top:4px}
 .kpi b small{font-size:14px;color:var(--tx2)}
 .kpi .sub{font-size:14px;letter-spacing:0;color:var(--tx2);margin-top:16px;padding-top:12px;border-top:1px solid var(--bd)}
 .meter,.pbar{border-radius:100px;background:var(--l3)}.meter i,.pbar i{border-radius:100px}
 .nd{border-radius:2px}
-.lg{font-size:12px;letter-spacing:0}
+.lg{font-size:12px;letter-spacing:0;gap:4px 10px}.lg span{gap:4px}#jobs .lg{flex-wrap:nowrap;white-space:nowrap}
 .lg b{font-family:var(--sans)}
 
 /* table card */
@@ -1283,7 +1284,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       <div class="cnodes">
         <div class="hd"><span>Cluster now</span><b id="nhd">Asking the cluster…</b></div>
         <div class="ngrid" id="ngrid" role="img"></div>
-        <div class="lg"><span><i style="background:var(--ac)"></i>Your jobs <b id="n-me">–</b></span><span><i style="background:var(--bds)"></i>Other users <b id="n-ot">–</b></span><span><i style="box-shadow:inset 0 0 0 1px var(--bdi)"></i>Idle <b id="n-fr">–</b></span><span title="Held by a reservation for other users: you cannot start a job on them"><i style="box-shadow:inset 0 0 0 2px var(--bds)"></i>Reserved <b id="n-rs">–</b></span><span><i style="background:repeating-linear-gradient(135deg,var(--badc) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--badc)"></i>Down <b id="n-dn">–</b></span><span class="muted" id="n-per" style="margin-left:auto"></span></div>
+        <div class="lg"><span><i style="background:var(--ac)"></i>Your jobs <b id="n-me">–</b></span><span title="Nodes running other users' jobs"><i style="background:var(--bds)"></i>Other <b id="n-ot">–</b></span><span><i style="box-shadow:inset 0 0 0 1px var(--bdi)"></i>Idle <b id="n-fr">–</b></span><span title="Held by a reservation for other users: you cannot start a job on them"><i style="box-shadow:inset 0 0 0 2px var(--bds)"></i>Reserved <b id="n-rs">–</b></span><span><i style="background:repeating-linear-gradient(135deg,var(--badc) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--badc)"></i>Down <b id="n-dn">–</b></span><span class="muted" id="n-per" style="margin-left:auto"></span></div>
       </div>
     </section>
     <section class="dt" aria-labelledby="dt-h">
@@ -2277,6 +2278,7 @@ function pgFitNow(){
   });
 }
 window.addEventListener("resize",function(){ pgFitNow.n=0; pgFit(); });
+if(window.ResizeObserver) window.addEventListener("DOMContentLoaded",function(){ var i=document.querySelector("#content .inner"); if(i) new ResizeObserver(function(){ pgFit(); }).observe(i); });   /* a banner sliding in changes the room left: count again */
 window.addEventListener("hashchange",function(){ pgFitNow.n=0; setTimeout(pgFit,60); });
 function pgSel(k){ var z=pgSize(k); return '<label class="pgz">'+(PG_DEF[k]?'<span class="vh">Items per page</span>':'Items per page')+'<select data-pgs="'+k+'" aria-label="Items per page">'+(PG_SIZES.indexOf(z)<0?PG_SIZES.concat(z).sort(function(a,b){return a-b}):PG_SIZES).map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
 document.addEventListener("change",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-pgs"); if(!k) return; try{ localStorage.setItem("exa-pgs2-"+k,e.target.value); }catch(x){} if(k==="j"){ JS.page=0; drawJobs(true); } else { PG[k]=0; PG_DRAW[k](); } });
@@ -4222,7 +4224,7 @@ function drawKpis(rows){
   $("#k-f").textContent=f.length; $("#k-f-s").innerHTML=f.length?'<a href="#" data-tab="failed">Show failed jobs</a>':"None";
   var c=s.credits, T=s.totals||{}, big=function(v){ return Math.round(+v||0).toLocaleString("en-US"); };
   if(c&&!c.error&&c.used!=null){
-    $("#k-a-l").textContent=(c.unit?c.unit.charAt(0).toUpperCase()+c.unit.slice(1):"Allocation")+" · "+c.account;
+    $("#k-a-l").textContent=(c.unit?c.unit.charAt(0).toUpperCase()+c.unit.slice(1):"Allocation"); $("#k-a-l").title="Account "+c.account;
     if(c.total){ var pc=Math.min(100,100*c.used/c.total);
       $("#k-a").innerHTML=big(c.used)+' <small>of '+big(c.total)+'</small>';
       $("#k-a-m").hidden=false; $("#k-a-m").setAttribute("aria-valuenow",Math.round(pc)); $("#k-a-m").setAttribute("aria-label",Math.round(pc)+" percent of the allocation used"); $("#k-a-m").firstChild.style.width=pc.toFixed(1)+"%";
@@ -4270,7 +4272,7 @@ function expandHosts(list){              // Slurm's short form, gpu[001-003,007]
 /* squares as large as the card allows: fill its width, at most about 150 px tall */
 function fitNodes(n){
   var g=$("#ngrid"); if(!g||!n||!g.parentNode.clientWidth) return;
-  var cs=getComputedStyle(g.parentNode), W=Math.max(60,g.parentNode.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0)), H=innerHeight<1000?104:150, best=4, cols=Math.max(1,Math.floor((W+2)/6));
+  var cs=getComputedStyle(g.parentNode), W=Math.max(60,g.parentNode.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0)), H=150, best=4, cols=Math.max(1,Math.floor((W+2)/6));
   for(var sz=16;sz>=4;sz--){ var gap=sz>=8?2:1, c=Math.max(1,Math.floor((W+gap)/(sz+gap))), r=Math.ceil(n/c); if(r*(sz+gap)-gap<=H){ best=sz; cols=c; break; } }
   var gp=best>=8?2:1;
   g.style.gridTemplateColumns="repeat("+cols+","+best+"px)"; g.style.gap=gp+"px";
