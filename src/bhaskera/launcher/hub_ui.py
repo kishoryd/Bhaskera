@@ -3580,8 +3580,7 @@ function renderStart(){
   } else {
     var cat=(o.model_catalog||[]).filter(function(m){ return k!=="eval"||m.kind!=="multimodal"; }), mp=modelPicker(k,cat), base=mp.base, hasRuns=!base;
     h+='<div class="srow"><label class="lbl">'+(k==="eval"?"Models":"Model")+'</label>'+mp.html+'</div>';
-    if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+t+'"')}).join("")+'</div>'+
-        (o.own_tests&&o.own_tests.length?'<div class="sub" style="margin-top:8px">Your own tests:</div><div class="chips" style="margin-top:4px">'+o.own_tests.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>':"")+
+    if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.concat((o.own_tests||[]).filter(function(t){return COMMON_TASKS.indexOf(t)<0})).map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>'+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+
         (launchForm.own.open?'<div data-own="1" style="margin-top:12px"><div class="subhead">Add a test of your own</div><div><div class="sub">A JSONL file with one question and its right answer per line. It becomes a test you can tick above and use on any model.</div>'+
           '<input id="f-tname" type="text" value="'+esc(launchForm.own.name)+'" placeholder="name of the test, for example my_support_questions" style="margin-top:8px">'+
