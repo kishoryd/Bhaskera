@@ -62,6 +62,10 @@ def test_model_args_and_their_limits():
     assert ev.model_args("/m/base", "/a/ad", "float16", True) == "pretrained=/m/base,dtype=float16,peft=/a/ad,load_in_4bit=True"
     with pytest.raises(ev.EvalError, match="comma"):
         ev.model_args("/m/ba,se")
+    assert ev.model_args("/m/base", parallelize=True).endswith(",parallelize=True")
+    fake = FakeHarness()
+    ev.evaluate_pair("/m/base", None, ["arc_easy"], gpus=2, device="cuda:0", evaluator=fake, log=lambda s: None)
+    assert "parallelize=True" in fake.calls[0][1]
 
 
 def test_both_models_are_evaluated_on_the_same_tasks():

@@ -1403,15 +1403,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </div>
   <div class="view" data-view="evaluate" hidden>
     <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="btn" type="button" data-menu="eval-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
-  <section id="evjobsec" hidden>
-    <h3 class="subhead">Evaluation jobs</h3>
-    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="ejq" type="search" placeholder="Filter by name or job ID" autocomplete="off"></label><div class="tabs" id="ejtabs" role="tablist" aria-label="Filter by status"></div></div></div>
-    <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:30%"><col style="width:14%"><col style="width:16%"><col><col style="width:12%"></colgroup>
-      <thead><tr><th>Evaluation</th><th>Kind</th><th>Status</th><th>Details</th><th class="num">Job ID</th></tr></thead>
-      <tbody id="evjobs"></tbody>
-    </table></div></div>
-  </section>
+  <h3 class="subhead">Scores</h3>
   <section id="evsec" hidden>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:25%"><col style="width:18%"><col style="width:9%"><col style="width:15%"><col style="width:18%"><col style="width:11%"><col style="width:56px"></colgroup>
@@ -1424,6 +1416,15 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="card" id="cmp" style="padding:14px 16px"></div>
   </section>
     <div id="cmpempty" class="card note-card">No scores yet. A model appears here when its benchmark finishes.</div>
+  <section id="evjobsec" hidden>
+    <h3 class="subhead">Evaluation jobs</h3>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="ejq" type="search" placeholder="Filter by name or job ID" autocomplete="off"></label><div class="tabs" id="ejtabs" role="tablist" aria-label="Filter by status"></div></div></div>
+    <div class="card tablebox"><div class="scroll"><table class="mtab">
+      <colgroup><col style="width:30%"><col style="width:14%"><col style="width:16%"><col><col style="width:12%"></colgroup>
+      <thead><tr><th>Evaluation</th><th>Kind</th><th>Status</th><th>Details</th><th class="num">Job ID</th></tr></thead>
+      <tbody id="evjobs"></tbody>
+    </table></div></div>
+  </section>
   </div>
   <div class="view" data-view="registry" hidden>
     <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or saved as full models.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="model-add" aria-haspopup="menu">Add model<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
@@ -3300,6 +3301,16 @@ $("#chat-file").addEventListener("change", function(e){ attachFiles(e.target.fil
 $("#chat-files").addEventListener("click", function(e){ var b=e.target.closest("[data-rm]"); if(b){ chat.pending.splice(parseInt(b.getAttribute("data-rm"),10),1); renderAttached(); } });
 $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b&&!b.disabled) setMode(b.getAttribute("data-m")); });
 $("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
+function evExtra(o){
+  var ti=function(t){ return '<span class="tip" tabindex="0" role="button" aria-label="What this means"><b aria-hidden="true">i</b><span class="tipbox" role="tooltip"><span class="tp">'+t+'</span></span></span>'; };
+  var X=launchForm.evx||{}, gpn=parseInt(o.gpus_per_node,10)||1, g=[], i;
+  for(i=1;i<=gpn;i++) g.push('<option value="'+i+'"'+(String(X.gp||"1")===String(i)?" selected":"")+'>'+i+'</option>');
+  var dt=["bfloat16","float16","float32"].map(function(d){return '<option'+((X.dt||"bfloat16")===d?" selected":"")+'>'+d+'</option>'}).join("");
+  return '<label>Questions per batch'+ti("How many questions go through the model at once. Auto finds the largest that fits in memory.")+' <input id="f-evbs" type="number" min="1" max="1024" value="'+esc(X.bs||"")+'" placeholder="auto" style="width:110px"></label>'+
+    '<label>Precision'+ti("Number format the model is loaded in. bfloat16 is what training used.")+' <select id="f-evdt" style="width:130px">'+dt+'</select></label>'+
+    '<label>GPUs'+ti("Spread the model over several GPUs of the node, for a model too big for one GPU. The job is always one node.")+' <select id="f-evgp" style="width:80px">'+g.join("")+'</select></label>'+
+    '<label>Tests folder'+ti("A folder of your own test definitions. Empty uses the usual tasks folder of your run folder.")+' <input id="f-evtd" data-path="data" type="text" value="'+esc(X.td||"")+'" placeholder="tasks folder of your run folder" style="width:340px"></label>';
+}
 function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; launchForm.own.open=false; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
 ["#runs","#jobs","#models","#datasec","#evrows","#chat-info","#pop","#rpanel"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
 
@@ -3582,7 +3593,7 @@ function renderStart(){
       '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-limit" type="number" min="1" max="100000" step="1" value="'+esc(launchForm.limitOwn||"")+'" placeholder="number"></div>'+
       '<div class="sub">How many questions of each test to ask. Fewer is quicker but the score is rougher; all gives the score you can quote.</div></div>';
     h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+
-       (k==="serve"?serveRows(o,hasRuns&&!base):'<div class="srow"><details open><summary>More options</summary><label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label><label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label><label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label></details></div>');
+       (k==="serve"?serveRows(o,hasRuns&&!base):'<div class="srow"><details open><summary>More options</summary><label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label><label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label><label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label>'+evExtra(o)+'</details></div>');
   }
   $("#startfields").innerHTML=h; tipify($("#startfields")); fillInfo(); showSum();
   var none = k==="recipe" ? false : k==="tools" ? ((launchForm.tl.tool==="export"||launchForm.tl.tool==="judge")&&!(o.runs||[]).length) : k==="sweep" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : k==="eval" ? !launchForm.evalSel.length : k==="serve" ? !launchForm.pick : !(o.runs||[]).length;
@@ -3914,7 +3925,7 @@ function formData(action){
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
   else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=!!($("#f-4bit")&&$("#f-4bit").checked); if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&launchForm.sv){ var sv=launchForm.sv; f.engine=sv.engine||"ray"; f.four_bit=!!sv.four; if(parseInt(sv.nodes,10)>1) f.nodes=sv.nodes; if(sv.replicas&&f.engine!=="transformers") f.replicas=sv.replicas; if(sv.tp) f.tensor_parallel=sv.tp; if(sv.dtype&&sv.dtype!=="bfloat16") f.dtype=sv.dtype; if(sv.ctx) f.context_len=sv.ctx; if(sv.cap) f.max_answer=sv.cap; if(sv.users) f.users=sv.users; if(sv.prefix) f.shared_prefix=true; if(sv.trust) f.trust_remote_code=true; }
-    if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.limitOwn?String(launchForm.limitOwn):(launchForm.quick?"200":""); f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); } }
+    if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.limitOwn?String(launchForm.limitOwn):(launchForm.quick?"200":""); f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); var X=launchForm.evx||{}; if(X.bs) f.batch_size=X.bs; if(X.dt&&X.dt!=="bfloat16") f.dtype=X.dt; if(parseInt(X.gp,10)>1) f.gpus=X.gp; if(X.td) f.tasks_dir=X.td; } }
   return f;
 }
 function showResult(cls,title,body){
@@ -4153,6 +4164,7 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.id==="f-ta"){ launchForm.own.a=e.target.value.trim(); }
   else if(e.target.id==="f-skipbase"){ launchForm.skipBase=e.target.checked; }
   else if(e.target.id==="f-shots"){ launchForm.shots=e.target.value.trim(); }
+  else if(/^f-ev(bs|dt|gp|td)$/.test(e.target.id)){ launchForm.evx=launchForm.evx||{}; launchForm.evx[e.target.id.slice(4)]=e.target.value.trim(); }
   else if(e.target.id==="f-rawmedia"){ launchForm.rc.raw.media=e.target.value.trim(); }
   else if(e.target.id==="f-rhsdp"){ launchForm.rc.hsdp=e.target.value.trim(); }
   else if(e.target.id==="f-rep"){ launchForm.rc.ep=e.target.value.trim(); }

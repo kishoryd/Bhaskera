@@ -1322,6 +1322,21 @@ class Launcher:
             args += ["--num-fewshot", str(shots)]
         if form.get("skip_base") is True and not form.get("model"):     # a base model alone is the only thing to evaluate
             args.append("--skip-base")
+        batch = form.get("batch_size")
+        if batch not in (None, "", "auto"):
+            args += ["--batch-size", str(_int(batch, "questions per batch", 1, 1024))]
+        dtype = form.get("dtype") or ""
+        if dtype not in ("", "bfloat16", "float16", "float32"):
+            raise LaunchError("precision is bfloat16, float16 or float32")
+        if dtype and dtype != "bfloat16":
+            args += ["--dtype", dtype]
+        from . import cluster_profile
+        per_node = cluster_profile.current().gpus_per_node or 64
+        gpus = _int(form.get("gpus"), "GPUs", 1, per_node, required=False)
+        if gpus and gpus > 1:
+            args += ["--gpus", str(gpus)]
+        if form.get("tasks_dir"):
+            args += ["--tasks-dir", self._path_arg(form.get("tasks_dir"), "folder of your own tests", folder=True)]
         return args
 
     # ---- tools: recommend (answered here), export and clean (CPU jobs), judge and code tests (a GPU job) ----------------------------

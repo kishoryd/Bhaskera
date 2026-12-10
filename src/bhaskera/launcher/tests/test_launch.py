@@ -307,6 +307,21 @@ def test_the_page_gets_the_form_options_at_once_and_a_change_clears_them(kit, mo
     assert len(builds) == 3                                          # anything the page posts makes the next call build afresh
 
 
+def test_benchmark_batch_precision_gpus_and_tests_folder(kit, tmp_path, monkeypatch):
+    from bhaskera.launcher import cluster_profile
+    monkeypatch.setattr(cluster_profile, "current", lambda: type("P", (), {"gpus_per_node": 4})())
+    m = make(kit)
+    (tmp_path / "tasks").mkdir()
+    args = m.build({"kind": "eval", "run": RUN, "batch_size": "16", "dtype": "float16", "gpus": "2", "tasks_dir": str(tmp_path / "tasks")})[0]
+    assert args[args.index("--batch-size") + 1] == "16" and args[args.index("--dtype") + 1] == "float16"
+    assert args[args.index("--gpus") + 1] == "2" and args[args.index("--tasks-dir") + 1] == str((tmp_path / "tasks").resolve())
+    plain = m.build({"kind": "eval", "run": RUN, "batch_size": "auto", "dtype": "bfloat16", "gpus": "1"})[0]
+    assert not {"--batch-size", "--dtype", "--gpus", "--tasks-dir"} & set(plain)
+    for bad in ({"batch_size": "0"}, {"batch_size": "x"}, {"dtype": "int8"}, {"gpus": "5"}, {"tasks_dir": str(tmp_path / "none")}):
+        with pytest.raises(launch.LaunchError):
+            m.build({"kind": "eval", "run": RUN, **bad})
+
+
 def test_serve_and_benchmark_a_shared_base_model(kit, monkeypatch):
     m = make(kit)
     monkeypatch.setattr(m, "_model_catalog", lambda: [{"path": "/apps/models/Qwen3-8B", "name": "Qwen3-8B", "kind": "text"}])

@@ -99,7 +99,8 @@ def table(rows: list[dict]) -> str:
     return "\n".join([fmt(head), fmt(["-" * w for w in widths])] + [fmt(r) for r in body])
 
 
-def model_args(model: str, adapter: Optional[str] = None, dtype: str = "bfloat16", four_bit: bool = False) -> str:
+def model_args(model: str, adapter: Optional[str] = None, dtype: str = "bfloat16", four_bit: bool = False,
+               parallelize: bool = False) -> str:
     """The ``model_args`` string of the harness' Hugging Face model."""
     for value in (model, adapter or ""):
         if "," in value:
@@ -111,6 +112,8 @@ def model_args(model: str, adapter: Optional[str] = None, dtype: str = "bfloat16
         parts.append(f"peft={adapter}")
     if four_bit:
         parts.append("load_in_4bit=True")
+    if parallelize:                               # spread the layers over every GPU the job has, for a model too big for one
+        parts.append("parallelize=True")
     return ",".join(parts)
 
 
@@ -216,14 +219,17 @@ def free_gpu() -> None:
 def evaluate_pair(model: str, adapter: Optional[str], tasks: list[str], *, limit: Optional[int] = None,
                   num_fewshot: Optional[int] = None, batch_size: str = "auto", dtype: str = "bfloat16", four_bit: bool = False,
                   device: Optional[str] = None, skip_base: bool = False, evaluator=None, task_manager=None,
-                  samples_dir: Optional[str] = None, log: Callable[[str], None] = lambda s: print(s, flush=True)) -> dict:
+                  gpus: int = 1, samples_dir: Optional[str] = None, log: Callable[[str], None] = lambda s: print(s, flush=True)) -> dict:
     """The base model and the tuned model on the same tasks. Returns everything that is saved."""
     if evaluator is None:
         evaluator, _ = load_harness()
     out: dict[str, Any] = {"model": model, "adapter": adapter, "tasks": tasks, "limit": limit, "num_fewshot": num_fewshot}
+    spread = gpus > 1
+    if spread:
+        device = None                             # the layers are placed over the GPUs, not on one device
     if not skip_base:
         log(f"== base model: {model}")
-        base = evaluate_model(evaluator, model_args(model, None, dtype, four_bit), tasks, limit, num_fewshot, batch_size, device,
+        base = evaluate_model(evaluator, model_args(model, None, dtype, four_bit, spread), tasks, limit, num_fewshot, batch_size, device,
                               task_manager, bool(samples_dir))
         out["base"] = flatten(base.get("results"))
         if samples_dir:
@@ -231,7 +237,7 @@ def evaluate_pair(model: str, adapter: Optional[str], tasks: list[str], *, limit
         free_gpu()
     if adapter:
         log(f"== tuned model: {model} + {adapter}")
-        tuned = evaluate_model(evaluator, model_args(model, adapter, dtype, four_bit), tasks, limit, num_fewshot, batch_size, device,
+        tuned = evaluate_model(evaluator, model_args(model, adapter, dtype, four_bit, spread), tasks, limit, num_fewshot, batch_size, device,
                                task_manager, bool(samples_dir))
         out["tuned"] = flatten(tuned.get("results"))
         if samples_dir:
@@ -450,7 +456,7 @@ def cmd_run(args) -> int:
     evaluator, tasks_mod = load_harness()
     samples_dir = (args.samples_dir or str(Path(args.out).with_suffix("")) + "_samples") if args.save_samples else None
     result = evaluate_pair(model, adapter, tasks, limit=args.limit, num_fewshot=args.num_fewshot, batch_size=args.batch_size,
-                           dtype=args.dtype, four_bit=args.four_bit, device=args.device, skip_base=args.skip_base, evaluator=evaluator,
+                           dtype=args.dtype, four_bit=args.four_bit, device=args.device, skip_base=args.skip_base, evaluator=evaluator, gpus=getattr(args, "gpus", 1) or 1,
                            task_manager=make_manager(tasks_mod, include) if include else None, samples_dir=samples_dir)
     print()
     print(table(result.get("comparison", [])) if "comparison" in result else
@@ -530,6 +536,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     r.add_argument("--dtype", default="bfloat16", help="model precision (default bfloat16)")
     r.add_argument("--4bit", action="store_true", dest="four_bit", help="load the base model in 4 bit (as QLoRA trained it)")
     r.add_argument("--device", help="device, for example cuda:0 (default: the first GPU)")
+    r.add_argument("--gpus", type=int, default=1, help="GPUs to spread the model over, for a model too big for one (default 1)")
     r.add_argument("--skip-base", action="store_true", dest="skip_base", help="evaluate only the tuned model")
     r.add_argument("--tasks-dir", dest="tasks_dir", help="folder with your own task definitions (default: ./tasks or $BHASKERA_TASKS_DIR)")
     r.add_argument("--save-samples", action="store_true", dest="save_samples", help="keep every example's prompt, answer and response, to review mistakes")
