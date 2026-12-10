@@ -1038,7 +1038,7 @@ th.num{font-size:inherit;font-weight:600}
 .gbar{grid-column:2/4;height:3px;background:var(--bd);border-radius:2px;overflow:hidden;margin-top:-4px}
 .gbar i{display:block;height:100%;background:var(--ac)}
 
-#deprows tr{cursor:pointer}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
+#deprows tr,#readyrows tr[data-side]{cursor:pointer}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
 /* uploads from this computer */
 .updrop{display:block;width:100%;box-sizing:border-box;border:1px dashed var(--bdi);border-radius:var(--rs);padding:20px;text-align:center;color:var(--tx2);background:var(--l2);cursor:pointer}
 .updrop.over{border-color:#4096ff;background:rgba(5,145,255,.06)}
@@ -2185,6 +2185,12 @@ function findData(name,ver){
   return v?{d:d,v:v}:null;
 }
 function runLink(r){ return (PROXY&&!(state.portal&&state.portal.mlflow))?esc(r.name):'<a href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>'; }
+document.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("[data-rv=remove]"); if(!b) return;
+  if(b.getAttribute("data-sure")!=="1"){ b.setAttribute("data-sure","1"); b.textContent="Sure? Remove"; setTimeout(function(){ if(b.isConnected){ b.removeAttribute("data-sure"); b.textContent="Remove"; } },4000); return; }
+  var n=b.getAttribute("data-n"), v=b.getAttribute("data-v");
+  postLaunch({kind:"regmodel",action:"remove",name:n,version:v}).then(function(r){ if(r.j&&r.j.ok){ toast("Removed "+n+" v"+v+" from the list. MLflow keeps the version and its files."); sideClose(); regModels=(regModels||[]).map(function(m){ return m.name!==n?m:Object.assign({},m,{refs:(m.refs||[]).filter(function(x){ return String(x.version)!==v; })}); }).filter(function(m){ return (m.refs||[]).length; }); renderDeploy(); loadModels(); } else toast((r.j&&r.j.error)||"Could not remove that."); });
+});
 function analyseModel(name,ver,keep){
   var m=(regModels||[]).filter(function(x){ return x.name===name; })[0]; if(!m) return;
   var refs=(m.refs||[]).slice(), ref=refs.filter(function(x){ return String(x.version)===String(ver); })[0]; if(!ref) return;
@@ -2212,6 +2218,7 @@ function analyseModel(name,ver,keep){
   if(full.length) h=analysisCard("Saved as full model",'<table>'+full.map(function(d){ return kv(d.name,'<span class="mono" style="word-break:break-all">'+esc(d.path)+'</span>'); }).join("")+'</table>')+h;
   if(r&&r.has_adapter){ acts.push(xb("",'data-start="serve" data-run="'+esc(ref.run_id)+'"',"Chat"),xb("x2",'data-start="eval" data-run="'+esc(ref.run_id)+'"',"Benchmark")); }
   if(r&&r.has_adapter&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+esc(ref.run_id)+'"',"Save as full model"));
+  acts.push(xb("danger",'data-rv="remove" data-n="'+esc(name)+'" data-v="'+esc(ref.version)+'" title="Take this version off the list. MLflow keeps it and its adapter files."',"Remove"));
   sideOpen({key:"model|"+name+"|"+ref.version,sub:"Trained model · v"+ref.version,title:name,tags:(ref.aliases||[]).map(function(a){ return '<span class="chip">'+esc(a)+'</span>'; }).join(" "),note:ref.note,html:h,actions:acts,keep:keep});
 }
 function analyseData(name,ver,keep){
@@ -3083,15 +3090,15 @@ function renderDeploy(){
     var t=r.ended?(r.end?ago(r.end/1000):"ended"):(r.secs!=null?hms(r.secs):"–");
     return '<tr data-dep="'+r.id+'"><td>'+stTag(r.st)+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.engine?'<span class="sb" style="display:block" >'+esc(sv.engine)+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+esc(t)+'</td><td class="num mono">'+r.id+'</td></tr>'; }).join("");
   var ready=[];
-  (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ ready.push({t:0,k:"adapter",n:m.name+" "+(v.run_name||""),h:'<tr><td><b style="font-weight:500">'+esc(m.name)+'</b> <span class="muted">v'+esc(v.version)+'</span></td><td class="muted">Trained'+(v.run_name?" in "+esc(v.run_name):"")+(v.eval_loss?" · eval loss "+esc(v.eval_loss):"")+'</td><td class="muted">–</td><td class="r"><button class="btn small" type="button" data-open="serve" data-run="'+esc(v.run_id)+'">Start</button></td></tr>'}); }); });
-  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ ready.push({t:m.date||0,k:m.source==="merged"?"full":(m.source==="folder"||m.source==="upload")?"added":"downloaded",n:m.name+" "+(m.base||"")+" "+(m.repo||""),h:'<tr><td><b style="font-weight:500">'+esc(m.name)+'</b></td><td class="muted">'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</td><td class="muted">'+(m.date?ago(m.date):"–")+'</td><td class="r"><button class="btn small" type="button" data-dep-path="'+esc(m.path)+'">Start</button></td></tr>'}); });
+  (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ ready.push({t:0,k:"adapter",n:m.name+" "+(v.run_name||""),h:'<tr data-side="model|'+esc(m.name)+'|'+esc(v.version)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b> <span class="muted">v'+esc(v.version)+'</span></td><td class="muted">Trained'+(v.run_name?" in "+esc(v.run_name):"")+(v.eval_loss?" · eval loss "+esc(v.eval_loss):"")+'</td><td class="muted">–</td><td class="r"><button class="btn small" type="button" data-open="serve" data-run="'+esc(v.run_id)+'">Start</button></td></tr>'}); }); });
+  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ ready.push({t:m.date||0,k:m.source==="merged"?"full":(m.source==="folder"||m.source==="upload")?"added":"downloaded",n:m.name+" "+(m.base||"")+" "+(m.repo||""),h:'<tr data-side="mdir|'+esc(m.path)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b></td><td class="muted">'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</td><td class="muted">'+(m.date?ago(m.date):"–")+'</td><td class="r"><button class="btn small" type="button" data-dep-path="'+esc(m.path)+'">Start</button></td></tr>'}); });
   $("#readysec").hidden=!ready.length; $("#readycount").textContent=ready.length;
   var rc={all:ready.length}; ready.forEach(function(x){ rc[x.k]=(rc[x.k]||0)+1; });
   $("#readytabs").innerHTML=[["all","All"],["adapter","Trained adapters"],["full","Full models"],["downloaded","Downloaded"],["added","Added"]].filter(function(t){ return t[0]==="all"||rc[t[0]]; }).map(function(t){ return '<button role="tab" data-rdyt="'+t[0]+'" aria-selected="'+(RDF.tab===t[0])+'" class="'+(RDF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(rc[t[0]]||0)+'</span></button>'; }).join("");
   var rq=RDF.q.toLowerCase();
   ready=ready.filter(function(x){ return (RDF.tab==="all"||x.k===RDF.tab)&&(!rq||x.n.toLowerCase().indexOf(rq)>=0); });
   if(!ready.length&&rc.all){ $("#readyrows").innerHTML='<tr><td colspan="4" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>'; return; }
-  $("#readyrows").innerHTML=pageOf("ready",ready).map(function(x){ return x.h; }).join("");
+  $("#readyrows").innerHTML=pageOf("ready",ready).map(function(x){ return x.h; }).join(""); sideMark();
 }
 document.addEventListener("click",function(e){
   var t=e.target, b;
@@ -3481,7 +3488,7 @@ function serveRows(o,ckpt){
   return (ckpt?checkpointRow():'')+
     row("f-engine","Inference engine",'<select id="f-engine" class="svin">'+opt("","Ray Serve")+opt("vllm","vLLM"+(o.vllm?"":" (not installed)"),!o.vllm)+opt("sglang","SGLang"+(o.sglang?"":" (not installed)"),!o.sglang)+opt("transformers","Transformers")+opt("auto","Auto")+'</select>',
       ray?"One replica of the model per GPU. Supports images, video and audio.":eng==="vllm"?"High throughput for text. Splits a large model over GPUs and nodes.":eng==="sglang"?"High throughput for text. Reuses a shared prompt prefix.":eng==="transformers"?"One replica, one request at a time. Use it to check a model loads.":"Chooses the engine from the model, max context length and concurrent users.")+
-    row("f-snodes","Nodes",numIn("f-snodes",sv.nodes,"1",1,64),big?"Number of nodes. More than one splits the model over them.":"Number of nodes. More than one spreads the replicas over them.")+
+    row("f-snodes","Nodes",numIn("f-snodes",sv.nodes,"1",1,64),big?"Number of nodes. More than one splits the model over them.":"Number of nodes. More than one spreads the replicas over them.")+placementRows(o)+
     '<div class="srow"><details id="sv-adv"'+(launchForm.svOpen?" open":"")+'><summary>Advanced settings</summary>'+
     row("f-replicas","Replicas",eng==="transformers"?'<input id="f-replicas" type="number" value="1" disabled style="width:160px">':numIn("f-replicas",sv.replicas,ray?"one per GPU":"1",1,256),
       eng==="transformers"?"Transformers runs one replica. Choose Ray Serve for more.":ray?"Copies of the model that answer requests in parallel.":"Data parallel copies of the model on one node.")+
@@ -3593,6 +3600,9 @@ function placementRows(o){
       '<div class="sub">Leave empty and Slurm picks free nodes. Named nodes must belong to the partition; when you name fewer than the node count, Slurm adds the rest. Pick them from See nodes.</div></div>';
 }
 var NP={open:false,d:null,busy:false,exp:{}};
+var PLACED={train:1,serve:1,eval:1};
+function jobNodes(){ var k=launchForm.kind; return k==="train"?(parseInt(val("f-nodes"),10)||launchForm.nodes||1):k==="serve"?(parseInt((launchForm.sv||{}).nodes,10)||1):k==="eval"?(parseInt((launchForm.evx||{}).nd,10)||1):1; }
+function setJobNodes(n){ var k=launchForm.kind; if(k==="train") launchForm.nodes=n; else if(k==="serve"){ launchForm.sv=launchForm.sv||{}; launchForm.sv.nodes=String(n); } else if(k==="eval"){ launchForm.evx=launchForm.evx||{}; launchForm.evx.nd=String(n); } }
 function nodeNames(){ return (launchForm.nodelist||"").split(",").map(function(x){return x.trim()}).filter(Boolean); }
 function npLoad(){
   if(NP.busy) return; NP.busy=true; drawNodePane();
@@ -3601,8 +3611,8 @@ function npLoad(){
 }
 function drawNodePane(){
   var el=$("#nodepane"), box=$("#startbox"); if(!el) return;
-  var show=NP.open&&launchForm.kind==="train"; el.hidden=!show; box.classList.toggle("withnodes",show); if(!show) return;
-  var top=el.scrollTop, d=NP.d, picked=nodeNames(), n=parseInt(val("f-nodes"),10)||launchForm.nodes||1;
+  var show=NP.open&&!!PLACED[launchForm.kind]; el.hidden=!show; box.classList.toggle("withnodes",show); if(!show) return;
+  var top=el.scrollTop, d=NP.d, picked=nodeNames(), n=jobNodes();
   var h='<div class="nphd"><b>Nodes on the cluster</b><button class="btn small" type="button" data-np="refresh">'+(NP.busy?"Refreshing …":"Refresh")+'</button><button class="btn small" type="button" data-np="close">Close</button></div>';
   if(!d){ el.innerHTML=h+'<p class="muted">Asking Slurm …</p>'; return; }
   var rows=(d.partitions||[]).slice(); if(!rows.length){ el.innerHTML=h+'<p class="muted">'+esc(d.error||"No GPU partition found.")+'</p>'; return; }
@@ -3630,16 +3640,16 @@ document.addEventListener("click",function(e){
   if(b.id==="f-seenodes"){ NP.open=!NP.open; if(NP.open&&!NP.d) npLoad(); renderStart(); return; }
   if(b.hasAttribute("data-np")){ if(b.getAttribute("data-np")==="close"){ NP.open=false; renderStart(); } else npLoad(); return; }
   if(b.hasAttribute("data-np-part")){
-    var pp=b.getAttribute("data-np-part"), r=((NP.d&&NP.d.partitions)||[]).filter(function(x){return x.partition===pp})[0], n=parseInt(val("f-nodes"),10)||launchForm.nodes||1;
+    var pp=b.getAttribute("data-np-part"), r=((NP.d&&NP.d.partitions)||[]).filter(function(x){return x.partition===pp})[0], n=jobNodes();
     launchForm.part=pp; launchForm.nodelist=""; NP.exp.free=true;
-    if(r&&r.min_nodes&&(n<r.min_nodes||n>r.max_nodes)) launchForm.nodes=n<r.min_nodes?r.min_nodes:r.max_nodes; else launchForm.nodes=n;
+    setJobNodes(r&&r.min_nodes&&(n<r.min_nodes||n>r.max_nodes)?(n<r.min_nodes?r.min_nodes:r.max_nodes):n);
     renderStart(); return;
   }
-  var x=b.getAttribute("data-np-node"), l=nodeNames(), at=l.indexOf(x), cur=parseInt(val("f-nodes"),10)||launchForm.nodes||1;
+  var x=b.getAttribute("data-np-node"), l=nodeNames(), at=l.indexOf(x), cur=jobNodes();
   if(at>=0) l.splice(at,1); else l.push(x);
   launchForm.nodelist=l.join(","); var inp=$("#f-nodelist"); if(inp) inp.value=launchForm.nodelist;
   if(!launchForm.part){ var ap=planFor(cur); if(ap){ launchForm.part=ap.partition; var sel=$("#f-part"); if(sel) sel.value=ap.partition; } }
-  if(l.length>cur){ launchForm.nodes=l.length; renderStart(); return; }
+  if(l.length>cur){ setJobNodes(l.length); renderStart(); return; }
   showSum(); drawNodePane();
 });
 function renderStart(){
@@ -3700,7 +3710,7 @@ function renderStart(){
       '<div class="srow"><label class="lbl" for="f-limit">Examples per test</label><div class="chips">'+chip("200 · quick check",launchForm.quick&&!launchForm.limitOwn,'data-q="1"')+chip("All · full test",!launchForm.quick&&!launchForm.limitOwn,'data-q="0"')+
       '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-limit" type="number" min="1" max="100000" step="1" value="'+esc(launchForm.limitOwn||"")+'" placeholder="number"></div>'+
       '<div class="sub">How many questions of each test to ask. Fewer is quicker but the score is rougher; all gives the score you can quote.</div></div>';
-    h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+
+    h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+(k==="eval"?placementRows(o):"")+
        (k==="serve"?serveRows(o,hasRuns&&!base):'<div class="srow"><details open><summary>More options</summary><label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label><label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label><label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label>'+evExtra(o)+'</details></div>');
   }
   $("#startfields").innerHTML=h; tipify($("#startfields")); fillInfo(); showSum(); drawNodePane();
@@ -3995,10 +4005,10 @@ function showSum(){
     if(rp){ bits.push(rp.partition); var rs=slotsFor(rp.partition); if(rs){ bits.push(rs.free+" of "+rs.max+" job slots free"); if(!rs.free) warn=true; } }
     el.className="ssum"+(warn?" warn":""); el.textContent=bits.join("  ·  "); return;
   }
-  var n=launchForm.kind==="train"?(parseInt(val("f-nodes"),10)||0):launchForm.kind==="eval"?(parseInt((launchForm.evx||{}).nd,10)||1):1;
+  var n=launchForm.kind==="train"?(parseInt(val("f-nodes"),10)||0):jobNodes();
   if(!n){ el.className="ssum"; el.textContent=""; return; }
   var p=planFor(n);
-  if(launchForm.kind==="train"&&launchForm.part) p=(launchForm.opts.partitions||[]).filter(function(r){return r.partition===launchForm.part})[0]||{partition:launchForm.part};
+  if(PLACED[launchForm.kind]&&launchForm.part) p=(launchForm.opts.partitions||[]).filter(function(r){return r.partition===launchForm.part})[0]||{partition:launchForm.part};
   var ne=launchForm.kind==="serve"?1+(launchForm.serveMore||[]).length:launchForm.kind==="eval"?Math.max(1,launchForm.evalSel.length):1;
   bits.push((ne>1?ne+" jobs of ":"")+n+(n===1?" node":" nodes")+(g?" · "+(n*g)+" GPUs":"")+(ne>1?" each":""));
   if(p){ bits.push(p.partition); var sl=slotsFor(p.partition); if(sl){ bits.push(sl.free+" of "+sl.max+" job slots free"); if(sl.free<ne) warn=true; } }
@@ -4035,7 +4045,8 @@ function formData(action){
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
   else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=!!($("#f-4bit")&&$("#f-4bit").checked); if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&launchForm.sv){ var sv=launchForm.sv; f.engine=sv.engine||"ray"; f.four_bit=!!sv.four; if(parseInt(sv.nodes,10)>1) f.nodes=sv.nodes; if(sv.replicas&&f.engine!=="transformers") f.replicas=sv.replicas; if(sv.tp) f.tensor_parallel=sv.tp; if(sv.dtype&&sv.dtype!=="bfloat16") f.dtype=sv.dtype; if(sv.ctx) f.context_len=sv.ctx; if(sv.cap) f.max_answer=sv.cap; if(sv.users) f.users=sv.users; if(sv.prefix) f.shared_prefix=true; if(sv.trust) f.trust_remote_code=true; }
-    if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.limitOwn?String(launchForm.limitOwn):(launchForm.quick?"200":""); f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); var X=launchForm.evx||{}; if(X.bs) f.batch_size=X.bs; if(X.dt&&X.dt!=="bfloat16") f.dtype=X.dt; if(parseInt(X.gp,10)>1) f.gpus=X.gp; if(X.td) f.tasks_dir=X.td; if(parseInt(X.nd,10)>1) f.nodes=X.nd; } }
+    if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.limitOwn?String(launchForm.limitOwn):(launchForm.quick?"200":""); f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); var X=launchForm.evx||{}; if(X.bs) f.batch_size=X.bs; if(X.dt&&X.dt!=="bfloat16") f.dtype=X.dt; if(parseInt(X.gp,10)>1) f.gpus=X.gp; if(X.td) f.tasks_dir=X.td; if(parseInt(X.nd,10)>1) f.nodes=X.nd; }
+    if(launchForm.kind==="eval"||launchForm.kind==="serve"){ if(launchForm.part) f.partition=launchForm.part; if(nodeNames().length) f.nodelist=nodeNames().join(","); } }
   return f;
 }
 function showResult(cls,title,body){
@@ -4176,6 +4187,7 @@ function prepareData(){
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.prepBusy=false; });
 }
 function openStart(kind,run){
+  if(!$("#startbox").open){ launchForm.part=""; launchForm.nodelist=""; NP.open=false; }
   launchForm.kind=kind||launchForm.kind; if(run){ launchForm.run=run; launchForm.pick=run; launchForm.evalSel=[run]; }
   var cached=launchForm.opts||pathOpts;
   if(cached){ launchForm.opts=cached; renderStart(); if(!$("#startbox").open) $("#startbox").showModal(); }      /* open at once with what the page has */
@@ -4186,7 +4198,7 @@ function openStart(kind,run){
   });
 }
 $("#startclose").addEventListener("click", function(){ $("#startbox").close(); });
-$("#startkind").addEventListener("click", function(e){ var b=e.target.closest(".choice"); if(b){ launchForm.kind=b.getAttribute("data-k"); launchForm.hours=""; renderStart(); } });
+$("#startkind").addEventListener("click", function(e){ var b=e.target.closest(".choice"); if(b){ launchForm.kind=b.getAttribute("data-k"); launchForm.hours=""; launchForm.part=""; launchForm.nodelist=""; renderStart(); } });
 $("#startfields").addEventListener("click", function(e){
   var b=e.target.closest("button"); if(!b) return;
   if(b.hasAttribute("data-n")){ launchForm.nodes=parseInt(b.getAttribute("data-n"),10); renderStart(); }
@@ -4256,9 +4268,9 @@ $("#startfields").addEventListener("change", function(e){
 });
 $("#startfields").addEventListener("input", function(e){
   if(e.target.id==="f-mpath") launchForm.mpath=e.target.value.trim();
-  if(e.target.classList.contains("svin")&&e.target.type==="number") svRead(e.target);
+  if(e.target.classList.contains("svin")&&e.target.type==="number"){ svRead(e.target); if(e.target.id==="f-snodes"){ showSum(); drawNodePane(); } }
   if(e.target.id==="f-limit"){ var lv=parseInt(e.target.value,10); launchForm.limitOwn=lv>0?Math.min(lv,100000):""; [].forEach.call(document.querySelectorAll("#startfields [data-q]"),function(c){ c.setAttribute("aria-pressed",String(!launchForm.limitOwn&&(c.getAttribute("data-q")==="1")===launchForm.quick)); }); }
-  if(e.target.id==="f-nodes"){ var n=parseInt(e.target.value,10); launchForm.nodes=n||launchForm.nodes; showSum(); }
+  if(e.target.id==="f-nodes"){ var n=parseInt(e.target.value,10); launchForm.nodes=n||launchForm.nodes; showSum(); drawNodePane(); }
   else if(e.target.id==="f-hours"){ launchForm.hours=e.target.value.trim(); showSum(); }
   if(launchForm.kind==="resume") showSum();
   else if(e.target.id==="f-recipe"){ launchForm.recipe=e.target.value; fillInfo(); }
@@ -4302,7 +4314,7 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.id==="f-shots"){ launchForm.shots=e.target.value.trim(); }
   else if(e.target.id==="f-part"){ launchForm.part=e.target.value; showSum(); drawNodePane(); }
   else if(e.target.id==="f-nodelist"){ launchForm.nodelist=e.target.value; drawNodePane(); }
-  else if(/^f-ev(bs|dt|gp|td|nd)$/.test(e.target.id)){ launchForm.evx=launchForm.evx||{}; launchForm.evx[e.target.id.slice(4)]=e.target.value.trim(); if(e.target.id==="f-evnd") showSum(); }
+  else if(/^f-ev(bs|dt|gp|td|nd)$/.test(e.target.id)){ launchForm.evx=launchForm.evx||{}; launchForm.evx[e.target.id.slice(4)]=e.target.value.trim(); if(e.target.id==="f-evnd"){ showSum(); drawNodePane(); } }
   else if(e.target.id==="f-rawmedia"){ launchForm.rc.raw.media=e.target.value.trim(); }
   else if(e.target.id==="f-rhsdp"){ launchForm.rc.hsdp=e.target.value.trim(); }
   else if(e.target.id==="f-rep"){ launchForm.rc.ep=e.target.value.trim(); }

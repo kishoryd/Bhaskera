@@ -347,6 +347,30 @@ def test_runs_can_be_removed_but_never_a_running_one_or_one_that_is_not_ours(wor
     assert changed == []                                                     # nothing removed, nothing to refresh
 
 
+def test_a_registered_model_version_is_hidden_not_deleted_and_only_ours(world, tmp_path, monkeypatch):
+    from bhaskera.launcher import register
+    kit = tmp_path / "kit"
+    (kit / "recipes").mkdir(parents=True)
+    (kit / "submit.sh").write_text("")
+    monkeypatch.setattr(cluster_profile, "current", lambda: NS(gpus_per_node=4, partitions=[]))
+    tags = {"1": {"framework": "bhaskera"}, "2": {"framework": "bhaskera"}}
+    listing = lambda client: [{"name": "sup", "versions": [{"version": v, "run_id": "r" * 32, "aliases": [], "tags": dict(t)} for v, t in tags.items()]}]
+    set_tags = []
+    def set_tag(n, v, k, val):
+        set_tags.append((n, v, k, val)); tags[v][k] = val
+    monkeypatch.setattr(register, "listing", listing)
+    monkeypatch.setattr(register, "make_client", lambda store: NS(set_model_version_tag=set_tag))
+    L = launch.Launcher(kit, runs=lambda: [], env={})
+    assert [r["version"] for r in L._models()[0]["refs"]] == ["1", "2"]
+    r = L.launch({"kind": "regmodel", "action": "remove", "name": "sup", "version": "2"})
+    assert r["ok"] and set_tags == [("sup", "2", launch.HIDDEN_TAG, "1")]
+    assert [r["version"] for r in L._models()[0]["refs"]] == ["1"]          # off the list at once, still in MLflow
+    for bad in ({"name": "sup", "version": "2"}, {"name": "other", "version": "1"}, {"name": "sup", "version": "x"}, {"name": None, "version": "1"}):
+        with pytest.raises(launch.LaunchError):
+            L.launch({"kind": "regmodel", "action": "remove", **bad})
+    assert len(set_tags) == 1
+
+
 # ---- a machine without internet: the preview and the download run on one that has it
 def test_this_machine_is_used_when_it_has_internet(world, monkeypatch):
     dl._route_cache.clear()

@@ -344,6 +344,19 @@ def test_training_on_a_chosen_partition_and_named_nodes(kit, monkeypatch):
             m._placement(form, nodes)
 
 
+def test_serve_and_benchmark_on_a_chosen_partition_and_named_nodes(kit, monkeypatch):
+    from bhaskera.launcher import cluster_profile
+    rules = [cluster_profile.PartitionRule(4, "debug", 2.0), cluster_profile.PartitionRule(16, "small", 24.0)]
+    monkeypatch.setattr(cluster_profile, "current", lambda: type("P", (), {"partitions": rules, "gpus_per_node": 2})())
+    m = make(kit)
+    for kind in ("serve", "eval"):
+        extra = m.build({"kind": kind, "run": RUN, "partition": "debug", "nodelist": "gpu007"})[1]
+        assert extra.get("BHASKERA_JOB_PARTITION") == "debug" and extra.get("BHASKERA_JOB_NODELIST") == "gpu007"
+        assert "BHASKERA_JOB_NODELIST" not in m.build({"kind": kind, "run": RUN})[1]
+        with pytest.raises(launch.LaunchError):
+            m.build({"kind": kind, "run": RUN, "nodelist": "gpu[001-002]"})       # two names for a one-node job
+
+
 def test_a_chosen_partition_overrides_the_size_rule(monkeypatch):
     from bhaskera.launcher import cluster_profile
     prof = cluster_profile.ClusterProfile(partitions=[cluster_profile.PartitionRule(4, "debug", 2.0), cluster_profile.PartitionRule(16, "small", 24.0)])

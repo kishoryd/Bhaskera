@@ -34,6 +34,7 @@ SUBMITTED = re.compile(r"(?i)submitted (?:batch )?job (\d+)")             # subm
 TEST_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 PLACEHOLDER = re.compile(r"<project>|<username>|REPLACE_")
+HIDDEN_TAG = "exaai.hidden"           # set on a model version taken off the page; MLflow keeps the version
 KINDS = ("train", "restart", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask", "sweep", "tool")
 TOOLS = ("recommend", "export", "clean", "judge")
 DATA_FORMATS = ("chatml", "alpaca", "sharegpt", "prompt_completion", "dolly", "qa", "scored_response", "tool_calling", "reasoning", "text")
@@ -384,7 +385,7 @@ class Launcher:
         """The models already in the registry (name, number of versions, aliases), to offer when registering another version."""
         try:
             from . import register
-            ours = [{**m, "versions": [v for v in m["versions"] if v["tags"].get("framework") == "bhaskera"]} for m in register.listing(register.make_client(self._store or register._store_default()))]
+            ours = [{**m, "versions": [v for v in m["versions"] if v["tags"].get("framework") == "bhaskera" and v["tags"].get(HIDDEN_TAG) != "1"]} for m in register.listing(register.make_client(self._store or register._store_default()))]
             return [{"name": m["name"], "versions": len(m["versions"]), "aliases": sorted({a for v in m["versions"] for a in v["aliases"]}),
                      "refs": [{"ref": f"{m['name']}:{v['version']}", "version": v["version"], "run_id": v["run_id"], "aliases": v["aliases"],
                                "run_name": v["tags"].get("run_name", ""), "base_model": v["tags"].get("base_model", ""),
@@ -636,6 +637,27 @@ class Launcher:
         if self.after_change:
             self.after_change()
         return {"ok": True, "removed": n}
+
+    def _model_version_edit(self, form: dict) -> dict:
+        """Take a registered model version off the page. MLflow keeps the version and its adapter files; a tag only hides it,
+        so `mlflow` tools can bring it back. Only versions ExaAI registered."""
+        name, ver = form.get("name"), str(form.get("version") or "")
+        if form.get("action") != "remove":
+            raise LaunchError("unknown action")
+        if not isinstance(name, str) or not name or len(name) > 200 or not ver.isdigit():
+            raise LaunchError("choose the model version to remove")
+        if not any(m["name"] == name and any(str(v["version"]) == ver for v in m["refs"]) for m in self._models()):
+            raise LaunchError(f"{name} v{ver} is not one of your ExaAI models")
+        from . import register
+        client = register.make_client(self._store or register._store_default())
+        try:
+            client.set_model_version_tag(name, ver, HIDDEN_TAG, "1")
+        except Exception as e:
+            raise LaunchError(f"could not remove {name} v{ver}: {str(e)[:160]}")
+        self.refresh_models()
+        if self.after_change:
+            self.after_change()
+        return {"ok": True, "removed": name, "version": ver}
 
     def _remove_runs(self, form: dict) -> dict:
         """Take runs off the page: MLflow marks them deleted (they can be restored with `mlflow` tools). Only ExaAI's own runs that are not
@@ -1257,6 +1279,7 @@ class Launcher:
         if kind == "eval":
             args += self._eval_args(form)
         extra = {"EVAL_HOURS" if kind == "eval" else "SERVE_HOURS": str(hours)}
+        extra.update(self._placement(form, _int(form.get("nodes"), "nodes", 1, MAX_NODES, required=False) or 1))
         if kind == "eval" and self._tasks_dir():
             extra["BHASKERA_TASKS_DIR"] = str(self._tasks_dir())
         return args, extra
@@ -1607,7 +1630,7 @@ class Launcher:
     def _launch_form(self, form: dict) -> dict:
         """{'ok', 'job', 'output'} for action 'start' (a job is submitted) or 'check' (limits and preflight only)."""
         kind = form.get("kind")
-        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs, "modeldir": self._model_dir_edit, "jobs": self._hide_jobs, "upload": self._upload}
+        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs, "modeldir": self._model_dir_edit, "regmodel": self._model_version_edit, "jobs": self._hide_jobs, "upload": self._upload}
         if isinstance(kind, str) and kind in files_only:        # these need no Slurm account: they work on files and on Hugging Face
             return files_only[kind](form)
         reason = self.disabled_reason()
