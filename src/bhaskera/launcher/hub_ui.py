@@ -1166,7 +1166,6 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 /* Home fits the screen: compact top row, charts take the rest of the height */
 .view[data-view=overview]:not([hidden]){display:flex;flex-direction:column;height:calc(100vh - 49px - 48px);min-height:600px}
 .view[data-view=overview] .phead{margin-bottom:16px}
-#home-meta{display:none}
 .view[data-view=overview] .hgrid.h3{flex:none;align-items:stretch}
 .view[data-view=overview] .hgrid.h3>.hcard{display:flex;flex-direction:column}
 .view[data-view=overview] .hgrid.h3>.hcard>[id^=pg-]{margin-top:auto}
@@ -1185,6 +1184,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .agrid:empty{display:none!important}
 /* no subtitle under page titles, the title says it */
 .view .phead>p,.view .phead>div>p,.ph .meta{display:none!important}
+.view .phead>p#home-meta{display:block!important}   /* Home keeps the account and cluster */
 .view .phead{padding-bottom:16px;margin-bottom:16px}
 </style>
 </head>
