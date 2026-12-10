@@ -615,16 +615,31 @@ class StateBuilder:
             out.append(item)
         return out
 
-    def log(self, job_id: str, lines: int = 300) -> dict:
-        """The end of the log of one of this user's jobs, running or ended in the last day."""
+    def _log_files(self, job_id: str) -> Optional[dict]:
+        """The log files of one of this user's jobs (running, or ended in the last day); None if there are none or they are someone else's."""
         if not re.fullmatch(r"\d+", job_id or ""):
-            return {"error": "bad job id"}
+            return None
         files = self._job_files(job_id)
         if not files.get("stdout"):                       # Slurm has forgotten it: an ended job of this user's, from sacct
             ended = next((j for j in self._cached("ended", 30.0, self._ended) if j["id"] == job_id), None)
             if ended and ended.get("log"):
                 files = {"stdout": ended["log"], "user": self.user}
         if not files.get("stdout") or files.get("user") != self.user:
+            return None
+        return files
+
+    def log_path(self, job_id: str) -> Optional[Path]:
+        """The whole log file of one of this user's jobs, for "View full log" (sent in pieces, never read whole)."""
+        files = self._log_files(job_id)
+        p = Path(files["stdout"]) if files else None
+        return p if p is not None and p.is_file() else None
+
+    def log(self, job_id: str, lines: int = 300) -> dict:
+        """The end of the log of one of this user's jobs, running or ended in the last day."""
+        if not re.fullmatch(r"\d+", job_id or ""):
+            return {"error": "bad job id"}
+        files = self._log_files(job_id)
+        if not files:
             return {"error": "no log for this job"}
         _head, tail = read_head_tail(Path(files["stdout"]))
         rows = clean(tail).splitlines()

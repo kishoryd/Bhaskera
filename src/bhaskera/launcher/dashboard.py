@@ -724,6 +724,7 @@ def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow:
         hub, cfg.store, os.environ.get("USER", ""), version=_bhaskera_version,
         docs_url=os.environ.get("BHASKERA_DOCS_URL", "https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/"))
     hub.state_provider, hub.log_provider = builder.build, builder.log
+    hub.log_file_provider = builder.log_path
     kit = launch.find_kit()
     if kit:
         os.environ["BHASKERA_WORKDIR"] = str(kit)   # every part of the page (disk check, ended jobs, the Start buttons) uses the same folder

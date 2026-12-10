@@ -27,6 +27,7 @@ import subprocess
 import threading
 import urllib.parse
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Optional
 
 from . import hub_guard, launch
@@ -123,6 +124,7 @@ class Hub:
         # Set by the command: what the dashboard shows (see hub_state.py) and how it reads a job's log.
         self.state_provider: Optional[Callable[[], dict]] = None
         self.log_provider: Optional[Callable[[str, int], dict]] = None
+        self.log_file_provider: Optional[Callable[[str], Optional[Path]]] = None   # the whole log file of a job, for "View full log"
         self.launcher = None   # launch.Launcher: the Start buttons
         # Behind a web portal (Open OnDemand and the like) the hub is reached over the network, through the portal's own sign-in. It then
         # accepts a request only with this token (a cookie, set from the one link the portal gives the user), and shows no *.localhost links.
@@ -418,8 +420,11 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         self._json({"paths": self.hub.launcher.path_hints(text, kind)})
 
     def _api_log(self, query: str) -> None:
-        """/api/log?job=ID&lines=N: the end of a job's log (300 lines when N is missing)."""
+        """/api/log?job=ID&lines=N: the end of a job's log (300 lines when N is missing).
+        /api/log?job=ID&full=1 sends the whole file as plain text (&download=1 to save it), read and sent 1 MB at a time."""
         args = _query_args(query)
+        if args.get("full") and self.hub.log_file_provider is not None:
+            return self._send_log_file(args.get("job", ""), bool(args.get("download")))
         lines = int(args["lines"]) if args.get("lines", "").isdigit() else 300
         self._json(self.hub.log_provider(args.get("job", ""), lines))
 
@@ -502,6 +507,38 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._json(self.hub.launcher.resume_info(_query_args(query).get("run", "")))
         except launch.LaunchError as e:
             self._json({"error": str(e)}, 400)
+
+    def _send_log_file(self, job_id: str, download: bool) -> None:
+        try:
+            path = self.hub.log_file_provider(job_id)
+        except Exception:
+            path = None
+        if path is None:
+            return self._send(404, "There is no log for this job (it may be someone else's, or older than a day).", "text/plain; charset=utf-8")
+        try:
+            f = open(path, "rb")
+        except OSError:
+            return self._send(404, "The log file could not be opened.", "text/plain; charset=utf-8")
+        with f:
+            size = os.fstat(f.fileno()).st_size              # a running job's log grows: send what is there now
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            name = re.sub(r"[^A-Za-z0-9_.-]", "_", path.name) or f"job-{job_id}.log"
+            self.send_header("Content-Disposition", f'{"attachment" if download else "inline"}; filename="{name}"')
+            self.end_headers()
+            left = size
+            try:
+                while left > 0:
+                    buf = f.read(min(2**20, left))
+                    if not buf:
+                        break
+                    self.wfile.write(buf)
+                    left -= len(buf)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                                          # the tab was closed while sending
 
     def _api_logout(self) -> None:
         """/api/logout (POST). Behind a portal it clears the page's own cookie (the portal signs the user out itself).

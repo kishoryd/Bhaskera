@@ -990,6 +990,7 @@ th.num{font-size:inherit;font-weight:600}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
 .hcard .hlinks{display:flex;gap:20px}
+.logfull{display:flex;align-items:center;gap:16px;margin:8px 24px 0;font-size:13px}.logfull a{display:inline-flex;align-items:center;gap:4px;color:var(--link);text-decoration:none}.logfull a:hover{text-decoration:underline}.logfull .ic{width:14px;height:14px}
 /* Home charts: one series each in the accent colour, thin marks, quiet grid, a tooltip on hover */
 :root{--viz:#1677ff}:root[data-theme=dark]{--viz:#3c89e8}
 .hgrid.h2c{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:24px}
@@ -4313,7 +4314,8 @@ function jnodes(r){
 }
 function jlogs(r){
   return '<div class="logbar"><select id="loglevel" aria-label="Which lines"><option value="">All lines</option><option value="W">Warnings and errors</option><option value="E">Errors only</option></select><span class="grow"></span>'+
-    '<label><input type="checkbox" id="logfollow"'+(JS.logFollow===false?"":" checked")+'> Follow</label><button class="xbtn ghost sm" id="logcopy" type="button">'+ic("copy")+'Copy</button></div><div class="plog" id="plog" role="log"><div>Loading the log…</div></div>';
+    '<label><input type="checkbox" id="logfollow"'+(JS.logFollow===false?"":" checked")+'> Follow</label><button class="xbtn ghost sm" id="logcopy" type="button">'+ic("copy")+'Copy</button></div>'+
+    '<div class="logfull"><span class="muted" id="logcount">The last 400 lines</span><span class="grow"></span><a href="api/log?job='+encodeURIComponent(r.id)+'&full=1" target="_blank" rel="noopener">View full log'+ic("ext")+'</a><a href="api/log?job='+encodeURIComponent(r.id)+'&full=1&download=1" download>'+ic("down")+'Download</a></div><div class="plog" id="plog" role="log"><div>Loading the log…</div></div>';
 }
 function paintLog(){
   var box=$("#plog"); if(!box) return;
@@ -4327,7 +4329,7 @@ function loadPanelLog(){
   var id=JS.logFor; if(id==null) return;
   fetch("api/log?job="+encodeURIComponent(id)+"&lines=400",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){
     if(JS.logFor!==id) return;
-    JS.logLines=d.error?[d.error]:(d.lines||[]); paintLog();
+    JS.logLines=d.error?[d.error]:(d.lines||[]); paintLog(); var lc=$("#logcount"); if(lc) lc.textContent=d.error?"":(d.lines||[]).length>=400?"The last 400 lines":(d.lines||[]).length+" lines";
   }).catch(function(){ JS.logLines=["The log could not be loaded."]; paintLog(); });
 }
 function stopPanelLog(){ clearInterval(JS.logTimer); JS.logTimer=null; JS.logFor=null; JS.logLines=null; }
