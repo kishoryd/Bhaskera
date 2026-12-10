@@ -69,7 +69,13 @@ def find_kit(env: Optional[dict] = None, cwd: Optional[Path] = None) -> Optional
     """The run folder (the one with submit.sh): $BHASKERA_WORKDIR, the current folder, the run folder used last, then the user's own default
     folder (see ``paths.default_folder``), which is made from the shared kit when it does not exist yet. The shared kit itself is never used as
     a run folder."""
-    return paths.run_folder(env, cwd) or paths.ensure_default(env)
+    kit = paths.run_folder(env, cwd) or paths.ensure_default(env)
+    if kit is not None and str(kit) not in paths._REFRESHED:          # once per folder and process: the job scripts follow the module
+        paths._REFRESHED.add(str(kit))
+        updated = paths.refresh_scripts(kit, env)
+        if updated:
+            print(f"Updated the job scripts in {kit} to this ExaAI version: {', '.join(updated)} (old copies kept as <name>.before-<date>)", flush=True)
+    return kit
 
 
 def recipe_dirs(kit: Path, env: Optional[dict] = None) -> list[Path]:

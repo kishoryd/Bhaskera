@@ -115,6 +115,55 @@ def run_folder(env: Optional[dict] = None, cwd: Optional[Path] = None) -> Option
     return None
 
 
+_REFRESHED: set = set()
+
+
+def kit_folder(env: Optional[dict] = None) -> Optional[Path]:
+    """The shared kit: ``$BHASKERA_KIT``, else ``$BHASKERA_DIR/slurm``; None when neither has submit.sh."""
+    env = os.environ if env is None else env
+    for c in (env.get("BHASKERA_KIT"), Path(env["BHASKERA_DIR"]) / "slurm" if env.get("BHASKERA_DIR") else None):
+        if c and (Path(c) / "submit.sh").is_file():
+            return Path(c)
+    return None
+
+
+def refresh_scripts(folder: Optional[Path], env: Optional[dict] = None, today: Optional[str] = None) -> list[str]:
+    """Bring a run folder's job scripts (submit.sh, *.sbatch) up to the shared kit's: a run folder gets its own copy once, so without this
+    an updated module would still submit with old scripts. A script that differs is kept as <name>.before-<date> first, so nothing the
+    user changed is lost. Recipes, data, logs and everything else are never touched. Returns the names brought up to date."""
+    if folder is None:
+        return []
+    folder = Path(folder)
+    kit = kit_folder(env)
+    if kit is None or not (folder / "submit.sh").is_file():
+        return []
+    try:
+        if kit.resolve() == folder.resolve():
+            return []
+    except OSError:
+        return []
+    import shutil
+    import time
+    stamp = today or time.strftime("%Y%m%d")
+    done = []
+    for src in sorted([kit / "submit.sh"] + list(kit.glob("*.sbatch"))):
+        dst = folder / src.name
+        try:
+            if dst.is_file() and dst.read_bytes() == src.read_bytes():
+                continue
+            if dst.exists():
+                keep, n = folder / f"{src.name}.before-{stamp}", 2
+                while keep.exists():
+                    keep, n = folder / f"{src.name}.before-{stamp}-{n}", n + 1
+                dst.rename(keep)
+            shutil.copy(src, dst)
+            dst.chmod(dst.stat().st_mode | 0o200)
+            done.append(src.name)
+        except OSError:
+            continue                                  # a folder we cannot write: leave it, the job runs with what it has
+    return done
+
+
 def ensure_default(env: Optional[dict] = None) -> Optional[Path]:
     """The default run folder, made from the shared kit (``$BHASKERA_KIT``, else ``$BHASKERA_DIR/slurm``) when it does not exist yet.
 
