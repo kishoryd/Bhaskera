@@ -629,7 +629,7 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .dt input[type=checkbox]:checked::after{content:"";width:8px;height:4px;border:solid var(--l1);border-width:0 0 2px 2px;transform:rotate(-45deg) translate(1px,-1px)}
 .dt input[type=checkbox]:indeterminate::after{content:"";width:8px;height:2px;background:var(--l1)}
 .dt input[type=checkbox]:disabled{opacity:.3;cursor:default}
-.st{display:inline-flex;align-items:center;gap:8px;color:var(--tx)}
+.st{display:inline-flex;align-items:center;gap:8px;color:var(--tx);vertical-align:middle;line-height:20px}
 .st svg{width:16px;height:16px;flex:none}
 .prog{display:flex;align-items:center;gap:12px}.prog .meter{width:64px;height:4px;margin:0}
 .prog span{font-size:12px;letter-spacing:.32px}
