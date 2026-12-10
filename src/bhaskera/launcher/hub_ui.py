@@ -1084,6 +1084,7 @@ th.num{font-size:inherit;font-weight:600}
 .hlist .hr{font-size:12px;color:var(--tx3);white-space:nowrap}
 .hlist .btn{flex-shrink:0}
 .hlist li>svg{width:16px;height:16px;flex-shrink:0}
+.hlist li>.st{flex:0 0 92px;justify-content:flex-start;white-space:nowrap}
 .hcount{display:inline-block;min-width:22px;padding:0 7px;margin-left:6px;border-radius:11px;font:600 12px/20px var(--sans);text-align:center;vertical-align:2px;background:var(--badc);color:#fff}
 .hcount:empty{display:none}.hcount.live{background:var(--ac)}
 .hlist .hm b span.htag{display:inline-block;vertical-align:1px}
