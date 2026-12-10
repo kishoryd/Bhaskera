@@ -990,6 +990,26 @@ th.num{font-size:inherit;font-weight:600}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
 .hcard .hlinks{display:flex;gap:20px}
+/* Home: three columns, the first an "At a glance" list (not the tile strip of the Jobs page) */
+.hgrid.h3{grid-template-columns:minmax(280px,.85fr) minmax(0,1fr) minmax(0,1fr)}
+@media (max-width:1400px){.hgrid.h3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.hgrid.h3>:first-child{grid-column:1/-1}.hgrid.h3 .glance{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}}
+.glance{display:flex;flex-direction:column}
+.pg.pgs{white-space:nowrap}.pg.pgs .grow{color:var(--tx3);font-size:13px}
+.gl{position:relative;display:grid;grid-template-columns:32px minmax(0,1fr) auto 16px;align-items:center;gap:12px;padding:16px 24px;border:0;border-top:1px solid var(--bd);background:none;color:var(--tx);font:inherit;text-align:left;cursor:pointer;width:100%}
+.gl:first-child{border-top:0}
+.gl:hover{background:var(--l2)}
+.gl:hover .gc{color:var(--link)}
+.gl:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
+.gi{width:32px;height:32px;border-radius:var(--rs);background:var(--l2);display:grid;place-items:center;color:var(--tx2)}
+.gi .ic{width:16px;height:16px}
+.gk{display:flex;flex-direction:column;min-width:0;font-size:14px}
+.gk small{font-size:12px;color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.gv{font:400 20px/28px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+.gv small{font-size:12px;color:var(--tx3)}
+.gc{width:14px;height:14px;color:var(--tx3)}
+.gbar{grid-column:2/4;height:3px;background:var(--bd);border-radius:2px;overflow:hidden;margin-top:-4px}
+.gbar i{display:block;height:100%;background:var(--ac)}
+
 #deprows tr{cursor:pointer}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
 /* uploads from this computer */
 .updrop{display:block;width:100%;box-sizing:border-box;border:1px dashed var(--bdi);border-radius:var(--rs);padding:20px;text-align:center;color:var(--tx2);background:var(--l2);cursor:pointer}
@@ -1240,8 +1260,8 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </div>
   <div class="view" data-view="overview" hidden>
     <div class="phead"><h1 id="home-title">Home</h1><p id="home-meta"></p></div>
-    <div class="hstrip" id="sumrow"></div>
-    <div class="hgrid">
+    <div class="hgrid h3">
+      <section class="hcard"><div class="hch"><h2>At a glance</h2></div><div class="glance" id="sumrow"></div></section>
       <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div><div id="pg-hr"></div></section>
       <section class="hcard"><div class="hch"><h2>Recently added</h2><span class="hlinks"><button type="button" class="mi hlink" data-go="datasets">Datasets</button><button type="button" class="mi hlink" data-go="registry">Models</button></span></div><div id="home-new"></div><div id="pg-ha"></div></section>
     </div>
@@ -2171,13 +2191,15 @@ document.addEventListener("click",function(e){
 /* ---- pages of 25 rows under the Datasets, Models and Training tables, like the Jobs list ---- */
 var PG={}, PGS=25, PG_SIZES=[5,10,25,50,100], PG_DEF={hr:5,ha:5};
 function pgSize(k){ var n=0; try{ n=+localStorage.getItem("exa-pgs-"+k)||0; }catch(e){} return PG_SIZES.indexOf(n)>=0?n:(PG_DEF[k]||PGS); }
-function pgSel(k){ var z=pgSize(k); return '<label class="pgz">Items per page<select data-pgs="'+k+'" aria-label="Items per page">'+PG_SIZES.map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
+function pgSel(k){ var z=pgSize(k); return '<label class="pgz">'+(PG_DEF[k]?'<span class="vh">Items per page</span>':'Items per page')+'<select data-pgs="'+k+'" aria-label="Items per page">'+PG_SIZES.map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
 document.addEventListener("change",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-pgs"); if(!k) return; try{ localStorage.setItem("exa-pgs-"+k,e.target.value); }catch(x){} if(k==="j"){ JS.page=0; drawJobs(true); } else { PG[k]=0; PG_DRAW[k](); } });
 var PG_DRAW={dep:function(){ renderDeploy(); },ready:function(){ renderDeploy(); },hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
 function pageOf(k,list){
   var z=pgSize(k), pages=Math.max(1,Math.ceil(list.length/z)); if((PG[k]||0)>=pages) PG[k]=pages-1; var p=PG[k]||0, from=p*z, part=list.slice(from,from+z);
   var el=document.getElementById("pg-"+k);
-  if(el) el.innerHTML=list.length?'<div class="pg">'+pgSel(k)+'<span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+(list.length===1?" item":" items")+'</span><span>'+(p+1)+' of '+pages+(pages===1?" page":" pages")+'</span>'+
+  if(el&&PG_DEF[k]) el.innerHTML=list.length?'<div class="pg pgs">'+pgSel(k)+'<span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+'</span>'+
+    '<button type="button" data-pg="'+k+':-1"'+(p===0?" disabled":"")+' aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" data-pg="'+k+':1"'+(p>=pages-1?" disabled":"")+' aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>':'';   /* Home cards: a compact pager */
+  else if(el) el.innerHTML=list.length?'<div class="pg">'+pgSel(k)+'<span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+(list.length===1?" item":" items")+'</span><span>'+(p+1)+' of '+pages+(pages===1?" page":" pages")+'</span>'+
     '<button type="button" data-pg="'+k+':-1"'+(p===0?" disabled":"")+' aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" data-pg="'+k+':1"'+(p>=pages-1?" disabled":"")+' aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>':'';
   return part;
 }
@@ -2565,13 +2587,15 @@ function renderMenus(){
   $("#home-meta").textContent=(s.user?"Account "+s.user:"")+(s.cluster?" · "+s.cluster:"");
   // one line of status instead of a wall of tiles
   var gs=JS.gsum, gfree=gs?gs.f:null, gall=gs?gs.g:0;
-  var cr=s.credits, item=function(k,v,attrs,cls){ return '<button type="button" '+attrs+'><span class="k">'+esc(k)+'</span><span class="v'+(cls?" "+cls:"")+'">'+v+'</span></button>'; };
-  var nfold=((pathOpts&&pathOpts.model_dirs)||[]).length, nds=((pathOpts&&pathOpts.datasets)||[]).length;
-  $("#sumrow").innerHTML=(gfree!=null?item("GPUs free · "+gs.p,gfree.toLocaleString()+'<small>of '+gall.toLocaleString()+'</small>','data-go="cluster"'):"")+
-    item("Training runs",runs.length,'data-go="train" data-scroll="#runsec"')+
-    item("Models",(regModels||[]).length+nfold+'<small>'+(regModels||[]).length+' trained</small>','data-go="registry"')+
-    item("Datasets",nds,'data-go="datasets"')+
-    (cr&&!cr.error&&cr.used!=null?item("GPU hours used",Math.round(+cr.used||0).toLocaleString("en-US")+(cr.total?'<small>of '+Math.round(cr.total).toLocaleString("en-US")+'</small>':''),'data-go="cluster"'):"");
+  /* At a glance: one line per thing, the number on the right and a way into its page; GPUs and GPU hours carry a thin bar */
+  var cr=s.credits, row=function(icon,k,sub,v,attrs,bar){ return '<button type="button" class="gl" '+attrs+'><span class="gi">'+ic(icon)+'</span><span class="gk">'+esc(k)+(sub?'<small>'+esc(sub)+'</small>':'')+'</span><span class="gv">'+v+'</span>'+ic("chevr","gc")+(bar!=null?'<span class="gbar"><i style="width:'+Math.max(0,Math.min(100,bar)).toFixed(1)+'%"></i></span>':'')+'</button>'; };
+  var nfold=((pathOpts&&pathOpts.model_dirs)||[]).length, nds=((pathOpts&&pathOpts.datasets)||[]).length, ntr=(regModels||[]).length;
+  var fin2=runs.filter(function(r){return r.status==="FINISHED"}).length, live2=runs.filter(function(r){return r.status==="RUNNING"}).length;
+  $("#sumrow").innerHTML=(gfree!=null?row("mon","GPUs free",gs.p,gfree.toLocaleString()+'<small> of '+gall.toLocaleString()+'</small>','data-go="cluster"',gall?100*gfree/gall:0):"")+
+    row("train","Training runs",live2?live2+" running · "+fin2+" finished":fin2+" finished",String(runs.length),'data-go="train" data-scroll="#runsec"')+
+    row("reg","Models",ntr+" trained · "+nfold+(nfold===1?" folder":" folders"),String(ntr+nfold),'data-go="registry"')+
+    row("data","Datasets",nds===1?"1 dataset":nds+" datasets",String(nds),'data-go="datasets"')+
+    (cr&&!cr.error&&cr.used!=null?row("chart","GPU hours used",cr.total?"of "+Math.round(cr.total).toLocaleString("en-US")+" in your allocation":"this allocation",Math.round(+cr.used||0).toLocaleString("en-US"),'data-go="cluster"',cr.total?100*(+cr.used||0)/cr.total:null):"");
   // recent runs, newest first, a page at a time
   var recent=pageOf("hr",runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); }));
   $("#home-runs").innerHTML=recent.length?'<ul class="hlist">'+recent.map(function(r){
@@ -2596,7 +2620,7 @@ var MENUS={docs:"",user:""};
 function closeMenus(){ closePop(); }
 $("#brand").addEventListener("click",function(e){ e.preventDefault(); closeMenus(); go("home"); });
 document.addEventListener("click",function(e){
-  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.phact [data-open],.ni,.xmi,.hstrip [data-go],.hlist [data-go],.hmore [data-go]"); if(!it||it.classList.contains("off")) return;
+  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.phact [data-open],.ni,.xmi,.hstrip [data-go],.glance [data-go],.hlist [data-go],.hmore [data-go]"); if(!it||it.classList.contains("off")) return;
   closeMenus();
   var kind=it.getAttribute("data-open"), gp=it.getAttribute("data-go"), sc=it.getAttribute("data-scroll"), dg=it.getAttribute("data-dialog"), act=it.getAttribute("data-act");
   if(act==="logout"){ askLogout(); return; }
@@ -4314,12 +4338,12 @@ var PLANNED={synth:planned("Synthetic data","Generate training examples with a l
   agent:planned("Agent evaluation","Run a model on tool-use tasks and keep the traces")};
 function pageMenu(name){
   var o=offer(), P=PLANNED;
-  return ({"data-add":popGroup("",[DL.data,DL.updata,o.dataadd]),
+  return ({"data-add":popGroup("",[DL.updata,DL.data,o.dataadd]),
     "data-process":popGroup("",[o.clean,o.prep,P.synth]),
     "train-new":popGroup("Fine-tune",[o.text,o.image])+"<hr>"+popGroup("",[o.train,o.sweep])+"<hr>"+popGroup("",[P.cpt,P.distil,P.pref]),
     "train-more":popGroup("",[o.resume,o.recommend]),
     "eval-new":popGroup("",[o.bench,o.judge,P.agent]),
-    "model-add":popGroup("",[DL.model,DL.upmodel,o.modeladd]),
+    "model-add":popGroup("",[DL.upmodel,DL.model,o.modeladd]),
     "model-more":popGroup("",[o.register,o.export])})[name]||"";
 }
 function newJobMenu(){
