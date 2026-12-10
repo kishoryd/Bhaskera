@@ -307,6 +307,33 @@ def test_the_page_gets_the_form_options_at_once_and_a_change_clears_them(kit, mo
     assert len(builds) == 3                                          # anything the page posts makes the next call build afresh
 
 
+def test_training_on_a_chosen_partition_and_named_nodes(kit, monkeypatch):
+    from bhaskera.launcher import cluster_profile
+    rules = [cluster_profile.PartitionRule(4, "debug", 2.0), cluster_profile.PartitionRule(16, "small", 24.0)]
+    monkeypatch.setattr(cluster_profile, "current", lambda: type("P", (), {"partitions": rules, "gpus_per_node": 2})())
+    m = make(kit)
+    monkeypatch.setattr(m, "_check_gpus", lambda *a: None)
+    monkeypatch.setattr(m, "_check_data", lambda *a: None)
+    monkeypatch.setattr(m, "_check_disk", lambda *a: None)
+    env = m._placement({"partition": "small", "nodelist": "gpu[001-003], gpu010"}, 6)
+    assert env == {"BHASKERA_JOB_PARTITION": "small", "BHASKERA_JOB_NODELIST": "gpu[001-003],gpu010"}
+    assert m._placement({}, 2) == {}
+    for form, nodes in (({"partition": "small"}, 2), ({"partition": "debug"}, 5), ({"partition": "a b"}, 1),
+                        ({"nodelist": "gpu[001-004]"}, 2), ({"nodelist": "gpu1;rm"}, 2)):
+        with pytest.raises(launch.LaunchError):
+            m._placement(form, nodes)
+
+
+def test_a_chosen_partition_overrides_the_size_rule(monkeypatch):
+    from bhaskera.launcher import cluster_profile
+    prof = cluster_profile.ClusterProfile(partitions=[cluster_profile.PartitionRule(4, "debug", 2.0), cluster_profile.PartitionRule(16, "small", 24.0)])
+    assert prof.partition_for(2).name == "debug"
+    monkeypatch.setenv("BHASKERA_JOB_PARTITION", "small")
+    assert prof.partition_for(2).name == "small" and prof.partition_for(2).max_hours == 24.0
+    monkeypatch.setenv("BHASKERA_JOB_PARTITION", "other")
+    assert prof.partition_for(3).name == "other" and prof.partition_for(3).max_hours is None
+
+
 def test_benchmark_batch_precision_gpus_and_tests_folder(kit, tmp_path, monkeypatch):
     from bhaskera.launcher import cluster_profile
     monkeypatch.setattr(cluster_profile, "current", lambda: type("P", (), {"gpus_per_node": 4})())

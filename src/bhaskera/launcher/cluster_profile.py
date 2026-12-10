@@ -63,7 +63,16 @@ class ClusterProfile:
 
     def partition_for(self, nodes: int) -> Optional[PartitionRule]:
         """The partition for a job of ``nodes`` nodes; None when the profile has no partition table. Raises
-        ValueError when the job is larger than every partition."""
+        ValueError when the job is larger than every partition. $BHASKERA_JOB_PARTITION (set by the page for one job) names the
+        partition instead of choosing it by size."""
+        chosen = os.environ.get("BHASKERA_JOB_PARTITION", "").strip()
+        if chosen:
+            rule = next((r for r in self.partitions if r.name == chosen), None)
+            if rule is None:
+                return PartitionRule(nodes, chosen, None)
+            if nodes > rule.max_nodes:
+                raise ValueError(f"{chosen} takes at most {rule.max_nodes} nodes per job")
+            return rule
         if not self.partitions:
             return None
         for rule in sorted(self.partitions, key=lambda r: r.max_nodes):

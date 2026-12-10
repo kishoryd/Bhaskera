@@ -243,6 +243,8 @@ EXTRA=()
 [[ "$gpn" != "-" ]]   && EXTRA+=(--gres="gpu:$gpn")
 [[ "$cpn" != "-" ]]   && EXTRA+=(--cpus-per-task="$cpn")
 [[ "$mem" != "-" ]]   && EXTRA+=(--mem="$mem")
+# Nodes chosen by name on the page ($BHASKERA_JOB_NODELIST): Slurm runs the job on them (and adds others when fewer are named).
+if [[ -n "${BHASKERA_JOB_NODELIST:-}" ]]; then EXTRA+=(--nodelist="$BHASKERA_JOB_NODELIST"); EXCL=(); fi
 jid=$(sb -A "$SLURM_ACCOUNT" "${EXCL[@]}" "${EXTRA[@]}" --comment=bhaskera --job-name="$name" --nodes="$nodes" \
       --time="${hours}:00:00" train.sbatch "$cfg")
 [[ "$jid" == dry ]] && exit 0

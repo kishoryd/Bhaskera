@@ -1194,6 +1194,15 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .mbig .mbody img{max-width:100%;max-height:70vh;object-fit:contain}.mbig .mbody audio{width:420px;max-width:100%}.mbig .mbody video{max-width:100%;max-height:70vh;background:#000}
 .mbig .mcap{font-size:12px;color:var(--tx3)}.mbig .note-card{max-width:520px}
 .cmpstart{display:flex;align-items:center;justify-content:space-between;gap:24px;text-align:left}.cmpstart b{font-size:16px;font-weight:600}.cmpstart p{margin:6px 0 0;color:var(--tx2);max-width:760px;line-height:1.45}.cmpstart .xbtn{flex:none}
+#startbox.withnodes{width:min(1400px,98vw)}#startbox.withnodes .dlgbody{display:grid;grid-template-columns:minmax(0,1fr) 380px;column-gap:20px;align-items:start}
+#startbox.withnodes .dlgbody>*{grid-column:1}#startbox.withnodes #nodepane{grid-column:2;grid-row:1/span 9;position:sticky;top:0}
+#nodepane{border:1px solid var(--border);background:var(--surface-2,var(--surface));padding:12px 14px;max-height:calc(92vh - 170px);overflow:auto;font-size:13px}
+#nodepane .nphd{display:flex;align-items:center;gap:8px;margin-bottom:8px}#nodepane .nphd b{flex:1;font-size:14px}
+#nodepane .npp{border-top:1px solid var(--border);padding:10px 0}#nodepane .npp.on{background:var(--sel,rgba(15,98,254,.06));margin:0 -14px;padding:10px 14px}
+#nodepane .npt{display:flex;align-items:baseline;gap:8px}#nodepane .npt .mono{font-weight:600}#nodepane .npt .muted{flex:1}
+#nodepane .npn{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}#nodepane .npn button{font:12px/1 var(--mono);padding:4px 6px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+#nodepane .npn button[aria-pressed=true]{background:var(--ac,#0f62fe);border-color:var(--ac,#0f62fe);color:#fff}#nodepane .npn span{font:12px/1 var(--mono);padding:4px 6px;color:var(--tx3,#8d8d8d);border:1px dashed var(--border)}
+#nodepane details{margin-top:6px}#nodepane summary{cursor:pointer;color:var(--tx2)}
 #brand.prod{padding-left:28px}.prod .lgx{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1;flex:none}.prod svg.lgarc{width:66px;height:13px;margin:0 0 1px 1px;flex:none;color:#8a2f2f;display:block;overflow:visible}.prod .lgt{font:700 25px/1 var(--sans);letter-spacing:-.01em;display:block;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:geometricPrecision}.lgexa{color:#1f9a78}.lgai{color:#171b5a}:root[data-theme=dark] .prod svg.lgarc{color:#e0827a}:root[data-theme=dark] .lgexa{color:#3fd0a4}:root[data-theme=dark] .lgai{color:#c9d2ff}
 /* no breadcrumbs: more room for content */
 .crumb,.view .phead::before{display:none!important;content:none!important}
@@ -1492,6 +1501,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div id="startnote" class="startnote" hidden></div>
     <div class="sfields" id="startfields"></div>
     <pre class="result" id="startout" hidden></pre>
+    <aside id="nodepane" aria-label="Nodes on the cluster" hidden></aside>
   </div>
   <div class="dlg-foot"><div class="ssum" id="startsum"></div><button class="btn" id="startcheck" type="button" title="Runs the partition limits and the recipe check; submits nothing">Check first</button>
     <button class="btn primary" id="startgo" type="button">Start</button></div>
@@ -3563,6 +3573,52 @@ function tipify(root){
     lbl.appendChild(tip);
   });
 }
+function placementRows(o){
+  var parts=[], seen={};
+  (o.partitions||[]).forEach(function(r){ if(!seen[r.partition]){ seen[r.partition]=1; parts.push(r.partition); } });
+  ((NP.d&&NP.d.partitions)||[]).forEach(function(r){ if(!seen[r.partition]){ seen[r.partition]=1; parts.push(r.partition); } });
+  if(launchForm.part&&!seen[launchForm.part]) parts.push(launchForm.part);
+  return '<div class="srow"><label class="lbl" for="f-part">Partition</label><div class="chips"><select id="f-part" style="flex:1;min-width:260px;max-width:480px"><option value="">Automatic, from the node count</option>'+
+      parts.map(function(p){ return '<option'+(launchForm.part===p?" selected":"")+'>'+esc(p)+'</option>'; }).join("")+'</select>'+
+      '<button class="btn small" id="f-seenodes" type="button" aria-pressed="'+(NP.open?"true":"false")+'">'+(NP.open?"Hide nodes":"See nodes")+'</button></div>'+
+      '<div class="sub">Automatic sends the job to the partition made for its size. Pick one to choose yourself; the page refuses a node count the partition does not take.</div></div>'+
+    '<div class="srow"><label class="lbl" for="f-nodelist">Run on these nodes</label><input id="f-nodelist" type="text" value="'+esc(launchForm.nodelist||"")+'" placeholder="Any free nodes. Or names, for example gpu001,gpu002 or gpu[001-004]" autocomplete="off">'+
+      '<div class="sub">Leave empty and Slurm picks free nodes. Named nodes must belong to the partition; when you name fewer than the node count, Slurm adds the rest. Pick them from See nodes.</div></div>';
+}
+var NP={open:false,d:null,busy:false};
+function nodeNames(){ return (launchForm.nodelist||"").split(",").map(function(x){return x.trim()}).filter(Boolean); }
+function npLoad(){
+  if(NP.busy) return; NP.busy=true; drawNodePane();
+  fetch("api/gpus",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){return r.json()}).then(function(d){ NP.d=d; }).catch(function(){ NP.d={partitions:[],error:"The page could not reach the hub."}; })
+    .then(function(){ NP.busy=false; drawNodePane(); });
+}
+function drawNodePane(){
+  var el=$("#nodepane"), box=$("#startbox"); if(!el) return;
+  var show=NP.open&&launchForm.kind==="train"; el.hidden=!show; box.classList.toggle("withnodes",show); if(!show) return;
+  var d=NP.d, picked=nodeNames(), h='<div class="nphd"><b>Nodes on the cluster</b><button class="btn small" type="button" data-np="refresh">Refresh</button><button class="btn small" type="button" data-np="close">Close</button></div>';
+  if(!d){ el.innerHTML=h+'<p class="muted">Asking Slurm …</p>'; return; }
+  var rows=(d.partitions||[]); if(!rows.length){ el.innerHTML=h+'<p class="muted">'+esc(d.error||"No GPU partition found.")+'</p>'; return; }
+  h+='<p class="muted" style="margin:0 0 6px">Click a free node to run on it; click again to drop it. '+(NP.busy?"Refreshing …":"")+'</p>';
+  el.innerHTML=h+rows.map(function(r){
+    var nn=r.node_names||{}, free=nn.free||[], on=launchForm.part===r.partition;
+    var size=r.min_nodes?(r.min_nodes===r.max_nodes?r.min_nodes+" node":r.min_nodes+" to "+r.max_nodes+" nodes")+" per job":"";
+    var grp=function(label,names){ return names&&names.length?'<details><summary>'+label+' '+names.length+'</summary><div class="npn">'+names.map(function(n){return '<span>'+esc(n)+'</span>'}).join("")+'</div></details>':""; };
+    return '<div class="npp'+(on?" on":"")+'"><div class="npt"><span class="mono">'+esc(r.partition)+'</span><span class="muted">'+r.free_gpus+' of '+r.gpus+' GPUs free'+(size?" · "+size:"")+(r.up?"":" · down")+'</span>'+
+      '<button class="btn small" type="button" data-np-part="'+esc(r.partition)+'"'+(on?' aria-pressed="true"':'')+'>'+(on?"Chosen":"Use")+'</button></div>'+
+      (free.length?'<details'+(on||rows.length===1?" open":"")+'><summary>Free '+free.length+'</summary><div class="npn">'+free.map(function(n){ return '<button type="button" data-np-node="'+esc(n)+'" data-np-of="'+esc(r.partition)+'" aria-pressed="'+(picked.indexOf(n)>=0)+'">'+esc(n)+'</button>'; }).join("")+'</div></details>':'<div class="muted" style="margin-top:6px">No free node right now.</div>')+
+      grp("Busy",nn.busy)+grp("Reserved",nn.reserved)+grp("Down",nn.down)+'</div>';
+  }).join("");
+}
+document.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("#f-seenodes,[data-np],[data-np-part],[data-np-node]"); if(!b) return;
+  if(b.id==="f-seenodes"){ NP.open=!NP.open; if(NP.open&&!NP.d) npLoad(); renderStart(); return; }
+  if(b.hasAttribute("data-np")){ if(b.getAttribute("data-np")==="close"){ NP.open=false; renderStart(); } else npLoad(); return; }
+  if(b.hasAttribute("data-np-part")){ var pp=b.getAttribute("data-np-part"); launchForm.part=launchForm.part===pp?"":pp; renderStart(); return; }
+  var n=b.getAttribute("data-np-node"), l=nodeNames(), at=l.indexOf(n);
+  if(at>=0) l.splice(at,1); else { l.push(n); if(!launchForm.part) launchForm.part=b.getAttribute("data-np-of"); }
+  launchForm.nodelist=l.join(","); var tn=parseInt(val("f-nodes"),10)||launchForm.nodes||1; if(l.length>tn){ launchForm.nodes=l.length; }
+  renderStart();
+});
 function renderStart(){
   var o=launchForm.opts, k=launchForm.kind, h="";
   launchForm.confirm=false;
@@ -3587,7 +3643,7 @@ function renderStart(){
         '<div class="sub">No recipe is ready yet. Use <b>Create recipe</b> in the Start menu to make one.</div>')+
       (blocked.length?'<div class="sub">'+blocked.length+' more '+(blocked.length>1?"need":"needs")+' editing first (they still have <code>&lt;project&gt;/&lt;username&gt;</code> placeholders): '+blocked.slice(0,3).map(function(r){return esc(recipeName(r.file))}).join(", ")+(blocked.length>3?", …":"")+'</div>':'')+'</div>'+
       '<div class="srow"><label class="lbl">Nodes</label><div class="chips">'+[1,2,4,8,16,32].filter(function(n){return n<=o.max_nodes}).map(function(n){return chip(n,launchForm.nodes===n,'data-n="'+n+'"')}).join("")+
-        '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+launchForm.nodes+'"></div><div class="sub">A node is one machine'+(o.gpus_per_node?" with "+o.gpus_per_node+" GPUs":"")+'. More nodes train faster but may wait longer in the queue. One or two is plenty for a first run.</div></div>'+
+        '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+launchForm.nodes+'"></div><div class="sub">A node is one machine'+(o.gpus_per_node?" with "+o.gpus_per_node+" GPUs":"")+'. More nodes train faster but may wait longer in the queue. One or two is plenty for a first run.</div></div>'+placementRows(o)+
       '<div class="srow"><label class="lbl">Time limit</label>'+hoursRow(["",1,2,6,12,24],"")+'<div class="sub">The job is stopped when this runs out. Checkpoints are saved along the way, so a stopped run can be resumed.</div></div>'+
       '<div class="srow"><label><input id="f-autorestart" type="checkbox"'+(launchForm.autoRestart?" checked":"")+'> Restart automatically if a node fails</label><div class="sub">When a GPU, the network or a node fails, the job is put back in the queue away from that node and continues from its last checkpoint (at most twice). Out-of-memory and recipe mistakes are not restarted.</div></div>';
   } else if(k==="sweep"){
@@ -3624,7 +3680,7 @@ function renderStart(){
     h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+
        (k==="serve"?serveRows(o,hasRuns&&!base):'<div class="srow"><details open><summary>More options</summary><label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label><label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label><label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label>'+evExtra(o)+'</details></div>');
   }
-  $("#startfields").innerHTML=h; tipify($("#startfields")); fillInfo(); showSum();
+  $("#startfields").innerHTML=h; tipify($("#startfields")); fillInfo(); showSum(); drawNodePane();
   var none = k==="recipe" ? false : k==="tools" ? ((launchForm.tl.tool==="export"||launchForm.tl.tool==="judge")&&!(o.runs||[]).length) : k==="sweep" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : k==="eval" ? !launchForm.evalSel.length : k==="serve" ? !launchForm.pick : !(o.runs||[]).length;
   $("#startcheck").disabled=$("#startgo").disabled=!o.enabled||launchForm.busy||none;
   if(k==="resume") loadResume();
@@ -3919,6 +3975,7 @@ function showSum(){
   var n=launchForm.kind==="train"?(parseInt(val("f-nodes"),10)||0):1;
   if(!n){ el.className="ssum"; el.textContent=""; return; }
   var p=planFor(n);
+  if(launchForm.kind==="train"&&launchForm.part) p=(launchForm.opts.partitions||[]).filter(function(r){return r.partition===launchForm.part})[0]||{partition:launchForm.part};
   var ne=launchForm.kind==="serve"?1+(launchForm.serveMore||[]).length:launchForm.kind==="eval"?Math.max(1,launchForm.evalSel.length):1;
   bits.push((ne>1?ne+" jobs of ":"")+n+(n===1?" node":" nodes")+(g?" · "+(n*g)+" GPUs":"")+(ne>1?" each":""));
   if(p){ bits.push(p.partition); var sl=slotsFor(p.partition); if(sl){ bits.push(sl.free+" of "+sl.max+" job slots free"); if(sl.free<ne) warn=true; } }
@@ -3946,7 +4003,7 @@ function formData(action){
   else if(launchForm.kind==="sweep"){ f.recipe=val("f-recipe"); f.name=launchForm.sw.name; f.nodes=val("f-nodes"); f.hours=val("f-hours")||launchForm.hours; f.mode=launchForm.sw.mode; if(launchForm.sw.mode==="random") f.trials=launchForm.sw.trials; f.params=sweepParams(); }
   else if(launchForm.kind==="register"){ f.run=val("f-run"); f.name=val("f-name"); f.alias=launchForm.alias; f.note=launchForm.note; }
   else if(launchForm.kind==="resume"){ f.run=launchForm.run; f.step=launchForm.step||""; f.nodes=val("f-nodes"); f.hours=val("f-hours"); }
-  else if(launchForm.kind==="train"){ f.recipe=val("f-recipe"); f.nodes=val("f-nodes"); f.hours=val("f-hours")||launchForm.hours; if($("#f-autorestart")) f.auto_restart=$("#f-autorestart").checked; }
+  else if(launchForm.kind==="train"){ f.recipe=val("f-recipe"); f.nodes=val("f-nodes"); if(launchForm.part) f.partition=launchForm.part; if(nodeNames().length) f.nodelist=nodeNames().join(","); f.hours=val("f-hours")||launchForm.hours; if($("#f-autorestart")) f.auto_restart=$("#f-autorestart").checked; }
   else if(launchForm.kind==="tools"){
     var t=launchForm.tl; f.kind="tool"; f.tool=t.tool;
     if(t.tool==="recommend"){ f.model=val("f-tmodel"); var tb=parseFloat(val("f-ttokens")); t.tokensB=val("f-ttokens"); if(tb>0) f.tokens=String(Math.max(1,Math.round(tb*1e9))); }
@@ -4220,6 +4277,8 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.id==="f-ta"){ launchForm.own.a=e.target.value.trim(); }
   else if(e.target.id==="f-skipbase"){ launchForm.skipBase=e.target.checked; }
   else if(e.target.id==="f-shots"){ launchForm.shots=e.target.value.trim(); }
+  else if(e.target.id==="f-part"){ launchForm.part=e.target.value; showSum(); drawNodePane(); }
+  else if(e.target.id==="f-nodelist"){ launchForm.nodelist=e.target.value; drawNodePane(); }
   else if(/^f-ev(bs|dt|gp|td)$/.test(e.target.id)){ launchForm.evx=launchForm.evx||{}; launchForm.evx[e.target.id.slice(4)]=e.target.value.trim(); }
   else if(e.target.id==="f-rawmedia"){ launchForm.rc.raw.media=e.target.value.trim(); }
   else if(e.target.id==="f-rhsdp"){ launchForm.rc.hsdp=e.target.value.trim(); }

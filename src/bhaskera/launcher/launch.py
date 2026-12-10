@@ -1174,9 +1174,39 @@ class Launcher:
         self._check_data(recipe)
         self._check_disk(recipe)
         extra = {"BHASKERA_AUTO_RESTART": "0"} if form.get("auto_restart") is False else {}     # on by default (train.sbatch)
+        extra.update(self._placement(form, nodes))
         if _context_parallel(recipe) > 1:
             extra["BHASKERA_EXPERIMENTAL"] = "1"            # context parallelism is still marked experimental; choosing it in a recipe is the opt-in
         return [str(recipe), str(nodes)] + ([str(hours)] if hours else []), extra
+
+    def _placement(self, form: dict, nodes: int) -> dict:
+        """A partition and node names picked on the page: checked here, passed to submit.sh for this one job."""
+        from . import cluster_profile, hub_state
+        out = {}
+        part = form.get("partition") or ""
+        if part:
+            if not isinstance(part, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", part):
+                raise LaunchError("pick a partition from the list")
+            rules = sorted(cluster_profile.current().partitions, key=lambda r: r.max_nodes)
+            if rules and part in {r.name for r in rules}:
+                low = 1
+                for r in rules:
+                    if r.name == part:
+                        if not low <= nodes <= r.max_nodes:
+                            raise LaunchError(f"{part} takes jobs of {low} to {r.max_nodes} nodes; you asked for {nodes}")
+                        break
+                    low = r.max_nodes + 1
+            out["BHASKERA_JOB_PARTITION"] = part
+        names = form.get("nodelist") or ""
+        if names:
+            if not isinstance(names, str) or not re.fullmatch(r"[A-Za-z0-9_.\-\[\],]{1,4000}", names.replace(" ", "")):
+                raise LaunchError("node names are letters, digits, - and _, separated by commas (cbgpu[001-004] works too)")
+            names = names.replace(" ", "")
+            count = len(hub_state.expand_hostlist(names))
+            if count > nodes:
+                raise LaunchError(f"you named {count} nodes for a job of {nodes}: name at most {nodes}, or raise the node count")
+            out["BHASKERA_JOB_NODELIST"] = names
+        return out
 
     def _build_restart(self, form: dict) -> tuple[list[str], dict]:
         """The same training job again from the start: the recipe its log names, on as many nodes. Faulty nodes stay excluded."""
