@@ -1179,6 +1179,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .view[data-view=overview] .vcard{display:flex;flex-direction:column;min-height:0;position:relative}
 .view[data-view=overview] .vbody{flex:1;min-height:0;overflow:hidden}
 .view[data-view=overview] .vbody .empty{height:100%}
+.vhead{display:flex;align-items:center;gap:16px}.vsel{height:32px;max-width:220px;padding:0 8px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
 /* no breadcrumbs: more room for content */
 .crumb,.view .phead::before{display:none!important;content:none!important}
 .agrid:empty{display:none!important}
@@ -1319,7 +1320,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     </div>
     <div class="hgrid h2c">
       <section class="hcard vcard"><div class="hch"><div><h2>Training activity</h2><span class="vsub">Runs started per day, last 30 days</span></div><span class="vnum" id="v-act-n"></span></div><div class="vbody" id="v-act"></div></section>
-      <section class="hcard vcard"><div class="hch"><div><h2>Eval loss</h2><span class="vsub">Finished runs, lower is better</span></div><span class="vnum" id="v-loss-n"></span></div><div class="vbody" id="v-loss"></div></section>
+      <section class="hcard vcard"><div class="hch"><div><h2>Eval loss</h2><span class="vsub">Finished runs of one model, lower is better</span></div><span class="vhead"><select id="v-loss-m" class="vsel" aria-label="Model" hidden></select><span class="vnum" id="v-loss-n"></span></span></div><div class="vbody" id="v-loss"></div></section>
     </div>
   </div>
   <div class="view" data-view="train" hidden>
@@ -2253,7 +2254,7 @@ document.addEventListener("click",function(e){
 var PG={}, PGS=25, PG_SIZES=[5,10,25,50,100], PG_DEF={hr:5,ha:5};
 var PG_AUTO={};   /* rows that fit the screen, per list, until the user picks a size */
 function pgChosen(k){ var n=0; try{ n=+localStorage.getItem("exa-pgs2-"+k)||0; }catch(e){} return PG_SIZES.indexOf(n)>=0?n:0; }
-function pgSize(k){ return pgChosen(k)||PG_DEF[k]||PG_AUTO[k]||PGS; }
+function pgSize(k){ return PG_DEF[k]||pgChosen(k)||PG_AUTO[k]||PGS; }   /* Home cards: always 5, no picker */
 function pgFit(){ clearTimeout(pgFit.t); pgFit.t=setTimeout(pgFitNow,40); }
 function pgFitNow(){
   var c=$("#content"), inner=c&&c.querySelector(".inner"); if(!inner||!c.clientHeight) return;
@@ -2283,7 +2284,7 @@ var PG_DRAW={dep:function(){ renderDeploy(); },ready:function(){ renderDeploy();
 function pageOf(k,list){
   var z=pgSize(k), pages=Math.max(1,Math.ceil(list.length/z)); if((PG[k]||0)>=pages) PG[k]=pages-1; var p=PG[k]||0, from=p*z, part=list.slice(from,from+z);
   var el=document.getElementById("pg-"+k);
-  if(el&&PG_DEF[k]) el.innerHTML=list.length?'<div class="pg pgs">'+pgSel(k)+'<span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+'</span>'+
+  if(el&&PG_DEF[k]) el.innerHTML=list.length?'<div class="pg pgs"><span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+'</span>'+
     '<button type="button" data-pg="'+k+':-1"'+(p===0?" disabled":"")+' aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" data-pg="'+k+':1"'+(p>=pages-1?" disabled":"")+' aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>':'';   /* Home cards: a compact pager */
   else if(el) el.innerHTML=list.length?'<div class="pg">'+pgSel(k)+'<span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+(list.length===1?" item":" items")+'</span><span>'+(p+1)+' of '+pages+(pages===1?" page":" pages")+'</span>'+
     '<button type="button" data-pg="'+k+':-1"'+(p===0?" disabled":"")+' aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" data-pg="'+k+':1"'+(p>=pages-1?" disabled":"")+' aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>':'';
@@ -3006,9 +3007,15 @@ function drawActivity(runs){
     vTip(card,'<b>'+vDay(x.d)+'</b><br>'+(x.n?x.n+(x.n===1?" run":" runs")+'<br><span>'+[x.ok?x.ok+" finished":"",x.bad?x.bad+" failed or stopped":"",x.live?x.live+" running":""].filter(Boolean).join(" · ")+'</span>':'<span>No runs</span>'),br.left-rc.left+br.width/2,br.top-rc.top+ (el.querySelector("svg").getBoundingClientRect().height*0.1)); };
   el.onmouseleave=function(){ el.querySelectorAll("g.on").forEach(function(o){ o.classList.remove("on"); }); vTip(el.closest(".vcard"),null); };
 }
+document.addEventListener("change",function(e){ if(e.target&&e.target.id==="v-loss-m"){ try{ localStorage.setItem("exa-lossm",e.target.value); }catch(x){} drawHomeCharts(); } });
 function drawLoss(runs){
   var el=$("#v-loss"); if(!el||!el.clientWidth) return;
-  var pts=runs.filter(function(r){ return r.status==="FINISHED"&&r.eval_loss!=null&&isFinite(+r.eval_loss)&&r.started; }).map(function(r){ return {t:r.started,v:+r.eval_loss,r:r}; }).sort(function(a,b){ return a.t-b.t; }).slice(-60);
+  var done=runs.filter(function(r){ return r.status==="FINISHED"&&r.eval_loss!=null&&isFinite(+r.eval_loss)&&r.started; });
+  /* eval loss only compares within one model: pick which one (default: the model of the latest finished run) */
+  var ms=[]; done.slice().sort(function(a,b){ return b.started-a.started; }).forEach(function(r){ var m=r.model||"Other"; if(ms.indexOf(m)<0) ms.push(m); });
+  var pick=""; try{ pick=localStorage.getItem("exa-lossm")||""; }catch(e){} if(ms.indexOf(pick)<0) pick=ms[0]||"";
+  var sel=$("#v-loss-m"); if(sel){ sel.hidden=ms.length<2; sel.innerHTML=ms.map(function(m){ return '<option'+(m===pick?" selected":"")+'>'+esc(m)+'</option>'; }).join(""); }
+  var pts=done.filter(function(r){ return ms.length<2||(r.model||"Other")===pick; }).map(function(r){ return {t:r.started,v:+r.eval_loss,r:r}; }).sort(function(a,b){ return a.t-b.t; }).slice(-60);
   var best=pts.length?Math.min.apply(null,pts.map(function(p){return p.v})):null;
   $("#v-loss-n").innerHTML=best!=null?formatNumber(best,3)+'<small>best</small>':"";
   if(pts.length<2){ el.innerHTML='<div class="empty">'+(pts.length?"One finished run so far. The trend shows after the second.":"Eval loss shows here once runs finish with a validation split.")+'</div>'; return; }

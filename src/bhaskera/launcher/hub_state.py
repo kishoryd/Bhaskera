@@ -326,6 +326,15 @@ def _tag(run: Path, name: str) -> str:
         return ""
 
 
+def _base_model(run: Path) -> str:
+    """The model a run trained, as its folder or hub name ends (Qwen3-14B), from the logged config."""
+    try:
+        name = (run / "params" / "model.name").read_text().strip()
+    except OSError:
+        return ""
+    return name.rstrip("/").rsplit("/", 1)[-1]
+
+
 STALE_AFTER_S = 20 * 60
 
 
@@ -427,7 +436,7 @@ def recent_runs(store: str | Path, limit: int = 40, now: Optional[float] = None)
             "has_adapter": adapter, "lm_eval": _lm_eval_deltas(metrics), "lm_scores": _lm_eval_scores(metrics),
             "run_id": run.name, "experiment_id": run.parent.name, "name": info["run_name"], "status": status,
             "started": started, "duration_s": int((ended or now) - started) if started else None, "stale": stale,
-            "job": _tag(run, "slurm_job"), "group": _tag(run, "group"),
+            "job": _tag(run, "slurm_job"), "group": _tag(run, "group"), "model": _base_model(run),
             "dataset": ({"name": _tag(run, "dataset.name"), "version": _tag(run, "dataset.version"), "status": _tag(run, "dataset.status")}
                         if _tag(run, "dataset.name") else None),
             "loss": _last_value(metrics / "loss"), "eval_loss": _min_value(metrics / "eval_loss"),
