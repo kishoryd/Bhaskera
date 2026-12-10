@@ -1184,6 +1184,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .view[data-view=overview] .vbody .empty{height:100%}
 .vhead{display:flex;align-items:center;gap:16px}.vsel{height:32px;max-width:220px;padding:0 8px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
 .dprog{display:block;margin-top:2px;font-size:13px;color:var(--tx2)}.dprog:empty{display:none}
+.pg[hidden]{display:none!important}
 /* no breadcrumbs: more room for content */
 .crumb,.view .phead::before{display:none!important;content:none!important}
 .agrid:empty{display:none!important}
@@ -1307,7 +1308,6 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
           <th class="c-prog">Progress</th>
           <th class="r sortable" data-k="secs">Elapsed<svg class="ic sa"><use href="#i-sort"/></svg></th>
           <th class="r sortable" data-k="id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th>
-          <th class="ov"><span class="vh">Actions</span></th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
@@ -1817,7 +1817,7 @@ function renderRuns(){
     }
     if(r.has_adapter&&r.status!=="RUNNING"&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) items.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(r.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
     if(r.status!=="RUNNING"||r.stale) items.push('<button class="btn small" data-rm="'+esc(r.run_id)+'" title="Take this run off the list (MLflow keeps it hidden, so it can be restored)">Remove</button>');
-    var act='<div class="runact">'+rowMenu("run:"+r.run_id,items)+'</div>';
+    var act='';   /* actions are in the side panel */
     return '<tr data-side="run|'+esc(r.run_id)+'"><td>'+(PROXY&&!(state.portal&&state.portal.mlflow)?'<span class="run">'+esc(r.name)+'</span>':'<a class="run" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>')+(r.group?' <span class="chip">'+esc(r.group)+'</span>':"")+(r.dataset?' <span class="chip" title="The data this run trained on'+(r.dataset.status==="changed"?" (the files differed from the registered version when it started)":"")+'">'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+(r.dataset.status==="changed"?" ⚠":"")+'</span>':"")+'</td>'+
       '<td>'+runBadge(r)+'</td><td class="muted">'+ago(r.started)+'</td>'+(hasEval?'<td class="num">'+formatNumber(r.eval_loss,3)+'</td>':'')+(hasEnergy?'<td class="num">'+formatEnergy(r.energy_kwh)+'</td>':'')+(hasBench?'<td>'+bench(r)+'</td>':'')+'<td>'+act+'</td></tr>';
   }).join("") : '<tr><td colspan="6" class="muted" style="text-align:center;padding:26px">'+(all.length?"No runs match.":"No runs yet.")+'</td></tr>';
@@ -2293,8 +2293,8 @@ function pgFitNow(){
   var free=c.clientHeight-inner.offsetHeight, MIN=3, todo=[];
   Object.keys(PG_DRAW).concat("j").forEach(function(k){
     if(PG_DEF[k]||pgChosen(k)) return;
-    var el=k==="j"?$("#pgz"):document.getElementById("pg-"+k); if(!el||!el.offsetParent) return;
-    var tb=k==="j"?$("#rows"):(el.parentNode.querySelector("tbody")); if(!tb) return;
+    var el=k==="j"?$("#pgz"):document.getElementById("pg-"+k); if(!el) return; var box=k==="j"?$("#rows"):el.parentNode; if(!box||!box.offsetParent) return;
+    var tb=k==="j"?$("#rows"):box.querySelector("tbody"); if(!tb) return;
     var rows=tb.querySelectorAll("tr[data-id],tr[data-side],tr:not(:only-child)"), cur=rows.length; if(!cur) return;
     var h=rows[0].getBoundingClientRect().height; if(!h) return;
     todo.push({k:k,cur:cur,h:h});
@@ -2317,7 +2317,7 @@ function pageOf(k,list){
   var el=document.getElementById("pg-"+k);
   if(el&&PG_DEF[k]) el.innerHTML=list.length?'<div class="pg pgs"><span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+'</span>'+
     '<button type="button" data-pg="'+k+':-1"'+(p===0?" disabled":"")+' aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" data-pg="'+k+':1"'+(p>=pages-1?" disabled":"")+' aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>':'';   /* Home cards: a compact pager */
-  else if(el) el.innerHTML=list.length?'<div class="pg">'+pgSel(k)+'<span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+(list.length===1?" item":" items")+'</span><span>'+(p+1)+' of '+pages+(pages===1?" page":" pages")+'</span>'+
+  else if(el) el.innerHTML=list.length&&pages>1?'<div class="pg">'+pgSel(k)+'<span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+(list.length===1?" item":" items")+'</span><span>'+(p+1)+' of '+pages+(pages===1?" page":" pages")+'</span>'+
     '<button type="button" data-pg="'+k+':-1"'+(p===0?" disabled":"")+' aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" data-pg="'+k+':1"'+(p>=pages-1?" disabled":"")+' aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>':'';
   if(!PG_DEF[k]) pgFit();
   return part;
@@ -2571,7 +2571,7 @@ function renderModels(){
     var v=x.v, mitems=[];
     var vr=findRun(v.run_id); if(vr&&vr.has_adapter&&(vr.eval_loss!=null||(vr.lm_scores&&Object.keys(vr.lm_scores).length))) mitems.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(v.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
     if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
-    var act='<div class="runact">'+rowMenu("model:"+x.name+":"+v.version,mitems)+'</div>';
+    var act='';   /* actions are in the side panel */
     return '<tr data-side="model|'+esc(x.name)+'|'+esc(v.version)+'"><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="noteic" title="'+esc(v.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td>'+((full[v.run_id]||[]).map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")||'<span class="muted">–</span>')+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
   }).join(""):'<tr><td colspan="7" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":allrows.length?'Nothing matches the filter.':'No trained model is registered yet. Use Register model on a finished run.')+'</td></tr>';
   sideMark();
@@ -2816,7 +2816,7 @@ function renderCompare(){
   $("#evsec").hidden=!runs.length;
   var reg={}; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ (reg[v.run_id]=reg[v.run_id]||[]).push(m.name+" v"+v.version); }); });
   $("#evrows").innerHTML=pageOf("ev",runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); })).map(function(r){ var st=evStats(r);
-    return '<tr data-side="eval|'+esc(r.run_id)+'"><td><b>'+esc(r.name)+'</b></td><td class="muted">'+esc((reg[r.run_id]||[]).join(", ")||"–")+'</td><td class="num">'+st.n+'</td><td class="num">'+evChange(st.avg)+'</td><td class="muted">'+(st.best?esc(st.best.k.replace(/_/g," "))+" "+evChange(st.best.d):"–")+'</td><td class="muted">'+(r.started?ago(r.started):"")+'</td><td><div class="runact">'+rowMenu("eval:"+r.run_id,evItems(r,reg[r.run_id]||[]))+'</div></td></tr>'; }).join("");
+    return '<tr data-side="eval|'+esc(r.run_id)+'"><td><b>'+esc(r.name)+'</b></td><td class="muted">'+esc((reg[r.run_id]||[]).join(", ")||"–")+'</td><td class="num">'+st.n+'</td><td class="num">'+evChange(st.avg)+'</td><td class="muted">'+(st.best?esc(st.best.k.replace(/_/g," "))+" "+evChange(st.best.d):"–")+'</td><td class="muted">'+(r.started?ago(r.started):"")+'</td><td></td></tr>'; }).join("");
   sideMark(); if(RS&&RS.key.indexOf("eval|")===0) sideRefresh();
   $("#cmpsec").hidden=!runs.length; $("#cmpempty").hidden=runs.length>0; if(!runs.length) return;
   var chosen=runs.filter(function(r){return compareSelection[r.run_id]});
@@ -4223,13 +4223,13 @@ function drawJobs(anim){
       '<td class="c-prog">'+prog+'</td>'+
       '<td class="r mono">'+(x.secs==null?"–":hms(x.secs))+'</td>'+
       '<td class="r mono">'+x.id+'</td>'+
-      '<td class="ov"><button class="ovb" data-ov="'+x.id+'" aria-label="Actions for '+esc(x.name)+'" aria-haspopup="menu" aria-expanded="false">'+ic("over","f")+'</button></td></tr>';
-  }).join(""):'<tr><td colspan="8" class="xempty">'+(all.length?'<b>No jobs match</b>Clear the filter or pick another tab.':
+      '</tr>';
+  }).join(""):'<tr><td colspan="7" class="xempty">'+(all.length?'<b>No jobs match</b>Clear the filter or pick another tab.':
       '<b>No jobs yet</b>Start one from Training, Datasets or Evaluation. Jobs from the last 24 hours are listed here.')+'</td></tr>';
   $("#pgz").innerHTML=pgSel("j");
   $("#pgc").textContent=r.length?(from+1)+"–"+(from+part.length)+" of "+r.length+(r.length===1?" item":" items"):"0 items";
   $("#pgn").textContent=(JS.page+1)+" of "+pages+(pages===1?" page":" pages");
-  $("#pgprev").disabled=JS.page===0; $("#pgnext").disabled=JS.page>=pages-1;
+  $("#pgprev").disabled=JS.page===0; $("#pgnext").disabled=JS.page>=pages-1; $("#pgprev").closest(".pg").hidden=pages<2;
   pgFit();
   syncChecks(r);
   document.querySelectorAll("#jobs th.sortable").forEach(function(th){ if(th.getAttribute("data-k")===JS.sort.k) th.setAttribute("aria-sort",JS.sort.dir>0?"ascending":"descending"); else th.removeAttribute("aria-sort"); });
@@ -4470,7 +4470,8 @@ function jactions(r){
   else if(r.st==="queued"){ a.push(logb); a.push(cancelXbtn(r,"Cancel")); }
   else if((r.st==="failed"||r.st==="cancelled")&&r.k==="train"){ if(canResume(r)) a.push('<button class="xbtn" type="button" data-start="resume"'+runAttr+'>Resume'+ic("redo")+'</button>'); a.push(restartXbtn(r,!canResume(r))); a.push(logb); }
   else if(r.st==="completed"&&r.k==="train"&&r.run){ a.push('<button class="xbtn" type="button" data-start="register"'+runAttr+'>Register model'+ic("arrow")+'</button>'); a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>':logb); }
-  else a.push(logb.replace('class="xbtn x2"','class="xbtn x2 solo"'));
+  else a.push(logb);
+  if(!/running|serving|queued/.test(r.st)) a.push('<button class="xbtn x2" type="button" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove from list</button>');
   return a.join("");
 }
 function jreason(r){
@@ -4601,6 +4602,7 @@ function batchLogs(){
     .then(function(parts){ var a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([parts.join("\n\n")+"\n"],{type:"text/plain"})); a.download="exaai-logs-"+ids.join("-").slice(0,60)+".txt"; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },1000); toast("Logs saved as one text file (the last 1,000 lines of each)."); });
 }
 
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#panel [data-jhide]"); if(!b) return; hideJobs([b.getAttribute("data-jhide")]); });
 document.addEventListener("click",function(e){
   var t=e.target, b;
   if(t.closest("#pop")){
