@@ -1187,11 +1187,12 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .dprog{display:block;margin-top:2px;font-size:13px;color:var(--tx2)}.dprog:empty{display:none}
 .pg[hidden]{display:none!important}
 #rpanel .dlcard table{max-width:100%}#rpanel .dlcard td{white-space:normal;overflow-wrap:anywhere}#rpanel .dlcard td.muted{white-space:nowrap;overflow-wrap:normal}   /* long folders wrap inside the panel */
-.rowsview .mthumb{all:unset;cursor:zoom-in;display:block;width:96px;height:72px;background:var(--l2);border-radius:var(--rs);overflow:hidden}.rowsview .mthumb img{width:100%;height:100%;object-fit:cover;display:block}
-.rowsview .mthumb.bad{cursor:default}.rowsview .mthumb.bad img{display:none}.rowsview .mthumb.bad::after{content:"Not available";display:grid;place-items:center;height:100%;font-size:11px;color:var(--tx3)}
-.rowsview audio{width:240px;height:36px;display:block}.rowsview video{width:220px;max-height:140px;display:block;background:#000;border-radius:var(--rs)}
-.rowsview .mcap{display:block;margin-top:4px;font-size:11px;color:var(--tx3);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mbig{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:rgba(0,0,0,.82);cursor:zoom-out}.mbig img{max-width:94%;max-height:90%;object-fit:contain}.mbig .ibtn{position:absolute;top:12px;right:12px;color:#fff}
+.mbig{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:rgba(0,0,0,.6)}
+.mbig .mbox{background:var(--l1);color:var(--tx);border-radius:var(--rs);box-shadow:0 8px 32px rgba(0,0,0,.35);min-width:360px;max-width:92%;max-height:90%;display:flex;flex-direction:column;overflow:hidden}
+.mbig .mhd{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 16px;border-bottom:1px solid var(--bd)}.mbig .mhd .grow{flex:1}.mbig .mhd b{font-weight:600}
+.mbig .mbody{padding:16px;display:flex;flex-direction:column;align-items:center;gap:8px;overflow:auto;min-height:80px;justify-content:center}
+.mbig .mbody img{max-width:100%;max-height:70vh;object-fit:contain}.mbig .mbody audio{width:420px;max-width:100%}.mbig .mbody video{max-width:100%;max-height:70vh;background:#000}
+.mbig .mcap{font-size:12px;color:var(--tx3)}.mbig .note-card{max-width:520px}
 .prod .lg{height:36px;width:auto;display:block;flex:none}.prod .lg-d{display:none}:root[data-theme=dark] .prod .lg-l{display:none}:root[data-theme=dark] .prod .lg-d{display:block}
 /* no breadcrumbs: more room for content */
 .crumb,.view .phead::before{display:none!important;content:none!important}
@@ -2092,20 +2093,42 @@ document.addEventListener("click",function(e){
     else $("#de-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
   }).catch(function(){ t.disabled=false; $("#de-msg").textContent="The page could not reach the hub."; });
 });
-/* a picture, sound or video in a dataset row: a small preview; pictures open large in the same window */
+/* a picture, sound or video in a dataset row: a View button; the file is fetched whole, then shown in a viewer over the rows.
+   Fetching first (not streaming from the server) works for every type behind any tunnel, and a refusal shows the server's own reason. */
 function mediaUrl(n,v,row,c){ return "api/media?name="+encodeURIComponent(n)+"&version="+encodeURIComponent(v)+"&row="+row+"&col="+encodeURIComponent(c); }
+var MKINDW={image:"picture",audio:"sound",video:"video"};
 function mediaCell(n,v,row,c,kind,text){
-  var u=esc(mediaUrl(n,v,row,c)), cap='<span class="mcap">'+esc(typeof text==="string"?text:"")+'</span>';
-  if(kind==="image") return '<button type="button" class="mthumb" data-mbig="'+u+'" title="Show larger"><img loading="lazy" alt="" src="'+u+'" onerror="this.parentNode.classList.add(\'bad\')"></button>'+cap;
-  if(kind==="audio") return '<audio controls preload="none" src="'+u+'"></audio>'+cap;
-  return '<video controls preload="none" src="'+u+'"></video>'+cap;
+  return '<button type="button" class="btn small" data-mview="'+esc(mediaUrl(n,v,row,c))+'" data-mkind="'+esc(kind)+'" data-mtitle="'+esc(c+" · row "+row)+'" title="'+esc(typeof text==="string"?text:"")+'">View</button>';
+}
+function mediaClose(){ document.querySelectorAll(".mbig").forEach(function(o){ if(o._url) URL.revokeObjectURL(o._url); o.remove(); }); }
+function mediaOpen(b){
+  mediaClose();
+  var kind=b.getAttribute("data-mkind"), o=document.createElement("div"); o.className="mbig";
+  o.innerHTML='<div class="mbox" role="dialog" aria-label="'+esc(b.getAttribute("data-mtitle"))+'"><div class="mhd"><b>'+esc(b.getAttribute("data-mtitle"))+'</b><span class="grow"></span><span class="mdl"></span><button type="button" class="ibtn mx" aria-label="Close">'+ic("close")+'</button></div><div class="mbody"><div class="muted">Loading the '+(MKINDW[kind]||"file")+'…</div></div></div>';
+  var ab=$("#anabox"); ((ab&&ab.open)?ab:document.body).appendChild(o);       /* inside the rows dialog when it is open (it sits on top of the page) */
+  var body=o.querySelector(".mbody"), fname="file";
+  fetch(b.getAttribute("data-mview"),{credentials:"same-origin"}).then(function(r){
+    var cd=r.headers.get("Content-Disposition")||"", m=/filename="([^"]+)"/.exec(cd); if(m) fname=m[1];
+    if(!r.ok) return r.text().then(function(t){ throw new Error(t||"The file could not be read."); });
+    return r.blob();
+  }).then(function(blob){
+    if(!o.isConnected) return;
+    var u=URL.createObjectURL(blob); o._url=u;
+    o.querySelector(".mdl").innerHTML='<a class="btn small" href="'+u+'" download="'+esc(fname)+'">Download</a>';
+    var el=kind==="image"?'<img alt="" src="'+u+'">':kind==="audio"?'<audio controls autoplay src="'+u+'"></audio>':'<video controls autoplay src="'+u+'"></video>';
+    body.innerHTML=el+'<div class="mcap">'+esc(fname)+' · '+formatBytes(blob.size)+'</div>';
+    var me=body.querySelector("img,audio,video");
+    me.addEventListener("error",function(){ body.innerHTML='<div class="note-card">This browser cannot show this '+(MKINDW[kind]||"file")+' ('+esc(blob.type||"unknown type")+'). Use Download to open it on your computer.</div>'; });
+  }).catch(function(err){ if(o.isConnected) body.innerHTML='<div class="note-card">'+esc(String(err&&err.message||err||"The file could not be read.").slice(0,300))+'</div>'; });
 }
 document.addEventListener("click",function(e){
-  var b=e.target.closest&&e.target.closest("[data-mbig]"); if(b){ var o=document.createElement("div"); o.className="mbig"; o.innerHTML='<img alt="" src="'+esc(b.getAttribute("data-mbig"))+'"><button type="button" class="ibtn" aria-label="Close">'+ic("close")+'</button>'; ($("#anabox")||document.body).appendChild(o); return; }
-  var m=e.target.closest&&e.target.closest(".mbig"); if(m) m.remove();
+  var b=e.target.closest&&e.target.closest("[data-mview]"); if(b){ e.preventDefault(); mediaOpen(b); return; }
+  if(e.target.closest&&e.target.closest(".mbig .mx")){ mediaClose(); return; }
+  if(e.target.classList&&e.target.classList.contains("mbig")) mediaClose();
 });
+document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&document.querySelector(".mbig")) mediaClose(); });
 function viewRows(n,v,off){
-  document.querySelectorAll(".mbig").forEach(function(o){ o.remove(); });
+  mediaClose();
   openAna("Rows: "+n+" v"+v,'<div class="note-card">Reading rows…</div>');
   postLaunch({kind:"dataset",action:"rows",name:n,version:v,offset:off,limit:20}).then(function(r){
     var j=r.j||{};
