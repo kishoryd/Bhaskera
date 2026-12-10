@@ -688,7 +688,7 @@ def hide_jobs(ids: list) -> int:
 
 
 def parse_sacct(text: str, run_folder: str = "") -> list[dict]:
-    """Ended jobs from ``sacct -X -n -P -o JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes``: the ExaAI jobs only, i.e. those named
+    """Ended jobs from ``sacct -X -n -P -o JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes,Elapsed`` (Elapsed may be missing): the ExaAI jobs only, i.e. those named
     bhaskera-<task>-... or started from the run folder. Newest first."""
     out = []
     for line in text.splitlines():
@@ -702,15 +702,16 @@ def parse_sacct(text: str, run_folder: str = "") -> list[dict]:
         if not (name.startswith("bhaskera-") or (run_folder and workdir.rstrip("/") == run_folder.rstrip("/"))):
             continue
         kind = next((t for t in _TASKS if name.startswith(f"bhaskera-{t}")), "train")
+        ran = parse_duration(f[8]) if len(f) > 8 and f[8].strip() else None      # how long it ran; 0 for a job cancelled before it started
         out.append({"id": jid, "name": name, "state": state, "exit_code": code, "end": end, "workdir": workdir, "partition": part,
-                    "node_count": int(nodes) if nodes.isdigit() else 0, "kind": kind})
+                    "node_count": int(nodes) if nodes.isdigit() else 0, "kind": kind, "elapsed_s": ran or None})
     return sorted(out, key=lambda j: int(j["id"]), reverse=True)
 
 
 def sacct_ended(hours: int = 24) -> list[dict]:
     try:
         text = subprocess.run(["sacct", "-X", "-n", "-P", "-u", os.environ.get("USER", ""), "-S", f"now-{hours}hours",
-                               "-o", "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes"],
+                               "-o", "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes,Elapsed"],
                               capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return []

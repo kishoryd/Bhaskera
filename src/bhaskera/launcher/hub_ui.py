@@ -4181,7 +4181,7 @@ function jrows(){
     out.push({id:Number(j.id),name:jobLabel(j),kind:JKIND[j.kind]||JKIND.other,k:j.kind||"other",st:jstate(j,false),secs:j.state==="PENDING"?null:(j.elapsed_s||0),
               nodes:j.node_count||0,part:j.partition||"",run:j.run||runOf(j.id),j:j,ended:false}); });
   (s.ended||[]).forEach(function(j){ if(seen[j.id]) return;
-    out.push({id:Number(j.id),name:jobLabel(j),kind:JKIND[j.kind]||JKIND.other,k:j.kind||"other",st:jstate(j,true),secs:null,end:j.end&&!isNaN(Date.parse(j.end))?Date.parse(j.end):null,
+    out.push({id:Number(j.id),name:jobLabel(j),kind:JKIND[j.kind]||JKIND.other,k:j.kind||"other",st:jstate(j,true),secs:j.elapsed_s>0?j.elapsed_s:null,end:j.end&&!isNaN(Date.parse(j.end))?Date.parse(j.end):null,
               nodes:j.node_count||0,part:j.partition||"",run:runOf(j.id),j:j,ended:true}); });
   return out;
 }

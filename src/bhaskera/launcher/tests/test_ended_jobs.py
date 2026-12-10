@@ -78,3 +78,12 @@ def test_ended_jobs_taken_off_the_list_stay_off(tmp_path, monkeypatch):
     assert [j["id"] for j in sb._ended()] == ["5", "4", "3"]
     assert hub_state.hide_jobs(["4", "x", "4"]) == 1 and hub_state.hide_jobs(["4"]) == 0
     assert [j["id"] for j in sb._ended()] == ["5", "3"]
+
+
+def test_sacct_elapsed_is_how_long_the_job_ran():
+    text = ("12|bhaskera-train-a|COMPLETED|0:0|2026-12-10T13:00:00|/w|gpu|2|01:02:03\n"
+            "13|bhaskera-train-b|CANCELLED by 1|0:0|2026-12-10T13:00:00|/w|gpu|2|00:00:00\n"
+            "14|bhaskera-train-c|FAILED|3:0|2026-12-10T13:00:00|/w|gpu|2|1-00:00:10\n"
+            "15|bhaskera-train-d|COMPLETED|0:0|2026-12-10T13:00:00|/w|gpu|2\n")
+    got = {j["id"]: j["elapsed_s"] for j in hub_state.parse_sacct(text)}
+    assert got == {"12": 3723, "13": None, "14": 86410, "15": None}      # never started, or an older sacct line: no time
