@@ -990,6 +990,30 @@ th.num{font-size:inherit;font-weight:600}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
 .hcard .hlinks{display:flex;gap:20px}
+/* Home charts: one series each in the accent colour, thin marks, quiet grid, a tooltip on hover */
+:root{--viz:#1677ff}:root[data-theme=dark]{--viz:#3c89e8}
+.hgrid.h2c{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:24px}
+@media (max-width:1100px){.hgrid.h2c{grid-template-columns:1fr}}
+.vcard{position:relative}
+.vcard .hch h2{margin:0}
+.vsub{display:block;font-size:12px;color:var(--tx3);margin-top:2px}
+.vnum{font:400 20px/28px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+.vnum small{font-size:12px;color:var(--tx3);margin-left:4px}
+.vbody{padding:8px 24px 16px;min-height:200px}
+.vbody svg{display:block;width:100%;overflow:visible}
+.vbody .grid{stroke:var(--bd);stroke-width:1}
+.vbody .axis{fill:var(--tx3);font:11px var(--sans)}
+.vbody .bar{fill:var(--viz)}
+.vbody .hit{fill:transparent;cursor:default}
+.vbody .hit:hover+.bar,.vbody g.on .bar{opacity:.75}
+.vbody .best{fill:none;stroke:var(--tx3);stroke-width:2}
+.vbody .dot{fill:var(--viz);stroke:var(--l1);stroke-width:2}
+.vbody g.on .dot{r:6}
+.vbody .lbl{fill:var(--tx2);font:12px var(--sans)}
+.vbody .empty{display:grid;place-items:center;height:180px;color:var(--tx3);font-size:13px}
+.vtip{position:absolute;z-index:5;pointer-events:none;background:var(--l1);border:1px solid var(--bd);border-radius:var(--rs);box-shadow:0 6px 16px rgba(0,0,0,.08);padding:8px 12px;font-size:12px;line-height:18px;white-space:nowrap;color:var(--tx)}
+.vtip b{font-weight:600}.vtip span{color:var(--tx2)}
+
 /* Home: three columns, the first an "At a glance" list (not the tile strip of the Jobs page) */
 .hgrid.h3{grid-template-columns:minmax(280px,.85fr) minmax(0,1fr) minmax(0,1fr)}
 @media (max-width:1400px){.hgrid.h3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.hgrid.h3>:first-child{grid-column:1/-1}.hgrid.h3 .glance{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}}
@@ -1264,6 +1288,10 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       <section class="hcard"><div class="hch"><h2>At a glance</h2></div><div class="glance" id="sumrow"></div></section>
       <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div><div id="pg-hr"></div></section>
       <section class="hcard"><div class="hch"><h2>Recently added</h2><span class="hlinks"><button type="button" class="mi hlink" data-go="datasets">Datasets</button><button type="button" class="mi hlink" data-go="registry">Models</button></span></div><div id="home-new"></div><div id="pg-ha"></div></section>
+    </div>
+    <div class="hgrid h2c">
+      <section class="hcard vcard"><div class="hch"><div><h2>Training activity</h2><span class="vsub">Runs started per day, last 30 days</span></div><span class="vnum" id="v-act-n"></span></div><div class="vbody" id="v-act"></div></section>
+      <section class="hcard vcard"><div class="hch"><div><h2>Eval loss</h2><span class="vsub">Finished runs, lower is better</span></div><span class="vnum" id="v-loss-n"></span></div><div class="vbody" id="v-loss"></div></section>
     </div>
   </div>
   <div class="view" data-view="train" hidden>
@@ -2470,6 +2498,7 @@ function route(){
 }
 function go(page,scroll){ pendingScroll=scroll||null; var h=page==="home"?"#/":"#/"+page; if((location.hash||"#/")===h) route(); else location.hash=h; }
 window.addEventListener("hashchange",route);
+window.addEventListener("hashchange",function(){ if((location.hash||"")==="#/overview") setTimeout(drawHomeCharts,0); });   /* charts measure their card: draw when Home is shown */
 
 /* ---- what the menus and the page cards offer: one definition for both ---- */
 var MENU_ICONS={
@@ -2606,6 +2635,7 @@ function renderMenus(){
   ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ added.push({t:m.date||0,h:'<li data-hgo="mdir" data-p="'+esc(m.path)+'"><div class="hm"><b><span class="htag m">Model</span>'+esc(m.name)+'</b><span>'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</span></div><span class="hr">'+(m.date?ago(m.date):"")+'</span></li>'}); });
   ((pathOpts&&pathOpts.datasets)||[]).forEach(function(d){ var v=d.versions[0]; added.push({t:v.created||0,h:'<li data-hgo="data" data-n="'+esc(d.name)+'" data-v="'+esc(v.version)+'"><div class="hm"><b><span class="htag d">Dataset</span>'+esc(d.name)+' v'+esc(v.version)+'</b><span>'+(v.kind==="tokenized"?"Tokenised":"Raw")+(v.rows!=null?" · "+Number(v.rows).toLocaleString()+" rows":"")+'</span></div><span class="hr">'+(v.created?ago(v.created):"")+'</span></li>'}); });
   added.sort(function(a,b){ return b.t-a.t; });
+  drawHomeCharts();
   $("#home-new").innerHTML=added.length?'<ul class="hlist">'+pageOf("ha",added).map(function(x){ return x.h; }).join("")+'</ul>':'<div class="hempty">No models or datasets yet.</div>';
 }
 document.addEventListener("click",function(e){
@@ -2683,7 +2713,6 @@ function evItems(r,reg){
   it.push(b('data-cmp="'+rid+'"',on?"Remove from comparison":"Add to comparison"));
   if(r.has_adapter) it.push(b('data-start="eval" data-run="'+rid+'"',"Benchmark again"),b('data-start="serve" data-run="'+rid+'"',"Chat"));
   if(r.has_adapter&&!reg.length) it.push(b('data-start="register" data-run="'+rid+'"',"Register model"));
-  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) it.push('<a class="btn small" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">Open in MLflow</a>');
   return it;
 }
 function renderCompare(){
@@ -2876,6 +2905,70 @@ document.addEventListener("click",function(e){
   if((b=t.closest("#readyrows [data-dep-path]"))){ launchForm.hours=""; launchForm.pick="m:"+b.getAttribute("data-dep-path"); launchForm.run=null; openStart("serve"); return; }
   if((b=t.closest("#deprows tr[data-dep]"))){ go("home"); jselect(Number(b.getAttribute("data-dep"))); }
 });
+/* ---- Home charts, drawn as plain SVG from the runs the page already has ---- */
+var MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function vDay(d){ return MON[d.getMonth()]+" "+d.getDate(); }
+function vNice(m){ if(m<=4) return Math.max(1,Math.ceil(m)); var p=Math.pow(10,Math.floor(Math.log10(m))), f=m/p; return (f<=1?1:f<=2?2:f<=5?5:10)*p; }
+function vTip(card,html,x,y){
+  var t=card.querySelector(".vtip"); if(!html){ if(t) t.remove(); return; }
+  if(!t){ t=document.createElement("div"); t.className="vtip"; card.appendChild(t); }
+  t.innerHTML=html; var cw=card.clientWidth, tw=t.offsetWidth;
+  t.style.left=Math.max(8,Math.min(cw-tw-8,x-tw/2))+"px"; t.style.top=Math.max(8,y-t.offsetHeight-12)+"px";
+}
+function vBarPath(x,y,w,h){ var r=Math.min(4,w/2,h); return "M"+x+","+(y+h)+"V"+(y+r)+"Q"+x+","+y+" "+(x+r)+","+y+"H"+(x+w-r)+"Q"+(x+w)+","+y+" "+(x+w)+","+(y+r)+"V"+(y+h)+"Z"; }
+function drawActivity(runs){
+  var el=$("#v-act"); if(!el||!el.clientWidth) return;
+  var today=new Date(); today.setHours(0,0,0,0);
+  var days=[]; for(var i=29;i>=0;i--){ var d=new Date(today); d.setDate(d.getDate()-i); days.push({d:d,n:0,ok:0,bad:0,live:0}); }
+  var t0=days[0].d.getTime();
+  runs.forEach(function(r){ if(!r.started) return; var k=Math.floor((r.started*1000-t0)/86400000); if(k<0||k>29) return; var x=days[k]; x.n++;
+    if(r.status==="FINISHED") x.ok++; else if(r.status==="FAILED"||r.status==="KILLED") x.bad++; else x.live++; });
+  var total=days.reduce(function(a,x){return a+x.n},0);
+  $("#v-act-n").innerHTML=total+'<small>'+(total===1?"run":"runs")+'</small>';
+  if(!total){ el.innerHTML='<div class="empty">No runs started in the last 30 days.</div>'; return; }
+  var W=el.clientWidth-48, H=180, L=28, B=22, T=8, pw=W-L, ph=H-B-T, max=vNice(Math.max.apply(null,days.map(function(x){return x.n}))), band=pw/30, bw=Math.max(2,Math.min(16,band-2));
+  var y=function(v){ return T+ph-ph*v/max; };
+  var g=[0,max/2,max].filter(function(v,i,a){ return i===0||v!==a[i-1]; }).map(function(v){ return '<line class="grid" x1="'+L+'" x2="'+W+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text class="axis" x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+(v%1?v.toFixed(1):v)+'</text>'; }).join("");
+  var bars=days.map(function(x,i){ var cx=L+band*i+band/2, h=ph*x.n/max;
+    return '<g data-i="'+i+'"><rect class="hit" x="'+(L+band*i)+'" y="'+T+'" width="'+band+'" height="'+ph+'"/>'+(x.n?'<path class="bar" d="'+vBarPath(cx-bw/2,y(x.n),bw,h)+'"/>':'')+'</g>'; }).join("");
+  var xl=days.map(function(x,i){ return (i%7===2||i===29)?'<text class="axis" x="'+(L+band*i+band/2)+'" y="'+(H-4)+'" text-anchor="middle">'+(i===29?"Today":vDay(x.d))+'</text>':''; }).join("");
+  el.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" height="'+H+'" role="img" aria-label="Runs started per day over the last 30 days, '+total+' in all">'+g+bars+xl+'</svg>'+
+    '<table class="vh"><caption>Runs started per day</caption><tr><th>Day</th><th>Runs</th><th>Finished</th><th>Failed</th></tr>'+days.filter(function(x){return x.n}).map(function(x){ return '<tr><td>'+vDay(x.d)+'</td><td>'+x.n+'</td><td>'+x.ok+'</td><td>'+x.bad+'</td></tr>'; }).join("")+'</table>';
+  el.onmousemove=function(e){ var gg=e.target.closest&&e.target.closest("g[data-i]"), card=el.closest(".vcard");
+    el.querySelectorAll("g.on").forEach(function(o){ o.classList.remove("on"); });
+    if(!gg){ vTip(card,null); return; } gg.classList.add("on"); var x=days[+gg.getAttribute("data-i")], rc=card.getBoundingClientRect(), br=gg.getBoundingClientRect();
+    vTip(card,'<b>'+vDay(x.d)+'</b><br>'+(x.n?x.n+(x.n===1?" run":" runs")+'<br><span>'+[x.ok?x.ok+" finished":"",x.bad?x.bad+" failed or stopped":"",x.live?x.live+" running":""].filter(Boolean).join(" · ")+'</span>':'<span>No runs</span>'),br.left-rc.left+br.width/2,br.top-rc.top+ (el.querySelector("svg").getBoundingClientRect().height*0.1)); };
+  el.onmouseleave=function(){ el.querySelectorAll("g.on").forEach(function(o){ o.classList.remove("on"); }); vTip(el.closest(".vcard"),null); };
+}
+function drawLoss(runs){
+  var el=$("#v-loss"); if(!el||!el.clientWidth) return;
+  var pts=runs.filter(function(r){ return r.status==="FINISHED"&&r.eval_loss!=null&&isFinite(+r.eval_loss)&&r.started; }).map(function(r){ return {t:r.started,v:+r.eval_loss,r:r}; }).sort(function(a,b){ return a.t-b.t; }).slice(-60);
+  var best=pts.length?Math.min.apply(null,pts.map(function(p){return p.v})):null;
+  $("#v-loss-n").innerHTML=best!=null?formatNumber(best,3)+'<small>best</small>':"";
+  if(pts.length<2){ el.innerHTML='<div class="empty">'+(pts.length?"One finished run so far. The trend shows after the second.":"Eval loss shows here once runs finish with a validation split.")+'</div>'; return; }
+  var W=el.clientWidth-48, H=180, L=40, R=72, B=22, T=12, pw=W-L-R, ph=H-B-T;
+  var lo=Math.min.apply(null,pts.map(function(p){return p.v})), hi=Math.max.apply(null,pts.map(function(p){return p.v})), pad=(hi-lo)*0.12||lo*0.05||0.1; lo=Math.max(0,lo-pad); hi=hi+pad;
+  var t0=pts[0].t, t1=pts[pts.length-1].t, span=Math.max(1,t1-t0);
+  var x=function(t){ return L+pw*(t-t0)/span; }, y=function(v){ return T+ph-ph*(v-lo)/(hi-lo); };
+  var ticks=[lo,(lo+hi)/2,hi].map(function(v){ return '<line class="grid" x1="'+L+'" x2="'+(L+pw)+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text class="axis" x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+formatNumber(v,2)+'</text>'; }).join("");
+  var run=Infinity, step="";
+  pts.forEach(function(p,i){ var nb=Math.min(run,p.v); step+=(i?"H"+x(p.t)+"V"+y(nb):"M"+x(p.t)+","+y(nb)); run=nb; });
+  step+="H"+(L+pw);
+  var dots=pts.map(function(p,i){ return '<g data-i="'+i+'"><circle class="hit" cx="'+x(p.t)+'" cy="'+y(p.v)+'" r="11"/><circle class="dot" cx="'+x(p.t)+'" cy="'+y(p.v)+'" r="4"/></g>'; }).join("");
+  var d0=new Date(t0*1000), d1=new Date(t1*1000);
+  el.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" height="'+H+'" role="img" aria-label="Eval loss of '+pts.length+' finished runs over time; best '+formatNumber(best,3)+'">'+ticks+
+    '<path class="best" d="'+step+'"/><text class="lbl" x="'+(L+pw+8)+'" y="'+(y(run)+4)+'">best '+formatNumber(run,3)+'</text>'+dots+
+    '<text class="axis" x="'+L+'" y="'+(H-4)+'">'+vDay(d0)+'</text><text class="axis" x="'+(L+pw)+'" y="'+(H-4)+'" text-anchor="end">'+vDay(d1)+'</text></svg>'+
+    '<table class="vh"><caption>Eval loss of finished runs</caption><tr><th>Run</th><th>Started</th><th>Eval loss</th></tr>'+pts.map(function(p){ return '<tr><td>'+esc(p.r.name)+'</td><td>'+vDay(new Date(p.t*1000))+'</td><td>'+formatNumber(p.v,3)+'</td></tr>'; }).join("")+'</table>';
+  el.onmousemove=function(e){ var gg=e.target.closest&&e.target.closest("g[data-i]"), card=el.closest(".vcard");
+    el.querySelectorAll("g.on").forEach(function(o){ o.classList.remove("on"); });
+    if(!gg){ vTip(card,null); return; } gg.classList.add("on"); var p=pts[+gg.getAttribute("data-i")], rc=card.getBoundingClientRect(), br=gg.querySelector(".dot").getBoundingClientRect();
+    vTip(card,'<b>'+esc(p.r.name)+'</b><br>eval loss '+formatNumber(p.v,3)+'<br><span>'+vDay(new Date(p.t*1000))+(p.r.dataset&&p.r.dataset.name?" · "+esc(p.r.dataset.name):"")+'</span>',br.left-rc.left+br.width/2,br.top-rc.top); };
+  el.onmouseleave=function(){ el.querySelectorAll("g.on").forEach(function(o){ o.classList.remove("on"); }); vTip(el.closest(".vcard"),null); };
+  el.onclick=function(e){ var gg=e.target.closest&&e.target.closest("g[data-i]"); if(gg){ var p=pts[+gg.getAttribute("data-i")]; go("train"); runDetails(p.r.run_id); } };
+}
+function drawHomeCharts(){ var runs=(state&&state.runs)||[]; try{ drawActivity(runs); drawLoss(runs); }catch(e){} }
+window.addEventListener("resize",function(){ clearTimeout(drawHomeCharts.t); drawHomeCharts.t=setTimeout(drawHomeCharts,150); });
 function renderChat(){
   if(!state) return;
   try{ renderDeploy(); }catch(e){}
@@ -4353,15 +4446,17 @@ function newJobMenu(){
     popGroup("Evaluation",[o.bench,o.judge,P.agent]),
     popGroup("Deployment",[DEPLOY,o.export])].join("<hr>");
 }
-function rowPop(r){
-  var L=jlinks(r), live=/running|serving|queued/.test(r.st);
-  return (L.mlflow?'<a role="menuitem" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow</a>':'')+
-    (L.ray?'<a role="menuitem" href="'+esc(L.ray)+'" target="_blank" rel="noopener">Ray Dashboard</a>':'')+
-    (r.st==="serving"&&r.j.serve&&r.j.serve.ready?'<button type="button" role="menuitem" data-chat="'+r.id+'">Open chat</button>':'')+
-    '<button type="button" role="menuitem" data-log="'+r.id+'" data-name="'+esc(r.name)+'">Show log</button>'+
-    (live?'<hr><button type="button" role="menuitem" class="danger" data-jopen="'+r.id+'" data-jcancel="1">'+(r.st==="serving"?"Stop endpoint…":"Cancel job…")+'</button>':
-      ((r.st==="failed"||r.st==="cancelled")&&r.k==="train"?'<hr>'+(canResume(r)?'<button type="button" role="menuitem" data-start="resume" data-run="'+esc(r.run.run_id)+'">Resume</button>':'')+'<button type="button" role="menuitem" data-jopen="'+r.id+'">Restart…</button>':'')+
-      '<hr><button type="button" role="menuitem" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove from list</button>');
+function rowPop(r){                                   /* MLflow and the log are in the side panel: the menu keeps the rest */
+  var L=jlinks(r), live=/running|serving|queued/.test(r.st), groups=[];
+  var open=(L.ray?'<a role="menuitem" href="'+esc(L.ray)+'" target="_blank" rel="noopener">Ray Dashboard</a>':'')+
+    (r.st==="serving"&&r.j.serve&&r.j.serve.ready?'<button type="button" role="menuitem" data-chat="'+r.id+'">Open chat</button>':'');
+  if(open) groups.push(open);
+  if(live) groups.push('<button type="button" role="menuitem" class="danger" data-jopen="'+r.id+'" data-jcancel="1">'+(r.st==="serving"?"Stop endpoint…":"Cancel job…")+'</button>');
+  else {
+    if((r.st==="failed"||r.st==="cancelled")&&r.k==="train") groups.push((canResume(r)?'<button type="button" role="menuitem" data-start="resume" data-run="'+esc(r.run.run_id)+'">Resume</button>':'')+'<button type="button" role="menuitem" data-jopen="'+r.id+'">Restart…</button>');
+    groups.push('<button type="button" role="menuitem" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove from list</button>');
+  }
+  return groups.join("<hr>");
 }
 function kindPop(){
   var present={}; jrows().forEach(function(r){ present[r.kind]=1; });
