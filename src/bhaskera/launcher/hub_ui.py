@@ -990,6 +990,7 @@ th.num{font-size:inherit;font-weight:600}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
 .hcard .hlinks{display:flex;gap:20px}
+#rpanel .pedit .srow{margin-bottom:16px}#rpanel .pedit input[type=text],#rpanel .pedit textarea{width:100%;box-sizing:border-box}
 .logfull{display:flex;align-items:center;gap:16px;margin:8px 24px 0;font-size:13px}.logfull a{display:inline-flex;align-items:center;gap:4px;color:var(--link);text-decoration:none}.logfull a:hover{text-decoration:underline}.logfull .ic{width:14px;height:14px}
 /* Home charts: one series each in the accent colour, thin marks, quiet grid, a tooltip on hover */
 :root{--viz:#1677ff}:root[data-theme=dark]{--viz:#3c89e8}
@@ -1162,6 +1163,29 @@ dialog .dlrow label,dialog label.lbl{font-weight:500}
 dialog .chips{gap:8px}
 dialog .chips label.muted{display:flex;align-items:center;gap:8px}
 dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{flex:1;min-width:0}
+/* Home fits the screen: compact top row, charts take the rest of the height */
+.view[data-view=overview]:not([hidden]){display:flex;flex-direction:column;height:calc(100vh - 49px - 48px);min-height:600px}
+.view[data-view=overview] .phead{margin-bottom:16px}
+#home-meta{display:none}
+.view[data-view=overview] .hgrid.h3{flex:none;align-items:stretch}
+.view[data-view=overview] .hgrid.h3>.hcard{display:flex;flex-direction:column}
+.view[data-view=overview] .hgrid.h3>.hcard>[id^=pg-]{margin-top:auto}
+.view[data-view=overview] #sumrow{flex:1;display:flex;flex-direction:column}
+.view[data-view=overview] #sumrow .gl{flex:1}
+.view[data-view=overview] .hch{padding:12px 24px}
+.view[data-view=overview] .gl{padding:10px 24px}
+.view[data-view=overview] .hlist li{padding:10px 24px}
+.view[data-view=overview] .hcard .pg{height:48px}
+.view[data-view=overview] .hgrid.h2c{flex:1;min-height:0;margin-top:16px;grid-template-rows:minmax(0,1fr);align-items:stretch}
+.view[data-view=overview] .vcard{display:flex;flex-direction:column;min-height:0;position:relative}
+.view[data-view=overview] .vbody{flex:1;min-height:0;overflow:hidden}
+.view[data-view=overview] .vbody .empty{height:100%}
+/* no breadcrumbs: more room for content */
+.crumb,.view .phead::before{display:none!important;content:none!important}
+.agrid:empty{display:none!important}
+/* no subtitle under page titles, the title says it */
+.view .phead>p,.view .phead>div>p,.ph .meta{display:none!important}
+.view .phead{padding-bottom:16px;margin-bottom:16px}
 </style>
 </head>
 <body>
@@ -2010,23 +2034,28 @@ function dataAct(e){
 }
 $("#datarows").addEventListener("click",dataAct); $("#rpanel").addEventListener("click",dataAct);
 
+/* Edit opens in the side panel itself: the form replaces the details, Cancel goes back to them. The panel does not refresh while editing. */
 function editData(n,ver){
   var f=findData(n,ver); if(!f) return;
-  openAna("Edit "+n+" v"+ver,'<div class="srow"><label class="lbl" for="de-name">Name</label><input id="de-name" type="text" maxlength="64" value="'+esc(n)+'"><div class="sub">Renames every version of this dataset. Letters, digits, _, - and . only. Runs already finished keep the old name in their records.</div></div>'+
+  sideOpen({key:"data|"+n+"|"+ver,sub:"Edit dataset · v"+ver,title:n,editing:true,
+    html:'<div class="pedit"><div class="srow"><label class="lbl" for="de-name">Name</label><input id="de-name" type="text" maxlength="64" value="'+esc(n)+'"><div class="sub">Renames every version of this dataset. Letters, digits, _, - and . only. Runs already finished keep the old name in their records.</div></div>'+
     '<div class="srow"><label class="lbl" for="de-label">Version name for v'+esc(ver)+'</label><input id="de-label" type="text" maxlength="40" value="'+esc(f.v.label||"")+'" placeholder="for example march-2026"><div class="sub">Optional. Shown beside the version number.</div></div>'+
-    '<div class="srow"><label class="lbl" for="de-note">Note for v'+esc(ver)+'</label><textarea id="de-note" rows="4" maxlength="2000" style="width:100%">'+esc(f.v.note||"")+'</textarea></div>'+
-    '<div id="de-msg" class="sub" style="color:var(--danger,#da1e28)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="de-cancel">Cancel</button><button class="btn primary" type="button" id="de-save" data-n="'+esc(n)+'" data-v="'+esc(ver)+'">Save</button></div>');
-  tipify($("#anabody"));
+    '<div class="srow"><label class="lbl" for="de-note">Note for v'+esc(ver)+'</label><textarea id="de-note" rows="5" maxlength="2000" style="width:100%">'+esc(f.v.note||"")+'</textarea></div>'+
+    '<div id="de-msg" class="sub" style="color:var(--danger,#da1e28)"></div></div>',
+    actions:[xb("",'id="de-save" data-n="'+esc(n)+'" data-v="'+esc(ver)+'"',"Save"),xb("x2",'id="de-cancel" data-n="'+esc(n)+'" data-v="'+esc(ver)+'"',"Cancel")]});
+  tipify($("#rpbody")); var i=$("#de-name"); if(i) i.focus();
 }
 document.addEventListener("click",function(e){
-  var t=e.target;
-  if(t.id==="de-cancel"){ $("#anabox").close(); return; }
-  if(t.id!=="de-save") return;
-  var n=t.getAttribute("data-n"), nn=$("#de-name").value.trim();
-  postLaunch({kind:"dataset",action:"edit",name:n,version:t.getAttribute("data-v"),new_name:nn,note:$("#de-note").value,label:$("#de-label").value.trim()}).then(function(r){
-    if(r.j&&r.j.ok){ $("#anabox").close(); toast(r.j.renamed?"Renamed "+n+" to "+r.j.name+".":"Saved."); loadModels(); }
+  var t=e.target.closest&&e.target.closest("#de-save,#de-cancel"); if(!t) return;
+  var n=t.getAttribute("data-n"), ver=t.getAttribute("data-v");
+  if(t.id==="de-cancel"){ analyseData(n,ver); return; }
+  var nn=$("#de-name").value.trim(); t.disabled=true;
+  postLaunch({kind:"dataset",action:"edit",name:n,version:ver,new_name:nn,note:$("#de-note").value,label:$("#de-label").value.trim()}).then(function(r){
+    t.disabled=false;
+    if(r.j&&r.j.ok){ toast(r.j.renamed?"Renamed "+n+" to "+r.j.name+".":"Saved."); var nm=r.j.name||nn||n;
+      RS.editing=false; loadModels(); setTimeout(function(){ if(findData(nm,ver)) analyseData(nm,ver); else sideClose(); },600); }
     else $("#de-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
-  }).catch(function(){ $("#de-msg").textContent="The page could not reach the hub."; });
+  }).catch(function(){ t.disabled=false; $("#de-msg").textContent="The page could not reach the hub."; });
 });
 function viewRows(n,v,off){
   openAna("Rows: "+n+" v"+v,'<div class="note-card">Reading rows…</div>');
@@ -2124,7 +2153,7 @@ function sideOpen(o){
 function sideClose(){ RS=null; document.body.classList.remove("ropen"); sideMark(); }
 function sideMark(){ document.querySelectorAll("tr[data-side]").forEach(function(tr){ tr.classList.toggle("on",!!RS&&tr.getAttribute("data-side")===RS.key); }); }
 function sideRefresh(){
-  if(!RS||!document.body.classList.contains("ropen")) return;
+  if(!RS||!document.body.classList.contains("ropen")||RS.editing) return;     /* never wipe a form being filled in */
   var k=RS.key.split("|");
   if(k[0]==="data"){ if(findData(k[1],k[2])) analyseData(k[1],k[2],true); else sideClose(); }
   else if(k[0]==="model"){ var m=(regModels||[]).filter(function(x){ return x.name===k[1]; })[0]; if(m&&(m.refs||[]).some(function(x){ return String(x.version)===k[2]; })) analyseModel(k[1],k[2],true); else sideClose(); }
@@ -2219,8 +2248,33 @@ document.addEventListener("click",function(e){
 });
 /* ---- pages of 25 rows under the Datasets, Models and Training tables, like the Jobs list ---- */
 var PG={}, PGS=25, PG_SIZES=[5,10,25,50,100], PG_DEF={hr:5,ha:5};
-function pgSize(k){ var n=0; try{ n=+localStorage.getItem("exa-pgs-"+k)||0; }catch(e){} return PG_SIZES.indexOf(n)>=0?n:(PG_DEF[k]||PGS); }
-function pgSel(k){ var z=pgSize(k); return '<label class="pgz">'+(PG_DEF[k]?'<span class="vh">Items per page</span>':'Items per page')+'<select data-pgs="'+k+'" aria-label="Items per page">'+PG_SIZES.map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
+var PG_AUTO={};   /* rows that fit the screen, per list, until the user picks a size */
+function pgChosen(k){ var n=0; try{ n=+localStorage.getItem("exa-pgs-"+k)||0; }catch(e){} return PG_SIZES.indexOf(n)>=0?n:0; }
+function pgSize(k){ return pgChosen(k)||PG_DEF[k]||PG_AUTO[k]||PGS; }
+function pgFit(){ clearTimeout(pgFit.t); pgFit.t=setTimeout(pgFitNow,40); }
+function pgFitNow(){
+  var c=$("#content"), inner=c&&c.querySelector(".inner"); if(!inner||!c.clientHeight) return;
+  if((pgFitNow.n=(pgFitNow.n||0)+1)>6) return;   /* never loop: a few passes settle it */
+  clearTimeout(pgFitNow.r); pgFitNow.r=setTimeout(function(){ pgFitNow.n=0; },800);
+  var free=c.clientHeight-inner.offsetHeight, MIN=3, todo=[];
+  Object.keys(PG_DRAW).concat("j").forEach(function(k){
+    if(PG_DEF[k]||pgChosen(k)) return;
+    var el=k==="j"?$("#pgz"):document.getElementById("pg-"+k); if(!el||!el.offsetParent) return;
+    var tb=k==="j"?$("#rows"):(el.parentNode.querySelector("tbody")); if(!tb) return;
+    var rows=tb.querySelectorAll("tr[data-id],tr[data-side],tr:not(:only-child)"), cur=rows.length; if(!cur) return;
+    var h=rows[0].getBoundingClientRect().height; if(!h) return;
+    todo.push({k:k,cur:cur,h:h});
+  });
+  todo.sort(function(a,b){ return b.cur-a.cur; });
+  todo.forEach(function(t){ var n=t.cur, z=pgSize(t.k);
+    if(free<0){ n=Math.max(MIN,t.cur-Math.ceil(-free/t.h)); free+=(t.cur-n)*t.h; }
+    else if(free>=t.h&&t.cur===z){ var add=Math.floor(free/t.h); n=Math.min(100,t.cur+add); free-=add*t.h; }
+    if(n!==z){ PG_AUTO[t.k]=n; if(t.k==="j") drawJobs(false); else PG_DRAW[t.k](); }
+  });
+}
+window.addEventListener("resize",function(){ pgFitNow.n=0; pgFit(); });
+window.addEventListener("hashchange",function(){ pgFitNow.n=0; setTimeout(pgFit,60); });
+function pgSel(k){ var z=pgSize(k); return '<label class="pgz">'+(PG_DEF[k]?'<span class="vh">Items per page</span>':'Items per page')+'<select data-pgs="'+k+'" aria-label="Items per page">'+(PG_SIZES.indexOf(z)<0?PG_SIZES.concat(z).sort(function(a,b){return a-b}):PG_SIZES).map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
 document.addEventListener("change",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-pgs"); if(!k) return; try{ localStorage.setItem("exa-pgs-"+k,e.target.value); }catch(x){} if(k==="j"){ JS.page=0; drawJobs(true); } else { PG[k]=0; PG_DRAW[k](); } });
 var PG_DRAW={dep:function(){ renderDeploy(); },ready:function(){ renderDeploy(); },hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
 function pageOf(k,list){
@@ -2230,6 +2284,7 @@ function pageOf(k,list){
     '<button type="button" data-pg="'+k+':-1"'+(p===0?" disabled":"")+' aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" data-pg="'+k+':1"'+(p>=pages-1?" disabled":"")+' aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>':'';   /* Home cards: a compact pager */
   else if(el) el.innerHTML=list.length?'<div class="pg">'+pgSel(k)+'<span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+(list.length===1?" item":" items")+'</span><span>'+(p+1)+' of '+pages+(pages===1?" page":" pages")+'</span>'+
     '<button type="button" data-pg="'+k+':-1"'+(p===0?" disabled":"")+' aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" data-pg="'+k+':1"'+(p>=pages-1?" disabled":"")+' aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>':'';
+  if(!PG_DEF[k]) pgFit();
   return part;
 }
 document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("[data-pg]"); if(!b||b.disabled) return; var a=b.getAttribute("data-pg").split(":"); PG[a[0]]=Math.max(0,(PG[a[0]]||0)+Number(a[1])); PG_DRAW[a[0]](); });
@@ -2424,17 +2479,23 @@ function sendModelAdd(path,name,note){
 }
 function editModelDir(path){
   var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0]; if(!m) return;
-  openAna("Edit "+m.name,'<div class="srow"><label class="lbl" for="me-name">Name</label><input id="me-name" type="text" maxlength="64" value="'+esc(m.name)+'"><div class="sub">The name shown on this page. The folder on disk keeps its name ('+esc(m.folder||"")+').</div></div>'+
-    '<div class="srow"><label class="lbl" for="me-note">Note</label><textarea id="me-note" rows="4" maxlength="2000" style="width:100%">'+esc(m.note||"")+'</textarea></div>'+
-    '<div id="me-msg" class="sub" style="color:var(--bad)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn primary" type="button" id="me-save">Save</button></div>');
-  $("#anabody").setAttribute("data-mpath",path); tipify($("#anabody"));
+  sideOpen({key:"mdir|"+path,sub:"Edit model folder",title:m.name,editing:true,
+    html:'<div class="pedit"><div class="srow"><label class="lbl" for="me-name">Name</label><input id="me-name" type="text" maxlength="64" value="'+esc(m.name)+'"><div class="sub">The name shown on this page. The folder on disk keeps its name ('+esc(m.folder||"")+').</div></div>'+
+    '<div class="srow"><label class="lbl" for="me-note">Note</label><textarea id="me-note" rows="5" maxlength="2000" style="width:100%">'+esc(m.note||"")+'</textarea></div>'+
+    '<div id="me-msg" class="sub" style="color:var(--bad)"></div></div>',
+    actions:[xb("",'id="me-save" data-p="'+esc(path)+'"',"Save"),xb("x2",'id="me-pcancel" data-p="'+esc(path)+'"',"Cancel")]});
+  tipify($("#rpbody")); var i=$("#me-name"); if(i) i.focus();
 }
+document.addEventListener("click",function(e){
+  var t=e.target.closest&&e.target.closest("#me-pcancel"); if(t) modelDetails(t.getAttribute("data-p"));
+});
 document.addEventListener("click",function(e){
   var t=e.target, b=t.closest&&t.closest("[data-md]");
   if(t.id==="me-cancel"){ $("#anabox").close(); return; }
   if(t.id==="me-save"){
-    postLaunch({kind:"modeldir",action:"edit",path:$("#anabody").getAttribute("data-mpath"),name:$("#me-name").value,note:$("#me-note").value}).then(function(r){
-      if(r.j&&r.j.ok){ $("#anabox").close(); toast("Saved."); loadModels(); } else $("#me-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
+    var mp=t.getAttribute("data-p");
+    postLaunch({kind:"modeldir",action:"edit",path:mp,name:$("#me-name").value,note:$("#me-note").value}).then(function(r){
+      if(r.j&&r.j.ok){ toast("Saved."); if(RS) RS.editing=false; loadModels(); setTimeout(function(){ modelDetails(mp); },600); } else $("#me-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
     }).catch(function(){ $("#me-msg").textContent="The page could not reach the hub."; });
     return;
   }
@@ -2917,6 +2978,7 @@ function vTip(card,html,x,y){
   t.style.left=Math.max(8,Math.min(cw-tw-8,x-tw/2))+"px"; t.style.top=Math.max(8,y-t.offsetHeight-12)+"px";
 }
 function vBarPath(x,y,w,h){ var r=Math.min(4,w/2,h); return "M"+x+","+(y+h)+"V"+(y+r)+"Q"+x+","+y+" "+(x+r)+","+y+"H"+(x+w-r)+"Q"+(x+w)+","+y+" "+(x+w)+","+(y+r)+"V"+(y+h)+"Z"; }
+function vH(el){ var h=el.clientHeight-24; return h>=100?Math.min(h,520):180; }
 function drawActivity(runs){
   var el=$("#v-act"); if(!el||!el.clientWidth) return;
   var today=new Date(); today.setHours(0,0,0,0);
@@ -2927,7 +2989,7 @@ function drawActivity(runs){
   var total=days.reduce(function(a,x){return a+x.n},0);
   $("#v-act-n").innerHTML=total+'<small>'+(total===1?"run":"runs")+'</small>';
   if(!total){ el.innerHTML='<div class="empty">No runs started in the last 30 days.</div>'; return; }
-  var W=el.clientWidth-48, H=180, L=28, B=22, T=8, pw=W-L, ph=H-B-T, max=vNice(Math.max.apply(null,days.map(function(x){return x.n}))), band=pw/30, bw=Math.max(2,Math.min(16,band-2));
+  var W=el.clientWidth-48, H=vH(el), L=28, B=22, T=8, pw=W-L, ph=H-B-T, max=vNice(Math.max.apply(null,days.map(function(x){return x.n}))), band=pw/30, bw=Math.max(2,Math.min(16,band-2));
   var y=function(v){ return T+ph-ph*v/max; };
   var g=[0,max/2,max].filter(function(v,i,a){ return i===0||v!==a[i-1]; }).map(function(v){ return '<line class="grid" x1="'+L+'" x2="'+W+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text class="axis" x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+(v%1?v.toFixed(1):v)+'</text>'; }).join("");
   var bars=days.map(function(x,i){ var cx=L+band*i+band/2, h=ph*x.n/max;
@@ -2947,7 +3009,7 @@ function drawLoss(runs){
   var best=pts.length?Math.min.apply(null,pts.map(function(p){return p.v})):null;
   $("#v-loss-n").innerHTML=best!=null?formatNumber(best,3)+'<small>best</small>':"";
   if(pts.length<2){ el.innerHTML='<div class="empty">'+(pts.length?"One finished run so far. The trend shows after the second.":"Eval loss shows here once runs finish with a validation split.")+'</div>'; return; }
-  var W=el.clientWidth-48, H=180, L=40, R=72, B=22, T=12, pw=W-L-R, ph=H-B-T;
+  var W=el.clientWidth-48, H=vH(el), L=40, R=72, B=22, T=12, pw=W-L-R, ph=H-B-T;
   var lo=Math.min.apply(null,pts.map(function(p){return p.v})), hi=Math.max.apply(null,pts.map(function(p){return p.v})), pad=(hi-lo)*0.12||lo*0.05||0.1; lo=Math.max(0,lo-pad); hi=hi+pad;
   var t0=pts[0].t, t1=pts[pts.length-1].t, span=Math.max(1,t1-t0);
   var x=function(t){ return L+pw*(t-t0)/span; }, y=function(v){ return T+ph-ph*(v-lo)/(hi-lo); };
@@ -4124,6 +4186,7 @@ function drawJobs(anim){
   $("#pgc").textContent=r.length?(from+1)+"–"+(from+part.length)+" of "+r.length+(r.length===1?" item":" items"):"0 items";
   $("#pgn").textContent=(JS.page+1)+" of "+pages+(pages===1?" page":" pages");
   $("#pgprev").disabled=JS.page===0; $("#pgnext").disabled=JS.page>=pages-1;
+  pgFit();
   syncChecks(r);
   document.querySelectorAll("#jobs th.sortable").forEach(function(th){ if(th.getAttribute("data-k")===JS.sort.k) th.setAttribute("aria-sort",JS.sort.dir>0?"ascending":"descending"); else th.removeAttribute("aria-sort"); });
 }
@@ -4197,7 +4260,7 @@ function expandHosts(list){              // Slurm's short form, gpu[001-003,007]
 /* squares as large as the card allows: fill its width, at most about 150 px tall */
 function fitNodes(n){
   var g=$("#ngrid"); if(!g||!n||!g.parentNode.clientWidth) return;
-  var cs=getComputedStyle(g.parentNode), W=Math.max(60,g.parentNode.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0)), H=150, best=4, cols=Math.max(1,Math.floor((W+2)/6));
+  var cs=getComputedStyle(g.parentNode), W=Math.max(60,g.parentNode.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0)), H=innerHeight<1000?104:150, best=4, cols=Math.max(1,Math.floor((W+2)/6));
   for(var sz=16;sz>=4;sz--){ var gap=sz>=8?2:1, c=Math.max(1,Math.floor((W+gap)/(sz+gap))), r=Math.ceil(n/c); if(r*(sz+gap)-gap<=H){ best=sz; cols=c; break; } }
   var gp=best>=8?2:1;
   g.style.gridTemplateColumns="repeat("+cols+","+best+"px)"; g.style.gap=gp+"px";
