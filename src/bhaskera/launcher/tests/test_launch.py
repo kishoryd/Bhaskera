@@ -307,6 +307,20 @@ def test_the_page_gets_the_form_options_at_once_and_a_change_clears_them(kit, mo
     assert len(builds) == 3                                          # anything the page posts makes the next call build afresh
 
 
+def test_benchmark_on_several_nodes_needs_vllm(kit, monkeypatch):
+    from bhaskera.launcher import serve_vllm
+    m = make(kit)
+    monkeypatch.setattr(serve_vllm, "available", lambda env=None: True)
+    args = m.build({"kind": "eval", "run": RUN, "nodes": "4", "gpus": "2"})[0]
+    assert args[args.index("--nodes") + 1] == "4" and "--gpus" not in args
+    assert "--nodes" not in m.build({"kind": "eval", "run": RUN, "nodes": "1"})[0]
+    with pytest.raises(launch.LaunchError, match="4-bit"):
+        m.build({"kind": "eval", "run": RUN, "nodes": "2", "four_bit": True})
+    monkeypatch.setattr(serve_vllm, "available", lambda env=None: False)
+    with pytest.raises(launch.LaunchError, match="vLLM"):
+        m.build({"kind": "eval", "run": RUN, "nodes": "2"})
+
+
 def test_training_on_a_chosen_partition_and_named_nodes(kit, monkeypatch):
     from bhaskera.launcher import cluster_profile
     rules = [cluster_profile.PartitionRule(4, "debug", 2.0), cluster_profile.PartitionRule(16, "small", 24.0)]
@@ -418,3 +432,30 @@ def test_shipped_recipe_is_filled_from_the_shared_model_and_data(kit, monkeypatc
     monkeypatch.setattr(m, "_model_catalog", lambda: [])                 # the model is not shared here: stays blocked
     with pytest.raises(launch.LaunchError):
         m._recipe_path("qwen3-14b-qlora-ddp.yaml")
+
+
+class Steps:
+    """A runner that answers each call with the next (code, output) and records what was run."""
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), []
+
+    def __call__(self, argv, **kw):
+        self.calls.append((argv, kw))
+        code, out = self.answers.pop(0) if self.answers else (0, "submitted job 42: x")
+        return subprocess.CompletedProcess(argv, code, out, "")
+
+
+def test_benchmark_test_data_is_downloaded_before_the_job(kit):
+    steps = Steps((3, '{"missing": ["hellaswag"]}'), (0, "done"), (0, "submitted job 77: eval"))
+    out = make(kit, steps, env={"HF_HUB_OFFLINE": "1"}).launch({"action": "start", "kind": "eval", "run": RUN, "tasks": "arc_easy,hellaswag", "wait": True})
+    what = [c[0][3] if "bhaskera.launcher.evaluate" in c[0] else c[0][1] for c in steps.calls]
+    assert what[:2] == ["cached", "prepare"] and steps.calls[1][0][-1] == "hellaswag" and out["job"] == "77"
+    assert "HF_HUB_OFFLINE" not in steps.calls[1][1]["env"], "the download runs online"
+    none = Steps((0, '{"missing": []}'), (0, "submitted job 78: eval"))
+    assert make(kit, none).launch({"action": "start", "kind": "eval", "run": RUN, "wait": True})["job"] == "78" and len(none.calls) == 2
+
+
+def test_benchmark_is_not_submitted_when_its_data_cannot_be_downloaded(kit):
+    steps = Steps((3, '{"missing": ["arc_easy"]}'), (1, "ConnectionError: no network"))
+    out = make(kit, steps).launch({"action": "start", "kind": "eval", "run": RUN, "wait": True})
+    assert not out["ok"] and "evaluate prepare --tasks arc_easy" in out["output"] and len(steps.calls) == 2

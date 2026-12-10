@@ -26,6 +26,7 @@ class FakeHarness:
 
     def simple_evaluate(self, model, model_args, tasks, num_fewshot, batch_size, limit, device, log_samples):
         self.calls.append((model, model_args, tasks, limit, batch_size))
+        self.backends = getattr(self, "backends", []) + [model]
         return TUNED if "peft=" in model_args else BASE
 
 
@@ -224,3 +225,39 @@ def test_samples_are_saved_and_reviewed(tmp_path, capsys):
 def test_review_needs_tuned_samples(tmp_path):
     with pytest.raises(ev.EvalError):
         ev.review(tmp_path)
+
+
+def test_on_several_nodes_the_same_tests_ask_the_vllm_server(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"max_position_embeddings": 32768}))
+    fake = FakeHarness()
+    out = ev.evaluate_pair(str(tmp_path), "/a/ad", ["arc_easy"], evaluator=fake, api="http://127.0.0.1:9000", log=lambda s: None)
+    assert fake.backends == ["local-completions", "local-completions"] and "comparison" in out
+    base_args, tuned_args = fake.calls[0][1], fake.calls[1][1]
+    assert "model=base," in base_args and "model=tuned," in tuned_args and "base_url=http://127.0.0.1:9000/v1/completions" in base_args
+    assert f"tokenizer={tmp_path}" in base_args and fake.calls[0][4] == "16", "auto is not a batch size for a server: 16 questions per request"
+    assert ev.eval_context_len(str(tmp_path)) == 8192 and ev.eval_context_len(str(tmp_path / "none")) == 8192
+
+
+def test_the_vllm_server_for_a_benchmark_starts_over_all_nodes_and_stops(tmp_path, monkeypatch):
+    from bhaskera.launcher import serve_vllm
+    (tmp_path / "config.json").write_text("{}")
+    monkeypatch.setattr(serve_vllm, "vllm_python", lambda env=None: "/v/bin/python")
+    monkeypatch.setattr(serve_vllm, "wait_ready", lambda *a, **k: None)
+    monkeypatch.setattr(ev.os, "killpg", lambda pid, sig: None)
+    seen = {}
+
+    class Proc:
+        pid, returncode = 4242, None
+        def poll(self): return None
+        def wait(self, timeout=None): return 0
+
+    def spawn(cmd, **kw):
+        seen["cmd"] = cmd
+        return Proc()
+    with ev.VllmForEval(str(tmp_path), None, nodes=3, gpus_per_node=2, spawn=spawn, log=lambda s: None) as srv:
+        assert srv.url.startswith("http://127.0.0.1:")
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("--tensor-parallel-size") + 1] == "2" and cmd[cmd.index("--pipeline-parallel-size") + 1] == "3"
+    monkeypatch.setattr(serve_vllm, "vllm_python", lambda env=None: None)
+    with pytest.raises(ev.EvalError, match="vLLM"):
+        ev.VllmForEval(str(tmp_path), None, nodes=2, gpus_per_node=2).__enter__()

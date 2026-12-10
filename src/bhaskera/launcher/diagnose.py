@@ -51,6 +51,12 @@ _PATTERNS = [
      "Resubmit with the same checkpoint folder to continue, or ask for more hours.", False),
     ("node-failure", r"NODE_FAIL|node failure|Node failure", "Slurm reported a node failure",
      "Resubmit; if it repeats, tell the cluster staff which node it was.", True),
+    ("offline-data", r"Couldn't reach '[^']+' on the Hub \(OfflineModeIsEnabled\)|OfflineModeIsEnabled",
+     "data the job needs is not downloaded, and the compute nodes have no internet",
+     "For a benchmark, download its test data once on a login node with internet: "
+     "python -m bhaskera.launcher.evaluate prepare --tasks <names>. The page does this by itself when you start a benchmark there.", False),
+    ("remote-code", r"contains custom code which must be executed", "the model brings its own code and was loaded without allowing it",
+     "Update ExaAI: models with their own code (auto_map in config.json) are now loaded with trust_remote_code.", False),
 ]
 
 

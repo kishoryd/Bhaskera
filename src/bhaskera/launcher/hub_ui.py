@@ -3334,6 +3334,7 @@ function evExtra(o){
   var dt=["bfloat16","float16","float32"].map(function(d){return '<option'+((X.dt||"bfloat16")===d?" selected":"")+'>'+d+'</option>'}).join("");
   return '<label>Questions per batch'+ti("How many questions go through the model at once. Auto finds the largest that fits in memory.")+' <input id="f-evbs" type="number" min="1" max="1024" value="'+esc(X.bs||"")+'" placeholder="auto" style="width:110px"></label>'+
     '<label>Precision'+ti("Number format the model is loaded in. bfloat16 is what training used.")+' <select id="f-evdt" style="width:130px">'+dt+'</select></label>'+
+    '<label>Nodes'+ti("More than one node is for a model too big for one node: vLLM splits it over all the nodes and the same tests ask it. Needs vLLM; 4-bit is then not used.")+' <input id="f-evnd" type="number" min="1" max="'+(o.max_nodes||64)+'" value="'+esc(X.nd||"1")+'" style="width:80px"'+(o.vllm?'':' disabled title="Needs vLLM"')+'></label>'+
     '<label>GPUs'+ti("Spread the model over several GPUs of the node, for a model too big for one GPU. The job is always one node.")+' <select id="f-evgp" style="width:80px">'+g.join("")+'</select></label>'+
     '<label>Tests folder'+ti("A folder of your own test definitions. Empty uses the usual tasks folder of your run folder.")+' <input id="f-evtd" data-path="data" type="text" value="'+esc(X.td||"")+'" placeholder="tasks folder of your run folder" style="width:340px"></label>';
 }
@@ -3972,7 +3973,7 @@ function showSum(){
     if(rp){ bits.push(rp.partition); var rs=slotsFor(rp.partition); if(rs){ bits.push(rs.free+" of "+rs.max+" job slots free"); if(!rs.free) warn=true; } }
     el.className="ssum"+(warn?" warn":""); el.textContent=bits.join("  ·  "); return;
   }
-  var n=launchForm.kind==="train"?(parseInt(val("f-nodes"),10)||0):1;
+  var n=launchForm.kind==="train"?(parseInt(val("f-nodes"),10)||0):launchForm.kind==="eval"?(parseInt((launchForm.evx||{}).nd,10)||1):1;
   if(!n){ el.className="ssum"; el.textContent=""; return; }
   var p=planFor(n);
   if(launchForm.kind==="train"&&launchForm.part) p=(launchForm.opts.partitions||[]).filter(function(r){return r.partition===launchForm.part})[0]||{partition:launchForm.part};
@@ -4012,7 +4013,7 @@ function formData(action){
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
   else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=!!($("#f-4bit")&&$("#f-4bit").checked); if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&launchForm.sv){ var sv=launchForm.sv; f.engine=sv.engine||"ray"; f.four_bit=!!sv.four; if(parseInt(sv.nodes,10)>1) f.nodes=sv.nodes; if(sv.replicas&&f.engine!=="transformers") f.replicas=sv.replicas; if(sv.tp) f.tensor_parallel=sv.tp; if(sv.dtype&&sv.dtype!=="bfloat16") f.dtype=sv.dtype; if(sv.ctx) f.context_len=sv.ctx; if(sv.cap) f.max_answer=sv.cap; if(sv.users) f.users=sv.users; if(sv.prefix) f.shared_prefix=true; if(sv.trust) f.trust_remote_code=true; }
-    if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.limitOwn?String(launchForm.limitOwn):(launchForm.quick?"200":""); f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); var X=launchForm.evx||{}; if(X.bs) f.batch_size=X.bs; if(X.dt&&X.dt!=="bfloat16") f.dtype=X.dt; if(parseInt(X.gp,10)>1) f.gpus=X.gp; if(X.td) f.tasks_dir=X.td; } }
+    if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.limitOwn?String(launchForm.limitOwn):(launchForm.quick?"200":""); f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); var X=launchForm.evx||{}; if(X.bs) f.batch_size=X.bs; if(X.dt&&X.dt!=="bfloat16") f.dtype=X.dt; if(parseInt(X.gp,10)>1) f.gpus=X.gp; if(X.td) f.tasks_dir=X.td; if(parseInt(X.nd,10)>1) f.nodes=X.nd; } }
   return f;
 }
 function showResult(cls,title,body){
@@ -4279,7 +4280,7 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.id==="f-shots"){ launchForm.shots=e.target.value.trim(); }
   else if(e.target.id==="f-part"){ launchForm.part=e.target.value; showSum(); drawNodePane(); }
   else if(e.target.id==="f-nodelist"){ launchForm.nodelist=e.target.value; drawNodePane(); }
-  else if(/^f-ev(bs|dt|gp|td)$/.test(e.target.id)){ launchForm.evx=launchForm.evx||{}; launchForm.evx[e.target.id.slice(4)]=e.target.value.trim(); }
+  else if(/^f-ev(bs|dt|gp|td|nd)$/.test(e.target.id)){ launchForm.evx=launchForm.evx||{}; launchForm.evx[e.target.id.slice(4)]=e.target.value.trim(); if(e.target.id==="f-evnd") showSum(); }
   else if(e.target.id==="f-rawmedia"){ launchForm.rc.raw.media=e.target.value.trim(); }
   else if(e.target.id==="f-rhsdp"){ launchForm.rc.hsdp=e.target.value.trim(); }
   else if(e.target.id==="f-rep"){ launchForm.rc.ep=e.target.value.trim(); }

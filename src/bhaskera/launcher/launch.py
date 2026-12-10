@@ -1367,6 +1367,15 @@ class Launcher:
             args += ["--gpus", str(gpus)]
         if form.get("tasks_dir"):
             args += ["--tasks-dir", self._path_arg(form.get("tasks_dir"), "folder of your own tests", folder=True)]
+        nodes = _int(form.get("nodes"), "nodes", 1, MAX_NODES, required=False)
+        if nodes and nodes > 1:
+            from . import serve_vllm
+            if not serve_vllm.available(self._env):
+                raise LaunchError("a benchmark on several nodes runs the model with vLLM: " + serve_vllm.install_hint())
+            if form.get("four_bit") is True:
+                raise LaunchError("4-bit is for one node; on several nodes the model is split over them instead")
+            args = [a for i, a in enumerate(args) if a != "--gpus" and (i == 0 or args[i - 1] != "--gpus")]
+            args += ["--nodes", str(nodes)]
         return args
 
     # ---- tools: recommend (answered here), export and clean (CPU jobs), judge and code tests (a GPU job) ----------------------------
@@ -1497,6 +1506,46 @@ class Launcher:
         finally:
             self._lock.release()
 
+    def _eval_data_ready(self, args: list, extra: dict) -> Optional[dict]:
+        """Compute nodes have no internet, so a benchmark whose test data is not in the cache fails at once. Check it here (offline) and
+        download what is missing on this node first. None when all is there; otherwise the answer for the page, and nothing is submitted."""
+        from . import evaluate
+        val = lambda flag: args[args.index(flag) + 1] if flag in args[:-1] else ""      # noqa: E731
+        tasks = val("--tasks") or evaluate.DEFAULT_TASKS
+        folder = val("--tasks-dir") or extra.get("BHASKERA_TASKS_DIR", "")
+        cmd = [sys.executable, "-m", "bhaskera.launcher.evaluate", "cached", "--tasks", tasks] + (["--tasks-dir", folder] if folder else [])
+        env = {**self._env, **extra}
+        try:
+            done = self._run(cmd, cwd=str(self.kit), env=env, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return None                                   # could not tell: submit as before, the job says what is wrong
+        if done.returncode == 0:
+            return None
+        out = ((done.stdout or "") + (done.stderr or "")).strip()
+        missing = []
+        for line in reversed(out.splitlines()):
+            try:
+                missing = json.loads(line).get("missing") or []
+                break
+            except (ValueError, AttributeError):
+                continue
+        if done.returncode != 3 or not missing:
+            return {"ok": False, "job": None, "dry": False, "output": out[-1500:] or "the benchmark could not be checked"}
+        names = ",".join(missing)
+        online = {k: v for k, v in env.items() if k not in ("HF_HUB_OFFLINE", "HF_DATASETS_OFFLINE", "TRANSFORMERS_OFFLINE")}
+        get = [sys.executable, "-m", "bhaskera.launcher.evaluate", "prepare", "--tasks", names] + (["--tasks-dir", folder] if folder else [])
+        try:
+            got = self._run(get, cwd=str(self.kit), env=online, capture_output=True, text=True, timeout=1800, stdin=subprocess.DEVNULL)
+            ok, tail = got.returncode == 0, ((got.stdout or "") + (got.stderr or "")).strip()[-800:]
+        except (OSError, subprocess.SubprocessError) as e:
+            ok, tail = False, str(e)
+        if ok:
+            return None
+        return {"ok": False, "job": None, "dry": False,
+                "output": f"The test data for {names} is not on the cluster yet, and this node could not download it (it may have no internet).\n"
+                          f"Download it once on a login node with internet, then start again:\n"
+                          f"  python -m bhaskera.launcher.evaluate prepare --tasks {names}\n\n{tail}"}
+
     def _in_background(self, work: Callable[[], dict]) -> dict:
         """Run ``work`` (it calls submit.sh) in a thread and answer at once: the page asks for the result with the token, so the dialog closes
         right away instead of waiting for the login node's checks."""
@@ -1564,7 +1613,11 @@ class Launcher:
             diskguard.floor(self.kit)                                  # logs and results need a little room, whatever the job is
         except diskguard.DiskError as e:
             raise LaunchError(str(e))
+        if not dry and args and args[0] == "eval":
+            work = lambda: self._eval_data_ready(args, extra) or self._submit(args, False, extra)     # noqa: E731
+        else:
+            work = lambda: self._submit(args, dry, extra)                                           # noqa: E731
         if not dry and self._bg and form.get("wait") is not True:
             self._guard(self._clock())                                  # the limits are checked now, so a refusal shows in the dialog
-            return self._in_background(lambda: self._submit(args, False, extra))
-        return self._submit(args, dry, extra)
+            return self._in_background(work)
+        return work()

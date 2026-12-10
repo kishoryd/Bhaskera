@@ -117,6 +117,78 @@ def model_args(model: str, adapter: Optional[str] = None, dtype: str = "bfloat16
     return ",".join(parts)
 
 
+def api_args(name: str, base_url: str, tokenizer: str, concurrent: int = 8) -> str:
+    """``model_args`` of the harness' OpenAI-style completions model, for the vLLM server a multi-node job starts. ``name`` is the
+    served model name: ``base``, or ``tuned`` for the adapter. Log-likelihood tests need the prompt's token log-probs, which vLLM returns."""
+    for value in (tokenizer,):
+        if "," in value:
+            raise EvalError(f"a comma in {value!r} cannot be passed to the harness; use a path without commas")
+    parts = [f"model={name}", f"base_url={base_url.rstrip('/')}/v1/completions", f"tokenizer={tokenizer}", "tokenizer_backend=huggingface",
+             f"num_concurrent={concurrent}", "max_retries=3", "tokenized_requests=False"]
+    if _needs_remote_code(tokenizer):
+        parts.append("trust_remote_code=True")
+    return ",".join(parts)
+
+
+def eval_context_len(model: str, cap: int = 8192) -> int:
+    """The context vLLM keeps room for: the model's own limit, at most ``cap`` (benchmark questions are short; a long limit only takes memory)."""
+    try:
+        cfg = json.loads((Path(model) / "config.json").read_text())
+    except (OSError, ValueError):
+        return cap
+    cfg = cfg.get("text_config") or cfg.get("thinker_config", {}).get("text_config") or cfg
+    n = cfg.get("max_position_embeddings") if isinstance(cfg, dict) else None
+    return min(cap, int(n)) if isinstance(n, int) and n > 0 else cap
+
+
+class VllmForEval:
+    """vLLM serving the model (and the adapter as ``tuned``) over every node of the job, for as long as the benchmark runs."""
+
+    def __init__(self, model: str, adapter: Optional[str], *, nodes: int, gpus_per_node: int, dtype: str = "bfloat16",
+                 log: Callable[[str], None] = lambda s: print(s, flush=True), spawn=None):
+        self.model, self.adapter, self.nodes, self.gpn, self.dtype, self.log = model, adapter, nodes, gpus_per_node, dtype, log
+        self.spawn, self.proc, self.url = spawn, None, ""
+
+    def __enter__(self) -> "VllmForEval":
+        import subprocess
+        from . import serve_vllm
+        python = serve_vllm.vllm_python()
+        if not python:
+            raise EvalError("a benchmark on several nodes runs the model with vLLM, which is not installed: " + serve_vllm.install_hint())
+        msg = serve_vllm.adapter_mismatch(self.model, self.adapter) if self.adapter else None
+        if msg:
+            raise EvalError(msg)
+        port = serve_vllm.free_port()
+        cmd = serve_vllm.build_command(python, self.model, self.adapter, port, tensor_parallel=self.gpn, pipeline_parallel=self.nodes,
+                                       max_model_len=eval_context_len(self.model), dtype=self.dtype, trust_remote_code=_needs_remote_code(self.model))
+        self.log(f"== starting vLLM on {self.nodes} nodes x {self.gpn} GPUs: " + " ".join(cmd))
+        self.proc = (self.spawn or subprocess.Popen)(cmd, env=serve_vllm.compiler_env(python), start_new_session=True)
+        self.url = f"http://127.0.0.1:{port}"
+        try:
+            serve_vllm.wait_ready(self.url, self.proc, timeout=3600)
+        except serve_vllm.VllmError as e:
+            self.__exit__(None, None, None)
+            raise EvalError(str(e))
+        self.log("== vLLM is ready")
+        return self
+
+    def __exit__(self, *exc) -> None:
+        import signal
+        if self.proc is None or self.proc.poll() is not None:
+            return
+        try:
+            os.killpg(self.proc.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            self.proc.terminate()
+        try:
+            self.proc.wait(timeout=60)
+        except Exception:
+            try:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                self.proc.kill()
+
+
 def _needs_remote_code(folder: str) -> bool:
     """True when a local model folder brings its own Python code (``auto_map`` in config.json), like recipes.needs_remote_code."""
     try:
@@ -166,10 +238,10 @@ def check_tasks(names: list[str], known: Optional[list[str]] = None, include: Op
 
 
 def evaluate_model(evaluator, args: str, tasks: list[str], limit: Optional[int], num_fewshot: Optional[int],
-                   batch_size: str, device: Optional[str] = None, task_manager=None, log_samples: bool = False) -> dict:
-    """One benchmark run; returns the harness' full result dict."""
+                   batch_size: str, device: Optional[str] = None, task_manager=None, log_samples: bool = False, backend: str = "hf") -> dict:
+    """One benchmark run; returns the harness' full result dict. backend "local-completions" asks a vLLM server instead of loading the model."""
     extra = {"task_manager": task_manager} if task_manager is not None else {}
-    return evaluator.simple_evaluate(model="hf", model_args=args, tasks=tasks, num_fewshot=num_fewshot, batch_size=batch_size,
+    return evaluator.simple_evaluate(model=backend, model_args=args, tasks=tasks, num_fewshot=num_fewshot, batch_size=batch_size,
                                      limit=limit, device=device, log_samples=log_samples, **extra)
 
 
@@ -219,26 +291,32 @@ def free_gpu() -> None:
 def evaluate_pair(model: str, adapter: Optional[str], tasks: list[str], *, limit: Optional[int] = None,
                   num_fewshot: Optional[int] = None, batch_size: str = "auto", dtype: str = "bfloat16", four_bit: bool = False,
                   device: Optional[str] = None, skip_base: bool = False, evaluator=None, task_manager=None,
-                  gpus: int = 1, samples_dir: Optional[str] = None, log: Callable[[str], None] = lambda s: print(s, flush=True)) -> dict:
-    """The base model and the tuned model on the same tasks. Returns everything that is saved."""
+                  gpus: int = 1, samples_dir: Optional[str] = None, log: Callable[[str], None] = lambda s: print(s, flush=True),
+                  api: Optional[str] = None) -> dict:
+    """The base model and the tuned model on the same tasks. Returns everything that is saved.
+    ``api``: the address of a vLLM server that serves them (several nodes); the model is then not loaded here."""
     if evaluator is None:
         evaluator, _ = load_harness()
     out: dict[str, Any] = {"model": model, "adapter": adapter, "tasks": tasks, "limit": limit, "num_fewshot": num_fewshot}
     spread = gpus > 1
-    if spread:
+    if spread or api:
         device = None                             # the layers are placed over the GPUs, not on one device
+    backend = "local-completions" if api else "hf"
+    if api and not str(batch_size).isdigit():
+        batch_size = "16"                         # questions per request to the server; it batches them across requests as well
+    margs = (lambda ad: api_args("tuned" if ad else "base", api, model)) if api else (lambda ad: model_args(model, ad, dtype, four_bit, spread))
     if not skip_base:
         log(f"== base model: {model}")
-        base = evaluate_model(evaluator, model_args(model, None, dtype, four_bit, spread), tasks, limit, num_fewshot, batch_size, device,
-                              task_manager, bool(samples_dir))
+        base = evaluate_model(evaluator, margs(None), tasks, limit, num_fewshot, batch_size, device,
+                              task_manager, bool(samples_dir), backend)
         out["base"] = flatten(base.get("results"))
         if samples_dir:
             save_samples("base", base, out["base"], samples_dir)
         free_gpu()
     if adapter:
         log(f"== tuned model: {model} + {adapter}")
-        tuned = evaluate_model(evaluator, model_args(model, adapter, dtype, four_bit, spread), tasks, limit, num_fewshot, batch_size, device,
-                               task_manager, bool(samples_dir))
+        tuned = evaluate_model(evaluator, margs(adapter), tasks, limit, num_fewshot, batch_size, device,
+                               task_manager, bool(samples_dir), backend)
         out["tuned"] = flatten(tuned.get("results"))
         if samples_dir:
             save_samples("tuned", tuned, out["tuned"], samples_dir)
@@ -438,6 +516,18 @@ def _store_default() -> str:
     return paths.mlflow_store()
 
 
+def _gpus_per_node() -> int:
+    """GPUs of each node of this job: Slurm says it; else the cluster profile; else 1."""
+    n = os.environ.get("SLURM_GPUS_ON_NODE", "")
+    if n.isdigit() and int(n) > 0:
+        return int(n)
+    try:
+        from . import cluster_profile
+        return int(cluster_profile.current().gpus_per_node or 1)
+    except Exception:
+        return 1
+
+
 def cmd_run(args) -> int:
     tasks = [t for t in args.tasks.split(",") if t]
     if not tasks:
@@ -455,9 +545,18 @@ def cmd_run(args) -> int:
     check_tasks(tasks, include=include)
     evaluator, tasks_mod = load_harness()
     samples_dir = (args.samples_dir or str(Path(args.out).with_suffix("")) + "_samples") if args.save_samples else None
-    result = evaluate_pair(model, adapter, tasks, limit=args.limit, num_fewshot=args.num_fewshot, batch_size=args.batch_size,
-                           dtype=args.dtype, four_bit=args.four_bit, device=args.device, skip_base=args.skip_base, evaluator=evaluator, gpus=getattr(args, "gpus", 1) or 1,
-                           task_manager=make_manager(tasks_mod, include) if include else None, samples_dir=samples_dir)
+    nodes = getattr(args, "nodes", 1) or 1
+    pair = dict(limit=args.limit, num_fewshot=args.num_fewshot, batch_size=args.batch_size, dtype=args.dtype, four_bit=args.four_bit,
+                device=args.device, skip_base=args.skip_base, evaluator=evaluator, gpus=getattr(args, "gpus", 1) or 1,
+                task_manager=make_manager(tasks_mod, include) if include else None, samples_dir=samples_dir)
+    if nodes > 1:
+        if args.four_bit:
+            raise EvalError("4-bit loading is for a benchmark on one node; on several nodes the model is split over them instead")
+        with VllmForEval(model, adapter, nodes=nodes, gpus_per_node=_gpus_per_node(), dtype=args.dtype) as server:
+            result = evaluate_pair(model, adapter, tasks, api=server.url, **pair)
+        result["nodes"] = nodes
+    else:
+        result = evaluate_pair(model, adapter, tasks, **pair)
     print()
     print(table(result.get("comparison", [])) if "comparison" in result else
           "\n".join(f"{t}: {r['metric']} = {r['value']:.4f}" for side in ("base", "tuned") for t, r in (result.get(side) or {}).items()))
@@ -537,6 +636,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     r.add_argument("--4bit", action="store_true", dest="four_bit", help="load the base model in 4 bit (as QLoRA trained it)")
     r.add_argument("--device", help="device, for example cuda:0 (default: the first GPU)")
     r.add_argument("--gpus", type=int, default=1, help="GPUs to spread the model over, for a model too big for one (default 1)")
+    r.add_argument("--nodes", type=int, default=1, help="nodes of the job: more than 1 serves the model with vLLM over all of them (needs vLLM)")
     r.add_argument("--skip-base", action="store_true", dest="skip_base", help="evaluate only the tuned model")
     r.add_argument("--tasks-dir", dest="tasks_dir", help="folder with your own task definitions (default: ./tasks or $BHASKERA_TASKS_DIR)")
     r.add_argument("--save-samples", action="store_true", dest="save_samples", help="keep every example's prompt, answer and response, to review mistakes")
