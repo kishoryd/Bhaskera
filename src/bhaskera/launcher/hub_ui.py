@@ -1660,13 +1660,14 @@ function nodesHtml(nodes,id){
     return '<div class="node"><div class="h"><b>'+esc(n.host)+'</b><span class="muted">'+(n.alive?"up":"down")+'</span></div>'+gpus+'</div>';
   }).join("")+'</div></details>';
 }
+function confirmText(label){ return "Confirm "+String(label).split(" ")[0].toLowerCase(); }   /* "Confirm cancel", "Confirm stop": short enough for the button */
 var armed={id:null,until:0}, STOPPING={};   /* jobs asked to stop: Slurm can take a while to end them */
 function jstopping(j){ var t=STOPPING[String(j.id)]; return j.state==="COMPLETING"||!!(t&&Date.now()-t<15*60000); }
 function stoppingBtn(cls){ return '<button class="'+cls+'" type="button" disabled title="The cluster is ending this job; it leaves this list when it has stopped">Stopping …</button>'; }
 function cancelBtn(j,label,cls){
   if(jstopping(j)) return stoppingBtn("btn "+(cls||""));
   var on=armed.id===String(j.id)&&Date.now()<armed.until;
-  return '<button class="btn '+(cls||"")+(on?" confirm":"")+'" data-cancel="'+esc(j.id)+'" data-label="'+esc(label)+'" title="Stops this job on the cluster">'+(on?"Click again to "+label.toLowerCase():label)+'</button>';
+  return '<button class="btn '+(cls||"")+(on?" confirm":"")+'" data-cancel="'+esc(j.id)+'" data-label="'+esc(label)+'" title="Stops this job on the cluster">'+(on?confirmText(label):label)+'</button>';
 }
 function jobLabel(j){ return String(j.name||"").replace(/^bhaskera-(train|serve|eval|judge|tokenize|tool)-/,"")||j.name; }   /* Slurm names are bhaskera-<task>-<name>; the card shows the task as a chip */
 function serviceCard(j){
@@ -2214,7 +2215,7 @@ function runDetails(id,keep){
   else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job&&inStopped(r.run_id)) acts.push(xb("",'data-start="resume" data-run="'+rid+'"',"Resume"));
   if(r.has_adapter&&done&&!saved.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'"',"Register model"));
   if(r.has_adapter&&done&&(r.eval_loss!=null||keys.length)) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+rid+'"',"Save as full model"));
-  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>');
+  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>');
   if(!done?r.stale:true) acts.push(xb("danger",'data-rm="'+rid+'"',"Remove"));
   sideOpen({key:"run|"+r.run_id,sub:"Training run"+(r.job?" · #"+r.job:""),title:r.name,tags:r.group?'<span class="chip">'+esc(r.group)+'</span>':"",html:h,actions:acts,keep:keep});
 }
@@ -2230,7 +2231,7 @@ function evDetails(id,keep){
   acts.push(xb(on?"x2":"",'data-cmp="'+rid+'"',on?"Remove from comparison":"Add to comparison"));
   if(r.has_adapter) acts.push(xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark again"),xb("x2",'data-start="serve" data-run="'+rid+'"',"Chat"));
   if(r.has_adapter&&!reg.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'"',"Register model"));
-  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>');
+  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>');
   sideOpen({key:"eval|"+r.run_id,sub:"Benchmark results",title:r.name,html:h,actions:acts,keep:keep});
 }
 function xb(cls,attrs,label){ return '<button class="xbtn'+(cls?" "+cls:"")+'" type="button" '+attrs+'>'+label+'</button>'; }
@@ -3241,7 +3242,7 @@ function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; i
 function doCancel(id,label,btn){
   var now=Date.now();
   if(!(armed.id===String(id)&&now<armed.until)){            // the first click only arms the button
-    armed={id:String(id),until:now+5000}; if(btn){ btn.classList.add("confirm"); btn.textContent="Click again to "+label.toLowerCase(); }
+    armed={id:String(id),until:now+5000}; if(btn){ btn.classList.add("confirm"); btn.textContent=confirmText(label); }
     setTimeout(function(){ if(armed.id===String(id)&&Date.now()>=armed.until){ armed={id:null,until:0}; refresh(); } },5200); return;
   }
   armed={id:null,until:0}; if(btn){ btn.disabled=true; btn.textContent="Cancelling …"; }
@@ -4459,17 +4460,17 @@ document.addEventListener("click",function(e){
 function cancelXbtn(r,label){
   if(jstopping(r.j||r)) return stoppingBtn("xbtn x2");
   var on=armed.id===String(r.id)&&Date.now()<armed.until;
-  return '<button class="xbtn danger'+(on?" confirm":"")+'" type="button" data-cancel="'+r.id+'" data-label="'+esc(label)+'">'+(on?"Click again to "+label.toLowerCase():esc(label)+ic("stop"))+'</button>';
+  return '<button class="xbtn danger'+(on?" confirm":"")+'" type="button" data-cancel="'+r.id+'" data-label="'+esc(label)+'">'+(on?confirmText(label):esc(label)+ic("stop"))+'</button>';
 }
 function jactions(r){
   var L=jlinks(r), a=[], logb='<button class="xbtn x2" type="button" data-log="'+r.id+'" data-name="'+esc(r.name)+'">Open full log'+ic("ext")+'</button>';
   var runAttr=r.run&&r.run.run_id?' data-run="'+esc(r.run.run_id)+'"':'';
-  var rayb=L.ray?'<a class="xbtn x2" href="'+esc(L.ray)+'" target="_blank" rel="noopener">Open in Ray'+ic("ext")+'</a>':'';   /* the job's Ray Dashboard, while its Ray head is up */
+  var rayb=L.ray?'<a class="xbtn x2" href="'+esc(L.ray)+'" target="_blank" rel="noopener" title="Open the Ray Dashboard of this job">Ray'+ic("ext")+'</a>':'';   /* the job's Ray Dashboard, while its Ray head is up */
   if(r.st==="serving"){ if(r.j.serve&&r.j.serve.ready) a.push('<a class="xbtn" href="#/serve" data-chat="'+r.id+'">Open chat'+ic("chat")+'</a>'); else a.push(logb); a.push(cancelXbtn(r,"Stop endpoint")); }
-  else if(r.st==="running"){ a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>':logb); if(L.ray) a.push(rayb); a.push(cancelXbtn(r,"Cancel job")); }
+  else if(r.st==="running"){ a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>':logb); if(L.ray) a.push(rayb); a.push(cancelXbtn(r,"Cancel job")); }
   else if(r.st==="queued"){ a.push(logb); a.push(cancelXbtn(r,"Cancel")); }
   else if((r.st==="failed"||r.st==="cancelled")&&r.k==="train"){ if(canResume(r)) a.push('<button class="xbtn" type="button" data-start="resume"'+runAttr+'>Resume'+ic("redo")+'</button>'); a.push(restartXbtn(r,!canResume(r))); a.push(logb); }
-  else if(r.st==="completed"&&r.k==="train"&&r.run){ a.push('<button class="xbtn" type="button" data-start="register"'+runAttr+'>Register model'+ic("arrow")+'</button>'); a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">Open in MLflow'+ic("ext")+'</a>':logb); }
+  else if(r.st==="completed"&&r.k==="train"&&r.run){ a.push('<button class="xbtn" type="button" data-start="register"'+runAttr+'>Register model'+ic("arrow")+'</button>'); a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>':logb); }
   else a.push(logb);
   if(!/running|serving|queued/.test(r.st)) a.push('<button class="xbtn x2" type="button" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove from list</button>');
   return a.join("");
