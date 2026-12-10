@@ -1423,22 +1423,14 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or saved as full models.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="model-add" aria-haspopup="menu">Add model<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="modsec">
     <span class="count" id="modcount" hidden>0</span>
-    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="mq" data-fq="m" placeholder="Filter by name, base model, run or folder" autocomplete="off"></label><div class="tabs" id="mtabs" role="tablist"></div><button class="ddb" id="b-msrc" data-fsrc="m" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="msrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="m" hidden>Clear filters</button></div></div>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="mq" data-fq="m" placeholder="Filter by name, base model, run or folder" autocomplete="off"></label><div class="tabs" id="mtabs" role="tablist"></div><button class="ddb" id="b-msrc" data-fsrc="m" hidden type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="msrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="m" hidden>Clear filters</button></div></div>
     <div id="msec-t">
-    <h3 class="subhead">Trained <span class="muted" id="modn"></span></h3>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:20%"><col style="width:8%"><col style="width:20%"><col style="width:12%"><col style="width:18%"><col style="width:10%"><col style="width:12%"></colgroup>
-      <thead><tr><th>Model</th><th>Version</th><th>Trained from</th><th>Alias</th><th>Full model</th><th class="num">Eval loss</th><th></th></tr></thead>
+      <colgroup><col style="width:22%"><col style="width:12%"><col style="width:25%"><col style="width:12%"><col style="width:9%"><col style="width:10%"><col style="width:10%"></colgroup>
+      <thead><tr><th>Model</th><th>Type</th><th>From</th><th>Version</th><th class="num">Size</th><th style="padding-left:24px">Added</th><th class="num">Eval loss</th></tr></thead>
+      <tbody id="modeldl"></tbody>
       <tbody id="models"></tbody>
     </table></div><div id="pg-mt"></div></div>
-    </div><div id="msec-f">
-    <h3 class="subhead">Model folders <span class="muted" id="mdirn"></span></h3>
-    <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:22%"><col style="width:26%"><col style="width:22%"><col style="width:8%"><col style="width:12%"><col style="width:10%"></colgroup>
-      <thead><tr><th>Model</th><th>Source</th><th>Folder</th><th class="num">Size</th><th style="padding-left:24px">Added</th><th></th></tr></thead>
-      <tbody id="modeldl"></tbody>
-      <tbody id="modeldirs"></tbody>
-    </table></div><div id="pg-mf"></div></div>
     </div>
   </section>
   </div>
@@ -1883,7 +1875,7 @@ function showTask(){
   var t=TASK, box=$("#dl-prog");
   var dls=TASKS.filter(function(x){return x.kind==="download";}).slice().reverse();      // newest first
   var ended=dls.filter(function(x){return !live(x);}).length;
-  if($("#modeldirs")) renderModelDirs();
+  if($("#models")) renderModels();
   if($("#datadl")) $("#datadl").innerHTML=dlRows("dataset");
   if(box) box.innerHTML=(ended?'<div style="display:flex;justify-content:flex-end"><button class="btn small" id="dl-clear" type="button">Clear finished</button></div>':"")+dls.slice(0,8).map(taskLine).join("");
   var hs=TASKS.filter(function(x){return x.kind==="hash";}); if(hs.length) t=hs[hs.length-1];       // the dataset line shows the newest fingerprint task
@@ -2347,7 +2339,7 @@ function pageOf(k,list){
 document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("[data-pg]"); if(!b||b.disabled) return; var a=b.getAttribute("data-pg").split(":"); PG[a[0]]=Math.max(0,(PG[a[0]]||0)+Number(a[1])); PG_DRAW[a[0]](); });
 /* ---- filters of the Models and Datasets pages: text, a tab and sources, like the Jobs list ---- */
 var RF={m:{q:"",tab:"all",src:[]},d:{q:"",tab:"all",src:[]}};
-var RF_TABS={m:[["all","All"],["trained","Trained"],["folders","Model folders"]],d:[["all","All"],["tokenized","Tokenised"],["raw","Raw"]]};
+var RF_TABS={m:[["all","All"],["finetuned","Fine-tuned"],["full","Full models"],["downloaded","Downloaded"],["added","Added"]],d:[["all","All"],["tokenized","Tokenised"],["raw","Raw"]]};
 var RF_SRC={m:[["trained","Trained"],["huggingface","Hugging Face"],["merged","Full model"],["folder","Added folder"],["upload","Uploaded"]],d:[["huggingface","Hugging Face"],["upload","Uploaded"],["folder","Folder"],["cleaned","Cleaned"]]};
 function rfHit(k,text,tab,src){ var f=RF[k]; return (f.tab==="all"||f.tab===tab)&&(!f.src.length||f.src.indexOf(src)>=0)&&(!f.q||String(text).toLowerCase().indexOf(f.q.toLowerCase())>=0); }
 function rfTabs(k,counts){
@@ -2355,7 +2347,7 @@ function rfTabs(k,counts){
   $("#"+k+"src-l").textContent=f.src.length?f.src.length+(f.src.length>1?" sources":" source"):"All sources";
 }
 function rfPop(k){ var f=RF[k]; return '<div class="pmh">Show these sources</div>'+RF_SRC[k].map(function(o){ return '<label><input type="checkbox" data-fs="'+k+':'+o[0]+'"'+(f.src.indexOf(o[0])>=0?" checked":"")+'>'+esc(o[1])+'</label>'; }).join("")+'<hr><button type="button" data-fsclear="'+k+'">Show all sources</button>'; }
-function rfDraw(k){ if(k==="m"){ PG.mt=0; PG.mf=0; renderModels(); } else { PG.d=0; renderData(); } }
+function rfDraw(k){ if(k==="m"){ PG.mt=0; renderModels(); } else { PG.d=0; renderData(); } }
 document.addEventListener("input",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-fq"); if(k){ RF[k].q=e.target.value; rfDraw(k); } });
 document.addEventListener("click",function(e){
   var t=e.target, b;
@@ -2365,22 +2357,9 @@ document.addEventListener("click",function(e){
 });
 document.addEventListener("change",function(e){ var v=e.target.getAttribute&&e.target.getAttribute("data-fs"); if(!v) return; var a=v.split(":"), l=RF[a[0]].src, i=l.indexOf(a[1]);
   if(e.target.checked&&i<0) l.push(a[1]); if(!e.target.checked&&i>=0) l.splice(i,1); rfDraw(a[0]); });
-function renderModelDirs(){
-  var dl=TASKS.filter(function(t){ return t.kind==="download"&&t.what==="model"&&live(t); }), busy={};
-  dl.forEach(function(t){ if(t.target) busy[t.target]=1; });
-  var all=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(m){ return !busy[m.path]; }), n=all.length+dl.length;
-  var ds=all.filter(function(m){ return rfHit("m",[m.name,m.folder,m.path,m.repo,m.base,m.note].join(" "),"folders",m.source); });
-  renderModelDirs.total=all.length; renderModelDirs.shown=ds.length;
-  $("#mdirn").textContent=(ds.length+dl.length)?"· "+(ds.length+dl.length):"";
-
-  $("#modeldl").innerHTML=dlRows("model");
-  var dsp=pageOf("mf",ds);
-  $("#modeldirs").innerHTML=ds.length||dl.length?dsp.map(function(m){
-    var from=m.source==="merged"?'Full model'+(m.base?' · from '+esc(m.base):''):m.source==="folder"?'Added folder':m.source==="upload"?'Uploaded':'Hugging Face · '+esc(m.repo||"");
-    var act='';   /* model folder actions live in its side panel */
-    return '<tr data-side="mdir|'+esc(m.path)+'"><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="noteic" title="'+esc(m.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
-  }).join(""):(dl.length?'':'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(!pathOpts?'Loading …':all.length?'Nothing matches the filter.':'No downloaded or full model yet.')+'</td></tr>');
-}
+var MKIND={merged:["full","Full model"],huggingface:["downloaded","Downloaded"],folder:["added","Added folder"],upload:["added","Uploaded"]};
+function mkind(m){ return MKIND[m.source]||["added","Added folder"]; }
+function noteIc(n){ return n?' <span class="noteic" title="'+esc(n)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':''; }
 function modelDetails(path){
   var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0];
   var from=!m?"":m.source==="merged"?"Full model"+(m.base?" · from "+m.base:""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+(m.repo||"");
@@ -2577,25 +2556,35 @@ document.addEventListener("click",function(e){
   postLaunch({kind:"modeldir",action:"remove",path:p}).then(function(r){ closeRowMenus(); toast(r.j&&r.j.ok?"Removed from the list. The files were not touched.":((r.j&&r.j.error)||"Could not remove that.")); loadModels(); });
 });
 function renderModels(){
-  renderModelDirs();
-  var allrows=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ allrows.push({name:m.name,v:v}); }); });
-  var rows=allrows.filter(function(x){ var v=x.v; return rfHit("m",[x.name,"v"+v.version,v.run_name,v.run_id,v.base_model,(v.aliases||[]).join(" "),v.note].join(" "),"trained","trained"); });
-  rfTabs("m",{all:allrows.length+(renderModelDirs.total||0),trained:allrows.length,folders:renderModelDirs.total||0});
-  var fon=!!(RF.m.q||RF.m.src.length), fshown=renderModelDirs.shown||0;
-  $("#msec-t").hidden=RF.m.tab==="folders"||(RF.m.src.length>0&&RF.m.src.indexOf("trained")<0)||(fon&&!rows.length&&fshown>0);
-  $("#msec-f").hidden=RF.m.tab==="trained"||(RF.m.src.length===1&&RF.m.src[0]==="trained")||(fon&&!fshown&&rows.length>0);
-  $("#modcount").textContent=(regModels||[]).length; $("#modn").textContent=(regModels||[]).length?"· "+(regModels||[]).length:"";
-  renderRegSum(rows);
-  var ok={}; (state&&state.runs||[]).forEach(function(r){ if(r.has_adapter) ok[r.run_id]=1; });
-  var full={}; ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(d){ if(d.source==="merged"&&d.run) (full[d.run]=full[d.run]||[]).push(d); });
-  var rpage=pageOf("mt",rows);
-  $("#models").innerHTML=rows.length?rpage.map(function(x){
-    var v=x.v, mitems=[];
-    var vr=findRun(v.run_id); if(vr&&vr.has_adapter&&(vr.eval_loss!=null||(vr.lm_scores&&Object.keys(vr.lm_scores).length))) mitems.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(v.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
-    if(ok[v.run_id]) mitems.push('<button class="btn small" data-start="serve" data-run="'+esc(v.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(v.run_id)+'">Benchmark</button>');
-    var act='';   /* actions are in the side panel */
-    return '<tr data-side="model|'+esc(x.name)+'|'+esc(v.version)+'"><td><b>'+esc(x.name)+'</b>'+(v.note?' <span class="noteic" title="'+esc(v.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':"")+'</td><td>'+esc(v.version)+'</td><td class="muted">'+esc(v.run_name||v.run_id.slice(0,8))+'</td><td>'+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" ")+'</td><td>'+((full[v.run_id]||[]).map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")||'<span class="muted">–</span>')+'</td><td class="num">'+esc(v.eval_loss||"–")+'</td><td>'+act+'</td></tr>';
-  }).join(""):'<tr><td colspan="7" class="muted" style="text-align:center;padding:22px">'+(regModels===null?"Loading …":allrows.length?'Nothing matches the filter.':'No trained model is registered yet. Use Register model on a finished run.')+'</td></tr>';
+  /* one list of every model: fine-tuned (registered from a run), full models, downloaded and added folders; the tabs pick a kind */
+  var dl=TASKS.filter(function(t){ return t.kind==="download"&&t.what==="model"&&live(t); }), busy={};
+  dl.forEach(function(t){ if(t.target) busy[t.target]=1; });
+  var all=[];
+  (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ var r=findRun(v.run_id);
+    all.push({kind:"finetuned",side:"model|"+m.name+"|"+v.version,name:m.name,note:v.note,t:Number(v.created||0)/1000||(r&&r.started)||0,
+      type:"Fine-tuned",from:v.run_name||v.base_model||String(v.run_id||"").slice(0,8),fromTitle:(v.base_model?"Base model "+v.base_model+" · ":"")+"Run "+(v.run_name||v.run_id),
+      ver:'v'+esc(v.version)+((v.aliases||[]).length?' '+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" "):''),
+      size:null,loss:v.eval_loss!=null&&v.eval_loss!==""?Number(v.eval_loss):(r&&r.eval_loss),
+      text:[m.name,"v"+v.version,v.run_name,v.run_id,v.base_model,(v.aliases||[]).join(" "),v.note].join(" ")}); }); });
+  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ if(busy[m.path]) return; var k=mkind(m);
+    var from=m.source==="merged"?(m.base||""):m.source==="huggingface"?(m.repo||""):m.path.split("/").slice(-2).join("/");
+    all.push({kind:k[0],side:"mdir|"+m.path,name:m.name,note:m.note,t:m.date||0,type:k[1],from:from,fromTitle:m.path,ver:'<span class="muted">–</span>',size:m.bytes,loss:null,
+      text:[m.name,m.folder,m.path,m.repo,m.base,m.note,k[1]].join(" ")}); });
+  var counts={all:all.length}; all.forEach(function(x){ counts[x.kind]=(counts[x.kind]||0)+1; });
+  rfTabs("m",counts);
+  var rows=all.filter(function(x){ return rfHit("m",x.text,x.kind,x.kind); }).sort(function(a,b){ return (b.t||0)-(a.t||0); });
+  var showDl=RF.m.tab==="all"||RF.m.tab==="downloaded";
+  $("#modcount").textContent=all.length;
+  $("#modeldl").innerHTML=showDl?dl.map(function(t){
+    var pr=t.total?Math.min(100,Math.round(100*(t.done||0)/t.total)):null, repo=String(t.repo||""), size=t.total?formatBytes(Math.min(t.done||0,t.total))+" of "+formatBytes(t.total):"";
+    return '<tr class="dlrowt" title="'+esc(t.message||"Downloading")+'"><td><b>'+esc(repo.split("/").pop())+'</b></td><td class="muted">Downloading</td><td class="muted ell" title="'+esc(repo)+'">'+esc(repo)+'</td><td><button class="btn small" data-dl-cancel="'+esc(t.id)+'" type="button">Cancel</button></td>'+
+      '<td class="num muted">'+(t.total?formatBytes(t.total):"")+'</td><td style="padding-left:24px" title="'+esc(size)+'"><span class="dlcell"><span class="dlspin" aria-hidden="true"></span><span class="dlbar sm"><i style="width:'+(pr==null?4:pr)+'%"></i></span><span class="dlpct">'+(pr==null?"…":pr+"%")+'</span></span></td><td></td></tr>';
+  }).join(""):"";
+  var page=pageOf("mt",rows);
+  $("#models").innerHTML=rows.length?page.map(function(x){
+    return '<tr data-side="'+esc(x.side)+'"><td><b>'+esc(x.name)+'</b>'+noteIc(x.note)+'</td><td>'+esc(x.type)+'</td><td class="muted ell" title="'+esc(x.fromTitle||x.from)+'">'+esc(x.from||"–")+'</td><td>'+x.ver+'</td>'+
+      '<td class="num">'+(x.size!=null?formatBytes(x.size):'<span class="muted">–</span>')+'</td><td class="muted" style="padding-left:24px">'+(x.t?ago(x.t):"–")+'</td><td class="num">'+(x.loss!=null&&!isNaN(x.loss)?formatNumber(x.loss,3):'<span class="muted">–</span>')+'</td></tr>';
+  }).join(""):(showDl&&dl.length?'':'<tr><td colspan="7" class="muted" style="text-align:center;padding:22px">'+(regModels===null&&!pathOpts?"Loading …":all.length?'Nothing matches the filter.':'No model yet. Register a finished run, download a model, or add a folder.')+'</td></tr>');
   sideMark();
 }
 
