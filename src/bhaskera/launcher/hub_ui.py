@@ -2029,10 +2029,33 @@ $("#datago").addEventListener("click",function(){
     if(r.j&&r.j.task){ TASK=r.j.task; $("#databox").close(); showTask(); watchTask(); } else { datasetDraft.msg=(r.j&&r.j.error)||"Could not register that."; renderDataDlg(); }
   }).catch(function(){ datasetDraft.msg="The page could not reach the hub."; renderDataDlg(); });
 });
+/* New version opens in the side panel too: register the current files of a folder as the next version */
+function newVersion(n,ver,path){
+  var f=findData(n,ver); if(!f){ openData(n,path); return; }
+  var next=Math.max.apply(null,f.d.versions.map(function(x){ return +x.version||0; }))+1;
+  sideOpen({key:"data|"+n+"|"+ver,sub:"New version · v"+next,title:n,editing:true,
+    html:'<div class="pedit"><div class="srow"><label class="lbl" for="nv-path">Folder or file</label><input id="nv-path" type="text" data-path="data" value="'+esc(path||"")+'" spellcheck="false" autocomplete="off"><div class="sub">Every file is read once to fingerprint it, in the background. Unchanged files give no new version.</div></div>'+
+      '<div class="srow"><label class="lbl" for="nv-note">Note (optional)</label><textarea id="nv-note" rows="4" maxlength="2000" style="width:100%" placeholder="What changed in this version"></textarea></div>'+
+      '<div id="nv-msg" class="sub" style="color:var(--danger,#da1e28)"></div></div>',
+    actions:[xb("",'id="nv-save" data-n="'+esc(n)+'" data-v="'+esc(ver)+'"',"Register v"+next),xb("x2",'id="nv-cancel" data-n="'+esc(n)+'" data-v="'+esc(ver)+'"',"Cancel")]});
+  tipify($("#rpbody"));
+}
+document.addEventListener("click",function(e){
+  var t=e.target.closest&&e.target.closest("#nv-save,#nv-cancel"); if(!t) return;
+  var n=t.getAttribute("data-n"), ver=t.getAttribute("data-v");
+  if(t.id==="nv-cancel"){ analyseData(n,ver); return; }
+  var path=$("#nv-path").value.trim(); if(!path){ $("#nv-msg").textContent="Give the folder or file to register."; return; }
+  t.disabled=true; $("#nv-msg").textContent="";
+  postLaunch({kind:"dataset",action:"add",name:n,path:path,note:$("#nv-note").value}).then(function(r){
+    t.disabled=false;
+    if(r.j&&r.j.task){ TASK=r.j.task; if(RS) RS.editing=false; analyseData(n,ver); showTask(); watchTask(); }
+    else $("#nv-msg").textContent=(r.j&&r.j.error)||"Could not register that.";
+  }).catch(function(){ t.disabled=false; $("#nv-msg").textContent="The page could not reach the hub."; });
+});
 function dataAct(e){
   var t=e.target.closest("button[data-dv]"); if(!t) return;
   var a=t.getAttribute("data-dv"), n=t.getAttribute("data-n");
-  if(a==="new"){ openData(n,t.getAttribute("data-p")); return; }
+  if(a==="new"){ closeRowMenus(); newVersion(n,t.getAttribute("data-v"),t.getAttribute("data-p")); return; }
   if(a==="verify"){ closeRowMenus(); postLaunch({kind:"dataset",action:"verify",name:n,version:t.getAttribute("data-v")}).then(function(r){ var j=r.j||{};
     if(j.error){ toast(j.error); return; }
     toast(j.available?n+" v"+j.version+": available, "+j.files+" file"+(j.files===1?"":"s")+", "+formatBytes(j.bytes)+" in "+j.path:n+" v"+j.version+": not found in "+j.path+(j.problem?" ("+j.problem+")":(j.files===0?" (the folder is empty)":""))); }).catch(function(){ toast("The page could not reach the hub."); }); return; }
@@ -2148,7 +2171,7 @@ function analyseData(name,ver,keep){
       return '<tr><td>v'+esc(x.version)+(x===d.versions[0]?' <span class="chip">latest</span>':'')+'</td><td class="num">'+(x.rows!=null?Number(x.rows).toLocaleString():"–")+'</td><td class="num">'+formatBytes(x.bytes)+'</td><td class="muted">'+ago(x.created)+'</td><td>'+(x===v?'<span class="muted">shown</span>':'<button class="btn small" data-ana="data" data-n="'+esc(name)+'" data-v="'+esc(x.version)+'" type="button">Details</button>')+'</td></tr>';
     }).join("")+'</tbody></table>');
   var nv=esc(name), vv=esc(v.version), acts=[xb("",'data-dv="edit" data-n="'+nv+'" data-v="'+vv+'"',"Edit"),xb("x2",'data-dv="verify" data-n="'+nv+'" data-v="'+vv+'"',"Verify")];
-  if(d.versions[0]===v) acts.push(xb("x2",'data-dv="new" data-n="'+nv+'" data-p="'+esc(v.path)+'"',"New version"));
+  if(d.versions[0]===v) acts.push(xb("x2",'data-dv="new" data-n="'+nv+'" data-v="'+vv+'" data-p="'+esc(v.path)+'"',"New version"));
   acts.push(xb("danger",'data-dv="remove" data-n="'+nv+'" data-v="'+vv+'"',"Remove"));
   sideOpen({key:"data|"+name+"|"+v.version,sub:"Dataset · v"+v.version+(d.versions[0]===v?" · latest":""),title:name+(v.label?" · "+v.label:""),note:v.note,html:h,actions:acts,keep:keep});
 }
