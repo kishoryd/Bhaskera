@@ -1194,15 +1194,21 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .mbig .mbody img{max-width:100%;max-height:70vh;object-fit:contain}.mbig .mbody audio{width:420px;max-width:100%}.mbig .mbody video{max-width:100%;max-height:70vh;background:#000}
 .mbig .mcap{font-size:12px;color:var(--tx3)}.mbig .note-card{max-width:520px}
 .cmpstart{display:flex;align-items:center;justify-content:space-between;gap:24px;text-align:left}.cmpstart b{font-size:16px;font-weight:600}.cmpstart p{margin:6px 0 0;color:var(--tx2);max-width:760px;line-height:1.45}.cmpstart .xbtn{flex:none}
-#startbox.withnodes{width:min(1400px,98vw)}#startbox.withnodes .dlgbody{display:grid;grid-template-columns:minmax(0,1fr) 380px;column-gap:20px;align-items:start}
-#startbox.withnodes .dlgbody>*{grid-column:1}#startbox.withnodes #nodepane{grid-column:2;grid-row:1/span 9;position:sticky;top:0}
-#nodepane{border:1px solid var(--border);background:var(--surface-2,var(--surface));padding:12px 14px;max-height:calc(92vh - 170px);overflow:auto;font-size:13px}
-#nodepane .nphd{display:flex;align-items:center;gap:8px;margin-bottom:8px}#nodepane .nphd b{flex:1;font-size:14px}
-#nodepane .npp{border-top:1px solid var(--border);padding:10px 0}#nodepane .npp.on{background:var(--sel,rgba(15,98,254,.06));margin:0 -14px;padding:10px 14px}
-#nodepane .npt{display:flex;align-items:baseline;gap:8px}#nodepane .npt .mono{font-weight:600}#nodepane .npt .muted{flex:1}
-#nodepane .npn{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}#nodepane .npn button{font:12px/1 var(--mono);padding:4px 6px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
-#nodepane .npn button[aria-pressed=true]{background:var(--ac,#0f62fe);border-color:var(--ac,#0f62fe);color:#fff}#nodepane .npn span{font:12px/1 var(--mono);padding:4px 6px;color:var(--tx3,#8d8d8d);border:1px dashed var(--border)}
-#nodepane details{margin-top:6px}#nodepane summary{cursor:pointer;color:var(--tx2)}
+dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,98vw)}#startbox.withnodes .dlgbody{display:grid;grid-template-columns:minmax(0,1fr) 400px;column-gap:24px;align-items:start}
+#startbox.withnodes .dlgbody>*{grid-column:1}#startbox.withnodes #nodepane{grid-column:2;grid-row:1/span 9;position:sticky;top:0;animation:npin .2s ease}
+@keyframes npin{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
+#nodepane{border:1px solid var(--border);background:var(--surface);padding:14px 16px;max-height:calc(92vh - 170px);overflow:auto;font-size:13px;line-height:1.4}
+#nodepane .nphd{display:flex;align-items:center;gap:8px;margin:-14px -16px 12px;padding:12px 16px;position:sticky;top:-14px;background:var(--surface);border-bottom:1px solid var(--border);z-index:1}#nodepane .nphd b{flex:1;font-size:14px}
+#nodepane .npact{border:1px solid var(--border);border-left:3px solid var(--ac,#0f62fe);padding:10px 12px;margin-bottom:14px}
+#nodepane .npt{display:flex;align-items:baseline;gap:8px;justify-content:space-between}#nodepane .mono{font-family:var(--mono);font-weight:600}
+#nodepane .npstat{font-size:12px;color:var(--ac,#0f62fe)}#nodepane details{margin-top:8px}#nodepane summary{cursor:pointer;color:var(--tx2);user-select:none}
+#nodepane summary .n{color:var(--tx3,#8d8d8d);margin-left:2px}
+#nodepane .npn{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:4px;margin-top:6px}
+#nodepane .npn button,#nodepane .npn span{font:12px/1 var(--mono);padding:5px 4px;text-align:center;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+#nodepane .npn button{cursor:pointer}#nodepane .npn button:hover{border-color:var(--ac,#0f62fe)}
+#nodepane .npn button[aria-pressed=true]{background:var(--ac,#0f62fe);border-color:var(--ac,#0f62fe);color:#fff}#nodepane .npn span{color:var(--tx3,#8d8d8d);border-style:dashed}
+#nodepane .npg{font-size:12px;color:var(--tx2);margin:8px 0 2px}#nodepane .npoth .npg{margin:0 0 4px}
+#nodepane .npr{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--border)}#nodepane .npr.nofit .mono{color:var(--tx2)}
 #brand.prod{padding-left:28px}.prod .lgx{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1;flex:none}.prod svg.lgarc{width:66px;height:16px;margin:0 0 -1px 1px;flex:none;color:#8a2f2f;display:block;overflow:visible}.prod .lgt{font:700 24px/1 var(--sans);letter-spacing:0;display:block}.lgexa{color:#1f9a78}.lgai{color:#171b5a}:root[data-theme=dark] .prod svg.lgarc{color:#e0827a}:root[data-theme=dark] .lgexa{color:#3fd0a4}:root[data-theme=dark] .lgai{color:#c9d2ff}
 /* no breadcrumbs: more room for content */
 .crumb,.view .phead::before{display:none!important;content:none!important}
@@ -3586,7 +3592,7 @@ function placementRows(o){
     '<div class="srow"><label class="lbl" for="f-nodelist">Run on these nodes</label><input id="f-nodelist" type="text" value="'+esc(launchForm.nodelist||"")+'" placeholder="Any free nodes. Or names, for example gpu001,gpu002 or gpu[001-004]" autocomplete="off">'+
       '<div class="sub">Leave empty and Slurm picks free nodes. Named nodes must belong to the partition; when you name fewer than the node count, Slurm adds the rest. Pick them from See nodes.</div></div>';
 }
-var NP={open:false,d:null,busy:false};
+var NP={open:false,d:null,busy:false,exp:{}};
 function nodeNames(){ return (launchForm.nodelist||"").split(",").map(function(x){return x.trim()}).filter(Boolean); }
 function npLoad(){
   if(NP.busy) return; NP.busy=true; drawNodePane();
@@ -3596,29 +3602,45 @@ function npLoad(){
 function drawNodePane(){
   var el=$("#nodepane"), box=$("#startbox"); if(!el) return;
   var show=NP.open&&launchForm.kind==="train"; el.hidden=!show; box.classList.toggle("withnodes",show); if(!show) return;
-  var d=NP.d, picked=nodeNames(), h='<div class="nphd"><b>Nodes on the cluster</b><button class="btn small" type="button" data-np="refresh">Refresh</button><button class="btn small" type="button" data-np="close">Close</button></div>';
+  var top=el.scrollTop, d=NP.d, picked=nodeNames(), n=parseInt(val("f-nodes"),10)||launchForm.nodes||1;
+  var h='<div class="nphd"><b>Nodes on the cluster</b><button class="btn small" type="button" data-np="refresh">'+(NP.busy?"Refreshing …":"Refresh")+'</button><button class="btn small" type="button" data-np="close">Close</button></div>';
   if(!d){ el.innerHTML=h+'<p class="muted">Asking Slurm …</p>'; return; }
-  var rows=(d.partitions||[]); if(!rows.length){ el.innerHTML=h+'<p class="muted">'+esc(d.error||"No GPU partition found.")+'</p>'; return; }
-  h+='<p class="muted" style="margin:0 0 6px">Click a free node to run on it; click again to drop it. '+(NP.busy?"Refreshing …":"")+'</p>';
-  el.innerHTML=h+rows.map(function(r){
-    var nn=r.node_names||{}, free=nn.free||[], on=launchForm.part===r.partition;
-    var size=r.min_nodes?(r.min_nodes===r.max_nodes?r.min_nodes+" node":r.min_nodes+" to "+r.max_nodes+" nodes")+" per job":"";
-    var grp=function(label,names){ return names&&names.length?'<details><summary>'+label+' '+names.length+'</summary><div class="npn">'+names.map(function(n){return '<span>'+esc(n)+'</span>'}).join("")+'</div></details>':""; };
-    return '<div class="npp'+(on?" on":"")+'"><div class="npt"><span class="mono">'+esc(r.partition)+'</span><span class="muted">'+r.free_gpus+' of '+r.gpus+' GPUs free'+(size?" · "+size:"")+(r.up?"":" · down")+'</span>'+
-      '<button class="btn small" type="button" data-np-part="'+esc(r.partition)+'"'+(on?' aria-pressed="true"':'')+'>'+(on?"Chosen":"Use")+'</button></div>'+
-      (free.length?'<details'+(on||rows.length===1?" open":"")+'><summary>Free '+free.length+'</summary><div class="npn">'+free.map(function(n){ return '<button type="button" data-np-node="'+esc(n)+'" data-np-of="'+esc(r.partition)+'" aria-pressed="'+(picked.indexOf(n)>=0)+'">'+esc(n)+'</button>'; }).join("")+'</div></details>':'<div class="muted" style="margin-top:6px">No free node right now.</div>')+
-      grp("Busy",nn.busy)+grp("Reserved",nn.reserved)+grp("Down",nn.down)+'</div>';
-  }).join("");
+  var rows=(d.partitions||[]).slice(); if(!rows.length){ el.innerHTML=h+'<p class="muted">'+esc(d.error||"No GPU partition found.")+'</p>'; return; }
+  var auto=planFor(n), cur=launchForm.part||(auto&&auto.partition)||rows[0].partition;
+  var act=rows.filter(function(r){return r.partition===cur})[0]||rows[0], others=rows.filter(function(r){return r!==act});
+  var size=function(r){ return r.min_nodes?(r.min_nodes===r.max_nodes?r.min_nodes+" node":r.min_nodes+"–"+r.max_nodes+" nodes"):""; };
+  var fits=function(r){ return !r.min_nodes||(n>=r.min_nodes&&n<=r.max_nodes); };
+  var nn=act.node_names||{}, free=nn.free||[], gone=(nn.busy||[]).length+(nn.reserved||[]).length+(nn.down||[]).length;
+  var xo=function(k,dflt){ return (k in NP.exp?NP.exp[k]:dflt)?" open":""; };
+  h+='<div class="npact"><div class="npt"><span class="mono">'+esc(act.partition)+'</span><span class="npstat">'+(launchForm.part?"chosen":"used for "+n+(n===1?" node":" nodes"))+'</span></div>'+
+     '<div class="muted">'+act.free_gpus+' of '+act.gpus+' GPUs free'+(size(act)?' · takes '+size(act):'')+(act.up?'':' · down')+'</div>'+
+     (free.length?'<details data-npx="free"'+xo("free",true)+'><summary>Free nodes <span class="n">'+free.length+'</span>'+(picked.length?' · '+picked.length+' picked':'')+'</summary><div class="npn">'+
+        free.map(function(x){ return '<button type="button" data-np-node="'+esc(x)+'" aria-pressed="'+(picked.indexOf(x)>=0)+'">'+esc(x)+'</button>'; }).join("")+'</div></details>'
+       :'<p class="muted">No free node right now. The job waits in the queue until nodes free up.</p>')+
+     (gone?'<details data-npx="gone"'+xo("gone",false)+'><summary>Not available <span class="n">'+gone+'</span></summary>'+
+        [["Busy",nn.busy],["Reserved",nn.reserved],["Down",nn.down]].filter(function(g){return g[1]&&g[1].length}).map(function(g){ return '<div class="npg">'+g[0]+' '+g[1].length+'</div><div class="npn">'+g[1].map(function(x){return '<span>'+esc(x)+'</span>'}).join("")+'</div>'; }).join("")+'</details>':'')+
+     '</div>';
+  if(others.length) h+='<div class="npoth"><div class="npg">Other partitions</div>'+others.map(function(r){
+     return '<div class="npr'+(fits(r)?'':' nofit')+'"><div><span class="mono">'+esc(r.partition)+'</span><div class="muted">'+r.free_gpus+' of '+r.gpus+' GPUs free'+(size(r)?' · '+size(r):'')+'</div></div><button class="btn small" type="button" data-np-part="'+esc(r.partition)+'">Use</button></div>'; }).join("")+'</div>';
+  el.innerHTML=h; el.scrollTop=top;
 }
+document.addEventListener("toggle",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-npx"); if(k) NP.exp[k]=e.target.open; },true);
 document.addEventListener("click",function(e){
   var b=e.target.closest&&e.target.closest("#f-seenodes,[data-np],[data-np-part],[data-np-node]"); if(!b) return;
   if(b.id==="f-seenodes"){ NP.open=!NP.open; if(NP.open&&!NP.d) npLoad(); renderStart(); return; }
   if(b.hasAttribute("data-np")){ if(b.getAttribute("data-np")==="close"){ NP.open=false; renderStart(); } else npLoad(); return; }
-  if(b.hasAttribute("data-np-part")){ var pp=b.getAttribute("data-np-part"); launchForm.part=launchForm.part===pp?"":pp; renderStart(); return; }
-  var n=b.getAttribute("data-np-node"), l=nodeNames(), at=l.indexOf(n);
-  if(at>=0) l.splice(at,1); else { l.push(n); if(!launchForm.part) launchForm.part=b.getAttribute("data-np-of"); }
-  launchForm.nodelist=l.join(","); var tn=parseInt(val("f-nodes"),10)||launchForm.nodes||1; if(l.length>tn){ launchForm.nodes=l.length; }
-  renderStart();
+  if(b.hasAttribute("data-np-part")){
+    var pp=b.getAttribute("data-np-part"), r=((NP.d&&NP.d.partitions)||[]).filter(function(x){return x.partition===pp})[0], n=parseInt(val("f-nodes"),10)||launchForm.nodes||1;
+    launchForm.part=pp; launchForm.nodelist=""; NP.exp.free=true;
+    if(r&&r.min_nodes&&(n<r.min_nodes||n>r.max_nodes)) launchForm.nodes=n<r.min_nodes?r.min_nodes:r.max_nodes; else launchForm.nodes=n;
+    renderStart(); return;
+  }
+  var x=b.getAttribute("data-np-node"), l=nodeNames(), at=l.indexOf(x), cur=parseInt(val("f-nodes"),10)||launchForm.nodes||1;
+  if(at>=0) l.splice(at,1); else l.push(x);
+  launchForm.nodelist=l.join(","); var inp=$("#f-nodelist"); if(inp) inp.value=launchForm.nodelist;
+  if(!launchForm.part){ var ap=planFor(cur); if(ap){ launchForm.part=ap.partition; var sel=$("#f-part"); if(sel) sel.value=ap.partition; } }
+  if(l.length>cur){ launchForm.nodes=l.length; renderStart(); return; }
+  showSum(); drawNodePane();
 });
 function renderStart(){
   var o=launchForm.opts, k=launchForm.kind, h="";
