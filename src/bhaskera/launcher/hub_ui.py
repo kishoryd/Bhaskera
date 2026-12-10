@@ -1052,6 +1052,7 @@ th.num{font-size:inherit;font-weight:600}
 .chat-controls .opt[open]>summary::after{transform:translateY(1px) rotate(-135deg)}
 .chat-controls .opt>summary:hover{background:var(--l2)}
 .chat-controls .btn.small{min-height:32px;padding:0 12px;font-size:13px}
+.chat-controls .opt>div{min-width:300px}.chat-controls .optk{font-size:12px;font-weight:600;color:var(--tx);margin-bottom:-2px}#chat-with{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--bdi)}#chat-with[hidden]{display:none}
 .chat-controls .csep{width:1px;height:20px;background:var(--bdi);margin:0 4px}
 #chat-close{color:#da1e28;border-color:#da1e28}#chat-close:hover{background:#da1e28;color:#fff}.evres label{display:inline-flex;align-items:center;gap:6px;margin-right:16px}.evres label .tip{margin:0}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
 /* uploads from this computer */
@@ -1394,11 +1395,12 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
         <div><b id="chat-model"></b> <span class="muted" id="chat-adapter"></span> <span class="chip mono" id="chat-job"></span></div>
         <div class="chat-controls">
           <select id="chat-jobsel" hidden aria-label="Which endpoint"></select>
-          <details class="opt" id="chat-with" hidden><summary>Other endpoints</summary><div id="chat-withlist"></div></details>
           <div class="seg" id="chat-mode" role="group" aria-label="Which model answers">
             <button data-m="tuned" aria-pressed="true">Tuned</button><button data-m="base" aria-pressed="false">Base</button><button data-m="both" aria-pressed="false" title="Ask the tuned and the base model the same question">Both</button>
           </div>
-          <details class="opt"><summary>Options</summary><div>
+          <details class="opt" id="chat-opts"><summary>Options</summary><div>
+            <div id="chat-with" hidden><div class="optk">Compare with other endpoints</div><div id="chat-withlist"></div></div>
+            <div class="optk">Answers</div>
             <label class="muted" title="Higher gives more varied answers">Creativity <input id="chat-temp" type="range" min="0" max="1.5" step="0.1" value="0.7"></label>
             <label class="muted">Longest answer <select id="chat-max" aria-label="Longest answer in tokens"><option>128</option><option selected>256</option><option>512</option><option>1024</option></select></label></div></details>
           <button class="btn small" id="chat-clear" type="button">Clear</button>
@@ -3344,7 +3346,7 @@ $("#chat-input").addEventListener("keydown", function(e){ if(e.key==="Enter"&&!e
 $("#chat-stop").addEventListener("click", stopAll);
 $("#chat-withlist").addEventListener("change", function(e){ if(e.target.id==="chat-cmpsel") chat.cmpPick=e.target.value; });
 $("#chat-withlist").addEventListener("click", function(e){ if(e.target.id==="chat-cmpgo") startCompare(); });
-$("#chat-with").addEventListener("toggle", function(){ if($("#chat-with").open) loadCompareOpts(); });
+$("#chat-opts").addEventListener("toggle", function(){ if($("#chat-opts").open) loadCompareOpts(); });
 $("#chat-withlist").addEventListener("change", function(e){ var b=e.target.closest("[data-with]"); if(!b) return;
   var n=Object.keys(chat.with).filter(function(id){return chat.with[id]}).length;
   if(b.checked&&n>=3){ b.checked=false; toast("Compare with at most three other servers."); return; }
