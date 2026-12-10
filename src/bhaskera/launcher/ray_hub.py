@@ -410,6 +410,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._api_chat(path, query)
         if path == "/api/log" and hub.log_provider is not None:
             return self._api_log(query)
+        if path == "/api/media" and hub.launcher is not None:
+            return self._api_media(query)
         self._send(404, "Open the list of jobs at http://localhost first.")
 
     def _api_paths(self, query: str) -> None:
@@ -507,6 +509,39 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._json(self.hub.launcher.resume_info(_query_args(query).get("run", "")))
         except launch.LaunchError as e:
             self._json({"error": str(e)}, 400)
+
+    def _api_media(self, query: str) -> None:
+        """/api/media?name=&version=&row=&col=: a picture, sound or video of a dataset row, for previewing on the page."""
+        import shutil
+        args = _query_args(query)
+        try:
+            got = self.hub.launcher.data_media(args.get("name", ""), args.get("version", ""), args.get("row", ""), args.get("col", ""))
+        except Exception as e:                     # LaunchError and anything unexpected: a short message, never a crash
+            return self._send(404, str(e)[:300] or "That file could not be read.", "text/plain; charset=utf-8")
+        try:
+            with open(got["path"], "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                self.send_response(200)
+                self.send_header("Content-Type", got["mime"])
+                self.send_header("Content-Length", str(size))
+                self.send_header("Cache-Control", "private, max-age=600")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+                name = re.sub(r"[^A-Za-z0-9_.-]", "_", got["name"]) or "media"
+                self.send_header("Content-Disposition", f'inline; filename="{name}"')
+                self.end_headers()
+                try:
+                    while True:
+                        buf = f.read(2**20)
+                        if not buf:
+                            break
+                        self.wfile.write(buf)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass                              # the preview was closed while sending
+        except OSError:
+            self._send(404, "That file could not be read.", "text/plain; charset=utf-8")
+        finally:
+            shutil.rmtree(got["dir"], ignore_errors=True)
 
     def _send_log_file(self, job_id: str, download: bool) -> None:
         try:

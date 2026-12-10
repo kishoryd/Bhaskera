@@ -1186,6 +1186,11 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .dprog{display:block;margin-top:2px;font-size:13px;color:var(--tx2)}.dprog:empty{display:none}
 .pg[hidden]{display:none!important}
 #rpanel .dlcard table{max-width:100%}#rpanel .dlcard td{white-space:normal;overflow-wrap:anywhere}#rpanel .dlcard td.muted{white-space:nowrap;overflow-wrap:normal}   /* long folders wrap inside the panel */
+.rowsview .mthumb{all:unset;cursor:zoom-in;display:block;width:96px;height:72px;background:var(--l2);border-radius:var(--rs);overflow:hidden}.rowsview .mthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.rowsview .mthumb.bad{cursor:default}.rowsview .mthumb.bad img{display:none}.rowsview .mthumb.bad::after{content:"Not available";display:grid;place-items:center;height:100%;font-size:11px;color:var(--tx3)}
+.rowsview audio{width:240px;height:36px;display:block}.rowsview video{width:220px;max-height:140px;display:block;background:#000;border-radius:var(--rs)}
+.rowsview .mcap{display:block;margin-top:4px;font-size:11px;color:var(--tx3);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mbig{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:rgba(0,0,0,.82);cursor:zoom-out}.mbig img{max-width:94%;max-height:90%;object-fit:contain}.mbig .ibtn{position:absolute;top:12px;right:12px;color:#fff}
 /* no breadcrumbs: more room for content */
 .crumb,.view .phead::before{display:none!important;content:none!important}
 .agrid:empty{display:none!important}
@@ -2093,7 +2098,20 @@ document.addEventListener("click",function(e){
     else $("#de-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
   }).catch(function(){ t.disabled=false; $("#de-msg").textContent="The page could not reach the hub."; });
 });
+/* a picture, sound or video in a dataset row: a small preview; pictures open large in the same window */
+function mediaUrl(n,v,row,c){ return "api/media?name="+encodeURIComponent(n)+"&version="+encodeURIComponent(v)+"&row="+row+"&col="+encodeURIComponent(c); }
+function mediaCell(n,v,row,c,kind,text){
+  var u=esc(mediaUrl(n,v,row,c)), cap='<span class="mcap">'+esc(typeof text==="string"?text:"")+'</span>';
+  if(kind==="image") return '<button type="button" class="mthumb" data-mbig="'+u+'" title="Show larger"><img loading="lazy" alt="" src="'+u+'" onerror="this.parentNode.classList.add(\'bad\')"></button>'+cap;
+  if(kind==="audio") return '<audio controls preload="none" src="'+u+'"></audio>'+cap;
+  return '<video controls preload="none" src="'+u+'"></video>'+cap;
+}
+document.addEventListener("click",function(e){
+  var b=e.target.closest&&e.target.closest("[data-mbig]"); if(b){ var o=document.createElement("div"); o.className="mbig"; o.innerHTML='<img alt="" src="'+esc(b.getAttribute("data-mbig"))+'"><button type="button" class="ibtn" aria-label="Close">'+ic("close")+'</button>'; ($("#anabox")||document.body).appendChild(o); return; }
+  var m=e.target.closest&&e.target.closest(".mbig"); if(m) m.remove();
+});
 function viewRows(n,v,off){
+  document.querySelectorAll(".mbig").forEach(function(o){ o.remove(); });
   openAna("Rows: "+n+" v"+v,'<div class="note-card">Reading rows…</div>');
   postLaunch({kind:"dataset",action:"rows",name:n,version:v,offset:off,limit:20}).then(function(r){
     var j=r.j||{};
@@ -2105,7 +2123,7 @@ function viewRows(n,v,off){
       '<button class="btn small" type="button" data-rowsnav="'+(off+20)+'"'+(j.more?'':' disabled')+'>Next</button></div>';
     var cell=function(x){ return x==null?'<span class="muted">–</span>':esc(typeof x==="string"?x:JSON.stringify(x)); };
     var tbl='<div style="overflow:auto;max-height:65vh;border:1px solid var(--border)"><table class="rowsview"><thead><tr>'+j.columns.map(function(c){ return '<th>'+esc(c)+'</th>'; }).join("")+'</tr></thead><tbody>'+
-      j.rows.map(function(row){ return '<tr>'+j.columns.map(function(c){ return '<td'+(c==="#"?' class="num muted"':'')+'>'+cell(row[c])+'</td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table></div>';
+      j.rows.map(function(row){ return '<tr>'+j.columns.map(function(c){ var mk=row._media&&row._media[c]; return '<td'+(c==="#"?' class="num muted"':'')+'>'+(mk?mediaCell(n,v,row["#"],c,mk,row[c]):cell(row[c]))+'</td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table></div>';
     $("#anabody").innerHTML=nav+tbl; $("#anabody").setAttribute("data-rows",JSON.stringify([n,v]));
   }).catch(function(){ $("#anabody").innerHTML='<div class="note-card">The page could not reach the hub.</div>'; });
 }

@@ -57,6 +57,10 @@ def _card_note(text) -> str:
     lines = [x for x in str(text or "").splitlines() if not x.startswith("Use: the adapter needs the base model")]
     return "\n".join(lines).strip()[:900]
 
+import threading as _threading
+_MEDIA_SLOTS = _threading.BoundedSemaphore(4)
+
+
 class LaunchError(ValueError):
     """The form is not acceptable; the text says why, in words for the person who filled it in."""
 
@@ -537,6 +541,31 @@ class Launcher:
         except (UploadError, dataversions.DataError, downloads.DownloadError) as e:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for uploads")
+
+    def data_media(self, name: str, version: str, row: str, column: str) -> dict:
+        """One picture, sound or video of a registered data version, for the row viewer. It is read in a child process and written
+        to a private temporary file: {"path", "mime", "name"}. The caller sends the file and removes the folder ("dir")."""
+        import shutil
+        import tempfile
+        v = dataversions.get(dataversions._check_name(name), version)
+        try:
+            number = int(row)
+        except (TypeError, ValueError):
+            raise LaunchError("row is a whole number")
+        if number < 1 or not column or len(column) > 200:
+            raise LaunchError("no such cell")
+        if not Path(v.get("path") or "").exists():
+            raise LaunchError(f"the folder of {v['name']} v{v['version']} is missing")
+        from . import peek
+        tmp = tempfile.mkdtemp(prefix="exaai-media-")           # mode 700: only this user can read it
+        out = Path(tmp) / "media"
+        try:
+            with _MEDIA_SLOTS:                                   # a page of thumbnails: at most a few readers at once on the login node
+                got = peek.media(v["path"], number, column, str(out))
+        except peek.PeekError as e:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise LaunchError(str(e))
+        return {"path": str(out), "dir": tmp, "mime": got["mime"], "name": got["name"]}
 
     def _data_rows(self, form: dict) -> dict:
         """A page of records from a registered data version, for viewing: at most 50 rows, long values cut short (read in a child process)."""

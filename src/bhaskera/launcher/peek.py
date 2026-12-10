@@ -5,6 +5,7 @@ and that would close the dashboard. Here a crash only fails the one request.
 
     python -m bhaskera.launcher.peek rows <path> <offset> <count>     a page of records, as JSON
     python -m bhaskera.launcher.peek describe <path>                  {"layout": ..., "rows": ...}
+    python -m bhaskera.launcher.peek media <path> <row> <column> <out> one picture, sound or video of a record, written to <out>
 """
 from __future__ import annotations
 
@@ -18,6 +19,69 @@ from typing import Any, Optional
 
 class PeekError(Exception):
     pass
+
+
+MEDIA_MAX = 64 * 2**20          # larger files are not previewed
+MEDIA_EXT = {
+    "image": {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"},
+    "audio": {".mp3", ".wav", ".flac", ".ogg", ".oga", ".m4a", ".aac", ".opus"},
+    "video": {".mp4", ".webm", ".mov", ".m4v", ".ogv"},
+}
+MIME = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp",
+        ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".m4a": "audio/mp4",
+        ".aac": "audio/aac", ".opus": "audio/ogg", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".m4v": "video/mp4",
+        ".ogv": "video/ogg"}
+
+
+def _sniff(head: bytes) -> Optional[str]:
+    """The file type from its first bytes, for media without a usable name."""
+    if head[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return ".wav"
+    if head[:2] == b"BM":
+        return ".bmp"
+    if head[:4] == b"fLaC":
+        return ".flac"
+    if head[:4] == b"OggS":
+        return ".ogg"
+    if head[:3] == b"ID3" or head[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return ".mp3"
+    if head[4:8] == b"ftyp":
+        return ".m4a" if head[8:11] == b"M4A" else ".mp4"
+    if head[:4] == b"\x1aE\xdf\xa3":
+        return ".webm"
+    return None
+
+
+def _ext_kind(ext: str) -> Optional[str]:
+    return next((k for k, exts in MEDIA_EXT.items() if ext in exts), None)
+
+
+def _media_ref(x: Any):
+    """(kind, embedded bytes or None, file name or None) when a cell holds a picture, a sound or a video; else None.
+    Hugging Face stores media as {"bytes": ..., "path": ...}; JSONL rows usually give a path, or a list of paths (the first is shown)."""
+    if isinstance(x, (list, tuple)) and x:
+        x = x[0]
+    data, name = None, None
+    if isinstance(x, dict) and (isinstance(x.get("bytes"), (bytes, bytearray)) or isinstance(x.get("path"), str)):
+        data = bytes(x["bytes"]) if isinstance(x.get("bytes"), (bytes, bytearray)) else None
+        name = x.get("path") if isinstance(x.get("path"), str) else None
+    elif isinstance(x, str) and len(x) < 1024 and "\n" not in x:
+        name = x
+    else:
+        return None
+    ext = os.path.splitext(name or "")[1].lower()
+    if not _ext_kind(ext) and data:
+        ext = _sniff(data[:16]) or ""
+    kind = _ext_kind(ext)
+    return (kind, data, name) if kind else None
 
 
 def _size(n: int) -> str:
@@ -52,10 +116,63 @@ def page(path: str, start: int, count: int) -> dict:
             more = True
             break
         rows.append({"#": number, "unreadable": _short(raw)} if row is None else {"#": number, **{k: _short(v) for k, v in row.items()}})
+        if row is not None:
+            media = {k: ref[0] for k, ref in ((k, _media_ref(v)) for k, v in row.items()) if ref}
+            if media:
+                rows[-1]["_media"] = media          # columns the page can preview (a picture, a sound or a video)
         for k in rows[-1]:
-            if k not in columns:
+            if k not in columns and k != "_media":
                 columns.append(k)
     return {"columns": columns, "rows": rows, "more": more}
+
+
+def extract(path: str, number: int, column: str, out: str) -> dict:
+    """Write the picture, sound or video in record <number>, column <column>, to <out>. A path in the record is looked up as given
+    (absolute) or next to the data files; only files that really are media of a known type, and not too large, are written."""
+    from . import rows_io
+    cell = None
+    for n, row, _raw in rows_io.iter_rows(path):
+        if n == number:
+            cell = row.get(column) if isinstance(row, dict) else None
+            break
+        if n > number:
+            break
+    ref = _media_ref(cell)
+    if not ref:
+        return {"error": "there is no picture, sound or video in that cell"}
+    kind, data, name = ref
+    if data is None:
+        base = Path(path)
+        cands = [Path(name)] if os.path.isabs(name) else []
+        if not cands:
+            dirs = [base if base.is_dir() else base.parent]
+            try:
+                dirs += [f.parent for f in rows_io.resolve(path)]
+            except Exception:
+                pass
+            cands = [d / name for d in dict.fromkeys(dirs)]
+        f = next((c for c in cands if c.is_file()), None)
+        if f is None:
+            return {"error": f"{name} was not found next to the data"}
+        if f.stat().st_size > MEDIA_MAX:
+            return {"error": f"{f.name} is {_size(f.stat().st_size)}, too large to preview here"}
+        data = f.read_bytes()
+    if len(data) > MEDIA_MAX:
+        return {"error": f"this file is {_size(len(data))}, too large to preview here"}
+    ext = os.path.splitext(name or "")[1].lower()
+    sniffed = _sniff(data[:16])
+    if sniffed and _ext_kind(sniffed) == kind:
+        ext = ext if _ext_kind(ext) == kind else sniffed
+    elif kind == "image" and not sniffed:
+        return {"error": "the file does not look like a picture"}
+    if ext not in MIME:
+        return {"error": "this type of file cannot be previewed"}
+    Path(out).write_bytes(data)
+    return {"kind": kind, "mime": MIME[ext], "size": len(data), "name": os.path.basename(name or "") or f"media{ext}"}
+
+
+def media(path: str, number: int, column: str, out: str, timeout: float = 120) -> dict:
+    return _child(["media", str(path), str(int(number)), str(column), str(out)], timeout)
 
 
 def _child(args: list[str], timeout: float) -> dict:
@@ -97,6 +214,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if a[:1] == ["rows"] and len(a) == 4:
             result = page(a[1], int(a[2]), int(a[3]))
+        elif a[:1] == ["media"] and len(a) == 5:
+            result = extract(a[1], int(a[2]), a[3], a[4])
         elif a[:1] == ["describe"] and len(a) == 2:
             from .. import dataversions
             p = Path(a[1])
