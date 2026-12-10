@@ -63,6 +63,18 @@ def test_a_recipe_is_built_from_the_choices_and_loads_cleanly(world):
     recipes.validate(recipes.render(r))           # the training job's own loader: no error, nothing ignored
 
 
+def test_checking_a_recipe_never_loads_torch(world):
+    """Creating a recipe on the page must stay quick: loading torch and transformers takes about 12 s on the cluster."""
+    import sys
+    work, model, cache = world
+    text = recipes.render(recipes.build(form(model, cache), work))
+    code = ("import sys; from bhaskera.launcher import recipes; recipes.validate(sys.stdin.read()); "
+            "bad = [m for m in ('torch', 'transformers') if m in sys.modules]; print(bad); sys.exit(1 if bad else 0)")
+    done = subprocess.run([sys.executable, "-c", code], input=text, capture_output=True, text=True,
+                          env={**__import__("os").environ, "PYTHONPATH": str(__import__("pathlib").Path(recipes.__file__).parents[2])})
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
 @pytest.mark.parametrize("method,quant,strategy", [("qlora", "qlora", "ddp"), ("ddp", "none", "ddp"), ("fsdp", "none", "fsdp")])
 def test_each_method(world, method, quant, strategy):
     work, model, cache = world
