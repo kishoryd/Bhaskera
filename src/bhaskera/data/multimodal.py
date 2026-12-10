@@ -46,9 +46,11 @@ import logging
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 import numpy as np
+
+from bhaskera import media_paths
 
 logger = logging.getLogger(__name__)
 
@@ -140,9 +142,10 @@ def _plain(x: Any) -> Any:
     return x
 
 
-def normalize_messages(raw: Any, media_root: Optional[str]) -> tuple[list[dict], list[dict]]:
+def normalize_messages(raw: Any, media_root: Optional[str], search: Sequence[str] = ()) -> tuple[list[dict], list[dict]]:
     """Messages with every content as a list of parts and media paths resolved.
-    Returns (messages, media) where media is the ordered list of {type, path}."""
+    Returns (messages, media) where media is the ordered list of {type, path}. A file that is not where the row
+    says (the data folder moved) is looked for in ``search``, the folders of the data (see bhaskera.media_paths)."""
     if isinstance(raw, str):
         raw = json.loads(raw)
     messages = _plain(raw)
@@ -161,6 +164,8 @@ def normalize_messages(raw: Any, media_root: Optional[str]) -> tuple[list[dict],
                     raise ValueError(f"{kind} part without a path: {part}")
                 if media_root and not os.path.isabs(path) and "://" not in path:
                     path = os.path.join(media_root, path)
+                if search and "://" not in path:
+                    path = media_paths.find(path, search)
                 media.append({"type": kind, "path": path})
                 parts.append({"type": kind, kind: path})
             else:
@@ -186,7 +191,10 @@ def load_media(items: list[dict], proc, opts: dict) -> dict[str, list]:
     """Decode media for the processor: PIL images, video paths (the video processor decodes and
     samples frames itself), mono float32 waveforms at the feature extractor's rate."""
     out: dict[str, list] = {"images": [], "videos": [], "audio": []}
+    search = opts.get("search") or ()
     for it in items:
+        if search:                                   # the cache keeps paths from tokenising; the data may have moved since
+            it = {**it, "path": media_paths.find(it["path"], search)}
         if it["type"] == "image":
             from PIL import Image
             with Image.open(it["path"]) as im:
@@ -273,7 +281,7 @@ class MultimodalTokenizerActor:
         self.dropped = 0
 
     def _row(self, raw_messages) -> Optional[dict]:
-        messages, media = normalize_messages(raw_messages, self.opts.get("media_root"))
+        messages, media = normalize_messages(raw_messages, self.opts.get("media_root"), self.opts.get("search") or ())
         bad = {m["type"] for m in media} - self.allowed
         if bad:
             raise ValueError(f"row has {sorted(bad)} but data.modalities is {sorted(self.allowed)}")
@@ -353,7 +361,8 @@ class MultimodalTokenizerFactory:
 def apply_multimodal_tokenizer(ds, cfg):
     """Ray Data pipeline for multimodal rows (counterpart of tokenize._apply_map_batches)."""
     num_workers = getattr(cfg.data, "num_workers", 4)
-    factory = MultimodalTokenizerFactory(cfg.model.name, cfg.data.seq_len, media_options(cfg),
+    # "search" is not part of media_options: it only finds files, the tokens are the same, so the cache name stays.
+    factory = MultimodalTokenizerFactory(cfg.model.name, cfg.data.seq_len, {**media_options(cfg), "search": media_paths.search_roots(cfg)},
                                          getattr(cfg.model, "trust_remote_code", False))
     ds = ds.repartition(max(num_workers * 2, 1))
     return ds.map_batches(factory, batch_format="numpy",
@@ -377,7 +386,7 @@ class MultimodalCollator:
         import torch
 
         self.torch = torch
-        self.opts = media_options(cfg)
+        self.opts = {**media_options(cfg), "search": media_paths.search_roots(cfg)}
         self.proc = load_processor(cfg.model.name, self.opts, getattr(cfg.model, "trust_remote_code", False))
         self.tok = self.proc.tokenizer
         self.device = device

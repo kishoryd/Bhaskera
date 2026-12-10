@@ -167,14 +167,8 @@ def extract(path: str, number: int, column: str, out: str) -> dict:
             dirs += [f.parent for f in rows_io.resolve(path)]
         except Exception:
             pass
-        dirs = list(dict.fromkeys(dirs))
-        if os.path.isabs(name):
-            # an absolute path that has gone stale (the data folder was moved) is also looked for by its last parts next to the data
-            parts = Path(name).parts[1:]
-            cands = [Path(name)] + [d / Path(*parts[-2:]) for d in dirs] + [d.parent / Path(*parts[-3:]) for d in dirs]
-        else:
-            cands = [d / name for d in dirs]
-        f = next((c for c in cands if c.is_file()), None)
+        from bhaskera import media_paths                 # a path gone stale (the data folder moved) is looked for next to the data
+        f = next((Path(c) for c in media_paths.candidates(name, [str(d) for d in dirs]) if os.path.isfile(c)), None)
         if f is None:
             return {"error": f"{name} was not found next to the data"}
         if f.stat().st_size > MEDIA_MAX:
