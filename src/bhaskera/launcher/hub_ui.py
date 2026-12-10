@@ -1038,7 +1038,7 @@ th.num{font-size:inherit;font-weight:600}
 .gbar{grid-column:2/4;height:3px;background:var(--bd);border-radius:2px;overflow:hidden;margin-top:-4px}
 .gbar i{display:block;height:100%;background:var(--ac)}
 
-#deprows tr,#readyrows tr[data-side]{cursor:pointer}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
+#deprows tr,#readyrows tr[data-side]{cursor:pointer}.evres label{display:inline-flex;align-items:center;gap:6px;margin-right:16px}.evres label .tip{margin:0}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
 /* uploads from this computer */
 .updrop{display:block;width:100%;box-sizing:border-box;border:1px dashed var(--bdi);border-radius:var(--rs);padding:20px;text-align:center;color:var(--tx2);background:var(--l2);cursor:pointer}
 .updrop.over{border-color:#4096ff;background:rgba(5,145,255,.06)}
@@ -3342,14 +3342,20 @@ $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("b
 $("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
 function evExtra(o){
   var ti=function(t){ return '<span class="tip" tabindex="0" role="button" aria-label="What this means"><b aria-hidden="true">i</b><span class="tipbox" role="tooltip"><span class="tp">'+t+'</span></span></span>'; };
+  var X=launchForm.evx||{};
+  return '<label>Questions per batch'+ti("How many questions go through the model at once. Auto finds the largest that fits in memory.")+' <input id="f-evbs" type="number" min="1" max="1024" value="'+esc(X.bs||"")+'" placeholder="auto" style="width:110px"></label>';
+}
+function evRes(o){
+  var ti=function(t){ return '<span class="tip" tabindex="0" role="button" aria-label="What this means"><b aria-hidden="true">i</b><span class="tipbox" role="tooltip"><span class="tp">'+t+'</span></span></span>'; };
   var X=launchForm.evx||{}, gpn=parseInt(o.gpus_per_node,10)||1, g=[], i;
   for(i=1;i<=gpn;i++) g.push('<option value="'+i+'"'+(String(X.gp||"1")===String(i)?" selected":"")+'>'+i+'</option>');
   var dt=["bfloat16","float16","float32"].map(function(d){return '<option'+((X.dt||"bfloat16")===d?" selected":"")+'>'+d+'</option>'}).join("");
-  return '<label>Questions per batch'+ti("How many questions go through the model at once. Auto finds the largest that fits in memory.")+' <input id="f-evbs" type="number" min="1" max="1024" value="'+esc(X.bs||"")+'" placeholder="auto" style="width:110px"></label>'+
-    '<label>Precision'+ti("Number format the model is loaded in. bfloat16 is what training used.")+' <select id="f-evdt" style="width:130px">'+dt+'</select></label>'+
-    '<label>Nodes'+ti("More than one node is for a model too big for one node: vLLM splits it over all the nodes and the same tests ask it. Needs vLLM; 4-bit is then not used.")+' <input id="f-evnd" type="number" min="1" max="'+(o.max_nodes||64)+'" value="'+esc(X.nd||"1")+'" style="width:80px"'+(o.vllm?'':' disabled title="Needs vLLM"')+'></label>'+
-    '<label>GPUs'+ti("Spread the model over several GPUs of the node, for a model too big for one GPU. The job is always one node.")+' <select id="f-evgp" style="width:80px">'+g.join("")+'</select></label>'+
-    '<label>Tests folder'+ti("A folder of your own test definitions. Empty uses the usual tasks folder of your run folder.")+' <input id="f-evtd" data-path="data" type="text" value="'+esc(X.td||"")+'" placeholder="tasks folder of your run folder" style="width:340px"></label>';
+  return '<div class="srow"><label class="lbl">Resources</label><div class="chips evres">'+'<label>Nodes'+ti("More than one node is for a model too big for one node: vLLM splits it over all the nodes and the same tests ask it. Needs vLLM; 4-bit is then not used.")+' <input id="f-evnd" type="number" min="1" max="'+(o.max_nodes||64)+'" value="'+esc(X.nd||"1")+'" style="width:80px"'+(o.vllm?'':' disabled title="Needs vLLM"')+'></label>'+'<label>GPUs'+ti("Spread the model over several GPUs of the node, for a model too big for one GPU. The job is always one node.")+' <select id="f-evgp" style="width:80px">'+g.join("")+'</select></label>'+'<label>Precision'+ti("Number format the model is loaded in. bfloat16 is what training used.")+' <select id="f-evdt" style="width:130px">'+dt+'</select></label>'+'</div></div>';
+}
+function evTd(o){
+  var ti=function(t){ return '<span class="tip" tabindex="0" role="button" aria-label="What this means"><b aria-hidden="true">i</b><span class="tipbox" role="tooltip"><span class="tp">'+t+'</span></span></span>'; };
+  var X=launchForm.evx||{};
+  return '<div class="evres" style="margin-top:8px">'+'<label>Tests folder'+ti("A folder of your own test definitions. Empty uses the usual tasks folder of your run folder.")+' <input id="f-evtd" data-path="data" type="text" value="'+esc(X.td||"")+'" placeholder="tasks folder of your run folder" style="width:340px"></label>'+'</div>';
 }
 function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; launchForm.own.open=false; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
 ["#runs","#jobs","#models","#datasec","#evrows","#chat-info","#pop","#rpanel"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
@@ -3700,7 +3706,7 @@ function renderStart(){
     var cat=(o.model_catalog||[]).filter(function(m){ return k!=="eval"||m.kind!=="multimodal"; }), mp=modelPicker(k,cat), base=mp.base, hasRuns=!base;
     h+='<div class="srow"><label class="lbl">'+(k==="eval"?"Models":"Model")+'</label>'+mp.html+'</div>';
     if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+testChips(o)+'</div>'+
-        '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+
+        '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+evTd(o)+
         (launchForm.own.open?'<div data-own="1" style="margin-top:12px"><div class="subhead">Add a test of your own</div><div><div class="sub">A JSONL file with one question and its right answer per line. It becomes a test you can tick above and use on any model.</div>'+
           '<input id="f-tname" type="text" value="'+esc(launchForm.own.name)+'" placeholder="name of the test, for example my_support_questions" style="margin-top:8px">'+
           '<input id="f-tdata" data-path="data" type="text" value="'+esc(launchForm.own.data)+'" placeholder="/scratch/<project>/<username>/data/my_test.jsonl" style="margin-top:6px">'+
@@ -3710,7 +3716,7 @@ function renderStart(){
       '<div class="srow"><label class="lbl" for="f-limit">Examples per test</label><div class="chips">'+chip("200 · quick check",launchForm.quick&&!launchForm.limitOwn,'data-q="1"')+chip("All · full test",!launchForm.quick&&!launchForm.limitOwn,'data-q="0"')+
       '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-limit" type="number" min="1" max="100000" step="1" value="'+esc(launchForm.limitOwn||"")+'" placeholder="number"></div>'+
       '<div class="sub">How many questions of each test to ask. Fewer is quicker but the score is rougher; all gives the score you can quote.</div></div>';
-    h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+(k==="eval"?placementRows(o):"")+
+    h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+(k==="eval"?evRes(o)+placementRows(o):"")+
        (k==="serve"?serveRows(o,hasRuns&&!base):'<div class="srow"><details open><summary>More options</summary><label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label><label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label><label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label>'+evExtra(o)+'</details></div>');
   }
   $("#startfields").innerHTML=h; tipify($("#startfields")); fillInfo(); showSum(); drawNodePane();
