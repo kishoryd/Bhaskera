@@ -990,6 +990,7 @@ th.num{font-size:inherit;font-weight:600}
 .hcard .mi.hlink{width:auto;padding:0;background:none;color:var(--link);font-size:14px}
 .hcard .mi.hlink:hover{background:none;color:#4096ff}
 .hcard .hlinks{display:flex;gap:20px}
+#deprows tr{cursor:pointer}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
 /* uploads from this computer */
 .updrop{display:block;width:100%;box-sizing:border-box;border:1px dashed var(--bdi);border-radius:var(--rs);padding:20px;text-align:center;color:var(--tx2);background:var(--l2);cursor:pointer}
 .updrop.over{border-color:#4096ff;background:rgba(5,145,255,.06)}
@@ -1297,7 +1298,22 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
       </form>
     </div>
   </div>
-
+  <section id="depsec" hidden>
+    <h2>Endpoints <span class="count" id="depcount">0</span></h2>
+    <div class="card tablebox"><div class="scroll"><table class="mtab">
+      <colgroup><col style="width:16%"><col style="width:34%"><col style="width:20%"><col style="width:14%"><col style="width:16%"></colgroup>
+      <thead><tr><th>Status</th><th>Model</th><th>Where</th><th class="num">Time</th><th class="num">Job ID</th></tr></thead>
+      <tbody id="deprows"></tbody>
+    </table></div><div id="pg-dep"></div></div>
+  </section>
+  <section id="readysec" hidden>
+    <h2>Ready to deploy <span class="count" id="readycount">0</span></h2>
+    <div class="card tablebox"><div class="scroll"><table class="mtab">
+      <colgroup><col style="width:30%"><col style="width:34%"><col style="width:18%"><col style="width:18%"></colgroup>
+      <thead><tr><th>Model</th><th>What it is</th><th>Added</th><th><span class="vh">Deploy</span></th></tr></thead>
+      <tbody id="readyrows"></tbody>
+    </table></div><div id="pg-ready"></div></div>
+  </section>
   </div>
   <div class="view" data-view="evaluate" hidden>
     <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
@@ -2157,7 +2173,7 @@ var PG={}, PGS=25, PG_SIZES=[5,10,25,50,100], PG_DEF={hr:5,ha:5};
 function pgSize(k){ var n=0; try{ n=+localStorage.getItem("exa-pgs-"+k)||0; }catch(e){} return PG_SIZES.indexOf(n)>=0?n:(PG_DEF[k]||PGS); }
 function pgSel(k){ var z=pgSize(k); return '<label class="pgz">Items per page<select data-pgs="'+k+'" aria-label="Items per page">'+PG_SIZES.map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
 document.addEventListener("change",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-pgs"); if(!k) return; try{ localStorage.setItem("exa-pgs-"+k,e.target.value); }catch(x){} if(k==="j"){ JS.page=0; drawJobs(true); } else { PG[k]=0; PG_DRAW[k](); } });
-var PG_DRAW={hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
+var PG_DRAW={dep:function(){ renderDeploy(); },ready:function(){ renderDeploy(); },hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
 function pageOf(k,list){
   var z=pgSize(k), pages=Math.max(1,Math.ceil(list.length/z)); if((PG[k]||0)>=pages) PG[k]=pages-1; var p=PG[k]||0, from=p*z, part=list.slice(from,from+z);
   var el=document.getElementById("pg-"+k);
@@ -2435,6 +2451,7 @@ window.addEventListener("hashchange",route);
 
 /* ---- what the menus and the page cards offer: one definition for both ---- */
 var MENU_ICONS={
+ up:'<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>',
  text:'<svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg>',
  image:'<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l5-4 4 3 3-2 3 3"/></svg>',
  data:'<svg viewBox="0 0 24 24"><ellipse cx="12" cy="6.5" rx="6.5" ry="2.5"/><path d="M5.5 6.5v11c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-11M5.5 12c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5"/></svg>',
@@ -2814,15 +2831,37 @@ function copyCmd(text,btn){
   var done=function(){ var o=btn.textContent; btn.textContent="Copied"; setTimeout(function(){btn.textContent=o},1500); };
   (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(done).catch(function(){ window.prompt("Copy this command:",text); });
 }
+/* the Deploy page under the chat: endpoints of the last day, and the models that can be deployed now */
+function renderDeploy(){
+  var eps=jrows().filter(function(r){ return r.k==="serve"; }).sort(function(a,b){ return b.id-a.id; });
+  $("#depsec").hidden=!eps.length; $("#depcount").textContent=eps.length;
+  $("#deprows").innerHTML=pageOf("dep",eps).map(function(r){ var sv=(r.j&&r.j.serve)||{};
+    var model=sv.model||((r.run&&r.run.name)||r.name);
+    var t=r.ended?(r.end?ago(r.end/1000):"ended"):(r.secs!=null?hms(r.secs):"–");
+    return '<tr data-dep="'+r.id+'"><td>'+stTag(r.st)+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.engine?'<span class="sb" style="display:block" >'+esc(sv.engine)+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+esc(t)+'</td><td class="num mono">'+r.id+'</td></tr>'; }).join("");
+  var ready=[];
+  (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ ready.push({t:0,h:'<tr><td><b style="font-weight:500">'+esc(m.name)+'</b> <span class="muted">v'+esc(v.version)+'</span></td><td class="muted">Trained'+(v.run_name?" in "+esc(v.run_name):"")+(v.eval_loss?" · eval loss "+esc(v.eval_loss):"")+'</td><td class="muted">–</td><td class="r"><button class="btn small" type="button" data-open="serve" data-run="'+esc(v.run_id)+'">Deploy</button></td></tr>'}); }); });
+  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ ready.push({t:m.date||0,h:'<tr><td><b style="font-weight:500">'+esc(m.name)+'</b></td><td class="muted">'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</td><td class="muted">'+(m.date?ago(m.date):"–")+'</td><td class="r"><button class="btn small" type="button" data-dep-path="'+esc(m.path)+'">Deploy</button></td></tr>'}); });
+  $("#readysec").hidden=!ready.length; $("#readycount").textContent=ready.length;
+  $("#readyrows").innerHTML=pageOf("ready",ready).map(function(x){ return x.h; }).join("");
+}
+document.addEventListener("click",function(e){
+  var t=e.target, b;
+  if(!t.closest) return;
+  if((b=t.closest("#readyrows [data-open]"))){ launchForm.hours=""; openStart("serve",b.getAttribute("data-run")); return; }
+  if((b=t.closest("#readyrows [data-dep-path]"))){ launchForm.hours=""; launchForm.pick="m:"+b.getAttribute("data-dep-path"); launchForm.run=null; openStart("serve"); return; }
+  if((b=t.closest("#deprows tr[data-dep]"))){ go("home"); jselect(Number(b.getAttribute("data-dep"))); }
+});
 function renderChat(){
   if(!state) return;
+  try{ renderDeploy(); }catch(e){}
   var sj=serveJobs(), ready=sj.filter(function(j){return j.serve&&j.serve.ready});
   var info=$("#chat-info"), live=$("#chat-live");
   if(!ready.length){
     live.hidden=true; info.hidden=false; chat.loading=chat.loading||{}; sj.forEach(function(j){ chat.loading[j.id]=true; });
     info.innerHTML=sj.length?'Loading the model for chat (job #'+esc(sj[0].id)+'). This takes a few minutes; the chat opens here by itself.':
-      'No model is deployed yet.';
-    return;
+      'No endpoint is running. Pick a model under Ready to deploy, or use Deploy model.';
+    renderDeploy(); return;
   }
   info.hidden=true; live.hidden=false; loadCompareOpts();
   var cur=ready.filter(function(j){return j.id===chat.job})[0]||ready[0];
