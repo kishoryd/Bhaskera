@@ -1997,7 +1997,7 @@ function dataRows(){
     if(cleaned) src='Cleaned from <span class="mono" title="'+esc((v.source&&v.source.from)||v.note)+'">'+esc((((v.source&&v.source.from)||(v.note||"").replace(/^Cleaned from (\S+).*/,"$1"))||"").split("/").filter(Boolean).slice(-1)[0]||"")+'</span>';
     var content=[v.kind==="tokenized"?"tokenised":cleaned?"cleaned":"raw",v.layout||"",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
     rows.push('<tr data-side="data|'+esc(d.name)+'|'+v.version+'"><td>'+(first?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(v.label?' <b>'+esc(v.label)+'</b>':'')+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:12px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:12px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td>'+
-      '<td><div class="runact">'+rowMenu("data:"+d.name+":"+v.version,['<button class="btn small" data-dv="edit" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Rename, version name or note">Edit</button>','<button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="See the records, 20 at a time">View rows</button>','<button class="btn small" data-dv="verify" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Check the data is still in its folder">Verify</button>'].concat(i===0?['<button class="btn small" data-dv="new" data-n="'+esc(d.name)+'" data-p="'+esc(v.path)+'" title="Register the current files as the next version">New version</button>']:[],['<button class="btn small" data-dv="remove" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="Remove from the list; files stay on disk">Remove</button>']))+'</div></td></tr>');
+      '<td><div class="runact"><button class="btn small" data-dv="rows" data-n="'+esc(d.name)+'" data-v="'+v.version+'" title="See the records, 20 at a time">View rows</button>'+'</div></td></tr>');
   });
   $("#datacount").textContent=n; rfTabs("d",cnt);
   if(!rows.length&&n) return '<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>';
@@ -2141,7 +2141,7 @@ function analyseData(name,ver,keep){
   h+=analysisCard("All versions of "+name,'<table><thead><tr><th style="text-align:left">Version</th><th class="num">Rows</th><th class="num">Size</th><th style="text-align:left">Registered</th><th></th></tr></thead><tbody>'+d.versions.map(function(x){
       return '<tr><td>v'+esc(x.version)+(x===d.versions[0]?' <span class="chip">latest</span>':'')+'</td><td class="num">'+(x.rows!=null?Number(x.rows).toLocaleString():"–")+'</td><td class="num">'+formatBytes(x.bytes)+'</td><td class="muted">'+ago(x.created)+'</td><td>'+(x===v?'<span class="muted">shown</span>':'<button class="btn small" data-ana="data" data-n="'+esc(name)+'" data-v="'+esc(x.version)+'" type="button">Details</button>')+'</td></tr>';
     }).join("")+'</tbody></table>');
-  var nv=esc(name), vv=esc(v.version), acts=[xb("",'data-dv="rows" data-n="'+nv+'" data-v="'+vv+'"',"View rows"),xb("x2",'data-dv="edit" data-n="'+nv+'" data-v="'+vv+'"',"Edit"),xb("x2",'data-dv="verify" data-n="'+nv+'" data-v="'+vv+'"',"Verify")];
+  var nv=esc(name), vv=esc(v.version), acts=[xb("",'data-dv="edit" data-n="'+nv+'" data-v="'+vv+'"',"Edit"),xb("x2",'data-dv="verify" data-n="'+nv+'" data-v="'+vv+'"',"Verify")];
   if(d.versions[0]===v) acts.push(xb("x2",'data-dv="new" data-n="'+nv+'" data-p="'+esc(v.path)+'"',"New version"));
   acts.push(xb("danger",'data-dv="remove" data-n="'+nv+'" data-v="'+vv+'"',"Remove"));
   sideOpen({key:"data|"+name+"|"+v.version,sub:"Dataset · v"+v.version+(d.versions[0]===v?" · latest":""),title:name+(v.label?" · "+v.label:""),note:v.note,html:h,actions:acts,keep:keep});
@@ -2326,8 +2326,7 @@ function renderModelDirs(){
   var dsp=pageOf("mf",ds);
   $("#modeldirs").innerHTML=ds.length||dl.length?dsp.map(function(m){
     var from=m.source==="merged"?'Full model'+(m.base?' · from '+esc(m.base):''):m.source==="folder"?'Added folder':m.source==="upload"?'Uploaded':'Hugging Face · '+esc(m.repo||"");
-    var act='<div class="runact">'+rowMenu("mdir:"+m.path,['<button class="btn small" data-md="edit" data-p="'+esc(m.path)+'" title="Change the name shown here, or add a note">Edit</button>','<button class="btn small" data-md="remove" data-p="'+esc(m.path)+'" title="Take it off this list; the files stay on disk">Remove</button>'].concat(m.deletable?[
-      '<button class="btn small" data-md="delete" data-p="'+esc(m.path)+'" title="Delete the folder to free disk space">Delete files</button>']:[]))+'</div>';
+    var act='';   /* model folder actions live in its side panel */
     return '<tr data-side="mdir|'+esc(m.path)+'"><td><b>'+esc(m.name)+'</b>'+(m.note?' <span class="noteic" title="'+esc(m.note)+'"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg></span>':'')+'</td><td class="muted">'+from+'</td><td class="mono muted ell" title="'+esc(m.path)+'">'+esc(m.path.split("/").slice(-2).join("/"))+'</td><td class="num">'+formatBytes(m.bytes)+'</td><td class="muted" style="padding-left:24px">'+(m.date?ago(m.date):"")+'</td><td>'+act+'</td></tr>';
   }).join(""):(dl.length?'':'<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">'+(!pathOpts?'Loading …':all.length?'Nothing matches the filter.':'No downloaded or full model yet.')+'</td></tr>');
 }
