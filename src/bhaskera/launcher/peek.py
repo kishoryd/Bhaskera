@@ -64,11 +64,30 @@ def _ext_kind(ext: str) -> Optional[str]:
     return next((k for k, exts in MEDIA_EXT.items() if ext in exts), None)
 
 
-def _media_ref(x: Any):
+def _media_ref(x: Any, depth: int = 0):
     """(kind, embedded bytes or None, file name or None) when a cell holds a picture, a sound or a video; else None.
-    Hugging Face stores media as {"bytes": ..., "path": ...}; JSONL rows usually give a path, or a list of paths (the first is shown)."""
-    if isinstance(x, (list, tuple)) and x:
-        x = x[0]
+    Hugging Face stores media as {"bytes": ..., "path": ...}; JSONL rows usually give a path, or a list of paths (the first is shown).
+    Chat rows keep media inside the messages, as {"type": "image", "image": <path or bytes>}; the first one found is shown."""
+    if depth > 5:
+        return None
+    if isinstance(x, (list, tuple)):
+        for item in list(x)[:64]:
+            ref = _media_ref(item, depth + 1)
+            if ref:
+                return ref
+        return None
+    if isinstance(x, dict):
+        t = x.get("type")
+        if t in MEDIA_EXT and t in x:                                   # a part of a chat message
+            ref = _media_ref(x[t], depth + 1)
+            if not ref and isinstance(x[t], str) and len(x[t]) < 1024 and "\n" not in x[t]:
+                ref = (t, None, x[t])                                   # trust the part's type when the name has no known ending
+            return ref
+        if isinstance(x.get("content"), (list, tuple)):
+            return _media_ref(x["content"], depth + 1)
+    if isinstance(x, (bytes, bytearray)):
+        ext = _sniff(bytes(x[:16])) or ""
+        return (_ext_kind(ext), bytes(x), None) if _ext_kind(ext) else None
     data, name = None, None
     if isinstance(x, dict) and (isinstance(x.get("bytes"), (bytes, bytearray)) or isinstance(x.get("path"), str)):
         data = bytes(x["bytes"]) if isinstance(x.get("bytes"), (bytes, bytearray)) else None
@@ -143,14 +162,18 @@ def extract(path: str, number: int, column: str, out: str) -> dict:
     kind, data, name = ref
     if data is None:
         base = Path(path)
-        cands = [Path(name)] if os.path.isabs(name) else []
-        if not cands:
-            dirs = [base if base.is_dir() else base.parent]
-            try:
-                dirs += [f.parent for f in rows_io.resolve(path)]
-            except Exception:
-                pass
-            cands = [d / name for d in dict.fromkeys(dirs)]
+        dirs = [base if base.is_dir() else base.parent]
+        try:
+            dirs += [f.parent for f in rows_io.resolve(path)]
+        except Exception:
+            pass
+        dirs = list(dict.fromkeys(dirs))
+        if os.path.isabs(name):
+            # an absolute path that has gone stale (the data folder was moved) is also looked for by its last parts next to the data
+            parts = Path(name).parts[1:]
+            cands = [Path(name)] + [d / Path(*parts[-2:]) for d in dirs] + [d.parent / Path(*parts[-3:]) for d in dirs]
+        else:
+            cands = [d / name for d in dirs]
         f = next((c for c in cands if c.is_file()), None)
         if f is None:
             return {"error": f"{name} was not found next to the data"}

@@ -104,3 +104,26 @@ def test_embedded_bytes_without_pyarrow(tmp_path, monkeypatch):
     out = tmp_path / "out"
     assert peek.extract("unused", 1, "img", str(out))["mime"] == "image/png" and out.read_bytes() == PNG
     assert peek.extract("unused", 1, "snd", str(out))["mime"] == "audio/wav"
+
+
+def test_chat_messages_media_and_moved_folder(tmp_path):
+    """Media inside chat messages is found, and a stale absolute path is found again next to the data after the folder moved."""
+    from bhaskera.launcher import peek
+    root = tmp_path / "samples"
+    (root / "pics" / "images").mkdir(parents=True)
+    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 32
+    (root / "pics" / "images" / "a.png").write_bytes(png)
+    (root / "mixed").mkdir()
+    old = "/gone/samples/pics/images/a.png"
+    row = {"messages": [{"role": "user", "content": [{"type": "image", "image": old}, {"type": "text", "text": "Describe"}]},
+                        {"role": "assistant", "content": [{"type": "text", "text": "A picture"}]}]}
+    for d in ("pics", "mixed"):
+        (root / d / "train.jsonl").write_text(json.dumps(row) + "\n")
+        got = peek.page(str(root / d), 0, 5)
+        assert got["rows"][0]["_media"] == {"messages": "image"}
+        out = tmp_path / f"{d}.bin"
+        res = peek.extract(str(root / d), 1, "messages", str(out))
+        assert res.get("kind") == "image", res
+        assert out.read_bytes() == png
+    assert peek._media_ref([{"type": "audio", "audio": "x/clip"}]) == ("audio", None, "x/clip")
+    assert peek._media_ref({"messages": "plain text"}) is None
