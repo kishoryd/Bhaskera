@@ -1193,7 +1193,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .mbig .mbody{padding:16px;display:flex;flex-direction:column;align-items:center;gap:8px;overflow:auto;min-height:80px;justify-content:center}
 .mbig .mbody img{max-width:100%;max-height:70vh;object-fit:contain}.mbig .mbody audio{width:420px;max-width:100%}.mbig .mbody video{max-width:100%;max-height:70vh;background:#000}
 .mbig .mcap{font-size:12px;color:var(--tx3)}.mbig .note-card{max-width:520px}
-#brand.prod{padding-left:28px}.prod .lgx{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1;flex:none}.prod svg.lgarc{width:64px;height:11px;margin:0 0 2px 2px;flex:none;color:#873333;display:block}.prod .lgt{font:700 24px/1 var(--sans);letter-spacing:-.03em;display:block}.lgexa{background:linear-gradient(90deg,#2f8a68 0%,#1ec7b1 100%);-webkit-background-clip:text;background-clip:text;color:transparent}.lgai{color:#171b5a;margin-left:1px}:root[data-theme=dark] .lgarc{color:#e0827a}:root[data-theme=dark] .lgai{color:#c9d2ff}:root[data-theme=dark] .lgexa{background-image:linear-gradient(90deg,#4cc79a 0%,#3fe0cb 100%)}
+#brand.prod{padding-left:28px}.prod .lgx{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1;flex:none}.prod svg.lgarc{width:66px;height:13px;margin:0 0 1px 1px;flex:none;color:#8a2f2f;display:block;overflow:visible}.prod .lgt{font:700 25px/1 var(--sans);letter-spacing:-.01em;display:block;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:geometricPrecision}.lgexa{color:#1f9a78}.lgai{color:#171b5a}:root[data-theme=dark] .prod svg.lgarc{color:#e0827a}:root[data-theme=dark] .lgexa{color:#3fd0a4}:root[data-theme=dark] .lgai{color:#c9d2ff}
 /* no breadcrumbs: more room for content */
 .crumb,.view .phead::before{display:none!important;content:none!important}
 .agrid:empty{display:none!important}
@@ -1246,7 +1246,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 
 <header class="shell">
   <button class="hbtn" id="navbtn" type="button" aria-label="Open the menu" aria-expanded="false"><svg class="ic"><use href="#i-menu"/></svg></button>
-  <a class="prod" href="#/" id="brand" aria-label="ExaAI, home"><span class="lgx" aria-hidden="true"><svg class="lgarc" viewBox="0 0 80 14" fill="none"><path d="M78 13C62 2 30 0 9 6.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M14 1.6 7.6 7.1l7.4 3.4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lgt"><span class="lgexa">Exa</span><span class="lgai">AI</span></span></span></a>
+  <a class="prod" href="#/" id="brand" aria-label="ExaAI, home"><span class="lgx" aria-hidden="true"><svg class="lgarc" viewBox="0 0 72 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M70 12.5C56 3.5 30 1.5 6 6.5"/><path d="M12 1.5 5.5 6.8l7 3.6"/></svg><span class="lgt"><span class="lgexa">Exa</span><span class="lgai">AI</span></span></span></a>
   <label class="search"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Search everything</span><input id="gsearch" placeholder="Search jobs, runs, models and datasets" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gres"><kbd>/</kbd></label>
   <div class="hr">
     <div class="gpuw"><button class="cstat" id="gpubtn" type="button" aria-haspopup="true" aria-expanded="false" title="Free GPUs on the cluster now"><svg class="cicon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2" width="11" height="3.5"/><rect x="2.5" y="6.25" width="11" height="3.5"/><rect x="2.5" y="10.5" width="11" height="3.5"/><path d="M5 3.75h.01M5 8h.01M5 12.25h.01M8 3.75h3M8 8h3M8 12.25h3"/></svg><span id="cfree">GPUs: asking…</span></button><div class="gpupop" id="gpupop" role="dialog" aria-label="Free GPUs" hidden></div></div>
@@ -3348,6 +3348,17 @@ function slotsFor(part){
   return p&&p.max_submitted!=null ? {free:Math.max(0,p.max_submitted-p.submitted), max:p.max_submitted} : null;
 }
 function val(id){ var e=$("#"+id); return e?e.value.trim():""; }
+function testChips(o){
+  var own=(o.own_tests||[]).filter(function(t){return COMMON_TASKS.indexOf(t)<0}), FEW=6, show=own, rest=0;
+  if(!launchForm.allTests&&own.length>FEW){
+    var on=own.filter(function(t){return launchForm.tasks[t]}), off=own.filter(function(t){return !launchForm.tasks[t]});
+    show=on.concat(off.slice(0,Math.max(0,FEW-on.length))); rest=own.length-show.length;
+  }
+  var h=COMMON_TASKS.concat(show).map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+esc(t)+'"')}).join("");
+  if(rest>0) h+='<button type="button" class="chipb" data-alltests="1">+'+rest+' more</button>';
+  else if(launchForm.allTests&&own.length>FEW) h+='<button type="button" class="chipb" data-alltests="0">Show fewer</button>';
+  return h;
+}
 function chip(label,on,attr){ return '<button type="button" class="chipb" '+attr+' aria-pressed="'+(on?"true":"false")+'">'+esc(label)+'</button>'; }
 function recipeName(f){ return f.replace(/\.ya?ml$/,""); }
 function runInfo(id){ return (state&&state.runs||[]).filter(function(r){return r.run_id===id})[0]||{}; }
@@ -3580,7 +3591,7 @@ function renderStart(){
   } else {
     var cat=(o.model_catalog||[]).filter(function(m){ return k!=="eval"||m.kind!=="multimodal"; }), mp=modelPicker(k,cat), base=mp.base, hasRuns=!base;
     h+='<div class="srow"><label class="lbl">'+(k==="eval"?"Models":"Model")+'</label>'+mp.html+'</div>';
-    if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.concat((o.own_tests||[]).filter(function(t){return COMMON_TASKS.indexOf(t)<0})).map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>'+
+    if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+testChips(o)+'</div>'+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+
         (launchForm.own.open?'<div data-own="1" style="margin-top:12px"><div class="subhead">Add a test of your own</div><div><div class="sub">A JSONL file with one question and its right answer per line. It becomes a test you can tick above and use on any model.</div>'+
           '<input id="f-tname" type="text" value="'+esc(launchForm.own.name)+'" placeholder="name of the test, for example my_support_questions" style="margin-top:8px">'+
@@ -4057,6 +4068,7 @@ $("#startfields").addEventListener("click", function(e){
   var b=e.target.closest("button"); if(!b) return;
   if(b.hasAttribute("data-n")){ launchForm.nodes=parseInt(b.getAttribute("data-n"),10); renderStart(); }
   else if(b.hasAttribute("data-h")){ launchForm.hours=b.getAttribute("data-h"); renderStart(); }
+  else if(b.hasAttribute("data-alltests")){ launchForm.allTests=b.getAttribute("data-alltests")==="1"; renderStart(); }
   else if(b.hasAttribute("data-t")){ var t=b.getAttribute("data-t"); launchForm.tasks[t]=!launchForm.tasks[t]; renderStart(); }
   else if(b.hasAttribute("data-q")){ launchForm.quick=b.getAttribute("data-q")==="1"; launchForm.limitOwn=""; renderStart(); }
   else if(b.hasAttribute("data-method")){ launchForm.rc.method=b.getAttribute("data-method"); if(launchForm.rc.tuning==="full"&&(launchForm.rc.method==="qlora"||launchForm.rc.method==="pipeline")){ launchForm.rc.tuning="lora"; setTuningLr("lora"); } renderStart(); }
