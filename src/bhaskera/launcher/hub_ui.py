@@ -4091,10 +4091,10 @@ function drawNodes(){
   $("#nhd").title=p.partition+": "+total+" nodes, "+(p.gpus_per_node?p.gpus_per_node+" × ":"")+(p.gpu_name||"GPU")+" each";
   $("#n-per").textContent=per>1?"1 square = "+per+" nodes":"";
   $("#n-me").textContent=m.me; $("#n-ot").textContent=m.other; $("#n-fr").textContent=m.free; $("#n-rs").textContent=m.held; $("#n-dn").textContent=m.down;
-  JS.gsum={f:p.free_gpus,g:p.gpus,p:p.partition};
+  var big=defPart(ps); JS.gsum={f:big.free_gpus,g:big.gpus,p:big.partition};   /* Home shows the partition the largest jobs use, whatever the node map shows */
   if(state) renderSide();
-  $("#cfree").textContent=p.free_gpus+" of "+p.gpus+" GPUs free";
-  $("#gpubtn").title="Free GPUs in "+p.partition+" (whole idle nodes; reserved nodes are not counted). Click for every partition.";
+  $("#cfree").textContent=big.free_gpus+" of "+big.gpus+" GPUs free";
+  $("#gpubtn").title="Free GPUs in "+big.partition+" (whole idle nodes; reserved nodes are not counted). Click for every partition.";
 }
 function renderJobsPage(){
   var s=state||{}, rows=jrows();
