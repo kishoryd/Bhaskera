@@ -1238,7 +1238,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   <div class="view" data-view="home" id="jobs">
     <div class="crumb"><a href="#/overview">ExaAI</a><span>/</span><span>Jobs</span></div>
     <div class="ph">
-      <div><h1>Jobs</h1><p class="meta" id="jmeta"></p></div>
+      <div><h1>Jobs</h1></div>
     </div>
     <div class="warnbar" id="diskwarn" hidden></div>
     <div class="xnote gone" id="fnote" role="status"><div><div class="box">
@@ -4255,7 +4255,6 @@ function drawNodes(){
 }
 function renderJobsPage(){
   var s=state||{}, rows=jrows();
-  $("#jmeta").innerHTML='Account <b>'+esc(s.user||"")+'</b>'+(s.cluster?' · '+esc(s.cluster):'');   /* the run folder is in the account menu */
   drawKpis(rows); drawNote(rows); drawJobs(false); drawNodes();
   if(JS.sel!=null&&!jrow(JS.sel)) jselect(null); else if(JS.sel!=null) drawPanel(true);
 }
