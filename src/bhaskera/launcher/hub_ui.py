@@ -1185,7 +1185,10 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 /* no subtitle under page titles, the title says it */
 .view .phead>p,.view .phead>div>p,.ph .meta{display:none!important}
 .view .phead>p#home-meta{display:block!important}   /* Home keeps the account and cluster */
-.view .phead{padding-bottom:16px;margin-bottom:16px}
+.view .phead{padding-top:0!important;padding-bottom:12px!important;margin-bottom:12px!important}
+.view .phead h1,.view .ph h1{margin-top:0!important}
+.inner{padding-top:16px!important}
+.view .ph{margin:0 0 12px!important}
 </style>
 </head>
 <body>
@@ -2249,7 +2252,7 @@ document.addEventListener("click",function(e){
 /* ---- pages of 25 rows under the Datasets, Models and Training tables, like the Jobs list ---- */
 var PG={}, PGS=25, PG_SIZES=[5,10,25,50,100], PG_DEF={hr:5,ha:5};
 var PG_AUTO={};   /* rows that fit the screen, per list, until the user picks a size */
-function pgChosen(k){ var n=0; try{ n=+localStorage.getItem("exa-pgs-"+k)||0; }catch(e){} return PG_SIZES.indexOf(n)>=0?n:0; }
+function pgChosen(k){ var n=0; try{ n=+localStorage.getItem("exa-pgs2-"+k)||0; }catch(e){} return PG_SIZES.indexOf(n)>=0?n:0; }
 function pgSize(k){ return pgChosen(k)||PG_DEF[k]||PG_AUTO[k]||PGS; }
 function pgFit(){ clearTimeout(pgFit.t); pgFit.t=setTimeout(pgFitNow,40); }
 function pgFitNow(){
@@ -2275,7 +2278,7 @@ function pgFitNow(){
 window.addEventListener("resize",function(){ pgFitNow.n=0; pgFit(); });
 window.addEventListener("hashchange",function(){ pgFitNow.n=0; setTimeout(pgFit,60); });
 function pgSel(k){ var z=pgSize(k); return '<label class="pgz">'+(PG_DEF[k]?'<span class="vh">Items per page</span>':'Items per page')+'<select data-pgs="'+k+'" aria-label="Items per page">'+(PG_SIZES.indexOf(z)<0?PG_SIZES.concat(z).sort(function(a,b){return a-b}):PG_SIZES).map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
-document.addEventListener("change",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-pgs"); if(!k) return; try{ localStorage.setItem("exa-pgs-"+k,e.target.value); }catch(x){} if(k==="j"){ JS.page=0; drawJobs(true); } else { PG[k]=0; PG_DRAW[k](); } });
+document.addEventListener("change",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-pgs"); if(!k) return; try{ localStorage.setItem("exa-pgs2-"+k,e.target.value); }catch(x){} if(k==="j"){ JS.page=0; drawJobs(true); } else { PG[k]=0; PG_DRAW[k](); } });
 var PG_DRAW={dep:function(){ renderDeploy(); },ready:function(){ renderDeploy(); },hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
 function pageOf(k,list){
   var z=pgSize(k), pages=Math.max(1,Math.ceil(list.length/z)); if((PG[k]||0)>=pages) PG[k]=pages-1; var p=PG[k]||0, from=p*z, part=list.slice(from,from+z);
