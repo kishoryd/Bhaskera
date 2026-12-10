@@ -1193,6 +1193,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .mbig .mbody{padding:16px;display:flex;flex-direction:column;align-items:center;gap:8px;overflow:auto;min-height:80px;justify-content:center}
 .mbig .mbody img{max-width:100%;max-height:70vh;object-fit:contain}.mbig .mbody audio{width:420px;max-width:100%}.mbig .mbody video{max-width:100%;max-height:70vh;background:#000}
 .mbig .mcap{font-size:12px;color:var(--tx3)}.mbig .note-card{max-width:520px}
+.cmpstart{display:flex;align-items:center;justify-content:space-between;gap:24px;text-align:left}.cmpstart b{font-size:16px;font-weight:600}.cmpstart p{margin:6px 0 0;color:var(--tx2);max-width:760px;line-height:1.45}.cmpstart .xbtn{flex:none}
 #brand.prod{padding-left:28px}.prod .lgx{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1;flex:none}.prod svg.lgarc{width:66px;height:13px;margin:0 0 1px 1px;flex:none;color:#8a2f2f;display:block;overflow:visible}.prod .lgt{font:700 25px/1 var(--sans);letter-spacing:-.01em;display:block;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:geometricPrecision}.lgexa{color:#1f9a78}.lgai{color:#171b5a}:root[data-theme=dark] .prod svg.lgarc{color:#e0827a}:root[data-theme=dark] .lgexa{color:#3fd0a4}:root[data-theme=dark] .lgai{color:#c9d2ff}
 /* no breadcrumbs: more room for content */
 .crumb,.view .phead::before{display:none!important;content:none!important}
@@ -1354,7 +1355,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </section>
   </div>
   <div class="view" data-view="serve" hidden>
-    <div class="phead phbtn"><div><h1>Inference</h1><p>Serve a model, then chat with it and test it.</p></div><div class="phact"><button class="xbtn" type="button" data-open="serve">Start inference</button></div></div>
+    <div class="phead phbtn"><div><h1>Inference</h1><p>Serve one or more models and compare their answers side by side.</p></div><div class="phact"><button class="xbtn" type="button" data-open="serve">Start inference</button></div></div>
     <div class="agrid" id="ag-serve"></div>
   <div id="chat">
     <div id="chat-info" class="card note-card" hidden></div>
@@ -1386,6 +1387,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </div>
   <section id="depsec" hidden>
     <h2>Endpoints <span class="count" id="depcount">0</span></h2>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="depq" type="search" placeholder="Filter by model or job ID" autocomplete="off"></label><div class="tabs" id="deptabs" role="tablist" aria-label="Filter by status"></div></div></div>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:16%"><col style="width:34%"><col style="width:20%"><col style="width:14%"><col style="width:16%"></colgroup>
       <thead><tr><th>Status</th><th>Model</th><th>Where</th><th class="num">Time</th><th class="num">Job ID</th></tr></thead>
@@ -1394,6 +1396,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </section>
   <section id="readysec" hidden>
     <h2>Ready to serve <span class="count" id="readycount">0</span></h2>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="readyq" type="search" placeholder="Filter by name" autocomplete="off"></label><div class="tabs" id="readytabs" role="tablist" aria-label="Filter by kind"></div></div></div>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:30%"><col style="width:34%"><col style="width:18%"><col style="width:18%"></colgroup>
       <thead><tr><th>Model</th><th>What it is</th><th>Added</th><th><span class="vh">Start inference</span></th></tr></thead>
@@ -2788,7 +2791,7 @@ var MENUS={docs:"",user:""};
 function closeMenus(){ closePop(); }
 $("#brand").addEventListener("click",function(e){ e.preventDefault(); closeMenus(); go("home"); });
 document.addEventListener("click",function(e){
-  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.phact [data-open],.ni,.xmi,.hstrip [data-go],.glance [data-go],.hlist [data-go],.hmore [data-go]"); if(!it||it.classList.contains("off")) return;
+  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.phact [data-open],.cmpstart [data-open],.ni,.xmi,.hstrip [data-go],.glance [data-go],.hlist [data-go],.hmore [data-go]"); if(!it||it.classList.contains("off")) return;
   closeMenus();
   var kind=it.getAttribute("data-open"), gp=it.getAttribute("data-go"), sc=it.getAttribute("data-scroll"), dg=it.getAttribute("data-dialog"), act=it.getAttribute("data-act");
   if(act==="logout"){ askLogout(); return; }
@@ -3048,17 +3051,30 @@ function copyCmd(text,btn){
   (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(done).catch(function(){ window.prompt("Copy this command:",text); });
 }
 /* the Inference page under the chat: endpoints of the last day, and the models that can be deployed now */
+var DPF={q:"",tab:"all"}, RDF={q:"",tab:"all"};
+document.addEventListener("input",function(e){ if(e.target.id==="depq"){ DPF.q=e.target.value; PG.dep=0; renderDeploy(); } else if(e.target.id==="readyq"){ RDF.q=e.target.value; PG.ready=0; renderDeploy(); } });
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#deptabs [data-dept],#readytabs [data-rdyt]"); if(!b) return; if(b.hasAttribute("data-dept")){ DPF.tab=b.getAttribute("data-dept"); PG.dep=0; } else { RDF.tab=b.getAttribute("data-rdyt"); PG.ready=0; } renderDeploy(); });
 function renderDeploy(){
   var eps=jrows().filter(function(r){ return r.k==="serve"; }).sort(function(a,b){ return b.id-a.id; });
   $("#depsec").hidden=!eps.length; $("#depcount").textContent=eps.length;
+  var dc={all:eps.length}; eps.forEach(function(r){ dc[r.st]=(dc[r.st]||0)+1; });
+  $("#deptabs").innerHTML=[["all","All"],["serving","Serving"],["running","Loading"],["queued","Waiting"],["completed","Completed"],["failed","Failed"],["cancelled","Cancelled"]].filter(function(t){ return t[0]==="all"||dc[t[0]]; }).map(function(t){ return '<button role="tab" data-dept="'+t[0]+'" aria-selected="'+(DPF.tab===t[0])+'" class="'+(DPF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(dc[t[0]]||0)+'</span></button>'; }).join("");
+  var dq=DPF.q.toLowerCase();
+  eps=eps.filter(function(r){ var sv=(r.j&&r.j.serve)||{}; return (DPF.tab==="all"||r.st===DPF.tab)&&(!dq||(String(sv.model||"")+" "+((r.run&&r.run.name)||r.name)+" "+r.id).toLowerCase().indexOf(dq)>=0); });
+  if(!eps.length&&dc.all) $("#deprows").innerHTML='<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>'; else
   $("#deprows").innerHTML=pageOf("dep",eps).map(function(r){ var sv=(r.j&&r.j.serve)||{};
     var model=sv.model||((r.run&&r.run.name)||r.name);
     var t=r.ended?(r.end?ago(r.end/1000):"ended"):(r.secs!=null?hms(r.secs):"–");
     return '<tr data-dep="'+r.id+'"><td>'+stTag(r.st)+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.engine?'<span class="sb" style="display:block" >'+esc(sv.engine)+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+esc(t)+'</td><td class="num mono">'+r.id+'</td></tr>'; }).join("");
   var ready=[];
-  (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ ready.push({t:0,h:'<tr><td><b style="font-weight:500">'+esc(m.name)+'</b> <span class="muted">v'+esc(v.version)+'</span></td><td class="muted">Trained'+(v.run_name?" in "+esc(v.run_name):"")+(v.eval_loss?" · eval loss "+esc(v.eval_loss):"")+'</td><td class="muted">–</td><td class="r"><button class="btn small" type="button" data-open="serve" data-run="'+esc(v.run_id)+'">Start</button></td></tr>'}); }); });
-  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ ready.push({t:m.date||0,h:'<tr><td><b style="font-weight:500">'+esc(m.name)+'</b></td><td class="muted">'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</td><td class="muted">'+(m.date?ago(m.date):"–")+'</td><td class="r"><button class="btn small" type="button" data-dep-path="'+esc(m.path)+'">Start</button></td></tr>'}); });
+  (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ ready.push({t:0,k:"adapter",n:m.name+" "+(v.run_name||""),h:'<tr><td><b style="font-weight:500">'+esc(m.name)+'</b> <span class="muted">v'+esc(v.version)+'</span></td><td class="muted">Trained'+(v.run_name?" in "+esc(v.run_name):"")+(v.eval_loss?" · eval loss "+esc(v.eval_loss):"")+'</td><td class="muted">–</td><td class="r"><button class="btn small" type="button" data-open="serve" data-run="'+esc(v.run_id)+'">Start</button></td></tr>'}); }); });
+  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ ready.push({t:m.date||0,k:m.source==="merged"?"full":(m.source==="folder"||m.source==="upload")?"added":"downloaded",n:m.name+" "+(m.base||"")+" "+(m.repo||""),h:'<tr><td><b style="font-weight:500">'+esc(m.name)+'</b></td><td class="muted">'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</td><td class="muted">'+(m.date?ago(m.date):"–")+'</td><td class="r"><button class="btn small" type="button" data-dep-path="'+esc(m.path)+'">Start</button></td></tr>'}); });
   $("#readysec").hidden=!ready.length; $("#readycount").textContent=ready.length;
+  var rc={all:ready.length}; ready.forEach(function(x){ rc[x.k]=(rc[x.k]||0)+1; });
+  $("#readytabs").innerHTML=[["all","All"],["adapter","Trained adapters"],["full","Full models"],["downloaded","Downloaded"],["added","Added"]].filter(function(t){ return t[0]==="all"||rc[t[0]]; }).map(function(t){ return '<button role="tab" data-rdyt="'+t[0]+'" aria-selected="'+(RDF.tab===t[0])+'" class="'+(RDF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(rc[t[0]]||0)+'</span></button>'; }).join("");
+  var rq=RDF.q.toLowerCase();
+  ready=ready.filter(function(x){ return (RDF.tab==="all"||x.k===RDF.tab)&&(!rq||x.n.toLowerCase().indexOf(rq)>=0); });
+  if(!ready.length&&rc.all){ $("#readyrows").innerHTML='<tr><td colspan="4" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>'; return; }
   $("#readyrows").innerHTML=pageOf("ready",ready).map(function(x){ return x.h; }).join("");
 }
 document.addEventListener("click",function(e){
@@ -3148,7 +3164,7 @@ function renderChat(){
   if(!ready.length){
     live.hidden=true; info.hidden=false; chat.loading=chat.loading||{}; sj.forEach(function(j){ chat.loading[j.id]=true; });
     info.innerHTML=sj.length?'Loading the model for chat (job #'+esc(sj[0].id)+'). This takes a few minutes; the chat opens here by itself.':
-      'No endpoint is running. Pick a model under Ready to serve, or use Start inference.';
+      '<div class="cmpstart"><div><b>Compare models side by side</b><p>Pick the models to put next to each other: adapters you trained, full models or base models. Each gets its own endpoint, and one question goes to all of them. An adapter can also be compared with its own base model.</p></div><button class="xbtn" type="button" data-open="serve">Choose models</button></div>';
     renderDeploy(); return;
   }
   info.hidden=true; live.hidden=false; loadCompareOpts();
@@ -3434,6 +3450,9 @@ function modelPicker(k,cat){
   if(custom&&pick!=="custom"){ launchForm.mpath=pick.slice(2); }
   h='<select id="f-pick" class="runsel" aria-label="Model">'+mo.html.replace('value="'+esc(custom?"custom":pick)+'"','value="'+esc(custom?"custom":pick)+'" selected')+'</select>'+(custom?customRow():"")+
     '<div class="sub">A run you trained serves with its adapter; a base model or your own folder is used as it is.</div>';
+  var more=launchForm.serveMore=(launchForm.serveMore||[]).filter(function(id){ return id!==pick&&(id.indexOf("m:")===0||mo.ok[id]); });
+  h+='<div class="chips" style="margin-top:8px">'+more.map(function(id){ return chip(pickName(id)+" ×",true,'data-smore="'+esc(id)+'"'); }).join("")+'</div>'+
+    '<select id="f-smoreadd" class="runsel" style="margin-top:6px" aria-label="Add a model to compare"><option value="">Add a model to compare …</option>'+mo.html.replace(/<optgroup label="Other">.*?<\/optgroup>/,"")+'</select>';
   return {html:h+'<input type="hidden" id="f-run" value="'+esc(launchForm.run)+'">', base:custom||pick.indexOf("m:")===0};
 }
 function serveRows(o,ckpt){
@@ -3900,8 +3919,9 @@ function showSum(){
   var n=launchForm.kind==="train"?(parseInt(val("f-nodes"),10)||0):1;
   if(!n){ el.className="ssum"; el.textContent=""; return; }
   var p=planFor(n);
-  bits.push(n+(n===1?" node":" nodes")+(g?" · "+(n*g)+" GPUs":""));
-  if(p){ bits.push(p.partition); var sl=slotsFor(p.partition); if(sl){ bits.push(sl.free+" of "+sl.max+" job slots free"); if(!sl.free) warn=true; } }
+  var ne=launchForm.kind==="serve"?1+(launchForm.serveMore||[]).length:launchForm.kind==="eval"?Math.max(1,launchForm.evalSel.length):1;
+  bits.push((ne>1?ne+" jobs of ":"")+n+(n===1?" node":" nodes")+(g?" · "+(n*g)+" GPUs":"")+(ne>1?" each":""));
+  if(p){ bits.push(p.partition); var sl=slotsFor(p.partition); if(sl){ bits.push(sl.free+" of "+sl.max+" job slots free"); if(sl.free<ne) warn=true; } }
   var hrs=launchForm.hours===""?(p&&p.max_hours?p.max_hours:""):launchForm.hours;
   if(launchForm.kind==="train") bits.push(hrs?"up to "+hrs+" h":"time limit of the partition");
   else bits.push((launchForm.hours||o.default_hours||2)+" h at most"+(launchForm.kind==="serve"?"; loading takes a few minutes":""));
@@ -3948,6 +3968,7 @@ function busyToast(text){ var t0=Date.now(), iv=null, show=function(){ var s=Mat
 function send(action){
   if(launchForm.busy) return;
   if(launchForm.kind==="eval"&&launchForm.evalSel.length>1){ sendEvalMany(action); return; }
+  if(launchForm.kind==="serve"&&(launchForm.serveMore||[]).length){ sendServeMany(action); return; }
   var f=formData(action);
   if(action==="start"&&(launchForm.kind==="train"||launchForm.kind==="resume"||launchForm.kind==="sweep")&&!launchForm.confirm){
     launchForm.confirm=true; var g=launchForm.opts.gpus_per_node, n=parseInt(f.nodes,10)||0;
@@ -4013,6 +4034,28 @@ function addOwnTest(){
     api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ launchForm.opts=r.j; renderStart(); toast("Added the test "+o.name+" and ticked it."); });
   }).catch(function(){ showResult("bad","Not added","The page could not reach the hub."); });
 }
+function sendServeMany(action){
+  var first=formData(action), ids=[first.model?"m:"+first.model:first.run].concat(launchForm.serveMore), jobs=[], notes=[], bad=false;
+  launchForm.busy=true; $("#startcheck").disabled=$("#startgo").disabled=true; showResult("",action==="check"?"Checking …":"Starting "+ids.length+" endpoints …","");
+  var step=function(i){
+    if(i>=ids.length) return Promise.resolve();
+    var f=Object.assign({},first);
+    if(i>0){ delete f.run; delete f.model; delete f.checkpoint; if(ids[i].indexOf("m:")===0) f.model=ids[i].slice(2); else f.run=ids[i]; }
+    return api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(r){
+      var nm=pickName(ids[i]);
+      if(r.j.error){ bad=true; notes.push(nm+": "+r.j.error); return; }
+      if(r.j.ok&&!r.j.dry) jobs.push(r.j.job);
+      if(!r.j.ok) bad=true;
+      notes.push(nm+": "+(r.j.ok?(r.j.dry?"checks out":"job #"+r.j.job):"not started"));
+      if(!r.j.ok&&r.j.output) notes.push("  "+r.j.output.split("\n").slice(-2).join(" "));
+    }).then(function(){ return new Promise(function(res){ setTimeout(res,2200); }); }).then(function(){ return step(i+1); });
+  };
+  step(0).then(function(){
+    if(action==="check") showResult(bad?"bad":"ok","Checked "+ids.length+" models. Nothing was started.",notes.join("\n"));
+    else if(jobs.length===ids.length){ launchForm.serveMore=[]; toast(jobs.length+" endpoints started. When they are ready, ask one question and compare the answers here."); $("#startbox").close(); refresh(); }
+    else showResult("bad",jobs.length+" of "+ids.length+" started",notes.join("\n"));
+  }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.busy=false; if(launchForm.opts) $("#startcheck").disabled=$("#startgo").disabled=!launchForm.opts.enabled; });
+}
 function sendEvalMany(action){
   var runs=launchForm.evalSel.slice(), base=formData(action), jobs=[], notes=[];
   launchForm.busy=true; $("#startcheck").disabled=$("#startgo").disabled=true; showResult("",action==="check"?"Checking …":"Submitting "+runs.length+" jobs …","");
@@ -4068,6 +4111,7 @@ $("#startfields").addEventListener("click", function(e){
   var b=e.target.closest("button"); if(!b) return;
   if(b.hasAttribute("data-n")){ launchForm.nodes=parseInt(b.getAttribute("data-n"),10); renderStart(); }
   else if(b.hasAttribute("data-h")){ launchForm.hours=b.getAttribute("data-h"); renderStart(); }
+  else if(b.hasAttribute("data-smore")){ var si=(launchForm.serveMore||[]).indexOf(b.getAttribute("data-smore")); if(si>=0) launchForm.serveMore.splice(si,1); renderStart(); }
   else if(b.hasAttribute("data-alltests")){ launchForm.allTests=b.getAttribute("data-alltests")==="1"; renderStart(); }
   else if(b.hasAttribute("data-t")){ var t=b.getAttribute("data-t"); launchForm.tasks[t]=!launchForm.tasks[t]; renderStart(); }
   else if(b.hasAttribute("data-q")){ launchForm.quick=b.getAttribute("data-q")==="1"; launchForm.limitOwn=""; renderStart(); }
@@ -4127,6 +4171,7 @@ $("#startfields").addEventListener("change", function(e){
   else if(e.target.id==="f-runadd"&&e.target.value){ var v=e.target.value; if(v==="custom") launchForm.addCustom=true; else if(launchForm.evalSel.indexOf(v)<0) launchForm.evalSel.push(v); renderStart(); }
   else if(e.target.classList.contains("svin")){ svRead(e.target); if(e.target.id==="f-engine") renderStart(); }
   else if(e.target.id==="f-pick"){ launchForm.pick=e.target.value; launchForm.ckpt=""; renderStart(); }
+  else if(e.target.id==="f-smoreadd"&&e.target.value){ var sm=launchForm.serveMore=launchForm.serveMore||[]; if(sm.indexOf(e.target.value)<0&&sm.length<7) sm.push(e.target.value); renderStart(); }
   else if(e.target.id==="f-mpath"){ launchForm.mpath=e.target.value.trim(); }
 });
 $("#startfields").addEventListener("input", function(e){
