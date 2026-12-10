@@ -3049,11 +3049,12 @@ function drawLoss(runs){
   var best=pts.length?Math.min.apply(null,pts.map(function(p){return p.v})):null;
   $("#v-loss-n").innerHTML=best!=null?formatNumber(best,3)+'<small>best</small>':"";
   if(pts.length<2){ el.innerHTML='<div class="empty">'+(pts.length?"One finished run so far. The trend shows after the second.":"Eval loss shows here once runs finish with a validation split.")+'</div>'; return; }
-  var W=el.clientWidth-48, H=vH(el), L=40, R=72, B=22, T=12, pw=W-L-R, ph=H-B-T;
+  var W=el.clientWidth-48, H=vH(el), L=48, R=72, B=22, T=12, pw=W-L-R, ph=H-B-T;
   var lo=Math.min.apply(null,pts.map(function(p){return p.v})), hi=Math.max.apply(null,pts.map(function(p){return p.v})), pad=(hi-lo)*0.12||lo*0.05||0.1; lo=Math.max(0,lo-pad); hi=hi+pad;
   var t0=pts[0].t, t1=pts[pts.length-1].t, span=Math.max(1,t1-t0);
   var x=function(t){ return L+pw*(t-t0)/span; }, y=function(v){ return T+ph-ph*(v-lo)/(hi-lo); };
-  var ticks=[lo,(lo+hi)/2,hi].map(function(v){ return '<line class="grid" x1="'+L+'" x2="'+(L+pw)+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text class="axis" x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+formatNumber(v,2)+'</text>'; }).join("");
+  var dp=Math.min(4,Math.max(2,Math.ceil(-Math.log10((hi-lo)/2||1))));   /* enough decimals that the three labels differ */
+  var ticks=[lo,(lo+hi)/2,hi].map(function(v){ return '<line class="grid" x1="'+L+'" x2="'+(L+pw)+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text class="axis" x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+formatNumber(v,dp)+'</text>'; }).join("");
   var run=Infinity, step="";
   pts.forEach(function(p,i){ var nb=Math.min(run,p.v); step+=(i?"H"+x(p.t)+"V"+y(nb):"M"+x(p.t)+","+y(nb)); run=nb; });
   step+="H"+(L+pw);
