@@ -2811,9 +2811,9 @@ document.addEventListener("click",function(e){
       else if(ck&&(launchForm.rc.method==="custom"||(ck==="multimodal"&&launchForm.rc.method==="qlora"))) launchForm.rc.method=ck==="multimodal"?"fsdp":"qlora";
       launchForm.rc.prepOnly=mode==="raw"; if(mode) launchForm.rc.dataMode=mode; else if(ck) launchForm.rc.dataMode="";
     }
-    if(it.getAttribute("data-own")==="open") launchForm.own.open=true;
+    launchForm.own.open=it.getAttribute("data-own")==="open";
     openStart(kind, it.getAttribute("data-run"));
-    if(it.getAttribute("data-own")==="open") setTimeout(function(){ var d=document.querySelector("details[data-own]"); if(d){ d.open=true; d.scrollIntoView({block:"center"}); var n=$("#f-tname"); if(n) n.focus(); } },60);
+    if(launchForm.own.open) setTimeout(function(){ var d=document.querySelector("[data-own='1']"); if(d){ d.scrollIntoView({block:"center"}); var n=$("#f-tname"); if(n) n.focus(); } },60);
     return;
   }
   if(dg){ $("#"+dg).showModal(); return; }
@@ -2875,7 +2875,6 @@ function renderEvJobs(){
   rows=rows.filter(function(r){ return (EJF.tab==="all"||r.st===EJF.tab)&&(!q||(r.name+" "+r.id+" "+r.kind).toLowerCase().indexOf(q)>=0); });
   $("#evjobs").innerHTML=(rows.length?"":'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>')+rows.map(function(r){ return '<tr data-evjob="'+esc(r.id)+'" style="cursor:pointer" title="Open this job"><td><b>'+esc(r.name)+'</b></td><td>'+r.kind+'</td><td><span class="st">'+stIcon(r.st)+r.label+'</span></td><td class="muted ell" title="'+esc(r.det)+'">'+esc(r.det)+'</td><td class="num">'+esc(r.id)+'</td></tr>'; }).join("");
 }
-document.addEventListener("toggle",function(e){ if(e.target.matches&&e.target.matches("details[data-own]")) launchForm.own.open=e.target.open; },true);
 document.addEventListener("click",function(e){ var t=e.target.closest&&e.target.closest("[data-evjob]"); if(!t) return; var id=Number(t.getAttribute("data-evjob")); go("home"); setTimeout(function(){ jselect(id); },0); });
 function renderCompare(){
   renderEvJobs();
@@ -3301,7 +3300,7 @@ $("#chat-file").addEventListener("change", function(e){ attachFiles(e.target.fil
 $("#chat-files").addEventListener("click", function(e){ var b=e.target.closest("[data-rm]"); if(b){ chat.pending.splice(parseInt(b.getAttribute("data-rm"),10),1); renderAttached(); } });
 $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b&&!b.disabled) setMode(b.getAttribute("data-m")); });
 $("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
-function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
+function startClick(e){ var s=e.target.closest("[data-start]"); if(!s) return; launchForm.own.open=false; if(s.getAttribute("data-tool")) launchForm.tl.tool=s.getAttribute("data-tool"); openStart(s.getAttribute("data-start"), s.getAttribute("data-run")); }
 ["#runs","#jobs","#models","#datasec","#evrows","#chat-info","#pop","#rpanel"].forEach(function(id){ $(id).addEventListener("click", startClick); });      // the buttons of the Runs table, the empty Jobs box and the Models list
 
 /* ---- cancel a job, close a chat server ---- */
@@ -3573,11 +3572,11 @@ function renderStart(){
     if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+t+'"')}).join("")+'</div>'+
         (o.own_tests&&o.own_tests.length?'<div class="sub" style="margin-top:8px">Your own tests:</div><div class="chips" style="margin-top:4px">'+o.own_tests.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>':"")+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+
-        '<div style="margin-top:8px"><details data-own="1"'+(launchForm.own.open?' open':'')+'><summary>Add a test of your own</summary><div style="margin-top:8px"><div class="sub">A JSONL file with one question and its right answer per line. It becomes a test you can tick above and use on any model.</div>'+
+        (launchForm.own.open?'<div data-own="1" style="margin-top:12px"><div class="subhead">Add a test of your own</div><div><div class="sub">A JSONL file with one question and its right answer per line. It becomes a test you can tick above and use on any model.</div>'+
           '<input id="f-tname" type="text" value="'+esc(launchForm.own.name)+'" placeholder="name of the test, for example my_support_questions" style="margin-top:8px">'+
           '<input id="f-tdata" data-path="data" type="text" value="'+esc(launchForm.own.data)+'" placeholder="/scratch/<project>/<username>/data/my_test.jsonl" style="margin-top:6px">'+
           '<div class="chips" style="margin-top:8px"><label class="muted">Question field <input id="f-tq" type="text" value="'+esc(launchForm.own.q)+'" style="width:110px"></label><label class="muted">Answer field <input id="f-ta" type="text" value="'+esc(launchForm.own.a)+'" style="width:110px"></label>'+
-          '<button class="btn small" id="f-tgo" type="button">Add the test</button></div></div></details></div>'+
+          '<button class="btn small" id="f-tgo" type="button">Add the test</button></div></div></div>':'')+
         '<div class="sub">The test data must be downloaded once: <code>python -m bhaskera.launcher.evaluate prepare --tasks &lt;names&gt;</code></div></div>'+
       '<div class="srow"><label class="lbl" for="f-limit">Examples per test</label><div class="chips">'+chip("200 · quick check",launchForm.quick&&!launchForm.limitOwn,'data-q="1"')+chip("All · full test",!launchForm.quick&&!launchForm.limitOwn,'data-q="0"')+
       '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-limit" type="number" min="1" max="100000" step="1" value="'+esc(launchForm.limitOwn||"")+'" placeholder="number"></div>'+
