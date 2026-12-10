@@ -1403,6 +1403,14 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </div>
   <div class="view" data-view="evaluate" hidden>
     <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+  <section id="evjobsec" hidden>
+    <h3 class="subhead">Evaluation jobs</h3>
+    <div class="card tablebox"><div class="scroll"><table class="mtab">
+      <colgroup><col style="width:30%"><col style="width:14%"><col style="width:16%"><col><col style="width:12%"></colgroup>
+      <thead><tr><th>Evaluation</th><th>Kind</th><th>Status</th><th>Details</th><th class="num">Job ID</th></tr></thead>
+      <tbody id="evjobs"></tbody>
+    </table></div></div>
+  </section>
   <section id="evsec" hidden>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:25%"><col style="width:18%"><col style="width:9%"><col style="width:15%"><col style="width:18%"><col style="width:11%"><col style="width:56px"></colgroup>
@@ -1414,7 +1422,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <h2>Compare models</h2>
     <div class="card" id="cmp" style="padding:14px 16px"></div>
   </section>
-    <div id="cmpempty" class="card note-card">Nothing to compare yet.</div>
+    <div id="cmpempty" class="card note-card">No scores yet. A model appears here when its benchmark finishes.</div>
   </div>
   <div class="view" data-view="registry" hidden>
     <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or saved as full models.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="model-add" aria-haspopup="menu">Add model<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
@@ -2842,7 +2850,22 @@ function evItems(r,reg){
   if(r.has_adapter&&!reg.length) it.push(b('data-start="register" data-run="'+rid+'"',"Register model"));
   return it;
 }
+/* evaluations still running or waiting (and ones that failed today): scores only appear in the table below once a job finishes */
+function renderEvJobs(){
+  var isEv=function(j){ return j.kind==="eval"||j.kind==="judge"||/^bhaskera-(eval|judge)-/.test(String(j.name||"")); };
+  var s=state||{}, rows=[], seen={};
+  (s.jobs||[]).filter(isEv).forEach(function(j){ seen[j.id]=1; var wait=j.state==="PENDING";
+    rows.push({id:j.id,name:jobLabel(j),kind:/judge/.test(j.kind+j.name)?"LLM judge":"Benchmark",st:wait?"queued":"running",label:wait?"Waiting":"Running",
+      det:wait?(j.reason?"Waiting: "+waitText(j.reason):"Waiting for nodes"):"Running for "+hms(j.elapsed_s||0)+(j.node_list?" on "+j.node_list:"")}); });
+  (s.ended||[]).filter(isEv).forEach(function(j){ if(seen[j.id]||j.state==="COMPLETED") return; var c=j.state==="CANCELLED";
+    rows.push({id:j.id,name:jobLabel(j),kind:/judge/.test(j.kind+j.name)?"LLM judge":"Benchmark",st:c?"cancelled":"failed",label:c?"Cancelled":"Failed",
+      det:(c?"Cancelled":"Stopped with exit code "+String(j.exit_code||"").split(":")[0])+(j.elapsed_s?" after "+hms(j.elapsed_s):"")+". Open the job for its log."}); });
+  $("#evjobsec").hidden=!rows.length;
+  $("#evjobs").innerHTML=rows.map(function(r){ return '<tr data-evjob="'+esc(r.id)+'" style="cursor:pointer" title="Open this job"><td><b>'+esc(r.name)+'</b></td><td>'+r.kind+'</td><td><span class="st">'+stIcon(r.st)+r.label+'</span></td><td class="muted ell" title="'+esc(r.det)+'">'+esc(r.det)+'</td><td class="num">'+esc(r.id)+'</td></tr>'; }).join("");
+}
+document.addEventListener("click",function(e){ var t=e.target.closest&&e.target.closest("[data-evjob]"); if(!t) return; var id=Number(t.getAttribute("data-evjob")); go("home"); setTimeout(function(){ jselect(id); },0); });
 function renderCompare(){
+  renderEvJobs();
   var runs=(state.runs||[]).filter(function(r){return r.lm_scores&&Object.keys(r.lm_scores).length});
   $("#evsec").hidden=!runs.length;
   var reg={}; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ (reg[v.run_id]=reg[v.run_id]||[]).push(m.name+" v"+v.version); }); });
