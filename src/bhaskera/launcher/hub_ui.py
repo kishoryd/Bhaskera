@@ -1038,7 +1038,22 @@ th.num{font-size:inherit;font-weight:600}
 .gbar{grid-column:2/4;height:3px;background:var(--bd);border-radius:2px;overflow:hidden;margin-top:-4px}
 .gbar i{display:block;height:100%;background:var(--ac)}
 
-#deprows tr,#readyrows tr[data-side]{cursor:pointer}.evres label{display:inline-flex;align-items:center;gap:6px;margin-right:16px}.evres label .tip{margin:0}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
+#deprows tr,#readyrows tr[data-side]{cursor:pointer}
+.chat-controls{gap:8px}
+.chat-controls .seg{gap:0;border:1px solid var(--bdi);border-radius:var(--rs);overflow:hidden;height:32px}
+.chat-controls .seg[hidden]{display:none}
+.chat-controls .seg button{padding:0 14px;height:30px;font-size:13px;border:0;border-left:1px solid var(--bdi);color:var(--tx);font-weight:400}
+.chat-controls .seg button:first-child{border-left:0}
+.chat-controls .seg button:hover{background:var(--l2)}
+.chat-controls .seg button[aria-pressed=true]{background:var(--accent);color:#fff;font-weight:400;border-bottom:0}
+.chat-controls .opt>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);font-size:13px}
+.chat-controls .opt>summary::-webkit-details-marker{display:none}
+.chat-controls .opt>summary::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+.chat-controls .opt[open]>summary::after{transform:translateY(1px) rotate(-135deg)}
+.chat-controls .opt>summary:hover{background:var(--l2)}
+.chat-controls .btn.small{min-height:32px;padding:0 12px;font-size:13px}
+.chat-controls .csep{width:1px;height:20px;background:var(--bdi);margin:0 4px}
+#chat-close{color:#da1e28;border-color:#da1e28}#chat-close:hover{background:#da1e28;color:#fff}.evres label{display:inline-flex;align-items:center;gap:6px;margin-right:16px}.evres label .tip{margin:0}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
 /* uploads from this computer */
 .updrop{display:block;width:100%;box-sizing:border-box;border:1px dashed var(--bdi);border-radius:var(--rs);padding:20px;text-align:center;color:var(--tx2);background:var(--l2);cursor:pointer}
 .updrop.over{border-color:#4096ff;background:rgba(5,145,255,.06)}
@@ -1379,15 +1394,15 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
         <div><b id="chat-model"></b> <span class="muted" id="chat-adapter"></span> <span class="chip mono" id="chat-job"></span></div>
         <div class="chat-controls">
           <select id="chat-jobsel" hidden aria-label="Which endpoint"></select>
-          <details class="opt" id="chat-with" hidden><summary>Compare with…</summary><div id="chat-withlist"></div></details>
+          <details class="opt" id="chat-with" hidden><summary>Other endpoints</summary><div id="chat-withlist"></div></details>
           <div class="seg" id="chat-mode" role="group" aria-label="Which model answers">
-            <button data-m="tuned" aria-pressed="true">Tuned</button><button data-m="base" aria-pressed="false">Base</button><button data-m="both" aria-pressed="false">Compare</button>
+            <button data-m="tuned" aria-pressed="true">Tuned</button><button data-m="base" aria-pressed="false">Base</button><button data-m="both" aria-pressed="false" title="Ask the tuned and the base model the same question">Both</button>
           </div>
           <details class="opt"><summary>Options</summary><div>
             <label class="muted" title="Higher gives more varied answers">Creativity <input id="chat-temp" type="range" min="0" max="1.5" step="0.1" value="0.7"></label>
             <label class="muted">Longest answer <select id="chat-max" aria-label="Longest answer in tokens"><option>128</option><option selected>256</option><option>512</option><option>1024</option></select></label></div></details>
           <button class="btn small" id="chat-clear" type="button">Clear</button>
-          <button class="btn small" id="chat-close" type="button" title="Stops the endpoint and frees its GPU node">Stop endpoint</button>
+          <span class="csep" aria-hidden="true"></span><button class="btn small" id="chat-close" type="button" title="Stops the endpoint and frees its GPU node">Stop endpoint</button>
         </div>
       </div>
       <div class="msgs" id="chat-msgs" aria-live="polite"></div>
@@ -3211,7 +3226,7 @@ function renderChat(){
     (others.length>3?'<div class="sub">Up to three at once.</div>':''):'<div class="sub">No other endpoint is running.</div>')+compareStarter();
   if(wl!==chat.withHtml){ chat.withHtml=wl; $("#chat-withlist").innerHTML=wl; }          /* rebuilt only when it changes: a list being picked from stays open */
   var hasAdapter=!!cur.serve.adapter;
-  Array.prototype.forEach.call($("#chat-mode").querySelectorAll("button"), function(b){ if(b.getAttribute("data-m")!=="tuned") b.disabled=!hasAdapter; });
+  $("#chat-mode").hidden=!hasAdapter;            /* a base model alone has nothing to switch between */
   if(!hasAdapter) setMode("tuned");
 }
 var compareOpts=null;                             /* what can be started to compare: the shared base models and your trained runs */
@@ -3391,8 +3406,15 @@ function planFor(n){
 }
 function slotsFor(part){
   var p=(state&&state.partitions||[]).filter(function(x){return x.partition===part})[0];
-  return p&&p.max_submitted!=null ? {free:Math.max(0,p.max_submitted-p.submitted), max:p.max_submitted} : null;
+  if(!p||p.max_submitted==null) return null;
+  return {free:Math.max(0,p.max_submitted-p.submitted), max:p.max_submitted, run:p.max_running!=null?Math.max(0,p.max_running-p.running):null, runMax:p.max_running};
 }
+/* "1 of 2 can run now · 3 of 4 job slots free". A full running limit only queues the job; a full submit limit refuses it. */
+function slotBits(sl,ne,bits){
+  var q=false; if(sl.run!=null){ bits.push(sl.run+" of "+sl.runMax+" can run now"); if(sl.run<ne) q=true; }
+  bits.push(sl.free+" of "+sl.max+" job slots free"); return {refuse:sl.free<ne, queue:q};
+}
+function slotSay(r){ return !r?"":r.refuse?"  ·  no free slot: the job is refused until one of yours ends":r.queue?"  ·  your other jobs use every running slot here: this one waits in the queue until one ends, or pick another partition":""; }
 function val(id){ var e=$("#"+id); return e?e.value.trim():""; }
 function testChips(o){
   var own=(o.own_tests||[]).filter(function(t){return COMMON_TASKS.indexOf(t)<0}), FEW=6, show=own, rest=0;
@@ -4008,8 +4030,8 @@ function showSum(){
     var ri=launchForm.rinfo; if(!ri||!ri.resumable){ el.className="ssum"; el.textContent=""; return; }
     var rn=parseInt(val("f-nodes"),10)||ri.nodes, rp=planFor(rn);
     bits.push("from step "+(launchForm.step||ri.latest)); bits.push(rn+(rn===1?" node":" nodes")+(g?" · "+(rn*g)+" GPUs":""));
-    if(rp){ bits.push(rp.partition); var rs=slotsFor(rp.partition); if(rs){ bits.push(rs.free+" of "+rs.max+" job slots free"); if(!rs.free) warn=true; } }
-    el.className="ssum"+(warn?" warn":""); el.textContent=bits.join("  ·  "); return;
+    var rq=null; if(rp){ bits.push(rp.partition); var rs=slotsFor(rp.partition); if(rs){ rq=slotBits(rs,1,bits); warn=rq.refuse||rq.queue; } }
+    el.className="ssum"+(warn?" warn":""); el.textContent=bits.join("  ·  ")+slotSay(rq); return;
   }
   var n=launchForm.kind==="train"?(parseInt(val("f-nodes"),10)||0):jobNodes();
   if(!n){ el.className="ssum"; el.textContent=""; return; }
@@ -4017,11 +4039,11 @@ function showSum(){
   if(PLACED[launchForm.kind]&&launchForm.part) p=(launchForm.opts.partitions||[]).filter(function(r){return r.partition===launchForm.part})[0]||{partition:launchForm.part};
   var ne=launchForm.kind==="serve"?1+(launchForm.serveMore||[]).length:launchForm.kind==="eval"?Math.max(1,launchForm.evalSel.length):1;
   bits.push((ne>1?ne+" jobs of ":"")+n+(n===1?" node":" nodes")+(g?" · "+(n*g)+" GPUs":"")+(ne>1?" each":""));
-  if(p){ bits.push(p.partition); var sl=slotsFor(p.partition); if(sl){ bits.push(sl.free+" of "+sl.max+" job slots free"); if(sl.free<ne) warn=true; } }
+  var sq=null; if(p){ bits.push(p.partition); var sl=slotsFor(p.partition); if(sl){ sq=slotBits(sl,ne,bits); warn=sq.refuse||sq.queue; } }
   var hrs=launchForm.hours===""?(p&&p.max_hours?p.max_hours:""):launchForm.hours;
   if(launchForm.kind==="train") bits.push(hrs?"up to "+hrs+" h":"time limit of the partition");
   else bits.push((launchForm.hours||o.default_hours||2)+" h at most"+(launchForm.kind==="serve"?"; loading takes a few minutes":""));
-  el.className="ssum"+(warn?" warn":""); el.textContent=bits.join("  ·  ")+(warn?"  ·  no free slot: the job will be refused until one ends":"");
+  el.className="ssum"+(warn?" warn":""); el.textContent=bits.join("  ·  ")+slotSay(sq);
 }
 function tasksValue(){
   var t=Object.keys(launchForm.tasks).filter(function(k){return launchForm.tasks[k]}), more=val("f-more").split(",").map(function(x){return x.trim()}).filter(Boolean);
