@@ -1405,6 +1405,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="evjobsec" hidden>
     <h3 class="subhead">Evaluation jobs</h3>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="ejq" type="search" placeholder="Filter by name or job ID" autocomplete="off"></label><div class="tabs" id="ejtabs" role="tablist" aria-label="Filter by status"></div></div></div>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:30%"><col style="width:14%"><col style="width:16%"><col><col style="width:12%"></colgroup>
       <thead><tr><th>Evaluation</th><th>Kind</th><th>Status</th><th>Details</th><th class="num">Job ID</th></tr></thead>
@@ -2850,6 +2851,9 @@ function evItems(r,reg){
   if(r.has_adapter&&!reg.length) it.push(b('data-start="register" data-run="'+rid+'"',"Register model"));
   return it;
 }
+var EJF={q:"",tab:"all"};
+document.addEventListener("input",function(e){ if(e.target.id==="ejq"){ EJF.q=e.target.value; renderEvJobs(); } });
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#ejtabs [data-ejt]"); if(b){ EJF.tab=b.getAttribute("data-ejt"); renderEvJobs(); } });
 /* evaluations still running or waiting (and ones that failed today): scores only appear in the table below once a job finishes */
 function renderEvJobs(){
   var isEv=function(j){ return j.kind==="eval"||j.kind==="judge"||/^bhaskera-(eval|judge)-/.test(String(j.name||"")); };
@@ -2861,7 +2865,11 @@ function renderEvJobs(){
     rows.push({id:j.id,name:jobLabel(j),kind:/judge/.test(j.kind+j.name)?"LLM judge":"Benchmark",st:c?"cancelled":"failed",label:c?"Cancelled":"Failed",
       det:(c?"Cancelled":"Stopped with exit code "+String(j.exit_code||"").split(":")[0])+(j.elapsed_s?" after "+hms(j.elapsed_s):"")+". Open the job for its log."}); });
   $("#evjobsec").hidden=!rows.length;
-  $("#evjobs").innerHTML=rows.map(function(r){ return '<tr data-evjob="'+esc(r.id)+'" style="cursor:pointer" title="Open this job"><td><b>'+esc(r.name)+'</b></td><td>'+r.kind+'</td><td><span class="st">'+stIcon(r.st)+r.label+'</span></td><td class="muted ell" title="'+esc(r.det)+'">'+esc(r.det)+'</td><td class="num">'+esc(r.id)+'</td></tr>'; }).join("");
+  var cnt={all:rows.length}; rows.forEach(function(r){ cnt[r.st]=(cnt[r.st]||0)+1; });
+  $("#ejtabs").innerHTML=[["all","All"],["running","Running"],["queued","Waiting"],["failed","Failed"],["cancelled","Cancelled"]].map(function(t){ return '<button role="tab" data-ejt="'+t[0]+'" aria-selected="'+(EJF.tab===t[0])+'" class="'+(EJF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(cnt[t[0]]||0)+'</span></button>'; }).join("");
+  var q=EJF.q.toLowerCase();
+  rows=rows.filter(function(r){ return (EJF.tab==="all"||r.st===EJF.tab)&&(!q||(r.name+" "+r.id+" "+r.kind).toLowerCase().indexOf(q)>=0); });
+  $("#evjobs").innerHTML=(rows.length?"":'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>')+rows.map(function(r){ return '<tr data-evjob="'+esc(r.id)+'" style="cursor:pointer" title="Open this job"><td><b>'+esc(r.name)+'</b></td><td>'+r.kind+'</td><td><span class="st">'+stIcon(r.st)+r.label+'</span></td><td class="muted ell" title="'+esc(r.det)+'">'+esc(r.det)+'</td><td class="num">'+esc(r.id)+'</td></tr>'; }).join("");
 }
 document.addEventListener("click",function(e){ var t=e.target.closest&&e.target.closest("[data-evjob]"); if(!t) return; var id=Number(t.getAttribute("data-evjob")); go("home"); setTimeout(function(){ jselect(id); },0); });
 function renderCompare(){
