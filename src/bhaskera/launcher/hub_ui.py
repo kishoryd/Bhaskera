@@ -943,8 +943,8 @@ body.open #panel{box-shadow:-6px 0 16px rgba(0,0,0,.08),-3px 0 6px -4px rgba(0,0
 .mcard{box-shadow:inset -1px -1px 0 var(--bd)}
 .logbar select{border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1)}
 .plog{border-radius:var(--r);background:#141414}
-.pfoot{gap:8px;padding:12px 24px;border-top:1px solid var(--bd)}
-.pfoot .xbtn{height:32px;padding:0 15px;align-items:center;flex:0 1 auto;justify-content:center}
+.pfoot{gap:8px;padding:12px 16px;border-top:1px solid var(--bd)}
+.pfoot{flex-wrap:wrap}.pfoot .xbtn{height:32px;padding:0 12px;align-items:center;flex:0 0 auto;justify-content:center;white-space:nowrap}
 .pfoot .xbtn.x2,.pfoot .xbtn:not(.danger):not(:first-child){background:var(--l1);color:var(--tx);box-shadow:0 0 0 1px var(--bdi) inset}
 .pfoot .xbtn.danger{background:var(--l1);color:#ff4d4f;box-shadow:0 0 0 1px #ff4d4f inset}
 .pfoot .xbtn.danger:hover{background:#fff2f0}
@@ -4482,7 +4482,7 @@ function cancelXbtn(r,label){
   return '<button class="xbtn danger'+(on?" confirm":"")+'" type="button" data-cancel="'+r.id+'" data-label="'+esc(label)+'">'+(on?confirmText(label):esc(label)+ic("stop"))+'</button>';
 }
 function jactions(r){
-  var L=jlinks(r), a=[], logb='<button class="xbtn x2" type="button" data-log="'+r.id+'" data-name="'+esc(r.name)+'">Open full log'+ic("ext")+'</button>';
+  var L=jlinks(r), a=[], logb='<button class="xbtn x2" type="button" data-log="'+r.id+'" data-name="'+esc(r.name)+'" title="Open the whole log">Full log'+ic("ext")+'</button>';
   var runAttr=r.run&&r.run.run_id?' data-run="'+esc(r.run.run_id)+'"':'';
   var rayb=L.ray?'<a class="xbtn x2" href="'+esc(L.ray)+'" target="_blank" rel="noopener" title="Open the Ray Dashboard of this job">Ray'+ic("ext")+'</a>':'';   /* the job's Ray Dashboard, while its Ray head is up */
   if(r.st==="serving"){ if(r.j.serve&&r.j.serve.ready) a.push('<a class="xbtn" href="#/serve" data-chat="'+r.id+'">Open chat'+ic("chat")+'</a>'); else a.push(logb); a.push(cancelXbtn(r,"Stop endpoint")); }
@@ -4491,7 +4491,7 @@ function jactions(r){
   else if((r.st==="failed"||r.st==="cancelled")&&r.k==="train"){ if(canResume(r)) a.push('<button class="xbtn" type="button" data-start="resume"'+runAttr+'>Resume'+ic("redo")+'</button>'); a.push(restartXbtn(r,!canResume(r))); a.push(logb); }
   else if(r.st==="completed"&&r.k==="train"&&r.run){ a.push('<button class="xbtn" type="button" data-start="register"'+runAttr+'>Register model'+ic("arrow")+'</button>'); a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>':logb); }
   else a.push(logb);
-  if(!/running|serving|queued/.test(r.st)) a.push('<button class="xbtn x2" type="button" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove from list</button>');
+  if(!/running|serving|queued/.test(r.st)) a.push('<button class="xbtn x2" type="button" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove</button>');
   return a.join("");
 }
 function jreason(r){
@@ -4585,7 +4585,7 @@ function rowPop(r){                                   /* MLflow and the log are 
   if(live) groups.push('<button type="button" role="menuitem" class="danger" data-jopen="'+r.id+'" data-jcancel="1">'+(r.st==="serving"?"Stop endpoint…":"Cancel job…")+'</button>');
   else {
     if((r.st==="failed"||r.st==="cancelled")&&r.k==="train") groups.push((canResume(r)?'<button type="button" role="menuitem" data-start="resume" data-run="'+esc(r.run.run_id)+'">Resume</button>':'')+'<button type="button" role="menuitem" data-jopen="'+r.id+'">Restart…</button>');
-    groups.push('<button type="button" role="menuitem" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove from list</button>');
+    groups.push('<button type="button" role="menuitem" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove</button>');
   }
   return groups.join("<hr>");
 }
