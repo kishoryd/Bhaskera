@@ -1402,7 +1402,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </section>
   </div>
   <div class="view" data-view="evaluate" hidden>
-    <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+    <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="btn" type="button" data-menu="eval-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="evjobsec" hidden>
     <h3 class="subhead">Evaluation jobs</h3>
     <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="ejq" type="search" placeholder="Filter by name or job ID" autocomplete="off"></label><div class="tabs" id="ejtabs" role="tablist" aria-label="Filter by status"></div></div></div>
@@ -2693,6 +2693,7 @@ function offer(){
   offers.dataadd={ic:"save",t:"Register a folder",d:"Give files on the cluster a name and a version",attrs:'data-act="data-register"'};
   offers.bench={ic:"bench",t:"Benchmark",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
   offers.register={ic:"save",t:"Register model",d:"Keep a trained model under a name and version",attrs:'data-open="register"'};
+  offers.owntest={ic:"list",t:"Add a test of your own",d:"Turn a file of questions and answers into a test",attrs:'data-open="eval" data-own="open"'};
   offers.recommend={ic:"wrench",t:"Estimate resources",d:"Method, GPUs and nodes for a model size",attrs:'data-open="tools" data-tool="recommend"'};
   offers.modeladd={ic:"save",t:"Add a folder",d:"A model already on the cluster, or one you removed",attrs:'data-act="model-add"'};
   offers.export={ic:"box",t:"Save as full model",d:"Your trained adapter plus its base model, as one model that runs on its own",attrs:'data-open="tools" data-tool="export"'};
@@ -2810,7 +2811,10 @@ document.addEventListener("click",function(e){
       else if(ck&&(launchForm.rc.method==="custom"||(ck==="multimodal"&&launchForm.rc.method==="qlora"))) launchForm.rc.method=ck==="multimodal"?"fsdp":"qlora";
       launchForm.rc.prepOnly=mode==="raw"; if(mode) launchForm.rc.dataMode=mode; else if(ck) launchForm.rc.dataMode="";
     }
-    openStart(kind, it.getAttribute("data-run")); return;
+    if(it.getAttribute("data-own")==="open") launchForm.own.open=true;
+    openStart(kind, it.getAttribute("data-run"));
+    if(it.getAttribute("data-own")==="open") setTimeout(function(){ var d=document.querySelector("details[data-own]"); if(d){ d.open=true; d.scrollIntoView({block:"center"}); var n=$("#f-tname"); if(n) n.focus(); } },60);
+    return;
   }
   if(dg){ $("#"+dg).showModal(); return; }
   if(gp){ go(gp, sc); return; }
@@ -2871,6 +2875,7 @@ function renderEvJobs(){
   rows=rows.filter(function(r){ return (EJF.tab==="all"||r.st===EJF.tab)&&(!q||(r.name+" "+r.id+" "+r.kind).toLowerCase().indexOf(q)>=0); });
   $("#evjobs").innerHTML=(rows.length?"":'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>')+rows.map(function(r){ return '<tr data-evjob="'+esc(r.id)+'" style="cursor:pointer" title="Open this job"><td><b>'+esc(r.name)+'</b></td><td>'+r.kind+'</td><td><span class="st">'+stIcon(r.st)+r.label+'</span></td><td class="muted ell" title="'+esc(r.det)+'">'+esc(r.det)+'</td><td class="num">'+esc(r.id)+'</td></tr>'; }).join("");
 }
+document.addEventListener("toggle",function(e){ if(e.target.matches&&e.target.matches("details[data-own]")) launchForm.own.open=e.target.open; },true);
 document.addEventListener("click",function(e){ var t=e.target.closest&&e.target.closest("[data-evjob]"); if(!t) return; var id=Number(t.getAttribute("data-evjob")); go("home"); setTimeout(function(){ jselect(id); },0); });
 function renderCompare(){
   renderEvJobs();
@@ -3568,7 +3573,7 @@ function renderStart(){
     if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+COMMON_TASKS.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+t+'"')}).join("")+'</div>'+
         (o.own_tests&&o.own_tests.length?'<div class="sub" style="margin-top:8px">Your own tests:</div><div class="chips" style="margin-top:4px">'+o.own_tests.map(function(t){return chip(t,!!launchForm.tasks[t],'data-t="'+esc(t)+'"')}).join("")+'</div>':"")+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+
-        '<div style="margin-top:8px"><details data-own="1"><summary>Add a test of your own</summary><div style="margin-top:8px"><div class="sub">A JSONL file with one question and its right answer per line. It becomes a test you can tick above and use on any model.</div>'+
+        '<div style="margin-top:8px"><details data-own="1"'+(launchForm.own.open?' open':'')+'><summary>Add a test of your own</summary><div style="margin-top:8px"><div class="sub">A JSONL file with one question and its right answer per line. It becomes a test you can tick above and use on any model.</div>'+
           '<input id="f-tname" type="text" value="'+esc(launchForm.own.name)+'" placeholder="name of the test, for example my_support_questions" style="margin-top:8px">'+
           '<input id="f-tdata" data-path="data" type="text" value="'+esc(launchForm.own.data)+'" placeholder="/scratch/<project>/<username>/data/my_test.jsonl" style="margin-top:6px">'+
           '<div class="chips" style="margin-top:8px"><label class="muted">Question field <input id="f-tq" type="text" value="'+esc(launchForm.own.q)+'" style="width:110px"></label><label class="muted">Answer field <input id="f-ta" type="text" value="'+esc(launchForm.own.a)+'" style="width:110px"></label>'+
@@ -4609,6 +4614,7 @@ function pageMenu(name){
     "train-new":popGroup("Fine-tune",[o.text,o.image])+"<hr>"+popGroup("",[o.train,o.sweep])+"<hr>"+popGroup("",[P.cpt,P.distil,P.pref]),
     "train-more":popGroup("",[o.resume,o.recommend]),
     "eval-new":popGroup("",[o.bench,o.judge,P.agent]),
+    "eval-more":popGroup("",[o.owntest]),
     "model-add":popGroup("",[DL.upmodel,DL.model,o.modeladd]),
     "model-more":popGroup("",[o.register,o.export])})[name]||"";
 }
