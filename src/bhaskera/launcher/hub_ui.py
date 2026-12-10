@@ -1657,8 +1657,11 @@ function nodesHtml(nodes,id){
     return '<div class="node"><div class="h"><b>'+esc(n.host)+'</b><span class="muted">'+(n.alive?"up":"down")+'</span></div>'+gpus+'</div>';
   }).join("")+'</div></details>';
 }
-var armed={id:null,until:0};
+var armed={id:null,until:0}, STOPPING={};   /* jobs asked to stop: Slurm can take a while to end them */
+function jstopping(j){ var t=STOPPING[String(j.id)]; return j.state==="COMPLETING"||!!(t&&Date.now()-t<15*60000); }
+function stoppingBtn(cls){ return '<button class="'+cls+'" type="button" disabled title="The cluster is ending this job; it leaves this list when it has stopped">Stopping …</button>'; }
 function cancelBtn(j,label,cls){
+  if(jstopping(j)) return stoppingBtn("btn "+(cls||""));
   var on=armed.id===String(j.id)&&Date.now()<armed.until;
   return '<button class="btn '+(cls||"")+(on?" confirm":"")+'" data-cancel="'+esc(j.id)+'" data-label="'+esc(label)+'" title="Stops this job on the cluster">'+(on?"Click again to "+label.toLowerCase():label)+'</button>';
 }
@@ -3217,7 +3220,8 @@ function doCancel(id,label,btn){
   armed={id:null,until:0}; if(btn){ btn.disabled=true; btn.textContent="Cancelling …"; }
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify({action:"start",kind:"cancel",job:String(id)})}).then(function(r){
     if(r.j.error){ toast(r.j.error); if(btn){ btn.disabled=false; btn.textContent=label; } return; }
-    toast(r.j.ok?("Job #"+id+" cancelled. It disappears from this page in a few seconds."):("Could not cancel job #"+id+": "+r.j.output)); refresh();
+    if(r.j.ok) STOPPING[String(id)]=Date.now(); else if(btn){ btn.disabled=false; btn.textContent=label; }
+    toast(r.j.ok?("Job #"+id+" is stopping. The cluster can take a minute to end it."):("Could not cancel job #"+id+": "+r.j.output)); refresh();
   }).catch(function(){ toast("The page could not reach the hub."); if(btn){ btn.disabled=false; btn.textContent=label; } });
 }
 document.addEventListener("click", function(e){ var b=e.target.closest("[data-cancel]"); if(b) doCancel(b.getAttribute("data-cancel"),b.getAttribute("data-label")||"Cancel job",b); });
@@ -4143,6 +4147,7 @@ function jstatus(r){
   if(r.st==="serving") return j.serve&&j.serve.ready?"Ready"+(j.serve.metrics&&j.serve.metrics.requests!=null?" · "+j.serve.metrics.requests+" requests":""):"Loading the model";
   if(r.st==="failed") return FAIL_LABEL[j.state]||("Stopped with exit code "+(String(j.exit_code||"?").split(":")[0]));
   if(r.st==="cancelled") return "Cancelled";
+  if((r.st==="running"||r.st==="serving")&&jstopping(j)) return "Stopping …";
   if(r.st==="running") return j.limit_s?dur(j.elapsed_s)+" of "+dur(j.limit_s)+" time limit":"Running";
   return "";
 }
@@ -4155,6 +4160,7 @@ function stIcon(s){
   return '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--tx3)" stroke-width="1.5"/><path d="M4 12L12 4" stroke="var(--tx3)" stroke-width="1.5"/></svg>';
 }
 function stTag(s){ return '<span class="st">'+stIcon(s)+JSTATE[s].t+'</span>'; }
+function jTag(r){ return (r.st==="running"||r.st==="serving")&&jstopping(r.j)?'<span class="st">'+stIcon("cancelled")+'Stopping</span>':stTag(r.st); }
 function barStyle(r){ return r.st==="failed"?"background:var(--badc)":/completed|cancelled/.test(r.st)?"background:var(--tx3)":""; }
 
 /* the table */
@@ -4184,7 +4190,7 @@ function drawJobs(anim){
     var prog=p?'<div class="prog"><div class="meter"><i style="width:'+(p.p*100).toFixed(1)+'%;'+barStyle(x)+'"></i></div><span>'+esc(p.t)+'</span></div>':'<span class="sb">'+esc(jstatus(x))+'</span>';
     return '<tr data-id="'+x.id+'" class="'+(JS.sel===x.id?"on ":"")+(anim?"in":"")+'" style="'+(anim?"animation-delay:"+Math.min(i*18,180)+"ms":"")+'" aria-selected="'+(JS.sel===x.id)+'">'+
       '<td class="cb"><input type="checkbox" data-c="'+x.id+'" aria-label="Select '+esc(x.name)+'"'+(chk?" checked":"")+'></td>'+
-      '<td class="c-status">'+stTag(x.st)+'</td>'+
+      '<td class="c-status">'+jTag(x)+'</td>'+
       '<td class="c-name"><span class="nm">'+esc(x.name)+'</span><span class="sb" title="'+esc(jsub(x))+'">'+esc(jsub(x))+'</span></td>'+
       '<td class="c-kind">'+esc(x.kind)+'</td>'+
       '<td class="c-prog">'+prog+'</td>'+
@@ -4424,6 +4430,7 @@ document.addEventListener("click",function(e){
   }).catch(function(){ toast("The page could not reach the hub."); b.disabled=false; b.innerHTML="Restart"+ic("redo"); });
 });
 function cancelXbtn(r,label){
+  if(jstopping(r.j||r)) return stoppingBtn("xbtn x2");
   var on=armed.id===String(r.id)&&Date.now()<armed.until;
   return '<button class="xbtn danger'+(on?" confirm":"")+'" type="button" data-cancel="'+r.id+'" data-label="'+esc(label)+'">'+(on?"Click again to "+label.toLowerCase():esc(label)+ic("stop"))+'</button>';
 }
@@ -4453,11 +4460,11 @@ function drawPanel(refresh){
   var tabs=jtabs(r); if(tabs.indexOf(JS.ptab)<0) JS.ptab="Summary";
   if(refresh&&$("#panel .pbody")&&$("#panel").getAttribute("data-for")===String(r.id)){
     if(JS.ptab!=="Logs"){ var pb=$("#panel .pbody"), top=pb.scrollTop; pb.innerHTML=jbody(r); pb.scrollTop=top; }
-    $("#panel .pfoot").innerHTML=jactions(r); $("#panel .phd .st").outerHTML=stTag(r.st);
+    $("#panel .pfoot").innerHTML=jactions(r); $("#panel .phd .st").outerHTML=jTag(r);
     return;
   }
   $("#panel").setAttribute("data-for",r.id);
-  $("#panel").innerHTML='<div class="phd"><div class="w"><small>'+esc(r.kind)+' · #'+r.id+'</small><h2>'+esc(r.name)+'</h2>'+stTag(r.st)+'</div><button class="ibtn" id="pclose" type="button" aria-label="Close details">'+ic("close")+'</button></div>'+
+  $("#panel").innerHTML='<div class="phd"><div class="w"><small>'+esc(r.kind)+' · #'+r.id+'</small><h2>'+esc(r.name)+'</h2>'+jTag(r)+'</div><button class="ibtn" id="pclose" type="button" aria-label="Close details">'+ic("close")+'</button></div>'+
     jreason(r)+'<div class="ptabs" role="tablist">'+tabs.map(function(t){return '<button role="tab" type="button" data-p="'+t+'" class="'+(t===JS.ptab?"on":"")+'" aria-selected="'+(t===JS.ptab)+'">'+t+'</button>'}).join("")+'</div>'+
     '<div class="pbody">'+jbody(r)+'</div><div class="pfoot">'+jactions(r)+'</div>';
   cink($("#panel .ptabs")); panelLogTimer();
