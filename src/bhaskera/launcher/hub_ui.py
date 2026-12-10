@@ -1340,14 +1340,10 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
     <div class="phead phbtn"><div><h1>Training</h1><p>Training runs and their results.</p></div><div class="phact"><button class="btn" type="button" data-menu="train-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="train-new" aria-haspopup="menu">New training job<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="runsec">
     <h2>Runs <span class="count" id="runcount">0</span></h2>
+    <div class="card ftb" id="runtools" hidden><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="q" type="search" placeholder="Filter by name, job number or group" autocomplete="off"></label><div class="tabs" id="filter" role="tablist" aria-label="Filter by status">
+      <button role="tab" data-f="" aria-pressed="true" class="on">All<span class="n"></span></button><button role="tab" data-f="RUNNING" aria-pressed="false">Running<span class="n"></span></button><button role="tab" data-f="FINISHED" aria-pressed="false">Finished<span class="n"></span></button><button role="tab" data-f="FAILED" aria-pressed="false">Failed<span class="n"></span></button><button role="tab" data-f="KILLED" aria-pressed="false">Killed<span class="n"></span></button>
+    </div><button type="button" class="fclr" data-fclr="r" hidden>Clear filters</button></div></div>
     <div class="card tablebox">
-      <div class="tools" id="runtools" hidden>
-        <input id="q" type="search" placeholder="Search runs by name or job number" aria-label="Search runs">
-        <div class="seg" id="filter" role="group" aria-label="Filter by status">
-          <button data-f="" aria-pressed="true">All</button><button data-f="FINISHED" aria-pressed="false">Finished</button>
-          <button data-f="FAILED" aria-pressed="false">Failed</button><button data-f="KILLED" aria-pressed="false">Killed</button>
-        </div><button type="button" class="fclr" data-fclr="r" hidden>Clear filters</button>
-      </div>
       <div class="scroll"><table>
         <thead id="runhead"></thead>
         <tbody id="runs"></tbody>
@@ -1807,6 +1803,7 @@ function renderRuns(){
   });
   $("#runcount").textContent=rows.length;
   $("#runtools").hidden=(state.runs||[]).length<=6;
+  Array.prototype.forEach.call($("#filter").querySelectorAll("button"),function(b){ var f=b.getAttribute("data-f"); b.querySelector(".n").textContent=(state.runs||[]).filter(function(r){ return !f||r.status===f; }).length; });
   var all=state.runs||[], hasEval=all.some(function(r){return r.eval_loss!=null}), hasBench=all.some(function(r){return r.lm_eval&&Object.keys(r.lm_eval).length}), hasEnergy=all.some(function(r){return r.energy_kwh!=null});
   $("#runhead").innerHTML='<tr><th>Run</th><th>Status</th><th>Started</th><th class="num" title="How long the run has been training, or trained for">Training time</th>'+(hasEval?'<th class="num">Eval loss</th>':'')+(hasEnergy?'<th class="num" title="Energy the GPUs of the run used, worked out from the power they drew. CPUs, fans and the network are not counted.">GPU energy</th>':'')+(hasBench?'<th>Benchmarks</th>':'')+'<th></th></tr>';
   var shown=pageOf("r",rows);
@@ -2946,7 +2943,7 @@ function refresh(){
 $("#q").addEventListener("input", function(e){ query=e.target.value; PG.r=0; if(state) renderRuns(); });
 $("#filter").addEventListener("click", function(e){
   var b=e.target.closest("button"); if(!b) return; filter=b.getAttribute("data-f"); PG.r=0;
-  Array.prototype.forEach.call(this.querySelectorAll("button"), function(x){ x.setAttribute("aria-pressed", x===b ? "true":"false"); });
+  Array.prototype.forEach.call(this.querySelectorAll("button"), function(x){ x.setAttribute("aria-pressed", x===b ? "true":"false"); x.classList.toggle("on", x===b); });
   if(state) renderRuns();
 });
 
@@ -4760,7 +4757,7 @@ function fclrSync(){ Array.prototype.forEach.call(document.querySelectorAll("[da
 function fclrDo(k){
   var sx=function(id){ var i=$("#"+id); i.value=""; var x=i.nextSibling; if(x&&x.className==="sx") x.hidden=true; };
   if(k==="j"){ JS.q=""; sx("jq"); JS.tab="all"; JS.kinds=[]; kindLabel(); JS.page=0; drawJobs(true); }
-  else if(k==="r"){ query=""; $("#q").value=""; filter=""; PG.r=0; Array.prototype.forEach.call($("#filter").querySelectorAll("button"),function(x){ x.setAttribute("aria-pressed",x.getAttribute("data-f")===""?"true":"false"); }); if(state) renderRuns(); }
+  else if(k==="r"){ query=""; $("#q").value=""; filter=""; PG.r=0; Array.prototype.forEach.call($("#filter").querySelectorAll("button"),function(x){ x.setAttribute("aria-pressed",x.getAttribute("data-f")===""?"true":"false"); x.classList.toggle("on",x.getAttribute("data-f")===""); }); if(state) renderRuns(); }
   else { RF[k]={q:"",tab:"all",src:[]}; sx(k+"q"); rfDraw(k); }
   fclrSync();
 }
