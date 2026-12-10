@@ -34,6 +34,7 @@ SUBMITTED = re.compile(r"(?i)submitted (?:batch )?job (\d+)")             # subm
 TEST_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 PLACEHOLDER = re.compile(r"<project>|<username>|REPLACE_")
+RESTARTABLE = ("serve", "eval")       # jobs whose start settings are kept so Restart can send them again
 HIDDEN_TAG = "exaai.hidden"           # set on a model version taken off the page; MLflow keeps the version
 KINDS = ("train", "restart", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask", "sweep", "tool")
 TOOLS = ("recommend", "export", "clean", "judge")
@@ -1236,15 +1237,50 @@ class Launcher:
             out["BHASKERA_JOB_NODELIST"] = names
         return out
 
+    def _launched_file(self) -> Path:
+        return self.kit / ".bhaskera" / "launched.json"
+
+    def _remember(self, job: str, args: list, extra: dict) -> None:
+        """What a chat server or a benchmark was started with, so Restart can send the same job again. The newest 200 are kept."""
+        f = self._launched_file()
+        try:
+            known = json.loads(f.read_text()) if f.is_file() else {}
+        except (OSError, ValueError):
+            known = {}
+        known[job] = {"args": [str(a) for a in args], "extra": {k: str(v) for k, v in extra.items()}, "t": int(time.time())}
+        known = dict(sorted(known.items(), key=lambda kv: kv[1].get("t", 0))[-200:])
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(known))
+            tmp.replace(f)
+        except OSError:
+            pass                                          # Restart then says it cannot find the settings; the job itself is fine
+
+    def _restart_same(self, jid: str) -> Optional[tuple[list[str], dict]]:
+        try:
+            rec = json.loads(self._launched_file().read_text()).get(jid)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(rec, dict) or not isinstance(rec.get("args"), list) or not rec["args"] or rec["args"][0] not in RESTARTABLE:
+            return None
+        return list(rec["args"]), dict(rec.get("extra") or {})
+
     def _build_restart(self, form: dict) -> tuple[list[str], dict]:
-        """The same training job again from the start: the recipe its log names, on as many nodes. Faulty nodes stay excluded."""
+        """The same job again from the start. Training: the recipe its log names, on as many nodes; faulty nodes stay excluded.
+        A chat server or a benchmark: the same arguments and settings it was started with from this page."""
         from . import hub_state
         jid = str(form.get("job") or "")
         if not jid.isdigit():
-            raise LaunchError("pick an ended training job")
+            raise LaunchError("pick an ended job")
+        same = self._restart_same(jid)
+        if same:
+            return same
         job = next((j for j in hub_state.sacct_ended(72) if j["id"] == jid), None)
+        if job and job.get("kind") in RESTARTABLE:
+            raise LaunchError("this job was not started from this page, so its settings are not known: start it again from Inference or Evaluation")
         if not job or job.get("kind") != "train":
-            raise LaunchError("only a training job that ended in the last 3 days can be restarted here")
+            raise LaunchError("only a job that ended in the last 3 days can be restarted here")
         log = hub_state.ended_log(job)
         config = hub_state.config_path_from_log(hub_state.read_head_tail(log)[0]) if log and log.is_file() else None
         if not config:
@@ -1535,6 +1571,8 @@ class Launcher:
             ok = done.returncode == 0 and (dry or bool(found))
             if ok and not dry:
                 self._starts.append(now)
+                if found and args and args[0] in RESTARTABLE:
+                    self._remember(found.group(1), args, extra or {})
             return {"ok": ok, "job": found.group(1) if found else None, "dry": dry, "output": out[-6000:]}
         finally:
             self._lock.release()

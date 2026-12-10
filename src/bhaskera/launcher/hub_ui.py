@@ -1038,7 +1038,7 @@ th.num{font-size:inherit;font-weight:600}
 .gbar{grid-column:2/4;height:3px;background:var(--bd);border-radius:2px;overflow:hidden;margin-top:-4px}
 .gbar i{display:block;height:100%;background:var(--ac)}
 
-#deprows tr,#readyrows tr[data-side]{cursor:pointer}
+#deprows tr,#readyrows tr[data-side]{cursor:pointer}#deprows td.r{text-align:right}
 .chat-controls{gap:8px}
 .chat-controls .seg{gap:0;border:1px solid var(--bdi);border-radius:var(--rs);overflow:hidden;height:32px}
 .chat-controls .seg[hidden]{display:none}
@@ -1421,8 +1421,8 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
     <h2>Endpoints <span class="count" id="depcount">0</span></h2>
     <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="depq" type="search" placeholder="Filter by model or job ID" autocomplete="off"></label><div class="tabs" id="deptabs" role="tablist" aria-label="Filter by status"></div></div></div>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:16%"><col style="width:34%"><col style="width:20%"><col style="width:14%"><col style="width:16%"></colgroup>
-      <thead><tr><th>Status</th><th>Model</th><th>Where</th><th class="num">Time</th><th class="num">Job ID</th></tr></thead>
+      <colgroup><col style="width:15%"><col style="width:31%"><col style="width:19%"><col style="width:12%"><col style="width:11%"><col style="width:12%"></colgroup>
+      <thead><tr><th>Status</th><th>Model</th><th>Where</th><th class="num">Time</th><th class="num">Job ID</th><th><span class="vh">Actions</span></th></tr></thead>
       <tbody id="deprows"></tbody>
     </table></div><div id="pg-dep"></div></div>
   </section>
@@ -3101,11 +3101,11 @@ function renderDeploy(){
   $("#deptabs").innerHTML=[["all","All"],["serving","Serving"],["running","Loading"],["queued","Waiting"],["completed","Completed"],["failed","Failed"],["cancelled","Cancelled"]].filter(function(t){ return t[0]==="all"||dc[t[0]]; }).map(function(t){ return '<button role="tab" data-dept="'+t[0]+'" aria-selected="'+(DPF.tab===t[0])+'" class="'+(DPF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(dc[t[0]]||0)+'</span></button>'; }).join("");
   var dq=DPF.q.toLowerCase();
   eps=eps.filter(function(r){ var sv=(r.j&&r.j.serve)||{}; return (DPF.tab==="all"||r.st===DPF.tab)&&(!dq||(String(sv.model||"")+" "+((r.run&&r.run.name)||r.name)+" "+r.id).toLowerCase().indexOf(dq)>=0); });
-  if(!eps.length&&dc.all) $("#deprows").innerHTML='<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>'; else
+  if(!eps.length&&dc.all) $("#deprows").innerHTML='<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>'; else
   $("#deprows").innerHTML=pageOf("dep",eps).map(function(r){ var sv=(r.j&&r.j.serve)||{};
     var model=sv.model||((r.run&&r.run.name)||r.name);
-    var t=r.ended?(r.end?ago(r.end/1000):"ended"):(r.secs!=null?hms(r.secs):"–");
-    return '<tr data-dep="'+r.id+'"><td>'+stTag(r.st)+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.engine?'<span class="sb" style="display:block" >'+esc(sv.engine)+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+esc(t)+'</td><td class="num mono">'+r.id+'</td></tr>'; }).join("");
+    var t=r.ended?(r.end?ago(r.end/1000):"ended"):(r.secs!=null?(r.st==="queued"?hms(r.secs):liveHms(r.secs,r.j&&r.j.limit_s)):"–");
+    return '<tr data-dep="'+r.id+'"><td>'+stTag(r.st)+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.engine?'<span class="sb" style="display:block" >'+esc(sv.engine)+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+t+'</td><td class="num mono">'+r.id+'</td><td class="r">'+(/failed|cancelled|completed/.test(r.st)?'<button class="btn small" type="button" data-restart="'+r.id+'" title="Start the same endpoint again: same model, settings, partition and time limit.">Restart</button>':'')+'</td></tr>'; }).join("");
   var ready=[];
   (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ ready.push({t:0,k:"adapter",n:m.name+" "+(v.run_name||""),h:'<tr data-side="model|'+esc(m.name)+'|'+esc(v.version)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b> <span class="muted">v'+esc(v.version)+'</span></td><td class="muted">Trained'+(v.run_name?" in "+esc(v.run_name):"")+(v.eval_loss?" · eval loss "+esc(v.eval_loss):"")+'</td><td class="muted">–</td><td class="r"><button class="btn small" type="button" data-open="serve" data-run="'+esc(v.run_id)+'">Start</button></td></tr>'}); }); });
   ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ ready.push({t:m.date||0,k:m.source==="merged"?"full":(m.source==="folder"||m.source==="upload")?"added":"downloaded",n:m.name+" "+(m.base||"")+" "+(m.repo||""),h:'<tr data-side="mdir|'+esc(m.path)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b></td><td class="muted">'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</td><td class="muted">'+(m.date?ago(m.date):"–")+'</td><td class="r"><button class="btn small" type="button" data-dep-path="'+esc(m.path)+'">Start</button></td></tr>'}); });
@@ -3122,6 +3122,7 @@ document.addEventListener("click",function(e){
   if(!t.closest) return;
   if((b=t.closest("#readyrows [data-open]"))){ launchForm.hours=""; openStart("serve",b.getAttribute("data-run")); return; }
   if((b=t.closest("#readyrows [data-dep-path]"))){ launchForm.hours=""; launchForm.pick="m:"+b.getAttribute("data-dep-path"); launchForm.run=null; openStart("serve"); return; }
+  if(t.closest("#deprows [data-restart]")) return;
   if((b=t.closest("#deprows tr[data-dep]"))){ go("home"); jselect(Number(b.getAttribute("data-dep"))); }
 });
 /* ---- Home charts, drawn as plain SVG from the runs the page already has ---- */
@@ -4384,6 +4385,10 @@ var WAIT_REASON={Resources:"the nodes it needs are busy",Priority:"other jobs ar
   AssocGrpGRES:"your account's GPU limit is reached",ReqNodeNotAvail:"some nodes it asked for are not available",PartitionNodeLimit:"it asks for more nodes than the partition allows",BeginTime:"it starts at a set time"};
 try{ JS.dismissed=sessionStorage.getItem("exaai-note-dismissed"); }catch(e){}
 function ic(n,cls){ return '<svg class="ic'+(cls?" "+cls:"")+'" aria-hidden="true"><use href="#i-'+n+'"/></svg>'; }
+/* A running job's time, counting on between refreshes: the seconds Slurm gave when the page last heard from the hub, plus the time since. */
+function liveHms(sec,lim){ return '<span data-el="'+(sec||0)+'" data-at="'+(lastOk||Date.now())+'"'+(lim?' data-lim="'+lim+'"':'')+'>'+hms(sec)+'</span>'; }
+function tickTimes(){ var now=Date.now(); document.querySelectorAll("[data-el]").forEach(function(e){ var s=Number(e.getAttribute("data-el"))+(now-Number(e.getAttribute("data-at")))/1000, l=Number(e.getAttribute("data-lim"))||0; if(l) s=Math.min(s,l); e.textContent=hms(s);
+  var bar=e.closest(".blk")&&e.closest(".blk").querySelector(".pbar[data-live] i"); if(bar&&l) bar.style.width=(100*s/l).toFixed(1)+"%"; }); }
 function hms(s){ if(s==null) return "–"; s=Math.max(0,Math.round(s)); var h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60; return h+":"+String(m).padStart(2,"0")+":"+String(x).padStart(2,"0"); }
 function waitText(r){ return WAIT_REASON[r]||String(r||"").replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase(); }
 function jstate(j,ended){
@@ -4638,10 +4643,10 @@ function jsummary(r){
   var j=r.j, t=j.train||{}, h="", p=jprog(r), L=jlinks(r);
   if(p&&r.k==="train"){
     var right=r.st==="running"?(t.eta_s!=null?"Finishes about "+when(Date.now()+t.eta_s*1000):"Finish time after a few steps"):r.st==="queued"?"Not started":JSTATE[r.st].t;
-    h+='<div class="blk"><div class="big"><b>'+Math.round(p.p*100)+'%</b><span>'+esc(p.t)+'</span></div><div class="pbar'+(r.st==="failed"?" bad":/completed|cancelled/.test(r.st)?" done":"")+'"><i style="width:'+(p.p*100).toFixed(1)+'%"></i></div><div class="pmeta"><span>Elapsed '+hms(r.secs)+'</span><span>'+esc(right)+'</span></div></div>';
+    h+='<div class="blk"><div class="big"><b>'+Math.round(p.p*100)+'%</b><span>'+esc(p.t)+'</span></div><div class="pbar'+(r.st==="failed"?" bad":/completed|cancelled/.test(r.st)?" done":"")+'"><i style="width:'+(p.p*100).toFixed(1)+'%"></i></div><div class="pmeta"><span>Elapsed '+(r.st==="running"?liveHms(r.secs):hms(r.secs))+'</span><span>'+esc(right)+'</span></div></div>';
   } else if((r.st==="running"||r.st==="serving")&&j.limit_s){
     var used=Math.min(1,(j.elapsed_s||0)/j.limit_s);
-    h+='<div class="blk"><div class="big"><b>'+hms(j.elapsed_s)+'</b><span>of '+dur(j.limit_s)+' time limit</span></div><div class="pbar"><i style="width:'+(used*100).toFixed(1)+'%"></i></div><div class="pmeta"><span>'+esc(jstatus(r))+'</span><span>Ends by '+when(Date.now()+(j.limit_s-(j.elapsed_s||0))*1000)+' at the latest</span></div></div>';
+    h+='<div class="blk"><div class="big"><b>'+liveHms(j.elapsed_s,j.limit_s)+'</b><span>of '+dur(j.limit_s)+' time limit</span></div><div class="pbar" data-live="1"><i style="width:'+(used*100).toFixed(1)+'%"></i></div><div class="pmeta"><span>'+esc(jstatus(r))+'</span><span>Ends by '+when(Date.now()+(j.limit_s-(j.elapsed_s||0))*1000)+' at the latest</span></div></div>';
   }
   if(r.k==="train"&&(t.loss!=null||t.tok_s!=null)){
     h+='<div class="blk"><h3>Live numbers<small>from the training log</small></h3></div>'+mcards([
@@ -4703,12 +4708,12 @@ function canResume(r){ return !!(r.run&&r.run.run_id&&inStopped(r.run.run_id)); 
 var rearm={id:null,until:0};
 function restartXbtn(r,primary){
   var on=rearm.id===String(r.id)&&Date.now()<rearm.until;
-  return '<button class="xbtn'+(primary?"":" x2")+(on?" confirm":"")+'" type="button" data-restart="'+r.id+'" title="Send the same job again from the start: same recipe and node count. Faulty nodes are skipped.">'+(on?"Click again to restart":"Restart"+ic("redo"))+'</button>';
+  return '<button class="xbtn'+(primary?"":" x2")+(on?" confirm":"")+'" type="button" data-restart="'+r.id+'" title="'+(r.k==="train"?"Send the same job again from the start: same recipe and node count. Faulty nodes are skipped.":r.k==="serve"?"Start the same endpoint again: same model, settings, partition and time limit.":"Run the same benchmark again: same models, tests and settings.")+'">'+(on?"Click again to restart":"Restart"+ic("redo"))+'</button>';
 }
 document.addEventListener("click",function(e){
   var b=e.target.closest&&e.target.closest("[data-restart]"); if(!b||b.disabled) return;
   var id=b.getAttribute("data-restart");
-  if(!(rearm.id===id&&Date.now()<rearm.until)){ rearm={id:id,until:Date.now()+4000}; b.classList.add("confirm"); b.textContent="Click again to restart"; setTimeout(function(){ if(b.isConnected&&rearm.id===id){ rearm={id:null,until:0}; b.classList.remove("confirm"); b.innerHTML="Restart"+ic("redo"); } },4000); return; }
+  if(!(rearm.id===id&&Date.now()<rearm.until)){ rearm={id:id,until:Date.now()+4000}; b.classList.add("confirm"); b.textContent="Click again to restart"; setTimeout(function(){ if(b.isConnected&&rearm.id===id){ rearm={id:null,until:0}; b.classList.remove("confirm"); b.innerHTML="Restart"+(b.classList.contains("small")?"":ic("redo")); } },4000); return; }
   rearm={id:null,until:0}; b.disabled=true; b.textContent="Restarting…";
   postLaunch({kind:"restart",job:id,action:"start",wait:true}).then(function(r){ var j=r.j||{};
     if(j.ok&&j.job){ toast("Restarted as job "+j.job+"."); refresh(); } else { toast(j.error||j.output||"Could not restart it."); b.disabled=false; b.innerHTML="Restart"+ic("redo"); }
@@ -4727,7 +4732,8 @@ function jactions(r){
   else if(r.st==="running"){ a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>':logb); if(L.ray) a.push(rayb); a.push(cancelXbtn(r,"Cancel job")); }
   else if(r.st==="queued"){ a.push(logb); a.push(cancelXbtn(r,"Cancel")); }
   else if((r.st==="failed"||r.st==="cancelled")&&r.k==="train"){ if(canResume(r)) a.push('<button class="xbtn" type="button" data-start="resume"'+runAttr+'>Resume'+ic("redo")+'</button>'); a.push(restartXbtn(r,!canResume(r))); a.push(logb); }
-  else if(r.st==="completed"&&r.k==="train"&&r.run){ a.push('<button class="xbtn" type="button" data-start="register"'+runAttr+'>Register model'+ic("arrow")+'</button>'); a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>':logb); }
+  else if(r.st==="completed"&&r.k==="train"&&r.run){ a.push('<button class="xbtn" type="button" data-start="register"'+runAttr+'>Register model'+ic("arrow")+'</button>'); a.push(restartXbtn(r,false)); a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>':logb); }
+  else if(/failed|cancelled|completed/.test(r.st)&&(r.k==="serve"||r.k==="eval")){ a.push(restartXbtn(r,true)); a.push(logb); }
   else a.push(logb);
   if(!/running|serving|queued/.test(r.st)) a.push('<button class="xbtn x2" type="button" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove</button>');
   return a.join("");
@@ -4823,6 +4829,7 @@ function rowPop(r){                                   /* MLflow and the log are 
   if(open) groups.push(open);
   if(live) groups.push('<button type="button" role="menuitem" class="danger" data-jopen="'+r.id+'" data-jcancel="1">'+(r.st==="serving"?"Stop endpoint…":"Cancel job…")+'</button>');
   else {
+    if(/failed|cancelled|completed/.test(r.st)&&(r.k==="serve"||r.k==="eval"||(r.k==="train"&&r.st==="completed"))) groups.push('<button type="button" role="menuitem" data-jopen="'+r.id+'">Restart…</button>');
     if((r.st==="failed"||r.st==="cancelled")&&r.k==="train") groups.push((canResume(r)?'<button type="button" role="menuitem" data-start="resume" data-run="'+esc(r.run.run_id)+'">Resume</button>':'')+'<button type="button" role="menuitem" data-jopen="'+r.id+'">Restart…</button>');
     groups.push('<button type="button" role="menuitem" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove</button>');
   }
@@ -4966,7 +4973,7 @@ route();                                          /* the page opened at an addre
   try{ if(st){ state=st; render(); } }catch(e){}
   try{ if(g){ JS.gpus=g; drawNodes(); } }catch(e){}
 })();
-refresh(); loadModels(); pollTask(); setInterval(function(){ loadModels(); if(!TASKS.some(live)) pollTask(); }, 30000); setInterval(refresh, 8000); setInterval(clock, 1000);
+refresh(); loadModels(); pollTask(); setInterval(function(){ loadModels(); if(!TASKS.some(live)) pollTask(); }, 30000); setInterval(refresh, 8000); setInterval(function(){ clock(); tickTimes(); }, 1000);
 
 /* clearing: a cross in each search box, and "Clear filters" when any filter of a list is set */
 ["gsearch","jq","mq","dq"].forEach(function(id){

@@ -478,3 +478,21 @@ def test_benchmark_is_not_submitted_when_its_data_cannot_be_downloaded(kit):
     steps = Steps((3, '{"missing": ["arc_easy"]}'), (1, "ConnectionError: no network"))
     out = make(kit, steps).launch({"action": "start", "kind": "eval", "run": RUN, "wait": True})
     assert not out["ok"] and "evaluate prepare --tasks arc_easy" in out["output"] and len(steps.calls) == 2
+
+
+def test_a_chat_server_or_benchmark_restarts_with_the_settings_it_was_started_with(kit, monkeypatch):
+    from bhaskera.launcher import hub_state
+    fake = Fake()
+    m = make(kit, fake)
+    m.launch({"action": "start", "kind": "serve", "run": RUN, "hours": 3, "four_bit": True})
+    first, kw1 = fake.calls[-1]
+    m._last = 0
+    fake.out = "submitted job 43: x"
+    m.launch({"action": "start", "kind": "restart", "job": "42"})
+    again, kw2 = fake.calls[-1]
+    assert again == first and kw2["env"]["SERVE_HOURS"] == "3"
+    monkeypatch.setattr(hub_state, "sacct_ended", lambda h: [{"id": "77", "kind": "serve"}])
+    with pytest.raises(launch.LaunchError, match="not started from this page"):
+        m.build({"kind": "restart", "job": "77"})
+    rec = json.loads((kit / ".bhaskera" / "launched.json").read_text())
+    assert set(rec) == {"42", "43"} and rec["42"]["args"][0] == "serve"
