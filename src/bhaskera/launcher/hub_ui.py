@@ -868,7 +868,8 @@ header.shell{background:var(--hdr);color:var(--hdr-tx);border-bottom:1px solid v
 .xnote .xbtn.ghost,.xnote .ibtn{margin-top:0}
 
 /* statistic cards */
-.overview{grid-template-columns:repeat(4,minmax(130px,1fr)) minmax(430px,2.2fr);gap:16px;background:none;border:0;margin-bottom:24px}
+.overview{gap:16px;background:none;border:0;margin-bottom:24px}
+@media (min-width:1400px){.overview{grid-template-columns:repeat(4,minmax(110px,1fr)) minmax(430px,2.2fr)}#jobs .lg{flex-wrap:nowrap;white-space:nowrap}}
 .kpi,.cnodes{border-radius:var(--r);box-shadow:var(--sh);padding:20px 24px;min-height:0}
 .kpi>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpi>b{white-space:nowrap}
 .kpi span,.cnodes .hd,.cnodes .hd b{font-size:14px;letter-spacing:0;color:var(--tx3)}
@@ -877,7 +878,7 @@ header.shell{background:var(--hdr);color:var(--hdr-tx);border-bottom:1px solid v
 .kpi .sub{font-size:14px;letter-spacing:0;color:var(--tx2);margin-top:16px;padding-top:12px;border-top:1px solid var(--bd)}
 .meter,.pbar{border-radius:100px;background:var(--l3)}.meter i,.pbar i{border-radius:100px}
 .nd{border-radius:2px}
-.lg{font-size:12px;letter-spacing:0;gap:4px 10px}.lg span{gap:4px}#jobs .lg{flex-wrap:nowrap;white-space:nowrap}
+.lg{font-size:12px;letter-spacing:0;gap:4px 10px}.lg span{gap:4px}
 .lg b{font-family:var(--sans)}
 
 /* table card */
@@ -1168,6 +1169,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .view[data-view=overview]:not([hidden]){display:flex;flex-direction:column;height:calc(100vh - 49px - 48px);min-height:600px}
 .view[data-view=overview] .phead{margin-bottom:16px}
 .view[data-view=overview] .hgrid.h3{flex:none;align-items:stretch}
+@media (min-width:1100px) and (max-width:1400px){.view[data-view=overview] .hgrid.h3{grid-template-columns:minmax(250px,.85fr) minmax(0,1fr) minmax(0,1fr)}.view[data-view=overview] .hgrid.h3>:first-child{grid-column:auto}.view[data-view=overview] .hgrid.h3 .glance{display:flex}}
 .view[data-view=overview] .hgrid.h3>.hcard{display:flex;flex-direction:column}
 .view[data-view=overview] .hgrid.h3>.hcard>[id^=pg-]{margin-top:auto}
 .view[data-view=overview] #sumrow{flex:1;display:flex;flex-direction:column}
@@ -1181,6 +1183,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .view[data-view=overview] .vbody{flex:1;min-height:0;overflow:hidden}
 .view[data-view=overview] .vbody .empty{height:100%}
 .vhead{display:flex;align-items:center;gap:16px}.vsel{height:32px;max-width:220px;padding:0 8px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
+.dprog{display:block;margin-top:2px;font-size:13px;color:var(--tx2)}.dprog:empty{display:none}
 /* no breadcrumbs: more room for content */
 .crumb,.view .phead::before{display:none!important;content:none!important}
 .agrid:empty{display:none!important}
@@ -1432,7 +1435,7 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
   </section>
   </div>
   <div class="view" data-view="datasets" hidden>
-    <div class="phead phbtn"><div><h1>Datasets</h1><p>Dataset versions and the runs that used them. <span id="data-prog" class="muted"></span></p></div><div class="phact"><button class="btn" type="button" data-menu="data-process" aria-haspopup="menu">Process data<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+    <div class="phead phbtn"><div><h1>Datasets</h1><span id="data-prog" class="dprog"></span></div><div class="phact"><button class="btn" type="button" data-menu="data-process" aria-haspopup="menu">Process data<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="datasec">
     <span class="count" id="datacount" hidden>0</span>
     <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="dq" data-fq="d" placeholder="Filter by name, version, note or folder" autocomplete="off"></label><div class="tabs" id="dtabs" role="tablist"></div><button class="ddb" id="b-dsrc" data-fsrc="d" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="dsrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="d" hidden>Clear filters</button></div></div>
@@ -2061,7 +2064,7 @@ document.addEventListener("click",function(e){
   postLaunch({kind:"dataset",action:"edit",name:n,version:ver,new_name:nn,note:$("#de-note").value,label:$("#de-label").value.trim()}).then(function(r){
     t.disabled=false;
     if(r.j&&r.j.ok){ toast(r.j.renamed?"Renamed "+n+" to "+r.j.name+".":"Saved."); var nm=r.j.name||nn||n;
-      RS.editing=false; loadModels(); setTimeout(function(){ if(findData(nm,ver)) analyseData(nm,ver); else sideClose(); },600); }
+      RS.editing=false; loadModels().then(function(){ if(findData(nm,ver)) analyseData(nm,ver); else sideClose(); }); }
     else $("#de-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
   }).catch(function(){ t.disabled=false; $("#de-msg").textContent="The page could not reach the hub."; });
 });
@@ -2234,7 +2237,7 @@ function renderRegSumOld(rows){
 /* ---- registered models ---- */
 var regModels=null, pathOpts=null;
 function loadModels(){
-  fetch("api/launch",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(o){ regModels=o.models||[]; pathOpts=o; renderModels(); renderMenus(); renderData(); keep("launch",o); sideRefresh(); }).catch(function(){});
+  return fetch("api/launch",{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(o){ regModels=o.models||[]; pathOpts=o; renderModels(); renderMenus(); renderData(); keep("launch",o); sideRefresh(); }).catch(function(){});
 }
 $("#guideclose").addEventListener("click", function(){ $("#guide").close(); });
 /* a download in progress as a row of the Models or Datasets table, laid out like the rows under it */
@@ -2503,7 +2506,7 @@ document.addEventListener("click",function(e){
   if(t.id==="me-save"){
     var mp=t.getAttribute("data-p");
     postLaunch({kind:"modeldir",action:"edit",path:mp,name:$("#me-name").value,note:$("#me-note").value}).then(function(r){
-      if(r.j&&r.j.ok){ toast("Saved."); if(RS) RS.editing=false; loadModels(); setTimeout(function(){ modelDetails(mp); },600); } else $("#me-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
+      if(r.j&&r.j.ok){ toast("Saved."); if(RS) RS.editing=false; loadModels().then(function(){ modelDetails(mp); }); } else $("#me-msg").textContent=(r.j&&r.j.error)||"Could not save that.";
     }).catch(function(){ $("#me-msg").textContent="The page could not reach the hub."; });
     return;
   }
@@ -3018,7 +3021,7 @@ function drawLoss(runs){
   /* eval loss only compares within one model: pick which one (default: the model of the latest finished run) */
   var ms=[]; done.slice().sort(function(a,b){ return b.started-a.started; }).forEach(function(r){ var m=r.model||"Other"; if(ms.indexOf(m)<0) ms.push(m); });
   var pick=""; try{ pick=localStorage.getItem("exa-lossm")||""; }catch(e){} if(ms.indexOf(pick)<0) pick=ms[0]||"";
-  var sel=$("#v-loss-m"); if(sel){ sel.hidden=ms.length<2; sel.innerHTML=ms.map(function(m){ return '<option'+(m===pick?" selected":"")+'>'+esc(m)+'</option>'; }).join(""); }
+  var sel=$("#v-loss-m"); if(sel){ sel.hidden=ms.length<2; var oh=ms.map(function(m){ return '<option>'+esc(m)+'</option>'; }).join(""); if(sel.getAttribute("data-h")!==oh){ sel.innerHTML=oh; sel.setAttribute("data-h",oh); } if(sel.value!==pick) sel.value=pick; }
   var pts=done.filter(function(r){ return ms.length<2||(r.model||"Other")===pick; }).map(function(r){ return {t:r.started,v:+r.eval_loss,r:r}; }).sort(function(a,b){ return a.t-b.t; }).slice(-60);
   var best=pts.length?Math.min.apply(null,pts.map(function(p){return p.v})):null;
   $("#v-loss-n").innerHTML=best!=null?formatNumber(best,3)+'<small>best</small>':"";
