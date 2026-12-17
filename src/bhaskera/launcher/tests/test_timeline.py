@@ -57,3 +57,13 @@ def test_api_gives_the_events_next_to_the_log(tmp_path):
         assert get("/api/timeline?job=8")["events"] == []
     finally:
         srv.shutdown()
+
+
+def test_job_stage_from_the_log():
+    s = hub_state.job_stage
+    assert s("=== bhaskera: job 1 ===\n=== node check ===\n") == {"stage": "setup", "label": "checking the nodes"}
+    assert s("=== all 2 nodes are healthy\n")["label"] == "starting Ray on the nodes"
+    assert s("(W) [startup] 'distributed init' took 3s; now 'build_model'")["label"] == "loading the model"
+    assert s("(W) [epoch 0][step 3] loss=1.5 lr=1 tok/s=3\n")["stage"] == "training"
+    assert s("[x] INFO Training finished | best")["stage"] == "finishing"
+    assert s("") == {}

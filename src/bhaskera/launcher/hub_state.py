@@ -79,6 +79,38 @@ def parse_training(text: str) -> dict:
     return out
 
 
+_PHASES = {"distributed init": "connecting the GPUs", "build_model": "loading the model", "load model": "loading the model", "load_model": "loading the model", "wrap_model": "preparing the model for the GPUs",
+           "resume checkpoint": "looking for a checkpoint to resume", "first batch + first step": "running the first step",
+           "data": "loading the data", "load data": "loading the data", "build dataloader": "loading the data"}
+
+
+def job_stage(text: str) -> dict:
+    """Which stage a training job is in, from the newest marker in its (cleaned) log: setup (with what it is doing), training, or
+    finishing. Empty when the log says nothing yet."""
+    for line in reversed(text.splitlines()):
+        l = line.strip()
+        if not l:
+            continue
+        if "=== training exit code" in l or "Training finished" in l or "=== restarted as job" in l or "=== stopped before training" in l:
+            return {"stage": "finishing", "label": "finishing"}
+        if re.search(r"\[epoch \d+\]\[step \d+\].*loss=", l):
+            return {"stage": "training", "label": "training"}
+        if "Checkpoint saved" in l:
+            return {"stage": "training", "label": "saving a checkpoint"}
+        m = re.search(r"\[startup\] '[^']*' took \d+s; now '([^']+)'", l)
+        if m:
+            return {"stage": "setup", "label": _PHASES.get(m.group(1), m.group(1))}
+        if "Loading checkpoint shards" in l:
+            return {"stage": "setup", "label": "loading the model"}
+        if re.search(r"=== all \d+ nodes are healthy|=== charts:|Started a local Ray|Ray runtime started|symmetric-run", l):
+            return {"stage": "setup", "label": "starting Ray on the nodes"}
+        if l.startswith("=== node check") or "PROBLEM:" in l:
+            return {"stage": "setup", "label": "checking the nodes"}
+        if l.startswith("=== bhaskera: job"):
+            return {"stage": "setup", "label": "starting"}
+    return {}
+
+
 def config_path_from_log(head: str) -> Optional[str]:
     """The recipe a job runs, from the line the launcher prints at the start of the log."""
     m = (re.search(r"'--config',\s*'([^']+)'", head) or re.search(r"--config\s+(\S+\.ya?ml)", head)
@@ -560,6 +592,7 @@ class StateBuilder:
         if files.get("stdout"):
             head, tail = self._cached(f"log:{job['id']}", self.ttl, lambda: read_head_tail(Path(files["stdout"])))
             detail["train"] = parse_training(clean(tail))
+            detail["train"].update({"stage_" + k: v for k, v in job_stage(clean(tail)).items()})
             config = config_path_from_log(head)
             if config:
                 recipe = Path(config) if os.path.isabs(config) else Path(files.get("workdir", ".")) / config

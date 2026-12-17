@@ -109,9 +109,10 @@ if [[ "${BHASKERA_NODECHECK:-1}" != "0" ]]; then
     tl node-check "checking every node"
     CHECK="$(timeout 300 srun --nodes="$SLURM_NNODES" --ntasks="$SLURM_NNODES" --ntasks-per-node=1 \
              python -m bhaskera.launcher.nodecheck check --gpus "$GPUS_PER_NODE" --config "$CONFIG" 2>&1)"
-    echo "$CHECK" | python -m bhaskera.launcher.nodecheck summarize --nodes "$SLURM_NNODES" --save-map "$NODEMAP"
-    NC_RC=${PIPESTATUS[1]}
-    if [[ $NC_RC -eq 0 ]]; then tl node-check-ok "all nodes healthy"; else tl node-check-failed "$(echo "$CHECK" | grep -m1 PROBLEM | sed 's/^ *//')"; fi
+    SUMMARY="$(echo "$CHECK" | python -m bhaskera.launcher.nodecheck summarize --nodes "$SLURM_NNODES" --save-map "$NODEMAP")"
+    NC_RC=$?
+    echo "$SUMMARY"
+    if [[ $NC_RC -eq 0 ]]; then tl node-check-ok "all nodes healthy"; else tl node-check-failed "$(echo "$SUMMARY" | grep -m1 -E 'PROBLEM|needs a change' | sed 's/^ *//')"; fi
     if [[ $NC_RC -eq 4 ]]; then
         echo "=== stopped before training: the recipe or the install needs a change (see above); resubmitting alone would not help ==="
         exit 4

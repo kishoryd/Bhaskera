@@ -651,6 +651,17 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .st{display:inline-flex;align-items:center;gap:8px;color:var(--tx);vertical-align:middle;line-height:20px}
 .st svg{width:16px;height:16px;flex:none}
 .prog{display:flex;align-items:center;gap:12px}.prog .meter{width:64px;height:4px;margin:0}
+.prog .ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jsm{display:inline-flex;gap:2px;flex:none}.jsm i{width:10px;height:4px;border-radius:2px;background:var(--l3,#e0e0e0)}.jsm i.d{background:#0f62fe}
+.jsm i.c{background:#0f62fe;animation:jspulse 1.4s ease-in-out infinite}
+@keyframes jspulse{0%,100%{opacity:1}50%{opacity:.35}}
+ol.jsb{list-style:none;display:flex;margin:0;padding:0}ol.jsb li{flex:1;position:relative;padding-top:18px;font-size:13px;color:var(--tx3);min-width:0}
+ol.jsb li i{position:absolute;top:2px;left:0;width:12px;height:12px;border-radius:50%;border:2px solid var(--bdi,#8d8d8d);background:var(--l1);box-sizing:border-box;z-index:1}
+ol.jsb li::before{content:"";position:absolute;top:7px;left:12px;right:0;height:2px;background:var(--bd)}ol.jsb li:last-child::before{display:none}
+ol.jsb li.d i{background:#0f62fe;border-color:#0f62fe}ol.jsb li.d::before{background:#0f62fe}ol.jsb li.d{color:var(--tx2)}
+ol.jsb li.c i{border-color:#0f62fe;box-shadow:0 0 0 4px rgba(15,98,254,.18);animation:jspulse 1.4s ease-in-out infinite}ol.jsb li.c{color:var(--tx);font-weight:600}
+.jsbl{margin:8px 0 0;font-size:14px;color:var(--tx2)}
+@media (prefers-reduced-motion:reduce){.jsm i.c,ol.jsb li.c i{animation:none}}
 .prog span{font-size:12px;letter-spacing:.32px}
 .ovb{width:48px;height:48px;border:0;background:none;color:var(--tx);display:grid;place-items:center;opacity:0;transition:opacity var(--fast) var(--std),background-color var(--fast) var(--std)}
 tr:hover .ovb,tr.on .ovb,.ovb:focus-visible,.ovb[aria-expanded=true]{opacity:1}
@@ -1268,9 +1279,9 @@ odo-s{display:block;transition:transform .6s cubic-bezier(.2,0,.38,.9)}odo-s>i{d
 #theme[aria-checked=true] .tst{background:#393939;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
 #theme[aria-checked=true] .tsk{transform:translateX(20px);background:#161616;color:#a6c8ff}
 @media (prefers-reduced-motion:reduce){.tst,.tsk{transition:none}}
-.phact .btn{transition:transform .25s cubic-bezier(.2,0,.38,.9),background-color .1s,border-color .1s,box-shadow .1s;will-change:transform}
-.phact .btn.mag{transition:transform .08s linear,background-color .1s,border-color .1s}
-@media (prefers-reduced-motion:reduce){.phact .btn{transition:none;transform:none!important}}
+.phead :is(.btn,.xbtn){transition:transform .25s cubic-bezier(.2,0,.38,.9),background-color .1s,border-color .1s,box-shadow .1s;will-change:transform}
+.phead :is(.btn,.xbtn).mag{transition:transform .08s linear,background-color .1s,border-color .1s}
+@media (prefers-reduced-motion:reduce){.phead :is(.btn,.xbtn){transition:none;transform:none!important}}
 .vhead{display:flex;align-items:center;gap:16px}.vsel{height:32px;max-width:220px;padding:0 8px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
 .dprog{display:block;margin-top:2px;font-size:13px;color:var(--tx2)}.dprog:empty{display:none}
 .pg[hidden]{display:none!important}
@@ -2775,7 +2786,7 @@ function setTitle(){ var r=routeName(); document.title=(state&&state.cluster?"Ex
   if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   var near=[], R=24, MAX=6, q=0, last=null;
   function step(){ q=0; var e=last; if(!e) return; if(document.documentElement.classList.contains("calm")) e={clientX:-999,clientY:-999};
-    var bs=document.querySelectorAll(".view:not([hidden]) .phact .btn");
+    var bs=document.querySelectorAll(".view:not([hidden]) .phead :is(.btn,.xbtn)");
     near.forEach(function(b){ b._keep=false; });
     bs.forEach(function(b){ var r=b.getBoundingClientRect(); if(!r.width) return;
       var inside=e.clientX>r.left-R&&e.clientX<r.right+R&&e.clientY>r.top-R&&e.clientY<r.bottom+R;
@@ -4639,6 +4650,22 @@ function jprog(r){
   if(r.st==="completed") return {p:1,t:r.j.state==="TIMEOUT"?"Ended at its time limit":"Done"};
   return null;
 }
+/* Which stage a training job is in: 0 queued, 1 setting up, 2 training, 3 finishing, 4 done. null for other jobs and for
+   jobs that ended without completing (their reason says more). The server reads the stage from the job log. */
+var JSTEPS=["Queued","Setting up","Training","Finishing"];
+function jstage(r){
+  if(r.k!=="train") return null;
+  var t=r.j.train||{}, p=jprog(r);
+  if(r.st==="queued") return {i:0,label:jstatus(r)};
+  if(r.st==="completed") return {i:4,label:"Done"};
+  if(r.st!=="running") return null;
+  var st=t.stage_stage||(t.step!=null?"training":"setup");
+  if(st==="finishing") return {i:3,label:"Finishing: saving and closing"};
+  if(st==="training") return {i:2,label:t.stage_label&&t.stage_label!=="training"?"Training: "+t.stage_label:(p?p.t:"Training"),p:p};
+  return {i:1,label:"Setting up: "+(t.stage_label||"starting")};
+}
+function jstepsMini(g){ return '<span class="jsm" role="img" aria-label="Stage '+Math.min(4,g.i+1)+' of 4: '+esc(JSTEPS[Math.min(3,g.i)])+'">'+JSTEPS.map(function(n,k){ return '<i class="'+(k<g.i?"d":k===g.i?"c":"")+'" title="'+esc(n)+'"></i>'; }).join("")+'</span>'; }
+function jstepsBig(g){ return '<ol class="jsb">'+JSTEPS.map(function(n,k){ return '<li class="'+(k<g.i?"d":k===g.i?"c":"")+'"><i></i><span>'+esc(n)+'</span></li>'; }).join("")+'</ol>'+(g.i<4?'<p class="jsbl">'+esc(g.label)+'</p>':''); }
 function jstatus(r){
   var j=r.j;
   if(r.st==="queued") return "Waiting: "+(j.reason?waitText(j.reason):"for nodes");
@@ -4745,7 +4772,9 @@ function drawJobs(anim){
   drawTabs(all);
   $("#rows").innerHTML=part.length?part.map(function(x,i){
     var p=jprog(x), chk=!!JS.checked[x.id];
-    var prog=p?'<div class="prog"><div class="meter"><i style="width:'+(p.p*100).toFixed(1)+'%;'+barStyle(x)+'"></i></div><span>'+esc(p.t)+'</span></div>':'<span class="sb">'+esc(jstatus(x))+'</span>';
+    var g=jstage(x);
+    var prog=g&&g.i<4?'<div class="prog">'+jstepsMini(g)+(g.i===2&&p?'<div class="meter"><i style="width:'+(p.p*100).toFixed(1)+'%;'+barStyle(x)+'"></i></div>':'')+'<span class="ell" title="'+esc(g.label)+'">'+esc(g.i===2&&p?p.t:g.label)+'</span></div>':
+      p?'<div class="prog"><div class="meter"><i style="width:'+(p.p*100).toFixed(1)+'%;'+barStyle(x)+'"></i></div><span>'+esc(p.t)+'</span></div>':'<span class="sb">'+esc(jstatus(x))+'</span>';
     return '<tr data-id="'+x.id+'" class="'+(JS.sel===x.id?"on ":"")+(anim?"in":"")+'" style="'+(anim?"animation-delay:"+Math.min(i*18,180)+"ms":"")+'" aria-selected="'+(JS.sel===x.id)+'">'+
       '<td class="cb"><input type="checkbox" data-c="'+x.id+'" aria-label="Select '+esc(x.name)+'"'+(chk?" checked":"")+'></td>'+
       '<td class="c-status">'+jTag(x)+'</td>'+
@@ -4928,7 +4957,8 @@ function jlinks(r){
   return out;
 }
 function jsummary(r){
-  var j=r.j, t=j.train||{}, h="", p=jprog(r), L=jlinks(r);
+  var j=r.j, t=j.train||{}, h="", p=jprog(r), L=jlinks(r), g=jstage(r);
+  if(g&&g.i<4) h+='<div class="blk">'+jstepsBig(g)+'</div>';
   if(p&&r.k==="train"){
     var right=r.st==="running"?(t.eta_s!=null?"Finishes about "+when(Date.now()+t.eta_s*1000):"Finish time after a few steps"):r.st==="queued"?"Not started":JSTATE[r.st].t;
     h+='<div class="blk"><div class="big"><b>'+Math.round(p.p*100)+'%</b><span>'+esc(p.t)+'</span></div><div class="pbar'+(r.st==="failed"?" bad":/completed|cancelled/.test(r.st)?" done":"")+'"><i style="width:'+(p.p*100).toFixed(1)+'%"></i></div><div class="pmeta"><span>Elapsed '+(r.st==="running"?liveHms(r.secs):hms(r.secs))+'</span><span>'+esc(right)+'</span></div></div>';
@@ -5067,6 +5097,7 @@ function tlEvents(r){ var c=JS.tl[r.id], live=/running|queued|serving/.test(r.st
   return c; }
 var TL_NAME={"node-check":"Node check started","node-check-ok":"Node check passed","node-check-failed":"Node check found a problem","ray":"Ray starting on the nodes",
   "first-step":"First training step done","eval":"Evaluation","checkpoint":"Checkpoint saved","finished":"Training finished","ended":"Job script finished","restarted":"Restarted"};
+var TL_PHASE={"distributed init":"connecting the GPUs","build_model":"loading the model","wrap_model":"preparing the model for the GPUs","resume checkpoint":"looking for a checkpoint to resume","first batch + first step":"running the first step"};
 function tlTime(v){ if(!v) return null; var t=typeof v==="number"?v*1000:Date.parse(v); return isNaN(t)?null:t; }
 function jtimeline(r){
   var j=r.j, c=tlEvents(r), now=Date.now(), rows=[];
@@ -5074,7 +5105,7 @@ function jtimeline(r){
   if(sub) rows.push({t:sub,k:"slurm",name:"Submitted",d:"waiting in the "+(r.part||"")+" queue"});
   if(start) rows.push({t:start,k:"slurm",name:"Nodes given",d:(r.nodes?r.nodes+(r.nodes===1?" node":" nodes"):"")+((j.nodes||[]).length?": "+j.nodes.map(function(n){return n.host||n}).join(", "):"")});
   (c.ev||[]).forEach(function(e){ if(e.event==="started") return;
-    rows.push({t:e.t*1000,k:e.event,name:e.event==="phase"?"Start-up: "+e.detail:(TL_NAME[e.event]||e.event),d:e.event==="phase"?"":e.detail}); });
+    rows.push({t:e.t*1000,k:e.event,name:e.event==="phase"?"Start-up: "+(TL_PHASE[e.detail]||e.detail):(TL_NAME[e.event]||e.event),d:e.event==="phase"?"":e.detail}); });
   if(end) rows.push({t:end,k:"slurm",name:"Ended",d:(j.state||"")+(j.exit_code?" · exit code "+String(j.exit_code).split(":")[0]:"")});
   else if(r.st==="queued") rows.push({t:now,k:"now",name:"Now",d:"still waiting"+(j.start_est&&tlTime(j.start_est)?"; Slurm expects it to start at "+when(tlTime(j.start_est)):"")});
   else rows.push({t:now,k:"now",name:"Now",d:"still running"});
