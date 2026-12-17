@@ -15,6 +15,8 @@ exists in the run folder, so that nobody's runs disappear. Without a run folder 
 from __future__ import annotations
 
 import os
+import json
+import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -195,6 +197,71 @@ def _pick(name: str, legacy: Path, env: Optional[dict], cwd: Optional[Path]) -> 
     if legacy.exists():
         return legacy
     return run / name if run else legacy
+
+
+_NOT_MERGED = {"ports.json", "mlflow-ui.json", "mlflow-ui.pid", "workdirs", "sockets", "mlflow-cache", "launched.json"}
+
+
+def _merge_json(old, new):
+    """New wins; what only the old copy has is added. Data versions of one name are joined (renumbered after the new ones)."""
+    if isinstance(old, list) and isinstance(new, list):
+        seen = {json.dumps(x, sort_keys=True) for x in new}
+        paths_ = {x.get("path") for x in new if isinstance(x, dict) and x.get("path")}
+        return new + [x for x in old if json.dumps(x, sort_keys=True) not in seen and not (isinstance(x, dict) and x.get("path") in paths_)]
+    if isinstance(old, dict) and isinstance(new, dict):
+        out = dict(new)
+        for k, v in old.items():
+            if k not in out:
+                out[k] = v
+            elif isinstance(v, dict) and isinstance(out[k], dict) and isinstance(v.get("versions"), list) and isinstance(out[k].get("versions"), list):
+                have = {x.get("hash") for x in out[k]["versions"]} | {x.get("path") for x in out[k]["versions"]}
+                top = max((x.get("version", 0) for x in out[k]["versions"]), default=0)
+                extra = [dict(x) for x in sorted(v["versions"], key=lambda x: x.get("version", 0)) if x.get("hash") not in have and x.get("path") not in have]
+                for i, x in enumerate(extra, 1):
+                    x["version"] = top + i
+                out[k] = {**out[k], "versions": out[k]["versions"] + extra}
+        return out
+    return new
+
+
+def merge_old_state(env: Optional[dict] = None, cwd: Optional[Path] = None) -> list[str]:
+    """Once per run folder: bring what was kept in ~/.bhaskera (older versions) into <run folder>/.bhaskera.
+
+    When <run folder>/.bhaskera appears it is read instead of ~/.bhaskera, so registered data, downloaded models, model names and
+    hidden jobs kept in the old folder would vanish from the page. Nothing in the old folder is changed or removed."""
+    run = run_folder(env, cwd)
+    legacy = Path.home() / ".bhaskera"
+    if not run or not legacy.is_dir():
+        return []
+    new = run / ".bhaskera"
+    if not new.is_dir() or new.resolve() == legacy.resolve() or (new / ".merged-home").exists():
+        return []
+    done = []
+    for item in sorted(legacy.iterdir()):
+        name, dst = item.name, new / item.name
+        if name in _NOT_MERGED or name.startswith(".") or name.endswith((".log", ".pid", ".sock")) or item.is_socket():
+            continue
+        try:
+            if item.is_file():
+                if not dst.exists():
+                    shutil.copy2(item, dst); done.append(name)
+                elif name.endswith(".json"):
+                    old, cur = json.loads(item.read_text()), json.loads(dst.read_text())
+                    merged = _merge_json(old, cur)
+                    if merged != cur:
+                        tmp = dst.with_suffix(".json.tmp"); tmp.write_text(json.dumps(merged, indent=1)); os.replace(tmp, dst); done.append(name)
+            elif item.is_dir():
+                dst.mkdir(exist_ok=True)
+                for c in item.iterdir():
+                    if not (dst / c.name).exists():
+                        (shutil.copytree if c.is_dir() else shutil.copy2)(c, dst / c.name); done.append(f"{name}/{c.name}")
+        except (OSError, ValueError, shutil.Error):
+            continue
+    try:
+        (new / ".merged-home").write_text("\n".join(done) + "\n")
+    except OSError:
+        pass
+    return done
 
 
 def state_dir(env: Optional[dict] = None, cwd: Optional[Path] = None) -> Path:

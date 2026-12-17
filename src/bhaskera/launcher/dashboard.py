@@ -741,6 +741,11 @@ def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240, cached: bool
 
 def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow: Optional[int]) -> "ray_hub.Hub":
     """The hub with its page and Start buttons wired to this user's runs."""
+    try:                                                     # data, models and names kept by an older version in ~/.bhaskera
+        from .. import paths as _paths
+        _paths.merge_old_state()
+    except Exception:
+        pass
     hub = ray_hub.Hub(lambda: hub_jobs(my_jobs(), job), head_node, forward_command, laptop_port=local_port, serve_forward_cmd=forward_command_serve,
                       mlflow_port=mlflow, sock_dir=ray_hub.private_socket_dir())
     from . import hub_state

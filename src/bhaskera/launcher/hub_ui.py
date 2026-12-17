@@ -889,12 +889,17 @@ header.shell{background:var(--hdr);color:var(--hdr-tx);border-bottom:1px solid v
 .tb{height:56px;padding:12px 24px;gap:16px;overflow:visible}
 .sbox{flex:0 1 360px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);padding:0 11px;height:32px}
 .sbox:hover,.sbox:focus-within{border-color:#4096ff;outline:0;box-shadow:0 0 0 2px rgba(5,145,255,.1)}
+.ftb .sbox{flex:0 1 240px;transition:flex-basis .24s cubic-bezier(.2,0,.38,.9),border-color .1s,box-shadow .1s}
+.ftb .sbox:focus-within,.ftb .sbox:has(input:not(:placeholder-shown)){flex-basis:520px}   /* search widens while you type in it, and stays wide while it holds a filter */
+@media (prefers-reduced-motion:reduce){.ftb .sbox{transition:none}}
 .tabs{margin-left:auto}
 .tabs button{box-shadow:none;padding:0 12px;color:var(--tx2);border-radius:var(--rs)}
 .tabs button:hover{background:var(--hov);color:var(--tx)}
 .tabs button.on{color:#1677ff;font-weight:400;background:var(--acs)}
 .tabs button .n{font-family:var(--sans);color:inherit;opacity:.75}
-.tabs .cink{display:none}
+.tabs .cink{display:block;top:0;bottom:0;height:auto;border-radius:var(--rs);background:var(--acs);z-index:0;transition:transform .22s cubic-bezier(.2,0,.38,.9),width .22s cubic-bezier(.2,0,.38,.9)}
+.tabs button{position:relative;z-index:1}.tabs.glide button.on{background:transparent}
+@media (prefers-reduced-motion:reduce){.tabs .cink{transition:none}}
 .ddb{border:1px solid var(--bdi);border-radius:var(--rs);height:32px;padding:0 11px}
 .ddb:hover{background:none;border-color:#4096ff;color:#4096ff}
 .batch{border-radius:0;background:#e6f4ff;color:var(--tx)}
@@ -965,6 +970,10 @@ input:not([type=checkbox]):not([type=radio]),select,textarea{border-radius:var(-
 #foot{font-size:12px;letter-spacing:0}
 .ni.topi{height:40px}
 #sidenav{padding-top:4px}
+#sidenav{position:relative}#sidenav .ni{position:relative;z-index:1}#sidenav.glide .ni:hover:not(.on){background:transparent}
+#sidenav .nglide{position:absolute;left:0;right:0;top:0;height:0;background:var(--hov);opacity:0;pointer-events:none;z-index:0;transition:transform .2s cubic-bezier(.2,0,.38,.9),height .2s cubic-bezier(.2,0,.38,.9),opacity .15s}
+#sidenav.glide .nglide{opacity:1}
+@media (prefers-reduced-motion:reduce){#sidenav .nglide{transition:opacity .15s}}
 .kpi .sub{margin-top:auto}
 .cnodes .hd b{font-size:12px}#npart{font:inherit;color:var(--tx2);background:transparent;border:0;border-bottom:1px solid var(--bd);padding:0 2px;cursor:pointer}
 #sidenav>*{flex-shrink:0}
@@ -1199,6 +1208,12 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .view[data-view=overview] .vcard{display:flex;flex-direction:column;min-height:0;position:relative}
 .view[data-view=overview] .vbody{flex:1;min-height:0;overflow:hidden}
 .view[data-view=overview] .vbody .empty{height:100%}
+.tgl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--tx);cursor:pointer;user-select:none}.tgl input{position:absolute;opacity:0;width:1px;height:1px}
+.tgl-t{position:relative;width:48px;height:24px;border-radius:12px;background:var(--bdi,#8d8d8d);transition:background .1s}.tgl-t::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .1s}
+.tgl input:checked+.tgl-t{background:#24a148}.tgl input:checked+.tgl-t::after{transform:translateX(24px)}.tgl input:focus-visible+.tgl-t{outline:2px solid var(--focus,#0f62fe);outline-offset:2px}
+#home-vis[hidden]{display:none!important}
+.holdb{position:relative;overflow:hidden;isolation:isolate}.holdb::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(218,30,40,.22);transform:scaleX(0);transform-origin:left}
+.holdb.holding::before{transform:scaleX(1);transition:transform 1s linear}
 .vhead{display:flex;align-items:center;gap:16px}.vsel{height:32px;max-width:220px;padding:0 8px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
 .dprog{display:block;margin-top:2px;font-size:13px;color:var(--tx2)}.dprog:empty{display:none}
 .pg[hidden]{display:none!important}
@@ -1320,6 +1335,11 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
   <button type="button" class="ni topi" data-go="mlflow" data-nav="mlflow"><svg class="ic"><use href="#i-chart"/></svg>MLflow</button>
   <div class="nfoot"><div class="live" title="The page refreshes by itself"><span class="dot" id="dot"></span><span id="updated">connecting…</span></div><span id="nver">ExaAI · powered by Bhaskera</span><br>© 2026 C-DAC · <a id="nav-docs" href="#" target="_blank" rel="noopener">Documentation</a></div>
 </nav>
+<script>(function(){ var n=document.getElementById("sidenav"), g=document.createElement("span"); g.className="nglide"; g.setAttribute("aria-hidden","true"); n.insertBefore(g,n.firstChild);
+  n.addEventListener("pointerover",function(e){ var b=e.target.closest(".ni:not([disabled])"); if(!b) return; var first=!n.classList.contains("glide");
+    if(first) g.style.transition="none"; g.style.transform="translateY("+b.offsetTop+"px)"; g.style.height=b.offsetHeight+"px"; if(first){ void g.offsetWidth; g.style.transition=""; } n.classList.add("glide"); });
+  n.addEventListener("pointerleave",function(){ n.classList.remove("glide"); });
+})();</script>
 <script>(function(){ var m=/^#\/(\w+)/.exec(location.hash||""), b=document.querySelector('#sidenav .ni[data-nav="'+(m?m[1]:"home")+'"]'); if(b) b.classList.add("on"); })();</script>
 <div class="scrim" id="scrim"></div>
 
@@ -1373,13 +1393,13 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
     <aside id="panel" aria-label="Job details"></aside>
   </div>
   <div class="view" data-view="overview" hidden>
-    <div class="phead"><h1 id="home-title">Home</h1><p id="home-meta"></p></div>
+    <div class="phead phbtn"><div><h1 id="home-title">Home</h1><p id="home-meta"></p></div><label class="tgl"><input type="checkbox" id="home-charts" role="switch" checked><span class="tgl-t" aria-hidden="true"></span><span>Charts</span></label></div>
     <div class="hgrid h3">
       <section class="hcard"><div class="hch"><h2>At a glance</h2></div><div class="glance" id="sumrow"></div></section>
       <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div><div id="pg-hr"></div></section>
       <section class="hcard"><div class="hch"><h2>Recently added</h2><span class="hlinks"><button type="button" class="mi hlink" data-go="datasets">Datasets</button><button type="button" class="mi hlink" data-go="registry">Models</button></span></div><div id="home-new"></div><div id="pg-ha"></div></section>
     </div>
-    <div class="hgrid h2c">
+    <div class="hgrid h2c" id="home-vis">
       <section class="hcard vcard"><div class="hch"><div><h2>Training activity</h2><span class="vsub">Runs started per day, last 30 days</span></div><span class="vnum" id="v-act-n"></span></div><div class="vbody" id="v-act"></div></section>
       <section class="hcard vcard"><div class="hch"><div><h2>Eval loss</h2><span class="vsub">Finished runs of one model, lower is better</span></div><span class="vhead"><select id="v-loss-m" class="vsel" aria-label="Model" hidden></select><span class="vnum" id="v-loss-n"></span></span></div><div class="vbody" id="v-loss"></div></section>
     </div>
@@ -1524,7 +1544,7 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
 <div class="pop" id="pop" role="menu"></div>
 
 <dialog id="startbox">
-  <div class="dlg-head"><b id="starttitle">Start a job</b><span class="spacer" style="flex:1"></span><button class="btn" id="startclose" type="button">Close</button></div>
+  <div class="dlg-head"><button class="xbtn ghost" id="startback" style="margin-right:8px" type="button" hidden aria-label="Back"><svg class="ic" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Back</button><b id="starttitle">Start a job</b><span class="spacer" style="flex:1"></span><button class="btn" id="startclose" type="button">Close</button></div>
   <div class="choices" id="startkind" role="tablist" aria-label="What to start">
     <button type="button" class="choice" data-k="recipe"><b>New training job</b><span>Describe a training run in a few choices, or write it yourself</span></button>
     <button type="button" class="choice" data-k="train"><b>Train from a saved recipe</b><span>Fine-tune with one of your recipes</span></button>
@@ -3719,8 +3739,8 @@ function renderStart(){
     var mine=ready; ready=ready.concat(shared);
     if(ready.length&&!ready.some(function(r){return r.file===launchForm.recipe})) launchForm.recipe=ready[0].file;
     h+='<div class="srow"><label class="lbl" for="f-recipe">Recipe</label>'+(ready.length ?
-        '<select id="f-recipe">'+[["Your recipes",mine],["Ready-made, with the shared model and data",shared]].filter(function(g){return g[1].length}).map(function(g){ return '<optgroup label="'+esc(g[0])+'">'+g[1].map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===launchForm.recipe?" selected":"")+'>'+esc(recipeName(r.file)+(r.strategy?" · "+r.strategy:""))+'</option>'}).join("")+'</optgroup>'; }).join("")+'</select><div class="sub" id="f-recipe-info"></div><div class="sub">A recipe is the saved list of choices for one training run. Make a new one under Create recipe.</div>' :
-        '<div class="sub">No recipe is ready yet. Use <b>Create recipe</b> in the Start menu to make one.</div>')+
+        '<select id="f-recipe">'+[["Your recipes",mine],["Ready-made, with the shared model and data",shared]].filter(function(g){return g[1].length}).map(function(g){ return '<optgroup label="'+esc(g[0])+'">'+g[1].map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===launchForm.recipe?" selected":"")+'>'+esc(recipeName(r.file)+(r.strategy?" · "+r.strategy:""))+'</option>'}).join("")+'</optgroup>'; }).join("")+'</select><div class="sub" id="f-recipe-info"></div><div class="sub">A recipe is the saved list of choices for one training run.</div><button type="button" class="btn small" id="f-newrecipe" style="margin-top:8px">New recipe</button>' :
+        '<div class="sub">No recipe is ready yet.</div><button type="button" class="btn small" id="f-newrecipe" style="margin-top:8px">New recipe</button>')+
       (blocked.length?'<div class="sub">'+blocked.length+' more '+(blocked.length>1?"need":"needs")+' editing first (they still have <code>&lt;project&gt;/&lt;username&gt;</code> placeholders): '+blocked.slice(0,3).map(function(r){return esc(recipeName(r.file))}).join(", ")+(blocked.length>3?", …":"")+'</div>':'')+'</div>'+
       '<div class="srow"><label class="lbl">Nodes</label><div class="chips">'+[1,2,4,8,16,32].filter(function(n){return n<=o.max_nodes}).map(function(n){return chip(n,launchForm.nodes===n,'data-n="'+n+'"')}).join("")+
         '<span class="muted" style="margin:0 4px 0 8px">or</span><input id="f-nodes" type="number" min="1" max="'+o.max_nodes+'" value="'+launchForm.nodes+'"></div><div class="sub">A node is one machine'+(o.gpus_per_node?" with "+o.gpus_per_node+" GPUs":"")+'. More nodes train faster but may wait longer in the queue. One or two is plenty for a first run.</div></div>'+placementRows(o)+
@@ -4126,7 +4146,7 @@ function send(action){
     if(r.j.dry&&launchForm.kind==="recipe"){ showResult("ok","This is the recipe that would be written. Nothing was saved yet.",r.j.output); return; }
     if(r.j.ok&&launchForm.kind==="recipe"){
       launchForm.recipe=r.j.recipe; toast("Saved the recipe "+r.j.recipe+". Next: choose how many nodes and press Start to train it.");
-      launchForm.kind="train"; launchForm.step=0; api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(o){ launchForm.opts=o.j; renderStart(); }); return;
+      startGo("train",true); launchForm.step=0; api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(o){ launchForm.opts=o.j; renderStart(); }); return;
     }
     if(launchForm.kind==="tools"&&launchForm.tl.tool==="recommend"){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Recommended setup":"Could not recommend", r.j.output); return; }
     if(r.j.dry){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Everything checks out. Nothing was submitted.":"A check failed. Nothing was submitted.", r.j.output); return; }
@@ -4233,9 +4253,16 @@ function prepareData(){
     else showResult("bad","Not submitted",x.j.output);
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.prepBusy=false; });
 }
+/* Moving from one form to another inside the open dialog (New recipe -> Train, Train -> New recipe) keeps a trail, so Back
+   returns to the form before with what was typed in it. */
+function startGo(kind,quiet){ if($("#startbox").open&&kind&&kind!==launchForm.kind){ (launchForm.trail=launchForm.trail||[]).push(launchForm.kind); }
+  launchForm.kind=kind; $("#startback").hidden=!(launchForm.trail&&launchForm.trail.length); }
+$("#startback").addEventListener("click",function(){ var t=launchForm.trail||[]; if(!t.length) return; launchForm.kind=t.pop(); launchForm.step=0; this.hidden=!t.length; renderStart(); });
+$("#startbox").addEventListener("close",function(){ launchForm.trail=[]; $("#startback").hidden=true; });
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#f-newrecipe"); if(!b) return; startGo("recipe"); launchForm.step=0; renderStart(); });
 function openStart(kind,run){
-  if(!$("#startbox").open){ launchForm.part=""; launchForm.nodelist=""; NP.open=false; }
-  launchForm.kind=kind||launchForm.kind; if(run){ launchForm.run=run; launchForm.pick=run; launchForm.evalSel=[run]; }
+  if(!$("#startbox").open){ launchForm.part=""; launchForm.nodelist=""; NP.open=false; launchForm.trail=[]; }
+  startGo(kind||launchForm.kind); if(run){ launchForm.run=run; launchForm.pick=run; launchForm.evalSel=[run]; }
   var cached=launchForm.opts||pathOpts;
   if(cached){ launchForm.opts=cached; renderStart(); if(!$("#startbox").open) $("#startbox").showModal(); }      /* open at once with what the page has */
   api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ launchForm.opts=r.j; pathOpts=r.j; }).catch(function(){ if(!cached) launchForm.opts={enabled:false,reason:"The page could not reach the hub.",recipes:[],runs:[],partitions:[]}; }).then(function(){
@@ -4478,8 +4505,20 @@ function jvisible(rows){
   r.sort(function(a,b){ var x=val(a), y=val(b); return (x>y?1:x<y?-1:0)*d || (b.id-a.id); });
   return r;
 }
-function cink(c){ if(!c) return; var on=c.querySelector("button.on"), i=c.querySelector(".cink"); if(!i){ i=document.createElement("span"); i.className="cink"; c.appendChild(i); }
-  if(on){ i.style.width=on.offsetWidth+"px"; i.style.transform="translateX("+on.offsetLeft+"px)"; } }
+/* The selected filter's pill glides to the tab you pick. Lists rebuild their tabs on every refresh, so the pill starts where
+   it last was (kept on the container) and slides from there. */
+function cink(c){ if(!c||!c.isConnected) return; var on=c.querySelector("button.on,button[aria-selected=true]"); if(!on||!on.offsetWidth) return;
+  var i=c.querySelector(":scope>.cink"), x=on.offsetLeft, w=on.offsetWidth;
+  if(!i){ i=document.createElement("span"); i.className="cink"; i.setAttribute("aria-hidden","true");
+    if(c._gw!=null){ i.style.transition="none"; i.style.width=c._gw+"px"; i.style.transform="translateX("+c._gx+"px)"; }
+    c.insertBefore(i,c.firstChild); void i.offsetWidth; i.style.transition=""; c.classList.add("glide"); }
+  if(c._gx===x&&c._gw===w&&i.style.width) return;
+  c._gx=x; c._gw=w; i.style.width=w+"px"; i.style.transform="translateX("+x+"px)"; }
+(function(){ var q=0; function all(){ q=0; document.querySelectorAll(".tabs").forEach(cink); }
+  function soon(){ if(!q) q=requestAnimationFrame(all); }
+  new MutationObserver(function(ms){ for(var k=0;k<ms.length;k++){ var t=ms[k].target; if(t.closest&&t.closest(".tabs")||t.querySelector&&t.querySelector(".tabs")){ soon(); return; } } })
+    .observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["class","hidden","aria-selected"]});
+  window.addEventListener("resize",soon); soon(); })();
 function drawTabs(rows){
   $("#stabs").innerHTML=JTABS.map(function(t){ var n=rows.filter(t[2]).length;
     return '<button role="tab" data-t="'+t[0]+'" aria-selected="'+(JS.tab===t[0])+'" class="'+(JS.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+n+'</span></button>'; }).join("");
@@ -4835,15 +4874,52 @@ document.addEventListener("change",function(e){
   else if(t.getAttribute&&t.getAttribute("data-mx")){ var k=t.getAttribute("data-mx"), v=mxChosen().filter(function(x){return x!==k}); if(t.checked) v.push(k);
     v=MX.cat.map(function(c){return c.key}).filter(function(x){return v.indexOf(x)>=0}); mxSave(v); switchPanelTab("Metrics"); var m=$("#panel .mxmenu"); if(m) m.open=true; }
 });
+/* Delete and Remove act only after the button is held down for a second: a stray click does nothing but say so. */
+var HOLD_SEL='button[data-rm]:not(#chat-files *),[data-rv=remove],[data-dv=remove],[data-md=remove],#md-del,button[data-jhide]', HOLD_MS=1000;
+(function(){
+  var cur=null;
+  function stop(){ if(!cur) return; clearTimeout(cur.t); cur.b.classList.remove("holding"); cur=null; }
+  function start(b){ stop(); b.classList.add("holdb"); void b.offsetWidth; b.classList.add("holding");
+    cur={b:b,t:setTimeout(function(){ var x=cur.b; stop(); x.setAttribute("data-sure","1"); x._held=true; x.click(); x._held=false; },HOLD_MS)}; }
+  document.addEventListener("pointerdown",function(e){ if(e.button) return; var b=e.target.closest&&e.target.closest(HOLD_SEL); if(b&&!b.disabled) start(b); },true);
+  ["pointerup","pointercancel","pointerleave","dragstart"].forEach(function(n){ document.addEventListener(n,function(e){ if(cur&&(n!=="pointerleave"||e.target===cur.b)) stop(); },true); });
+  document.addEventListener("keydown",function(e){ if((e.key==="Enter"||e.key===" ")&&!e.repeat){ var b=e.target.closest&&e.target.closest(HOLD_SEL); if(b){ e.preventDefault(); start(b); } } },true);
+  document.addEventListener("keyup",function(e){ if(e.key==="Enter"||e.key===" ") stop(); },true);
+  document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest(HOLD_SEL); if(!b||b._held) return;
+    e.stopImmediatePropagation(); e.preventDefault(); toast("Hold the button down to "+(b.textContent.trim().toLowerCase()||"confirm")+"."); },true);
+  document.addEventListener("mouseover",function(e){ var b=e.target.closest&&e.target.closest(HOLD_SEL); if(b&&!b.hasAttribute("data-holdt")){ b.setAttribute("data-holdt","1"); b.title=(b.title?b.title+" ":"")+"Hold to confirm."; } });
+})();
+(function(){ var c=document.getElementById("home-charts"), g=document.getElementById("home-vis"); if(!c||!g) return;
+  var off=false; try{ off=localStorage.getItem("exaai.homeCharts")==="off"; }catch(e){}
+  function apply(){ g.hidden=!c.checked; try{ localStorage.setItem("exaai.homeCharts",c.checked?"on":"off"); }catch(e){} if(c.checked) window.dispatchEvent(new Event("resize")); }
+  c.checked=!off; apply(); c.addEventListener("change",apply); })();
 function jselect(id,keepTab){ if(!keepTab) JS.ptab="Summary"; JS.sel=id; markSel(); drawPanel(false); }
 
 /* menus: New job, row actions, kinds, account, help */
 var popFor=null;
+/* Menus open when the mouse rests on their button, and close soon after it leaves both the button and the menu. A click
+   still opens and closes them (and is the only way on touch screens and from the keyboard). */
+var HOVER_MENU="[data-menu],#b-new,#b-kind";
+(function(){
+  var openT=0, closeT=0;
+  function mouse(e){ return e.pointerType==="mouse"; }
+  document.addEventListener("pointerover",function(e){ if(!mouse(e)) return;
+    var b=e.target.closest&&e.target.closest(HOVER_MENU), inPop=e.target.closest&&e.target.closest("#pop");
+    if(b||inPop) clearTimeout(closeT);
+    if(b&&popFor!==b){ clearTimeout(openT); openT=setTimeout(function(){ if(b.matches(":hover")&&popFor!==b){ b._hov=Date.now(); b.click(); } },120); }
+  });
+  document.addEventListener("pointerout",function(e){ if(!mouse(e)) return;
+    var from=e.target.closest&&(e.target.closest(HOVER_MENU)||e.target.closest("#pop")), to=e.relatedTarget&&e.relatedTarget.closest&&(e.relatedTarget.closest(HOVER_MENU)||e.relatedTarget.closest("#pop"));
+    if(from&&!to){ clearTimeout(openT); if(popFor&&popFor.matches(HOVER_MENU)) { clearTimeout(closeT); closeT=setTimeout(function(){ if(popFor&&popFor.matches(HOVER_MENU)&&!popFor.matches(":hover")&&!$("#pop").matches(":hover")) closePop(); },300); } }
+  });
+  document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest(HOVER_MENU);       // a click just after the hover opened it keeps it open
+    if(b&&popFor===b&&b._hov&&e.isTrusted&&Date.now()-b._hov<1500){ e.stopImmediatePropagation(); } },true);
+})();
 function openPop(btn,html,cls){
   var p=$("#pop"); p.className="pop "+(cls||""); p.innerHTML=html; var r=btn.getBoundingClientRect();
   var w=p.offsetWidth, h=p.offsetHeight, x=Math.min(r.right-w,innerWidth-w-8); if(x<8) x=8; var y=r.bottom; if(y+h>innerHeight-8) y=Math.max(8,r.top-h);
   p.style.left=x+"px"; p.style.top=y+"px"; if(popFor) popFor.setAttribute("aria-expanded","false"); popFor=btn; btn.setAttribute("aria-expanded","true");
-  requestAnimationFrame(function(){ p.classList.add("on"); var f=p.querySelector("button:not([disabled]),input,a"); if(f) f.focus({preventScroll:true}); });
+  requestAnimationFrame(function(){ p.classList.add("on"); var f=p.querySelector("button:not([disabled]),input,a"); if(f&&!(btn._hov&&Date.now()-btn._hov<400)) f.focus({preventScroll:true}); });
 }
 function closePop(){ clearTimeout(closePop.t); $("#pop").classList.remove("on"); if(popFor){ popFor.setAttribute("aria-expanded","false"); popFor=null; } }
 /* A menu stays while the pointer is over it or its button, and closes shortly after the pointer leaves both. */

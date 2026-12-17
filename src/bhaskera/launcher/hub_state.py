@@ -627,10 +627,10 @@ class StateBuilder:
         }
 
     def _ended(self) -> list[dict]:
-        """Jobs that ended in the last day, with the reason for those that did not complete (read from their logs)."""
+        """Jobs that ended recently (see _history_hours), with the reason for those that did not complete (read from their logs)."""
         out = []
         hidden = hidden_jobs()
-        for job in [j for j in self._list_ended() if j["id"] not in hidden][:20]:
+        for job in [j for j in self._list_ended() if j["id"] not in hidden][:ENDED_MAX]:
             item = dict(job)
             log = ended_log(job)
             item["log"] = str(log) if log else ""
@@ -724,7 +724,19 @@ def parse_sacct(text: str, run_folder: str = "") -> list[dict]:
     return sorted(out, key=lambda j: int(j["id"]), reverse=True)
 
 
-def sacct_ended(hours: int = 24) -> list[dict]:
+def _history_hours() -> int:
+    """How far back the page lists ended jobs: $BHASKERA_JOB_HISTORY_DAYS (default 30 days)."""
+    try:
+        return max(1, int(float(os.environ.get("BHASKERA_JOB_HISTORY_DAYS", "30")) * 24))
+    except ValueError:
+        return 30 * 24
+
+
+ENDED_MAX = 200          # ended jobs on the page, newest first
+
+
+def sacct_ended(hours: Optional[int] = None) -> list[dict]:
+    hours = _history_hours() if hours is None else hours
     try:
         text = subprocess.run(["sacct", "-X", "-n", "-P", "-u", os.environ.get("USER", ""), "-S", f"now-{hours}hours",
                                "-o", "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes,Elapsed"],

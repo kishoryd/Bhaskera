@@ -598,7 +598,7 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             path = None
         if path is None:
-            return self._send(404, "There is no log for this job (it may be someone else's, or older than a day).", "text/plain; charset=utf-8")
+            return self._send(404, "There is no log for this job (it may be someone else's, or older than the job history the page keeps).", "text/plain; charset=utf-8")
         try:
             f = open(path, "rb")
         except OSError:
