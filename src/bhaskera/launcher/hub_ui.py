@@ -458,6 +458,7 @@ html,body{height:100%}
 body{font:14px/20px var(--sans);letter-spacing:.16px;font-feature-settings:"tnum";display:grid;grid-template:48px 1fr/auto minmax(0,1fr);overflow:hidden;min-width:1024px}
 :focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
 .ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:square;vertical-align:middle}
+.copied{justify-content:center;color:var(--ok)!important}.copied .ic{stroke-width:2;margin:0}
 .ic.f{fill:currentColor;stroke:none}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .tag{display:inline-flex;align-items:center;height:18px;padding:0 8px;font-size:12px;letter-spacing:.32px;border-radius:9px;background:var(--l3);color:var(--tx2);vertical-align:1px;font-weight:400}
@@ -1372,6 +1373,7 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
  <symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11.5 9.5v4h-9v-9h4"/></symbol>
  <symbol id="i-redo" viewBox="0 0 16 16"><path d="M13 3v4H9"/><path d="M12.6 7A5 5 0 103 9"/></symbol>
  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3h11v8H7l-3 2.5V11H2.5z"/></symbol>
+ <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></symbol>
  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5" y="5" width="8.5" height="8.5"/><path d="M11 5V2.5H2.5V11H5"/></symbol>
  <symbol id="i-clean" viewBox="0 0 16 16"><path d="M10 2l-5 7M3 9h6l-1.5 5H2zM11 11h3M12 13.5h2"/></symbol>
  <symbol id="i-distill" viewBox="0 0 16 16"><path d="M3 2.5h10L9.5 8v5.5l-3 1V8z"/></symbol>
@@ -4287,7 +4289,7 @@ function showResult(cls,title,body,cmd){
 }
 /* The shell line behind an action, to copy into a terminal or a script. */
 function cmdLine(cmd,label){ return '<div class="cmdl">'+(label?'<span class="cmdh">'+esc(label)+'</span>':'')+'<code>'+esc(cmd)+'</code><button type="button" class="btn small ghost" data-copycmd="'+esc(cmd)+'">Copy</button></div>'; }
-document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("[data-copycmd]"); if(b){ copyText(b.getAttribute("data-copycmd"),"Command copied."); } });
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("[data-copycmd]"); if(b){ copyText(b.getAttribute("data-copycmd"),"Command copied.",b); } });
 function toast(msg,o){ o=o||{}; var t=$("#toast"); t.textContent=msg;
   if(o.check){ t.innerHTML='<svg class="tcheck" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.2 12.4l3.2 3.2 6.4-6.6"/></svg><span></span>'; t.lastChild.textContent=msg; } t.hidden=false; t.classList.toggle("busy",!!o.busy); clearTimeout(toast.t); clearInterval(toast.tick); if(!o.sticky) toast.t=setTimeout(function(){ t.hidden=true; t.classList.remove("busy"); },o.ms||6000); }
 /* A message that stays, with a spinner and the seconds so far, until done() replaces it: the person always sees that something is happening. */
@@ -4345,7 +4347,7 @@ function followStart(token, what){
       var j=r.j||{};
       if(!j.done){ if(++tries<400) setTimeout(look, tries<20?1000:3000); else { stop(); toast(what+": still not answered; look under Jobs in a minute.",{ms:10000}); } return; }
       stop();
-      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Endpoint"?". The chat opens on this page when the model is loaded.":". Its card is under Jobs; it waits there until Slurm starts it."),{ms:9000,check:true}); refresh();
+      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Endpoint"?". The chat opens on this page when the model is loaded.":"."),{ms:4000,check:true}); refresh();
         setTimeout(function(){ var c=document.querySelector('[data-job-card="'+j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500); }
       else { toast(what+" was not submitted: the reason is in the form.",{ms:8000}); openStart(launchForm.kind); setTimeout(function(){ showResult("bad",what+" was not submitted",j.output||"",j.command); },300); }
     }).catch(function(){ if(++tries<400) setTimeout(look,3000); else stop(); });
@@ -4964,7 +4966,7 @@ function jsummary(r){
     h+='<div class="blk"><div class="big"><b>'+Math.round(p.p*100)+'%</b><span>'+esc(p.t)+'</span></div><div class="pbar'+(r.st==="failed"?" bad":/completed|cancelled/.test(r.st)?" done":"")+'"><i style="width:'+(p.p*100).toFixed(1)+'%"></i></div><div class="pmeta"><span>Elapsed '+(r.st==="running"?liveHms(r.secs):hms(r.secs))+'</span><span>'+esc(right)+'</span></div></div>';
   } else if((r.st==="running"||r.st==="serving")&&j.limit_s){
     var used=Math.min(1,(j.elapsed_s||0)/j.limit_s);
-    h+='<div class="blk"><div class="big"><b>'+liveHms(j.elapsed_s,j.limit_s)+'</b><span>of '+dur(j.limit_s)+' time limit</span></div><div class="pbar" data-live="1"><i style="width:'+(used*100).toFixed(1)+'%"></i></div><div class="pmeta"><span>'+esc(jstatus(r))+'</span><span>Ends by '+when(Date.now()+(j.limit_s-(j.elapsed_s||0))*1000)+' at the latest</span></div></div>';
+    h+='<div class="blk"><div class="big"><b>'+liveHms(j.elapsed_s,j.limit_s)+'</b><span>of '+dur(j.limit_s)+' time limit</span></div><div class="pbar" data-live="1"><i style="width:'+(used*100).toFixed(1)+'%"></i></div></div>';
   }
   if(r.k==="train"&&(t.loss!=null||t.tok_s!=null)){
     h+='<div class="blk"><h3>Live numbers<small>from the training log</small></h3></div>'+mcards([
@@ -5203,7 +5205,7 @@ document.addEventListener("change",function(e){
     v=MX.cat.map(function(c){return c.key}).filter(function(x){return v.indexOf(x)>=0}); mxSave(v); switchPanelTab("Metrics"); var m=$("#panel .mxmenu"); if(m) m.open=true; }
 });
 /* Delete and Remove act only after the button is held down for a second: a stray click does nothing but say so. */
-var HOLD_SEL='button[data-rm]:not(#chat-files *),[data-rv=remove],[data-dv=remove],[data-md=remove],#md-del,button[data-jhide],button[data-restart],button[data-start=resume],button[data-cancel]', HOLD_GO='[data-restart],[data-start=resume]', HOLD_MS=1000;
+var HOLD_SEL='button[data-rm]:not(#chat-files *),[data-rv=remove],[data-dv=remove],[data-md=remove],[data-md=delete],#md-del,button[data-jhide],button[data-restart],button[data-start=resume],button[data-cancel]', HOLD_GO='[data-restart],[data-start=resume]', HOLD_MS=1000;
 (function(){
   var cur=null;
   function stop(){ if(!cur) return; clearTimeout(cur.t); cur.b.classList.remove("holding"); cur=null; }
@@ -5312,7 +5314,13 @@ function kindPop(){
   return '<div class="pmh">Show these kinds</div>'+(ks.length?ks.map(function(k){return '<label><input type="checkbox" data-k="'+esc(k)+'"'+(JS.kinds.indexOf(k)>=0?" checked":"")+'>'+esc(k)+'</label>'}).join(""):'<div class="pmh">No jobs yet</div>')+'<hr><button type="button" data-kclear>Show all kinds</button>';
 }
 function kindLabel(){ $("#kind-l").textContent=JS.kinds.length?JS.kinds.length+(JS.kinds.length>1?" kinds":" kind"):"All kinds"; }
-function copyText(t,said){ (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){ toast(said); }).catch(function(){ window.prompt("Copy this:",t); }); }
+function copyText(t,said,btn){ (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){ btn?copiedTick(btn):toast(said); }).catch(function(){ window.prompt("Copy this:",t); }); }
+/* A copy button says it worked with a tick in place, not a toast. */
+function copiedTick(btn){
+  if(btn._tick) clearTimeout(btn._tick); else { btn._html=btn.innerHTML; btn.style.minWidth=btn.offsetWidth+"px"; }
+  btn.innerHTML=ic("check"); btn.classList.add("copied"); btn.setAttribute("aria-label","Copied");
+  btn._tick=setTimeout(function(){ btn.innerHTML=btn._html; btn.classList.remove("copied"); btn.removeAttribute("aria-label"); btn.style.minWidth=""; btn._tick=0; },1500);
+}
 function batchCancel(){
   var ids=Object.keys(JS.checked).filter(function(k){return JS.checked[k]}).map(Number), live=jrows().filter(function(r){ return ids.indexOf(r.id)>=0&&/running|serving|queued/.test(r.st); });
   if(!live.length){ toast("None of the selected jobs is still running or queued."); return; }
@@ -5371,7 +5379,7 @@ document.addEventListener("click",function(e){
   if(t.closest("#pgnext")){ JS.page++; drawJobs(true); return; }
   if(t.closest("#pclose")){ jselect(null); return; }
   if((b=t.closest("#panel .ptabs button"))){ switchPanelTab(b.getAttribute("data-p")); return; }
-  if(t.closest("#logcopy")){ copyText((JS.logLines||[]).join("\n"),"Log copied."); return; }
+  if(t.closest("#logcopy")){ copyText((JS.logLines||[]).join("\n"),"Log copied.",t.closest("#logcopy")); return; }
   if((b=t.closest("#fnote-v"))){ jselect(Number(b.getAttribute("data-jopen"))); return; }
   if((b=t.closest("#fnote-x"))){ JS.dismissed=b.getAttribute("data-id"); try{ sessionStorage.setItem("exaai-note-dismissed",JS.dismissed); }catch(_){ } $("#fnote").classList.add("gone"); return; }
   if(t.closest("#b-bcancel")){ batchCancel(); return; }
