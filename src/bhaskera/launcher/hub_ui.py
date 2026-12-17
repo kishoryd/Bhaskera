@@ -709,7 +709,7 @@ body.open #panel{transform:none;visibility:visible;box-shadow:-2px 0 6px rgba(0,
 #panel dd a{color:var(--link)}
 .mgrid{display:grid;grid-template-columns:1fr;gap:1px;background:var(--bd);border:1px solid var(--bd)}
 .mgrid.three{grid-template-columns:repeat(3,1fr)}
-.mcard{background:var(--l1);padding:12px 16px}
+.mcard{background:var(--l1);padding:12px 16px;display:flex;flex-direction:column;justify-content:space-between;gap:4px}   /* values line up even when a label wraps */
 .mcard .k{font-size:12px;letter-spacing:.32px;color:var(--tx2)}
 .mcard .v{font:300 24px/32px var(--sans)}
 .mcard .v small{font-size:12px;color:var(--tx2)}
@@ -1210,6 +1210,13 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 .view[data-view=overview] .vbody .empty{height:100%}
 .tgl{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--tx);cursor:pointer;user-select:none}.tgl input{position:absolute;opacity:0;width:1px;height:1px}
 .tgl-t{position:relative;width:48px;height:24px;border-radius:12px;background:var(--bdi,#8d8d8d);transition:background .1s}.tgl-t::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .1s}
+.pop .psets{display:flex;flex-direction:column;gap:2px;padding:0 0 4px}
+.pop .psets .tgl{display:flex;justify-content:space-between;flex-direction:row-reverse;gap:16px;padding:8px 16px;font-size:14px}
+.pop .psets .tgl:hover{background:var(--hov,rgba(141,141,141,.12))}
+.pop .psets .tgl-t{flex:none;width:40px;height:20px;border-radius:10px}.pop .psets .tgl-t::after{top:2px;left:2px;width:16px;height:16px}
+.pop .psets .tgl input:checked+.tgl-t::after{transform:translateX(20px)}
+.pop .psets .pslink{align-self:flex-start;margin:4px 16px 0;padding:0;border:0;background:none;color:var(--link,#0f62fe);font:inherit;font-size:14px;cursor:pointer}.pop .psets .pslink:hover{text-decoration:underline}
+html.calm *,html.calm *::before,html.calm *::after{animation-duration:0s!important;animation-delay:0s!important;transition-duration:0s!important}
 .tgl input:checked+.tgl-t{background:#24a148}.tgl input:checked+.tgl-t::after{transform:translateX(24px)}.tgl input:focus-visible+.tgl-t{outline:2px solid var(--focus,#0f62fe);outline-offset:2px}
 #home-vis[hidden]{display:none!important}
 .holdb{position:relative;overflow:hidden;isolation:isolate}.holdb::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(218,30,40,.22);transform:scaleX(0);transform-origin:left}
@@ -1227,6 +1234,24 @@ odo-s{display:block;transition:transform .6s cubic-bezier(.2,0,.38,.9)}odo-s>i{d
 .skel i{display:block;height:12px;flex:1;border-radius:4px;background:linear-gradient(90deg,var(--l2) 25%,var(--hov) 50%,var(--l2) 75%);background-size:200% 100%;animation:skw 1.2s linear infinite}
 .skel i.lb{flex:none;width:120px;height:10px}.skel i.in{height:32px}.skel i.hd{flex:none;width:30%;height:18px}.skel i.s{flex:.4}
 @keyframes skw{from{background-position:200% 0}to{background-position:-200% 0}}@media (prefers-reduced-motion:reduce){.skel i{animation:none}.skel{transition:none}}
+.bhead{display:flex;align-items:center;justify-content:space-between}.blink{border:0;background:none;color:var(--link);font:inherit;font-size:13px;cursor:pointer;padding:0;text-transform:none;letter-spacing:0}
+.bnote{position:relative;overflow:hidden;touch-action:pan-y;user-select:none}.bnote.swiping{cursor:grabbing}
+.bnote .bx{position:absolute;right:8px;top:8px;z-index:2;width:24px;height:24px;border:0;border-radius:4px;background:none;color:var(--tx3);font-size:18px;line-height:1;cursor:pointer;opacity:0;transition:opacity .1s}
+.bnote:hover .bx,.bnote .bx:focus-visible{opacity:1}.bnote .bx:hover{background:var(--hov);color:var(--tx)}.bnote .xmi{padding-right:40px}
+#toast .tcheck{flex:none;width:22px;height:22px;margin-right:10px;vertical-align:-6px;fill:none;stroke:#42be65;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#toast .tcheck circle{stroke-dasharray:63;stroke-dashoffset:63;animation:tdraw .4s cubic-bezier(.2,0,.38,.9) forwards}
+#toast .tcheck path{stroke-width:2.4;stroke-dasharray:16;stroke-dashoffset:16;animation:tdraw .3s cubic-bezier(.2,0,.38,.9) .35s forwards}
+@keyframes tdraw{to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){#toast .tcheck *{animation:none;stroke-dashoffset:0}}
+#theme.tsw{width:auto;padding:0 8px}
+.tst{position:relative;display:block;width:44px;height:24px;border-radius:12px;background:#e0e0e0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);transition:background .25s ease}
+.tsk{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;color:#f1c21b;transition:transform .25s cubic-bezier(.2,0,.38,.9),background .25s,color .25s}
+.tsk svg,.tsk .ic{width:14px;height:14px}
+#theme[aria-checked=true] .tst{background:#393939;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+#theme[aria-checked=true] .tsk{transform:translateX(20px);background:#161616;color:#a6c8ff}
+@media (prefers-reduced-motion:reduce){.tst,.tsk{transition:none}}
+.phact .btn{transition:transform .25s cubic-bezier(.2,0,.38,.9),background-color .1s,border-color .1s,box-shadow .1s;will-change:transform}
+.phact .btn.mag{transition:transform .08s linear,background-color .1s,border-color .1s}
+@media (prefers-reduced-motion:reduce){.phact .btn{transition:none;transform:none!important}}
 .vhead{display:flex;align-items:center;gap:16px}.vsel{height:32px;max-width:220px;padding:0 8px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);font:inherit;font-size:13px;cursor:pointer}
 .dprog{display:block;margin-top:2px;font-size:13px;color:var(--tx2)}.dprog:empty{display:none}
 .pg[hidden]{display:none!important}
@@ -1332,7 +1357,7 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
     <div class="gpuw"><button class="cstat" id="gpubtn" type="button" aria-haspopup="true" aria-expanded="false" title="Free GPUs on the cluster now"><svg class="cicon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2" width="11" height="3.5"/><rect x="2.5" y="6.25" width="11" height="3.5"/><rect x="2.5" y="10.5" width="11" height="3.5"/><path d="M5 3.75h.01M5 8h.01M5 12.25h.01M8 3.75h3M8 8h3M8 12.25h3"/></svg><span id="cfree">GPUs: asking…</span></button><div class="gpupop" id="gpupop" role="dialog" aria-label="Free GPUs" hidden></div></div>
     <button class="hbtn" id="bellbtn" type="button" aria-label="Notifications" aria-haspopup="menu"><svg class="ic"><use href="#i-bell"/></svg><span class="badge-n" id="bell-n" hidden></span></button>
     <button class="hbtn" id="helpbtn" type="button" aria-label="Help and documentation" aria-haspopup="menu" aria-expanded="false"><svg class="ic"><use href="#i-help"/></svg></button>
-    <button class="hbtn" id="theme" type="button" aria-label="Switch between light and dark"></button>
+    <button class="hbtn tsw" id="theme" type="button" role="switch" aria-checked="false" aria-label="Dark theme"></button>
     <button class="hbtn" id="who" type="button" aria-label="Account" aria-haspopup="menu" aria-expanded="false"><span class="avatar" id="avatar">·</span></button>
   </div>
 </header>
@@ -1386,7 +1411,7 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
       </div>
     </section>
     <section class="dt" aria-labelledby="dt-h">
-      <div class="dth"><h2 id="dt-h">All jobs</h2><span>Data, training, evaluation and endpoints, running now or ended in the last 24 hours</span></div>
+      <div class="dth"><h2 id="dt-h">All jobs</h2><span>Data, training, evaluation and endpoints, running now or ended in the last 30 days</span></div>
       <div class="tb">
         <label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter jobs</span><input id="jq" placeholder="Filter by name, kind, partition or job ID" autocomplete="off"></label>
         <div class="tabs" id="stabs" role="tablist"></div>
@@ -1658,7 +1683,9 @@ function isDark(){
   var t = document.documentElement.getAttribute("data-theme");
   return t ? t==="dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
-function paintTheme(){ $("#theme").innerHTML = isDark() ? ICON.sun : ICON.moon; }
+function paintTheme(){ var d=isDark(), b=$("#theme");
+  if(!b.querySelector(".tsk")) b.innerHTML='<span class="tst" aria-hidden="true"><span class="tsk"></span></span>';
+  b.querySelector(".tsk").innerHTML=d?ICON.moon:ICON.sun; b.setAttribute("aria-checked",d?"true":"false"); b.title=d?"Dark theme: switch to light":"Light theme: switch to dark"; }
 try{ var saved = localStorage.getItem("bhaskera-theme"); if(saved) document.documentElement.setAttribute("data-theme", saved); }catch(e){}
 var asked = (location.search.match(/[?&]theme=(light|dark)/)||[])[1];
 if(asked) document.documentElement.setAttribute("data-theme", asked);
@@ -2724,6 +2751,23 @@ function renderModels(){
 var PAGES={home:"Jobs",overview:"Home",train:"Training",datasets:"Datasets",evaluate:"Evaluation",serve:"Inference",registry:"Models",cluster:"Cluster",mlflow:"MLflow"}, pendingScroll=null;
 function routeName(){ var m=/^#\/(\w+)/.exec(location.hash||""); return m&&PAGES[m[1]]?m[1]:"home"; }
 function setTitle(){ var r=routeName(); document.title=(state&&state.cluster?"ExaAI · "+state.cluster:"ExaAI")+" · "+PAGES[r]; }
+/* Magnetic page buttons: the buttons at the top right of a page lean a little toward the mouse when it comes near. */
+(function(){
+  if(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  var near=[], R=24, MAX=6, q=0, last=null;
+  function step(){ q=0; var e=last; if(!e) return; if(document.documentElement.classList.contains("calm")) e={clientX:-999,clientY:-999};
+    var bs=document.querySelectorAll(".view:not([hidden]) .phact .btn");
+    near.forEach(function(b){ b._keep=false; });
+    bs.forEach(function(b){ var r=b.getBoundingClientRect(); if(!r.width) return;
+      var inside=e.clientX>r.left-R&&e.clientX<r.right+R&&e.clientY>r.top-R&&e.clientY<r.bottom+R;
+      if(inside){ var dx=e.clientX-(r.left+r.width/2), dy=e.clientY-(r.top+r.height/2);
+        var tx=Math.max(-MAX,Math.min(MAX,dx*.18)), ty=Math.max(-MAX,Math.min(MAX,dy*.3));
+        b.classList.add("mag"); b.style.transform="translate("+tx.toFixed(1)+"px,"+ty.toFixed(1)+"px)"; b._keep=true; if(near.indexOf(b)<0) near.push(b); } });
+    near=near.filter(function(b){ if(b._keep) return true; b.classList.remove("mag"); b.style.transform=""; return false; });   /* springs back */
+  }
+  document.addEventListener("pointermove",function(e){ if(e.pointerType!=="mouse") return; last=e; if(!q) q=requestAnimationFrame(step); },{passive:true});
+  document.addEventListener("pointerleave",function(){ last={clientX:-999,clientY:-999}; step(); });
+})();
 /* Skeleton handoff: a page or dialog that opens shows grey placeholders first, then fades into its content once that is ready. */
 var SK_PAGE='<div class="sc"><i class="hd"></i><div class="sr"><i class="in"></i><i class="in s"></i></div></div><div class="sc">'+Array(7).join('<div class="sr"><i></i><i class="s"></i><i class="s"></i><i class="s"></i></div>')+'</div>';
 var SK_FORM=Array(5).join('<div class="sr"><i class="lb"></i></div><div class="sr"><i class="in"></i></div>');
@@ -2840,6 +2884,39 @@ function offer(){
   offers.refs=refs.length;
   return offers;
 }
+/* Settings in the account menu. Each one is kept in this browser only. */
+function setOn(k){ try{
+  if(k==="dark") return isDark();
+  if(k==="charts"){ var c=document.getElementById("home-charts"); return !c||c.checked; }
+  if(k==="notify") return localStorage.getItem("exaai.notify")!=="off"&&"Notification" in window&&Notification.permission==="granted";
+  if(k==="calm") return localStorage.getItem("exaai.calm")==="1";
+  if(k==="hover") return localStorage.getItem("exaai.hoverMenus")!=="off";
+}catch(e){} return false; }
+function settingsHtml(){
+  var row=function(k,t,tip){ return '<label class="tgl" title="'+esc(tip)+'"><input type="checkbox" role="switch" data-set="'+k+'"'+(setOn(k)?" checked":"")+'><span class="tgl-t" aria-hidden="true"></span><span>'+esc(t)+'</span></label>'; };
+  return '<div class="pmh">Settings</div><div class="psets">'+
+    row("dark","Dark theme","Switch between the light and dark look")+
+    row("charts","Charts on Home","Show the two charts on the Home page")+
+    row("notify","Alert when a job ends","A desktop notification when one of your jobs finishes or fails, while this page is open")+
+    row("hover","Open menus on hover","Menus open when the mouse rests on them; turn off to open them by clicking")+
+    row("calm","Less motion","Turn off animations and sliding effects")+
+    '<button type="button" class="pslink" data-setact="filters">Forget saved filters</button></div>'; }
+function applyCalm(){ document.documentElement.classList.toggle("calm",setOn("calm")); }
+applyCalm();
+document.addEventListener("change",function(e){ var i=e.target; if(!i.matches||!i.matches("#pop [data-set]")) return; var k=i.getAttribute("data-set"), v=i.checked;
+  try{
+    if(k==="dark"){ if(v!==isDark()){ window.KEEP_POP=1; try{ $("#theme").click(); } finally{ window.KEEP_POP=0; } } }
+    else if(k==="charts"){ var c=document.getElementById("home-charts"); if(c&&c.checked!==v){ c.checked=v; c.dispatchEvent(new Event("change")); } }
+    else if(k==="calm"){ localStorage.setItem("exaai.calm",v?"1":"0"); applyCalm(); }
+    else if(k==="hover"){ localStorage.setItem("exaai.hoverMenus",v?"on":"off"); }
+    else if(k==="notify"){ localStorage.setItem("exaai.notify",v?"on":"off");
+      if(v){ if(!("Notification" in window)){ i.checked=false; toast("This browser cannot show desktop alerts."); }
+        else if(Notification.permission==="denied"){ i.checked=false; toast("The browser blocks alerts for this page. Allow notifications in the site settings, then turn this on again."); }
+        else if(Notification.permission==="default"){ localStorage.setItem("exaai.notifyAsked","1"); Notification.requestPermission().then(function(r){ i.checked=r==="granted"; if(r!=="granted") toast("Alerts stay off: the browser did not allow them."); }); } } }
+  }catch(x){} });
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#pop [data-setact=filters]"); if(!b) return;
+  try{ Object.keys(localStorage).forEach(function(k){ if(k.indexOf("exa-fq-")===0||k.indexOf("exa-ft-")===0) localStorage.removeItem(k); }); }catch(x){}
+  toast("Saved filters forgotten. Pages open with all items shown next time."); });
 function renderMenus(){
   var offers=offer(), s=state||{}, ok=function(a){ return a.filter(Boolean); };
   var base=/^https?:\/\//.test(s.docs_url||"")?s.docs_url:"";
@@ -2857,7 +2934,7 @@ function renderMenus(){
   var wd=s.workdir||"", others=(s.workdirs||[]).filter(function(p){return p!==wd}).slice(0,4), base_=function(p){ return p.split("/").filter(Boolean).pop()||p; };
   var folders=wd?popGroup("Run folder",[{ic:"folder",t:base_(wd),d:wd,attrs:'data-act="wd-copy" data-path="'+esc(wd)+'" title="Copy the path"'}].concat(
     others.map(function(p){ return {ic:"folder",t:base_(p),d:"Open in a second page: "+p,attrs:'data-act="wd-open" data-path="'+esc(p)+'" title="Copies the command that opens a page on this folder"'}; }))):"";
-  MENUS.user='<div class="who"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+folders+(folders?"<hr>":"")+popGroup("",[
+  MENUS.user='<div class="who"><b>'+esc(s.user||"")+'</b><span>'+esc(s.cluster||"")+'</span></div>'+folders+(folders?"<hr>":"")+settingsHtml()+"<hr>"+popGroup("",[
     {ic:"save",t:"Hugging Face access",d:"Your key, for private and gated repositories",attrs:'data-act="dl-access"'},
     {ic:"logout",t:"Log out",d:PROXY?"Sign out of the portal":"Stop this page; your jobs keep running",attrs:'data-act="logout"'}]);
   $("#ag-serve").innerHTML=cards(offers.serving);
@@ -3085,6 +3162,7 @@ var seenJobs=null;
 /* A desktop notification when one of your jobs ends, if the browser allows it. The page asks once, on your first click. */
 function notifyEnd(id,name,s,late){
   if(!("Notification" in window)||Notification.permission!=="granted") return;
+  try{ if(localStorage.getItem("exaai.notify")==="off") return; }catch(x){}
   var e=((s&&s.ended)||[]).find(function(j){ return String(j.id)===String(id); }), st=e?e.state:"";
   if(!e&&!late){ setTimeout(function(){ notifyEnd(id,name,state,true); },35000); return; }   /* Slurm's history lags the queue by up to half a minute */
   var how=st==="COMPLETED"?"finished":st==="FAILED"||st==="NODE_FAIL"||st==="OUT_OF_MEMORY"?"failed":st==="TIMEOUT"?"hit its time limit":st.indexOf("CANCEL")===0?"was cancelled":"ended";
@@ -4177,7 +4255,8 @@ function formData(action){
 function showResult(cls,title,body){
   var o=$("#startout"); o.hidden=false; o.className="result "+cls; o.innerHTML="<b>"+esc(title)+"</b>"+(body?"\n"+esc(body):""); o.scrollIntoView({block:"nearest"});
 }
-function toast(msg,o){ o=o||{}; var t=$("#toast"); t.textContent=msg; t.hidden=false; t.classList.toggle("busy",!!o.busy); clearTimeout(toast.t); clearInterval(toast.tick); if(!o.sticky) toast.t=setTimeout(function(){ t.hidden=true; t.classList.remove("busy"); },o.ms||6000); }
+function toast(msg,o){ o=o||{}; var t=$("#toast"); t.textContent=msg;
+  if(o.check){ t.innerHTML='<svg class="tcheck" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.2 12.4l3.2 3.2 6.4-6.6"/></svg><span></span>'; t.lastChild.textContent=msg; } t.hidden=false; t.classList.toggle("busy",!!o.busy); clearTimeout(toast.t); clearInterval(toast.tick); if(!o.sticky) toast.t=setTimeout(function(){ t.hidden=true; t.classList.remove("busy"); },o.ms||6000); }
 /* A message that stays, with a spinner and the seconds so far, until done() replaces it: the person always sees that something is happening. */
 function busyToast(text){ var t0=Date.now(), iv=null, show=function(){ var s=Math.round((Date.now()-t0)/1000); toast.tick=null; toast((typeof text==="function"?text(s):text)+(s>=1?" · "+s+" s":""),{sticky:true,busy:true}); toast.tick=iv; };   /* toast() stops the running timer: hide ours from it while redrawing */
   show(); iv=setInterval(show,1000); toast.tick=iv; return function(){ clearInterval(iv); }; }
@@ -4210,7 +4289,7 @@ function send(action){
     if(r.j.dry){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Everything checks out. Nothing was submitted.":"A check failed. Nothing was submitted.", r.j.output); return; }
     if(launchForm.kind==="sweep"&&!r.j.dry){
       var js=r.j.jobs||[];
-      if(r.j.ok&&r.j.output.indexOf("waiting for room")<0){ toast("Sweep queued: "+js.length+" jobs (#"+js.join(", #")+"). The runs appear under Training runs; compare them there."); $("#startbox").close(); refresh(); return; }
+      if(r.j.ok&&r.j.output.indexOf("waiting for room")<0){ toast("Sweep queued: "+js.length+" jobs (#"+js.join(", #")+"). The runs appear under Training runs; compare them there.",{check:true}); $("#startbox").close(); refresh(); return; }
       showResult(r.j.ok?"ok":"bad", js.length?"Queued "+js.length+" of the trials":"Not submitted", r.j.output); refresh(); return;
     }
     if(r.j.ok&&launchForm.kind==="register"){
@@ -4233,7 +4312,7 @@ function followStart(token, what){
       var j=r.j||{};
       if(!j.done){ if(++tries<400) setTimeout(look, tries<20?1000:3000); else { stop(); toast(what+": still not answered; look under Jobs in a minute.",{ms:10000}); } return; }
       stop();
-      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Endpoint"?". The chat opens on this page when the model is loaded.":". Its card is under Jobs; it waits there until Slurm starts it."),{ms:9000}); refresh();
+      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Endpoint"?". The chat opens on this page when the model is loaded.":". Its card is under Jobs; it waits there until Slurm starts it."),{ms:9000,check:true}); refresh();
         setTimeout(function(){ var c=document.querySelector('[data-job-card="'+j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500); }
       else { toast(what+" was not submitted: the reason is in the form.",{ms:8000}); openStart(launchForm.kind); setTimeout(function(){ showResult("bad",what+" was not submitted",j.output||""); },300); }
     }).catch(function(){ if(++tries<400) setTimeout(look,3000); else stop(); });
@@ -4268,7 +4347,7 @@ function sendServeMany(action){
   };
   step(0).then(function(){
     if(action==="check") showResult(bad?"bad":"ok","Checked "+ids.length+" models. Nothing was started.",notes.join("\n"));
-    else if(jobs.length===ids.length){ launchForm.serveMore=[]; toast(jobs.length+" endpoints started. When they are ready, ask one question and compare the answers here."); $("#startbox").close(); refresh(); }
+    else if(jobs.length===ids.length){ launchForm.serveMore=[]; toast(jobs.length+" endpoints started. When they are ready, ask one question and compare the answers here.",{check:true}); $("#startbox").close(); refresh(); }
     else showResult("bad",jobs.length+" of "+ids.length+" started",notes.join("\n"));
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.busy=false; if(launchForm.opts) $("#startcheck").disabled=$("#startgo").disabled=!launchForm.opts.enabled; });
 }
@@ -4289,7 +4368,7 @@ function sendEvalMany(action){
   };
   step(0).then(function(){
     if(action==="check") showResult(notes.some(function(n){return /not submitted|^[^:]+: [A-Z]/.test(n)&&!/checks out/.test(n)})?"bad":"ok","Checked "+runs.length+" models. Nothing was submitted.",notes.join("\n"));
-    else if(jobs.length===runs.length){ toast(jobs.length+" benchmark jobs submitted. Compare them on this page when they finish."); $("#startbox").close(); refresh(); }
+    else if(jobs.length===runs.length){ toast(jobs.length+" benchmark jobs submitted. Compare them on this page when they finish.",{check:true}); $("#startbox").close(); refresh(); }
     else showResult("bad",jobs.length+" of "+runs.length+" submitted",notes.join("\n"));
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.busy=false; if(launchForm.opts) $("#startcheck").disabled=$("#startgo").disabled=!launchForm.opts.enabled; });
 }
@@ -4307,7 +4386,7 @@ function prepareData(){
   showResult("","Submitting the tokenising job …","");
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(x){
     if(x.j.error){ showResult("bad","Not started",x.j.error); return; }
-    if(x.j.ok){ $("#startbox").close(); toast("Tokenization job #"+x.j.job+" started. Follow it in Jobs; the data appears under Training data when it finishes."); refresh(); }
+    if(x.j.ok){ $("#startbox").close(); toast("Tokenization job #"+x.j.job+" started. Follow it in Jobs; the data appears under Training data when it finishes.",{check:true}); refresh(); }
     else showResult("bad","Not submitted",x.j.output);
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.prepBusy=false; });
 }
@@ -4672,7 +4751,7 @@ function markSel(){ document.querySelectorAll("#rows tr[data-id]").forEach(funct
 
 /* key numbers, the failed-job note, the node map */
 function drawKpis(rows){
-  var s=state||{}, run=rows.filter(function(r){return r.st==="running"||r.st==="serving"}), q=rows.filter(function(r){return r.st==="queued"}), f=rows.filter(function(r){return r.st==="failed"});
+  var s=state||{}, run=rows.filter(function(r){return r.st==="running"||r.st==="serving"}), q=rows.filter(function(r){return r.st==="queued"}), f=rows.filter(function(r){return r.st==="failed"&&(!r.end||Date.now()-r.end<864e5)});   /* the list keeps weeks of jobs; this tile counts the last day */
   var nodes=run.reduce(function(a,r){return a+r.nodes},0);
   $("#k-run").textContent=run.length; $("#k-run-s").textContent=run.length?"Using "+nodes+(nodes===1?" node":" nodes")+(GPN?", "+nodes*GPN+" GPUs":""):"Nothing running";
   var soon=q.map(function(r){ return r.j.start_est?Date.parse(r.j.start_est):NaN; }).filter(function(t){return !isNaN(t)}).sort()[0];
@@ -4690,17 +4769,34 @@ function drawKpis(rows){
     $("#k-a-l").textContent="GPUs in use"; $("#k-a").innerHTML=(T.gpus||0)+' <small>GPUs</small>'; $("#k-a-m").hidden=true;
     $("#k-a-s").textContent=T.gpu_util!=null?"Busy "+T.gpu_util+"% on average":"Allocation not reported by this cluster";
   }
-  JS.failed=f.slice().sort(function(a,b){return b.id-a.id});
+  JS.failed=f.slice().sort(function(a,b){return b.id-a.id}).filter(function(r){ return bellCleared().indexOf(r.id)<0; });
   var unread=JS.failed.filter(function(r){ return r.id>bellSeen(); }).length;
   $("#bell-n").hidden=!unread; $("#bellbtn").setAttribute("aria-label",unread?unread+" new failed job"+(unread>1?"s":""):"Notifications");
 }
+/* Notifications you clear stay cleared in this browser; the jobs themselves stay in the Jobs list. */
+function bellCleared(){ try{ return JSON.parse(localStorage.getItem("exaai-bell-cleared")||"[]"); }catch(e){ return []; } }
+function bellClear(ids){ var c=bellCleared(); ids.forEach(function(i){ if(c.indexOf(i)<0) c.push(i); }); try{ localStorage.setItem("exaai-bell-cleared",JSON.stringify(c.slice(-300))); }catch(e){}
+  JS.failed=(JS.failed||[]).filter(function(r){ return ids.indexOf(r.id)<0; }); var p=$("#pop"); if(popFor&&popFor.id==="bellbtn") p.innerHTML=bellMenu(); }
+function bellGone(el,dir){ var id=Number(el.getAttribute("data-bid")); el.style.transition="transform .2s ease,opacity .2s ease"; el.style.transform="translateX("+(dir<0?-110:110)+"%)"; el.style.opacity="0";
+  setTimeout(function(){ el.style.transition="height .18s ease"; el.style.height=el.offsetHeight+"px"; void el.offsetHeight; el.style.height="0"; setTimeout(function(){ bellClear([id]); },180); },200); }
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#pop [data-bclear]"); if(!b) return; e.stopImmediatePropagation(); e.preventDefault();
+  var v=b.getAttribute("data-bclear"); if(v==="all") bellClear((JS.failed||[]).map(function(r){return r.id})); else bellGone(b.closest(".bnote"),-1); },true);
+(function(){ var sw=null;                                 /* swipe a notification sideways to clear it */
+  document.addEventListener("pointerdown",function(e){ var n=e.target.closest&&e.target.closest("#pop .bnote"); if(!n||e.target.closest("[data-bclear]")) return; sw={n:n,x:e.clientX,dx:0}; window.BELL_SWIPE=true; },true);
+  document.addEventListener("pointermove",function(e){ if(!sw) return; sw.dx=e.clientX-sw.x; if(Math.abs(sw.dx)>6){ sw.n.classList.add("swiping"); sw.n.style.transform="translateX("+sw.dx+"px)"; sw.n.style.opacity=String(Math.max(.2,1-Math.abs(sw.dx)/260)); } },true);
+  document.addEventListener("pointerup",function(){ if(!sw) return; var s=sw; sw=null; setTimeout(function(){ window.BELL_SWIPE=false; },400);
+    if(Math.abs(s.dx)>90) { s.n._swiped=true; bellGone(s.n,s.dx); }
+    else { s.n.style.transition="transform .15s ease,opacity .15s ease"; s.n.style.transform=""; s.n.style.opacity=""; setTimeout(function(){ s.n.style.transition=""; s.n.classList.remove("swiping"); },160); if(Math.abs(s.dx)>6) s.n._swiped=true; } },true);
+  document.addEventListener("click",function(e){ var n=e.target.closest&&e.target.closest("#pop .bnote");
+    if((n&&n._swiped)||window.BELL_SWIPE){ if(n) n._swiped=false; e.stopImmediatePropagation(); e.preventDefault(); } },true);   /* the click that ends a swipe does nothing else */
+})();
 function bellSeen(){ try{ return Number(localStorage.getItem("exaai-bell-seen"))||0; }catch(e){ return 0; } }
 function bellMenu(){
   var f=JS.failed||[], seen=bellSeen();
-  var h='<div class="pmh">Notifications</div>'+(f.length?f.slice(0,5).map(function(r){
+  var h='<div class="pmh bhead"><span>Notifications</span>'+(f.length?'<button type="button" class="blink" data-bclear="all">Clear all</button>':'')+'</div>'+(f.length?f.slice(0,5).map(function(r){
     var why=((r.j.reason||[])[0]&&plainWhy(r.j.reason[0]))||jstatus(r);
-    return '<button type="button" class="two xmi'+(r.id>seen?" unread":"")+'" role="menuitem" data-jopen="'+r.id+'"><span class="pic"><svg class="ic" style="color:var(--bad)"><use href="#i-err"/></svg></span><span>'+esc(r.name)+' failed <span class="muted">#'+r.id+'</span><span class="d">'+esc(why.length>110?why.slice(0,107)+"…":why)+'</span></span></button>';
-  }).join(""):'<div class="pmh" style="text-transform:none;padding-bottom:12px">Nothing new. Failed jobs of the last 24 hours show here.</div>');
+    return '<div class="bnote" data-bid="'+r.id+'"><button type="button" class="bx" data-bclear="'+r.id+'" aria-label="Clear this notification" title="Clear">&times;</button><button type="button" class="two xmi'+(r.id>seen?" unread":"")+'" role="menuitem" data-jopen="'+r.id+'"><span class="pic"><svg class="ic" style="color:var(--bad)"><use href="#i-err"/></svg></span><span>'+esc(r.name)+' failed <span class="muted">#'+r.id+'</span><span class="d">'+esc(why.length>110?why.slice(0,107)+"…":why)+'</span></span></button></div>';
+  }).join(""):'<div class="pmh" style="text-transform:none;padding-bottom:12px">Nothing new. Failed jobs of the last 24 hours show here until you clear them.</div>');
   if(f.length>5||f.length) h+='<hr><button type="button" class="xmi" role="menuitem" data-tab="failed">Show all failed jobs'+(f.length>5?" ("+f.length+")":"")+'</button>';
   try{ if(f.length) localStorage.setItem("exaai-bell-seen",String(f[0].id)); }catch(e){}
   $("#bell-n").hidden=true; $("#bellbtn").setAttribute("aria-label","Notifications");
@@ -4880,7 +4976,7 @@ document.addEventListener("click",function(e){
   if(b.getAttribute("data-sure")!=="1"&&!(rearm.id===id&&Date.now()<rearm.until)){ rearm={id:id,until:Date.now()+4000}; b.classList.add("confirm"); b.textContent="Click again to restart"; setTimeout(function(){ if(b.isConnected&&rearm.id===id){ rearm={id:null,until:0}; b.classList.remove("confirm"); b.innerHTML="Restart"+(b.classList.contains("small")?"":ic("redo")); } },4000); return; }
   rearm={id:null,until:0}; b.removeAttribute("data-sure"); b.disabled=true; b.innerHTML='<span class="bspin" aria-hidden="true"></span>Restarting…';
   postLaunch({kind:"restart",job:id,action:"start",wait:true}).then(function(r){ var j=r.j||{};
-    if(j.ok&&j.job){ toast("Restarted as job "+j.job+"."); refresh(); } else { toast(j.error||j.output||"Could not restart it."); b.disabled=false; b.innerHTML="Restart"+ic("redo"); }
+    if(j.ok&&j.job){ toast("Restarted as job "+j.job+".",{check:true}); refresh(); } else { toast(j.error||j.output||"Could not restart it."); b.disabled=false; b.innerHTML="Restart"+ic("redo"); }
   }).catch(function(){ toast("The page could not reach the hub."); b.disabled=false; b.innerHTML="Restart"+ic("redo"); });
 });
 function cancelXbtn(r,label){
@@ -4905,7 +5001,7 @@ function jactions(r){
 function jreason(r){
   var j=r.j;
   if(r.st==="queued") return '<div class="reason neutral">Waiting because '+esc(j.reason?waitText(j.reason):"no nodes are free yet")+'.'+(j.start_est&&!isNaN(Date.parse(j.start_est))?' Slurm expects it to start about '+when(Date.parse(j.start_est))+'.':'')+'</div>';
-  if(r.st==="failed"){ var why=(j.reason||[]); return '<div class="reason"><b style="font-weight:600">'+esc(FAIL_LABEL[j.state]||"The job stopped with an error")+'</b>'+(why.length?'<ul>'+why.map(function(x){return '<li>'+esc(plainWhy(x))+'</li>'}).join("")+'</ul>':'')+'</div>'; }
+  if(r.st==="failed"){ var why=(j.reason||[]); return '<div class="reason"><b style="font-weight:600">'+esc(FAIL_LABEL[j.state]||"The job stopped with an error")+'</b>'+(why.length?'<ul>'+why.map(function(x){ var w=plainWhy(x); return '<li>'+esc(w.charAt(0).toUpperCase()+w.slice(1))+'</li>'}).join("")+'</ul>':'')+'</div>'; }
   if(r.st==="cancelled") return '<div class="reason neutral">Cancelled before it finished.</div>';
   if(r.st==="completed"&&j.state==="TIMEOUT") return '<div class="reason neutral">The endpoint ran until its time limit, which is how endpoints end. Start it again from Serve to chat more.</div>';
   return "";
@@ -5015,7 +5111,7 @@ var popFor=null;
 var HOVER_MENU="[data-menu],#b-new,#b-kind,#bellbtn,#helpbtn,#who";
 (function(){
   var openT=0, closeT=0;
-  function mouse(e){ return e.pointerType==="mouse"; }
+  function mouse(e){ if(e.pointerType!=="mouse") return false; try{ return localStorage.getItem("exaai.hoverMenus")!=="off"; }catch(x){ return true; } }
   document.addEventListener("pointerover",function(e){ if(!mouse(e)) return;
     var b=e.target.closest&&e.target.closest(HOVER_MENU), inPop=e.target.closest&&e.target.closest("#pop");
     if(b||inPop) clearTimeout(closeT);
@@ -5023,7 +5119,7 @@ var HOVER_MENU="[data-menu],#b-new,#b-kind,#bellbtn,#helpbtn,#who";
   });
   document.addEventListener("pointerout",function(e){ if(!mouse(e)) return;
     var from=e.target.closest&&(e.target.closest(HOVER_MENU)||e.target.closest("#pop")), to=e.relatedTarget&&e.relatedTarget.closest&&(e.relatedTarget.closest(HOVER_MENU)||e.relatedTarget.closest("#pop"));
-    if(from&&!to){ clearTimeout(openT); if(popFor&&popFor.matches(HOVER_MENU)) { clearTimeout(closeT); closeT=setTimeout(function(){ if(popFor&&popFor.matches(HOVER_MENU)&&!popFor.matches(":hover")&&!$("#pop").matches(":hover")) closePop(); },300); } }
+    if(from&&!to){ clearTimeout(openT); if(popFor&&popFor.matches(HOVER_MENU)) { clearTimeout(closeT); closeT=setTimeout(function(){ if(popFor&&popFor.matches(HOVER_MENU)&&!popFor.matches(":hover")&&!$("#pop").matches(":hover")&&!window.BELL_SWIPE) closePop(); },300); } }
   });
   document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest(HOVER_MENU);       // a click just after the hover opened it keeps it open
     if(b&&popFor===b&&b._hov&&e.isTrusted&&Date.now()-b._hov<1500){ e.stopImmediatePropagation(); } },true);
@@ -5135,7 +5231,7 @@ document.addEventListener("click",function(e){
     if(t.closest("a[role=menuitem],button[role=menuitem]")&&!t.closest(".off")) setTimeout(closePop,0);
     return;
   }
-  if(popFor&&!t.closest("[aria-haspopup]")) closePop();
+  if(popFor&&!t.closest("[aria-haspopup]")&&!window.KEEP_POP) closePop();
   if((b=t.closest("#b-new"))){ popFor===b?closePop():openPop(b,newJobMenu(),"pwide"); return; }
   if((b=t.closest("[data-menu]"))){ popFor===b?closePop():openPop(b,pageMenu(b.getAttribute("data-menu")),"pwide"); return; }
   if((b=t.closest("#b-kind"))){ popFor===b?closePop():openPop(b,kindPop()); return; }
