@@ -40,3 +40,7 @@ def test_not_up_yet_gives_a_message():
 def test_catalogue_has_defaults():
     keys = {c["key"] for c in jm.catalogue() if c["default"]}
     assert {"gpu_util", "gpu_mem"} <= keys
+
+
+def test_a_series_without_a_node_is_all_nodes():
+    assert jm._series_name({}) == "All nodes"

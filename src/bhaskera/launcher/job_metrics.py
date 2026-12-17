@@ -23,7 +23,7 @@ CHARTS: dict[str, tuple[str, str, str, bool]] = {
     "gpu_temp": ("GPU temperature", "°C", "ray_node_gpu_temperature_celsius", False),
     "disk_read": ("Disk read", "MB/s", "ray_node_disk_io_read_speed / 1e6", False),
     "disk_write": ("Disk write", "MB/s", "ray_node_disk_io_write_speed / 1e6", False),
-    "obj_store": ("Ray object store used", "GB", "sum by (ip) (ray_object_store_memory) / 1e9", False),
+    "obj_store": ("Ray object store used", "GB", "sum(ray_object_store_memory) / 1e9", False),
 }
 
 _UID: dict[str, str] = {}      # job id -> Grafana's Prometheus data-source uid
@@ -34,9 +34,11 @@ def catalogue() -> list[dict]:
 
 
 def _series_name(metric: dict) -> str:
-    ip = metric.get("ip") or metric.get("instance", "").split(":")[0]
+    ip = metric.get("ip") or metric.get("NodeAddress") or metric.get("instance", "").split(":")[0]
     node = ip.rsplit(".", 2)[-2] + "." + ip.rsplit(".", 1)[-1] if ip.count(".") == 3 else ip
     gpu = metric.get("GpuIndex")
+    if not node:
+        return "All nodes"
     return f"{node} · GPU {gpu}" if gpu not in (None, "") else node
 
 
