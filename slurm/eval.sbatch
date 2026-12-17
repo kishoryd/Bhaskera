@@ -43,7 +43,7 @@ if (( NODES > 1 )); then
         local node="$1"; shift
         srun --nodes=1 --ntasks=1 -w "$node" bash -c '
             if [ ! -f /usr/include/stdlib.h ] && [ -d "$HEADERS_COPY" ]; then export CPATH="$HEADERS_COPY${CPATH:+:$CPATH}"; fi
-            exec "$@"' _ "$@"
+            exec python -m bhaskera.launcher.shmclean -- "$@"   # frees the /dev/shm files the step leaves, however it ends' _ "$@"
     }
     RAY_PIDS=()
     echo "Starting Ray: head on $head_node, workers on the other $((NODES - 1)) nodes"

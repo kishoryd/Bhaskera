@@ -545,6 +545,11 @@ Preflight checks for an ExaAI training config
 | `--num-gpus NUM_GPUS` | planned GPU count (default: show a table) |
 | `--gpu-mem-gb GPU_MEM_GB` | per-GPU memory in GB (default: gpu_mem_gb of the cluster profile, else 80) |
 
+It takes a few seconds on a login node. The tokenizer is read straight from its `tokenizer.json`; the full transformers
+library is loaded only for a model that brings its own tokenizer code, and a pass is remembered. A tokenized dataset
+built from another copy of the same model (identical tokenizer files, or a model folder that was moved) passes without
+a warning.
+
 ### bhaskera-nodes
 
 Nodes that earlier jobs found faulty; future jobs stay off them.
@@ -595,31 +600,70 @@ bhaskera-nodes [-h] [--extra EXTRA] [{list,exclude,forget}] [host]
 
 ### bhaskera-diag
 
-Print what a running or failed job left behind, for a quick diagnosis.
+Check the GPUs of a job: every worker joins one NCCL group, a bfloat16 all-reduce gives the right answer, and the
+all-reduce bandwidth is measured. Run it inside a job where Ray is running.
 
 ```
-diagnostics.py [-h] [--num-workers NUM_WORKERS]
+bhaskera-diag [-h] [--num-workers NUM_WORKERS] [--mb MB] [--iters ITERS]
 ```
 
 | Option | Meaning |
 |---|---|
 | `--num-workers NUM_WORKERS` | how many GPU workers to check (default: every GPU Ray sees) |
+| `--mb MB` | size of the all-reduce buffer in MB (default 256) |
+| `--iters ITERS` | timed all-reduce calls, after 3 warm-up calls (default 20) |
+
+Example, 2 nodes with 2 A100s each on PARAM Rudra:
+
+```
+  ExaAI diagnostics PASSED
+  Workers    : 4 GPUs on 2 node(s): cbgpu0032, cbgpu0033
+  GPU        : NVIDIA A100 80GB PCIe (79 GB)
+  All-reduce : 256 MB in float32, 20 times after 3 warm-up calls, 47.3 ms each
+  Bandwidth  : bus 8.5 GB/s, algorithm 5.7 GB/s (between nodes)
+```
+
+*Bus* bandwidth is the figure nccl-tests reports, so it can be held against the network's rate. On PARAM Rudra each node
+has one 100 Gb/s InfiniBand port (12.5 GB/s), and 8.5 to 9 GB/s between nodes is normal. Inside one node the two PCIe
+A100s talk through host memory, about 7 GB/s. To see which network NCCL picked, run it with `NCCL_DEBUG=INFO`; the log
+says `Using network IB` when it uses InfiniBand. A FAILED line, and exit code 1, means a worker could not join or the
+answer was wrong.
 
 ### bhaskera-diagnose
 
-Explain a failed job in plain words, from its log.
+Say how a job ended and, when it failed, why and on which node, from its log. Every answer quotes the log line it is
+based on, with its line number, so you can check it.
 
 ```
-bhaskera-diagnose [-h] [--map MAP] [--no-remember] log
+bhaskera-diagnose [-h] [--map MAP] [--no-remember] [--json] log
 ```
-
-Explain why an ExaAI job failed.
 
 | Option | Meaning |
 |---|---|
 | `log` | the job log file |
 | `--map MAP` | JSON file {infiniband address: node}, written by the node check |
 | `--no-remember` | do not put faulty nodes on the list |
+| `--json` | print the result as JSON: how the job ended, each cause with its log line, and the first error |
+
+It first tells apart a job that finished, one that was cancelled, and one the node check stopped before training. Only
+then does it look for a cause. When no known cause matches, it points at the first real error in the log (warnings are
+skipped). Training jobs run it by themselves when they fail.
+
+```
+$ bhaskera-diagnose ~/bhaskera-runs/logs/my-run_vb_139982.out
+=== how the job ended ===
+  The job was cancelled at 2026-12-04 15:20:56 (by Cancel on the page or scancel), not by an error.
+    log line 256: [2026-12-04T15:20:56.243] error: *** STEP 139982.2 ON cbgpu0131 CANCELLED AT 2026-12-04T15:20:56 ...
+```
+
+### Shared memory left on a node
+
+Jobs that are killed (cancelled, failed, out of time) cannot remove their shared-memory files in `/dev/shm`, and those
+files hold the node's memory until the staff clear them. ExaAI's job scripts run each node's part of a training,
+evaluation or serving job through `python -m bhaskera.launcher.shmclean -- <command>`. When the command ends, however it
+ends, it removes the files in `/dev/shm` that are yours, were made during the job and are no longer open, and prints
+`=== freed N MB of shared memory ... ===`. It leaves everything alone while another job of yours runs on the same node,
+because those files could not be told apart. `BHASKERA_SHM_CLEAN=0` turns it off.
 
 ### bhaskera-infer
 
@@ -1348,6 +1392,9 @@ Set these before `./submit.sh`, `bhaskera-dashboard` or a job script (`export NA
 | `SLURM_ACCOUNT` | The Slurm account jobs are charged to. Unset: your login name if it is one of your accounts, else your default account |
 | `DRY_RUN=1` | `submit.sh` runs every check and prints the sbatch line, but submits nothing |
 | `SKIP_PREFLIGHT=1` | `submit.sh` skips the recipe check (`bhaskera-preflight`) |
+| `BHASKERA_SHM_CLEAN=0` | jobs do not free the `/dev/shm` files they leave on their nodes |
+| `BHASKERA_BAD_NODE_HOURS` | how long a faulty node is kept away from (default 24) |
+| `BHASKERA_JOB_HISTORY_DAYS` | how many days of ended jobs the dashboard lists (default 30) |
 | `SKIP_QOS_CHECK=1` | `submit.sh` skips the check of your partition limits |
 | `SERVE_HOURS` | Hours a chat server runs (default 2) |
 | `EVAL_HOURS` | Hours a benchmark job may take (default 2) |

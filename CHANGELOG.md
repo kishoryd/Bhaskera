@@ -11,6 +11,12 @@ There is one version number, 1.0.0, and the shared install on PARAM Rudra is upd
 
 ### The latest changes
 
+- **Shared memory is freed when a job ends.** Killed jobs (cancelled, failed, out of time) used to leave files in `/dev/shm` that held a node's memory until the staff cleared them; the node check then stopped the next job there. Each node's part of a training, evaluation or serving job now runs through `bhaskera.launcher.shmclean`, which removes your files made during the job once nothing uses them, however the job ends. Nothing is removed while another job of yours runs on the same node. `BHASKERA_SHM_CLEAN=0` turns it off. Tested on PARAM Rudra after a normal end and after `scancel`.
+- **`bhaskera-diagnose` says how a job ended.** Finished, cancelled, stopped by the node check, or failed and why, each with the log line and its number. When no known cause matches it shows the first real error. `--json` gives the same for scripts.
+- **`bhaskera-diag` measures properly and exits cleanly.** Warm-up calls, 20 timed all-reduces of 256 MB, bus bandwidth (as nccl-tests reports it) and the nodes used. A worker no longer aborts after PASSED. On PARAM Rudra NCCL uses InfiniBand between nodes (8.5 to 9 GB/s bus bandwidth on the 100 Gb/s port).
+- **Preflight is quicker and quieter.** The tokenizer check reads `tokenizer.json` without loading transformers (Check first: about 4 s instead of 35 s). Tokenized data made from a moved copy of the same model no longer warns.
+- **Dashboard.** Settings in the account menu (dark theme, Home charts, job-end alerts, menus on hover, less motion, forget saved filters); a sun and moon theme switch; failures that were run again count as resolved; the bell can be cleared item by item, all at once or by swiping; hold to confirm also on Cancel job and Stop endpoint; a tick when a job is submitted; a Metrics tab with charts for every node; loading placeholders while a page or dialog opens; filters remembered per page; 30 days of ended jobs.
+
 - **MLflow's run lists open fast on a large store.** The MLflow the dashboard starts keeps every run it has read and reads a run's files again only when they change, so a run list no longer re-reads every metric file of every run. Set `BHASKERA_MLFLOW_CACHE=0` for plain MLflow.
 - **A faulty node is used again after 24 hours.** It was three days. Set `BHASKERA_BAD_NODE_HOURS` for another limit.
 - **The dashboard opens on the folder you work in.** `submit.sh` remembers its folder, and the dashboard uses it when it is started

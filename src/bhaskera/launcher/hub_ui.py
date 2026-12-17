@@ -2951,7 +2951,7 @@ function renderMenus(){
   var tile=function(k,v,sub,attrs){ return '<button type="button" class="sumtile" '+attrs+'><span class="k">'+esc(k)+'</span><span class="v">'+v+'</span><span class="s" title="'+esc(sub)+'">'+esc(sub)+'</span></button>'; };
   var fin=runs.filter(function(r){return r.status==="FINISHED"}).length, bad=runs.filter(function(r){return r.status==="FAILED"||r.status==="KILLED"}).length;
   var nver=0; (regModels||[]).forEach(function(m){ nver+=(m.refs||[]).length; });
-  var jr=jrows(), live=jr.filter(function(r){ return r.st==="running"||r.st==="queued"||r.st==="serving"; }), failed=jr.filter(function(r){ return r.st==="failed"; });
+  var jr=jrows(), live=jr.filter(function(r){ return r.st==="running"||r.st==="queued"||r.st==="serving"; }), failed=jr.filter(function(r){ return r.st==="failed"&&!r.fixed; });
   $("#home-meta").textContent=(s.user?"Account "+s.user:"")+(s.cluster?" · "+s.cluster:"");
   // one line of status instead of a wall of tiles
   var gs=JS.gsum, gfree=gs?gs.f:null, gall=gs?gs.g:0;
@@ -4592,11 +4592,17 @@ function jrows(){
   (s.ended||[]).forEach(function(j){ if(seen[j.id]) return;
     out.push({id:Number(j.id),name:jobLabel(j),kind:JKIND[j.kind]||JKIND.other,k:j.kind||"other",st:jstate(j,true),secs:j.elapsed_s>0?j.elapsed_s:null,end:j.end&&!isNaN(Date.parse(j.end))?Date.parse(j.end):null,
               nodes:j.node_count||0,part:j.partition||"",run:runOf(j.id),j:j,ended:true}); });
+  /* A failure is resolved when a later job of the same name and kind finished, or is running or waiting
+     (a restart, or the user starting it again). It stays in the list, but no longer raises the alarm. */
+  out.forEach(function(r){ if(r.st!=="failed") return;
+    var by=out.filter(function(o){ return o.id>r.id&&o.k===r.k&&o.name===r.name&&/completed|running|queued|serving/.test(o.st); }).sort(function(a,b){ return a.id-b.id; })[0];
+    if(by) r.fixed=by; });
   return out;
 }
 function jrow(id){ return jrows().filter(function(r){ return r.id===id; })[0]||null; }
 function jsub(r){
   var j=r.j, bits=[];
+  if(r.fixed) bits.push("run again as #"+r.fixed.id+(r.fixed.st==="completed"?", completed":", "+r.fixed.st));
   if(r.run&&r.run.name&&r.run.name!==r.name) bits.push(r.run.name);
   if(j.serve&&j.serve.model) bits.push(String(j.serve.model).split("/").filter(Boolean).pop()+(j.serve.adapter?" + "+j.serve.adapter:""));
   if(r.part) bits.push(r.part);
@@ -4751,7 +4757,7 @@ function markSel(){ document.querySelectorAll("#rows tr[data-id]").forEach(funct
 
 /* key numbers, the failed-job note, the node map */
 function drawKpis(rows){
-  var s=state||{}, run=rows.filter(function(r){return r.st==="running"||r.st==="serving"}), q=rows.filter(function(r){return r.st==="queued"}), f=rows.filter(function(r){return r.st==="failed"&&(!r.end||Date.now()-r.end<864e5)});   /* the list keeps weeks of jobs; this tile counts the last day */
+  var s=state||{}, run=rows.filter(function(r){return r.st==="running"||r.st==="serving"}), q=rows.filter(function(r){return r.st==="queued"}), f=rows.filter(function(r){return r.st==="failed"&&!r.fixed&&(!r.end||Date.now()-r.end<864e5)});   /* the list keeps weeks of jobs; this tile counts the last day */
   var nodes=run.reduce(function(a,r){return a+r.nodes},0);
   $("#k-run").textContent=run.length; $("#k-run-s").textContent=run.length?"Using "+nodes+(nodes===1?" node":" nodes")+(GPN?", "+nodes*GPN+" GPUs":""):"Nothing running";
   var soon=q.map(function(r){ return r.j.start_est?Date.parse(r.j.start_est):NaN; }).filter(function(t){return !isNaN(t)}).sort()[0];
@@ -4803,7 +4809,7 @@ function bellMenu(){
   return h;
 }
 function drawNote(rows){
-  var f=rows.filter(function(r){return r.st==="failed"}).sort(function(a,b){return b.id-a.id})[0], n=$("#fnote");
+  var f=rows.filter(function(r){return r.st==="failed"&&!r.fixed}).sort(function(a,b){return b.id-a.id})[0], n=$("#fnote");
   if(!f||String(f.id)===JS.dismissed){ n.classList.add("gone"); return; }
   var why=((f.j.reason||[])[0]&&plainWhy(f.j.reason[0]))||FAIL_LABEL[f.j.state]||"It stopped with exit code "+String(f.j.exit_code||"?").split(":")[0]+".";
   $("#fnote-t").innerHTML='<b>Job failed</b>'+esc(f.name)+' (#'+f.id+'): '+esc(why);
@@ -5001,7 +5007,7 @@ function jactions(r){
 function jreason(r){
   var j=r.j;
   if(r.st==="queued") return '<div class="reason neutral">Waiting because '+esc(j.reason?waitText(j.reason):"no nodes are free yet")+'.'+(j.start_est&&!isNaN(Date.parse(j.start_est))?' Slurm expects it to start about '+when(Date.parse(j.start_est))+'.':'')+'</div>';
-  if(r.st==="failed"){ var why=(j.reason||[]); return '<div class="reason"><b style="font-weight:600">'+esc(FAIL_LABEL[j.state]||"The job stopped with an error")+'</b>'+(why.length?'<ul>'+why.map(function(x){ var w=plainWhy(x); return '<li>'+esc(w.charAt(0).toUpperCase()+w.slice(1))+'</li>'}).join("")+'</ul>':'')+'</div>'; }
+  if(r.st==="failed"){ var why=(j.reason||[]); return (r.fixed?'<div class="reason" style="border-color:var(--okc,#24a148)"><b style="font-weight:600">Resolved</b> Run again as <button type="button" class="linkbtn" data-jopen="'+r.fixed.id+'">#'+r.fixed.id+'</button>, which '+(r.fixed.st==="completed"?"completed":"is "+r.fixed.st)+'.</div>':'')+'<div class="reason"><b style="font-weight:600">'+esc(FAIL_LABEL[j.state]||"The job stopped with an error")+'</b>'+(why.length?'<ul>'+why.map(function(x){ var w=plainWhy(x); return '<li>'+esc(w.charAt(0).toUpperCase()+w.slice(1))+'</li>'}).join("")+'</ul>':'')+'</div>'; }
   if(r.st==="cancelled") return '<div class="reason neutral">Cancelled before it finished.</div>';
   if(r.st==="completed"&&j.state==="TIMEOUT") return '<div class="reason neutral">The endpoint ran until its time limit, which is how endpoints end. Start it again from Serve to chat more.</div>';
   return "";

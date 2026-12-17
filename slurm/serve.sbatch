@@ -95,7 +95,7 @@ run_on_node() {
         if [ ! -f /usr/include/stdlib.h ] && [ -d "$HEADERS_COPY" ]; then
             export CPATH="$HEADERS_COPY${CPATH:+:$CPATH}"
         fi
-        exec "$@"
+        exec python -m bhaskera.launcher.shmclean -- "$@"   # frees the /dev/shm files the step leaves, however it ends
     ' _ "$@"
 }
 
