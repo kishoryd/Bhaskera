@@ -2221,7 +2221,9 @@ function dataAct(e){
   if(a==="new"){ closeRowMenus(); newVersion(n,t.getAttribute("data-v"),t.getAttribute("data-p")); return; }
   if(a==="verify"){ closeRowMenus(); postLaunch({kind:"dataset",action:"verify",name:n,version:t.getAttribute("data-v")}).then(function(r){ var j=r.j||{};
     if(j.error){ toast(j.error); return; }
-    toast(j.available?n+" v"+j.version+": available, "+j.files+" file"+(j.files===1?"":"s")+", "+formatBytes(j.bytes)+" in "+j.path:n+" v"+j.version+": not found in "+j.path+(j.problem?" ("+j.problem+")":(j.files===0?" (the folder is empty)":""))); }).catch(function(){ toast("The page could not reach the hub."); }); return; }
+    if(j.available&&t.isConnected) copiedTick(t,"Verified");
+    if(j.available){ toast(n+" v"+j.version+": available, "+j.files+" file"+(j.files===1?"":"s")+", "+formatBytes(j.bytes)+" in "+j.path,{check:true}); return; }
+    toast(n+" v"+j.version+": not found in "+j.path+(j.problem?" ("+j.problem+")":(j.files===0?" (the folder is empty)":""))); }).catch(function(){ toast("The page could not reach the hub."); }); return; }
   if(a==="edit"){ closeRowMenus(); editData(n,t.getAttribute("data-v")); return; }
   if(a==="rows"){ closeRowMenus(); viewRows(n,t.getAttribute("data-v"),0); return; }
   if(a==="remove"){
@@ -4775,7 +4777,7 @@ function drawJobs(anim){
   $("#rows").innerHTML=part.length?part.map(function(x,i){
     var p=jprog(x), chk=!!JS.checked[x.id];
     var g=jstage(x);
-    var prog=g&&g.i<4?'<div class="prog">'+jstepsMini(g)+(g.i===2&&p?'<div class="meter"><i style="width:'+(p.p*100).toFixed(1)+'%;'+barStyle(x)+'"></i></div>':'')+'<span class="ell" title="'+esc(g.label)+'">'+esc(g.i===2&&p?p.t:g.label)+'</span></div>':
+    var prog=g&&g.i<4?'<div class="prog">'+(g.i===2&&p?'<div class="meter"><i style="width:'+(p.p*100).toFixed(1)+'%;'+barStyle(x)+'"></i></div>':'')+'<span class="ell" title="'+esc(g.label)+'">'+esc(g.i===2&&p?p.t:g.label)+'</span></div>':
       p?'<div class="prog"><div class="meter"><i style="width:'+(p.p*100).toFixed(1)+'%;'+barStyle(x)+'"></i></div><span>'+esc(p.t)+'</span></div>':'<span class="sb">'+esc(jstatus(x))+'</span>';
     return '<tr data-id="'+x.id+'" class="'+(JS.sel===x.id?"on ":"")+(anim?"in":"")+'" style="'+(anim?"animation-delay:"+Math.min(i*18,180)+"ms":"")+'" aria-selected="'+(JS.sel===x.id)+'">'+
       '<td class="cb"><input type="checkbox" data-c="'+x.id+'" aria-label="Select '+esc(x.name)+'"'+(chk?" checked":"")+'></td>'+
@@ -5316,9 +5318,9 @@ function kindPop(){
 function kindLabel(){ $("#kind-l").textContent=JS.kinds.length?JS.kinds.length+(JS.kinds.length>1?" kinds":" kind"):"All kinds"; }
 function copyText(t,said,btn){ (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){ btn?copiedTick(btn):toast(said); }).catch(function(){ window.prompt("Copy this:",t); }); }
 /* A copy button says it worked with a tick in place, not a toast. */
-function copiedTick(btn){
+function copiedTick(btn,said){
   if(btn._tick) clearTimeout(btn._tick); else { btn._html=btn.innerHTML; btn.style.minWidth=btn.offsetWidth+"px"; }
-  btn.innerHTML=ic("check"); btn.classList.add("copied"); btn.setAttribute("aria-label","Copied");
+  btn.innerHTML=ic("check"); btn.classList.add("copied"); btn.setAttribute("aria-label",said||"Copied");
   btn._tick=setTimeout(function(){ btn.innerHTML=btn._html; btn.classList.remove("copied"); btn.removeAttribute("aria-label"); btn.style.minWidth=""; btn._tick=0; },1500);
 }
 function batchCancel(){
