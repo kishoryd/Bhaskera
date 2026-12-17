@@ -1214,6 +1214,9 @@ dialog .chips label.muted{white-space:nowrap}dialog .chips label.muted>input{fle
 #home-vis[hidden]{display:none!important}
 .holdb{position:relative;overflow:hidden;isolation:isolate}.holdb::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(218,30,40,.22);transform:scaleX(0);transform-origin:left}
 .holdb.holding::before{transform:scaleX(1);transition:transform 1s linear}
+.holdb.holdok::before{background:rgba(15,98,254,.22)}.xbtn:not(.x2).holdok::before,.btn.primary.holdok::before{background:rgba(255,255,255,.35)}
+.bspin{display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:bspin .7s linear infinite}
+@keyframes bspin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.bspin{animation-duration:2s}}
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 odo-w{display:inline-block;line-height:1.15em;white-space:nowrap;font-family:inherit;font-size:inherit;font-weight:inherit;color:inherit}odo-d{display:inline-block;font:inherit;font-variant-numeric:tabular-nums;height:1.15em;line-height:1.15em;overflow:hidden;vertical-align:top}
 odo-s{display:block;transition:transform .6s cubic-bezier(.2,0,.38,.9)}odo-s>i{display:block;font-style:normal;height:1.15em}
@@ -4841,8 +4844,8 @@ function restartXbtn(r,primary){
 document.addEventListener("click",function(e){
   var b=e.target.closest&&e.target.closest("[data-restart]"); if(!b||b.disabled) return;
   var id=b.getAttribute("data-restart");
-  if(!(rearm.id===id&&Date.now()<rearm.until)){ rearm={id:id,until:Date.now()+4000}; b.classList.add("confirm"); b.textContent="Click again to restart"; setTimeout(function(){ if(b.isConnected&&rearm.id===id){ rearm={id:null,until:0}; b.classList.remove("confirm"); b.innerHTML="Restart"+(b.classList.contains("small")?"":ic("redo")); } },4000); return; }
-  rearm={id:null,until:0}; b.disabled=true; b.textContent="Restarting…";
+  if(b.getAttribute("data-sure")!=="1"&&!(rearm.id===id&&Date.now()<rearm.until)){ rearm={id:id,until:Date.now()+4000}; b.classList.add("confirm"); b.textContent="Click again to restart"; setTimeout(function(){ if(b.isConnected&&rearm.id===id){ rearm={id:null,until:0}; b.classList.remove("confirm"); b.innerHTML="Restart"+(b.classList.contains("small")?"":ic("redo")); } },4000); return; }
+  rearm={id:null,until:0}; b.removeAttribute("data-sure"); b.disabled=true; b.innerHTML='<span class="bspin" aria-hidden="true"></span>Restarting…';
   postLaunch({kind:"restart",job:id,action:"start",wait:true}).then(function(r){ var j=r.j||{};
     if(j.ok&&j.job){ toast("Restarted as job "+j.job+"."); refresh(); } else { toast(j.error||j.output||"Could not restart it."); b.disabled=false; b.innerHTML="Restart"+ic("redo"); }
   }).catch(function(){ toast("The page could not reach the hub."); b.disabled=false; b.innerHTML="Restart"+ic("redo"); });
@@ -4946,12 +4949,14 @@ document.addEventListener("change",function(e){
     v=MX.cat.map(function(c){return c.key}).filter(function(x){return v.indexOf(x)>=0}); mxSave(v); switchPanelTab("Metrics"); var m=$("#panel .mxmenu"); if(m) m.open=true; }
 });
 /* Delete and Remove act only after the button is held down for a second: a stray click does nothing but say so. */
-var HOLD_SEL='button[data-rm]:not(#chat-files *),[data-rv=remove],[data-dv=remove],[data-md=remove],#md-del,button[data-jhide]', HOLD_MS=1000;
+var HOLD_SEL='button[data-rm]:not(#chat-files *),[data-rv=remove],[data-dv=remove],[data-md=remove],#md-del,button[data-jhide],button[data-restart],button[data-start=resume]', HOLD_GO='[data-restart],[data-start=resume]', HOLD_MS=1000;
 (function(){
   var cur=null;
   function stop(){ if(!cur) return; clearTimeout(cur.t); cur.b.classList.remove("holding"); cur=null; }
-  function start(b){ stop(); b.classList.add("holdb"); void b.offsetWidth; b.classList.add("holding");
-    cur={b:b,t:setTimeout(function(){ var x=cur.b; stop(); x.setAttribute("data-sure","1"); x._held=true; x.click(); x._held=false; },HOLD_MS)}; }
+  function start(b){ stop(); b.classList.add("holdb"); if(b.matches(HOLD_GO)) b.classList.add("holdok"); void b.offsetWidth; b.classList.add("holding");
+    cur={b:b,t:setTimeout(function(){ var x=cur.b; stop(); x.setAttribute("data-sure","1"); x._held=true; x.click(); x._held=false;
+      if(x.matches("[data-start=resume]")&&x.isConnected){ x.classList.add("busy"); x._label=x.innerHTML; x.innerHTML='<span class="bspin" aria-hidden="true"></span>Opening…';
+        var back=function(){ if(x.isConnected){ x.classList.remove("busy"); x.innerHTML=x._label; } }; setTimeout(back,$("#startbox").open?300:2500); } },HOLD_MS)}; }
   document.addEventListener("pointerdown",function(e){ if(e.button) return; var b=e.target.closest&&e.target.closest(HOLD_SEL); if(b&&!b.disabled) start(b); },true);
   ["pointerup","pointercancel","pointerleave","dragstart"].forEach(function(n){ document.addEventListener(n,function(e){ if(cur&&(n!=="pointerleave"||e.target===cur.b)) stop(); },true); });
   document.addEventListener("keydown",function(e){ if((e.key==="Enter"||e.key===" ")&&!e.repeat){ var b=e.target.closest&&e.target.closest(HOLD_SEL); if(b){ e.preventDefault(); start(b); } } },true);
