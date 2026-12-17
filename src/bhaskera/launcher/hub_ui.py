@@ -888,9 +888,9 @@ header.shell{background:var(--hdr);color:var(--hdr-tx);border-bottom:1px solid v
 .dth span{font-size:14px;letter-spacing:0;color:var(--tx3)}
 .tb{height:56px;padding:12px 24px;gap:16px;overflow:visible}
 .sbox{flex:0 1 360px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);padding:0 11px;height:32px}
-.sbox:hover,.sbox:focus-within{border-color:#4096ff;outline:0;box-shadow:0 0 0 2px rgba(5,145,255,.1)}
-.ftb .sbox{flex:0 1 240px;transition:flex-basis .24s cubic-bezier(.2,0,.38,.9),border-color .1s,box-shadow .1s}
-.ftb .sbox:focus-within,.ftb .sbox:has(input:not(:placeholder-shown)){flex-basis:520px}   /* search widens while you type in it, and stays wide while it holds a filter */
+.sbox,.sbox *{cursor:text}.sbox:hover,.sbox:focus-within{border-color:#4096ff;outline:0;box-shadow:0 0 0 2px rgba(5,145,255,.1)}
+.ftb .sbox,.view[data-view=home] .tb .sbox{flex:0 1 240px;transition:flex-basis .24s cubic-bezier(.2,0,.38,.9),border-color .1s,box-shadow .1s}
+.ftb .sbox:focus-within,.ftb .sbox:has(input:not(:placeholder-shown)),.view[data-view=home] .tb .sbox:focus-within,.view[data-view=home] .tb .sbox:has(input:not(:placeholder-shown)){flex-basis:520px}   /* search widens while you type in it, and stays wide while it holds a filter */
 @media (prefers-reduced-motion:reduce){.ftb .sbox{transition:none}}
 .tabs{margin-left:auto}
 .tabs button{box-shadow:none;padding:0 12px;color:var(--tx2);border-radius:var(--rs)}
@@ -4509,11 +4509,20 @@ function jvisible(rows){
    it last was (kept on the container) and slides from there. */
 function cink(c){ if(!c||!c.isConnected) return; var on=c.querySelector("button.on,button[aria-selected=true]"); if(!on||!on.offsetWidth) return;
   var i=c.querySelector(":scope>.cink"), x=on.offsetLeft, w=on.offsetWidth;
+  var D=220, now=performance.now();
   if(!i){ i=document.createElement("span"); i.className="cink"; i.setAttribute("aria-hidden","true");
-    if(c._gw!=null){ i.style.transition="none"; i.style.width=c._gw+"px"; i.style.transform="translateX("+c._gx+"px)"; }
-    c.insertBefore(i,c.firstChild); void i.offsetWidth; i.style.transition=""; c.classList.add("glide"); }
+    if(c._gw!=null){                                   /* rebuilt mid-slide: carry on from where the pill is now */
+      var p=c._t0!=null?Math.min(1,(now-c._t0)/D):1, e=1-Math.pow(1-p,3), fx=c._fx+(c._gx-c._fx)*e, fw=c._fw+(c._gw-c._fw)*e;
+      i.style.transition="none"; i.style.width=fw+"px"; i.style.transform="translateX("+fx+"px)";
+      c.insertBefore(i,c.firstChild); void i.offsetWidth;
+      if(p<1){ var left=Math.max(60,D*(1-p)); i.style.transition="transform "+left+"ms cubic-bezier(.2,0,.38,.9),width "+left+"ms cubic-bezier(.2,0,.38,.9)"; i.style.width=c._gw+"px"; i.style.transform="translateX("+c._gx+"px)"; }
+      else i.style.transition="";
+    } else c.insertBefore(i,c.firstChild);
+    c.classList.add("glide"); }
   if(c._gx===x&&c._gw===w&&i.style.width) return;
-  c._gx=x; c._gw=w; i.style.width=w+"px"; i.style.transform="translateX("+x+"px)"; }
+  var cur=i.getBoundingClientRect(), base=c.getBoundingClientRect();
+  c._fx=c._gx!=null?cur.left-base.left-c.clientLeft+c.scrollLeft:x; c._fw=c._gw!=null?cur.width:w; c._t0=now;
+  i.style.transition=""; c._gx=x; c._gw=w; i.style.width=w+"px"; i.style.transform="translateX("+x+"px)"; }
 (function(){ var q=0; function all(){ q=0; document.querySelectorAll(".tabs").forEach(cink); }
   function soon(){ if(!q) q=requestAnimationFrame(all); }
   new MutationObserver(function(ms){ for(var k=0;k<ms.length;k++){ var t=ms[k].target; if(t.closest&&t.closest(".tabs")||t.querySelector&&t.querySelector(".tabs")){ soon(); return; } } })
@@ -4899,7 +4908,7 @@ function jselect(id,keepTab){ if(!keepTab) JS.ptab="Summary"; JS.sel=id; markSel
 var popFor=null;
 /* Menus open when the mouse rests on their button, and close soon after it leaves both the button and the menu. A click
    still opens and closes them (and is the only way on touch screens and from the keyboard). */
-var HOVER_MENU="[data-menu],#b-new,#b-kind";
+var HOVER_MENU="[data-menu],#b-new,#b-kind,#bellbtn,#helpbtn,#who";
 (function(){
   var openT=0, closeT=0;
   function mouse(e){ return e.pointerType==="mouse"; }
@@ -5155,12 +5164,15 @@ function renderGpus(d){
   function close(){ pop.hidden=true; btn.setAttribute("aria-expanded","false"); }
   btn.addEventListener("click",function(e){
     e.stopPropagation();
-    if(!pop.hidden) return close();
+    if(!pop.hidden){ if(e.isTrusted&&btn._hov&&Date.now()-btn._hov<1500) return; return close(); }
     pop.hidden=false; btn.setAttribute("aria-expanded","true"); pop.innerHTML='<span class="muted">Asking the cluster…</span>';
     fetch("api/gpus",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){return r.json()}).then(function(d){ if(!pop.hidden) pop.innerHTML=renderGpus(d); })
       .catch(function(){ pop.innerHTML='<span class="muted">Could not ask the cluster.</span>'; });
   });
   document.addEventListener("click",function(e){ if(!pop.hidden&&!e.target.closest(".gpuw")) close(); });
+  var w=btn.closest(".gpuw"), ht=0;                     /* opens when the mouse rests on it, like the other menus */
+  w.addEventListener("pointerenter",function(e){ if(e.pointerType!=="mouse") return; clearTimeout(ht); if(pop.hidden) ht=setTimeout(function(){ if(pop.hidden&&w.matches(":hover")){ btn.click(); btn._hov=Date.now(); } },120); });
+  w.addEventListener("pointerleave",function(e){ if(e.pointerType!=="mouse") return; clearTimeout(ht); ht=setTimeout(function(){ if(!w.matches(":hover")) close(); },300); });
   document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&!pop.hidden){ close(); btn.focus(); } });
 })();
 })();
