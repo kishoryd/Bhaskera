@@ -259,7 +259,18 @@ def test_gpu_availability_without_sinfo(monkeypatch):
     def boom(*a, **k):
         raise FileNotFoundError("sinfo")
     monkeypatch.setattr(hs.subprocess, "run", boom)
+    monkeypatch.setattr(hs, "_GPU_CACHE", [0.0, None])
     assert hs.gpu_availability()["partitions"] == []
+
+
+def test_gpu_availability_is_shared_for_a_few_seconds(monkeypatch):
+    calls = []
+    monkeypatch.setattr(hs, "_GPU_CACHE", [0.0, None])
+    monkeypatch.setattr(hs, "_gpu_availability_now", lambda: calls.append(1) or {"partitions": [len(calls)]})
+    assert hs.gpu_availability() == hs.gpu_availability() == {"partitions": [1]}
+    assert len(calls) == 1
+    monkeypatch.setattr(hs, "GPU_CACHE_S", 0.0)
+    assert hs.gpu_availability() == {"partitions": [2]}
 
 
 def test_ray_shutdown_messages_do_not_hide_the_end_of_training():
@@ -309,3 +320,12 @@ def test_hostlists_expand_and_grouped_sinfo_gives_node_states():
     assert expand_hostlist("cbcn[0009-0011,0020],cbhm0317,gpu[7]") == ["cbcn0009", "cbcn0010", "cbcn0011", "cbcn0020", "cbhm0317", "gpu7"]
     out = parse_sinfo_nodes(grouped_to_nodes("gpu|idle|g[01-02]\ngpu|resv|g03\ngpu|plnd|g[04,06]\ngpu|down*|g05\n"))
     assert out["gpu"] == {"free": ["g01", "g02"], "reserved": ["g03"], "busy": ["g04", "g06"], "down": ["g05"]}
+
+
+def test_the_page_is_sent_compressed_when_the_browser_accepts_it():
+    import gzip
+    from bhaskera.launcher import ray_hub
+    body = b"x" * 10000
+    z = ray_hub._gzip_cached(body)
+    assert gzip.decompress(z) == body and len(z) < 1000
+    assert ray_hub._gzip_cached(body) is z          # the same page is compressed once

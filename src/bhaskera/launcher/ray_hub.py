@@ -59,6 +59,22 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+
+_GZ: dict = {}
+
+
+def _gzip_cached(data: bytes) -> bytes:
+    """gzip a response body, remembering the last few (the page itself is the same bytes on every load)."""
+    import gzip, hashlib
+    key = hashlib.sha1(data).digest()
+    hit = _GZ.get(key)
+    if hit is None:
+        hit = gzip.compress(data, compresslevel=6)
+        if len(_GZ) > 8:
+            _GZ.clear()
+        _GZ[key] = hit
+    return hit
+
 class _UnixHTTPConnection(http.client.HTTPConnection):
     """HTTP over a Unix socket file: the hub's links to job services are socket files only their owner can open."""
 
@@ -257,8 +273,14 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def _send(self, code: int, body: str, ctype: str = "text/html; charset=utf-8") -> None:
         data = body.encode()
+        zipped = len(data) > 4096 and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        if zipped:      # the page is about 500 KB of text; compressed it is a fifth of that, which matters over an SSH tunnel
+            data = _gzip_cached(data)
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if zipped:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         self._send_security_headers()
         self.end_headers()

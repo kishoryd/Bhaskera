@@ -230,7 +230,23 @@ def grouped_to_nodes(text: str) -> str:
     return "\n".join(lines)
 
 
+_GPU_CACHE: list = [0.0, None]
+GPU_CACHE_S = 15.0
+
+
 def gpu_availability() -> dict:
+    """What the GPU partitions have free, kept for GPU_CACHE_S seconds: every open page asks every 30 s and sinfo on a busy
+    login node takes about half a second, so several pages or tabs share one answer."""
+    import time
+    now = time.monotonic()
+    if _GPU_CACHE[1] is not None and now - _GPU_CACHE[0] < GPU_CACHE_S:
+        return _GPU_CACHE[1]
+    out = _gpu_availability_now()
+    _GPU_CACHE[0], _GPU_CACHE[1] = now, out
+    return out
+
+
+def _gpu_availability_now() -> dict:
     """What the GPU partitions of the cluster have free right now (empty when sinfo is not there)."""
     try:
         out = subprocess.run(["sinfo", "-h", "-o", "%R|%a|%F|%G"], capture_output=True, text=True, timeout=30).stdout

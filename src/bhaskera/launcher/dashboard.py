@@ -642,6 +642,26 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
     _watch(hub, server)
 
 
+def _warm_mlflow(sock: str) -> None:
+    """Ask the new MLflow for its experiment list once, in the background. Its file store reads the whole runs folder on the
+    first query (over a second on shared storage); doing it now means the MLflow tab opens at once later."""
+    import socket, threading
+    if not isinstance(sock, str):
+        return
+
+    def go() -> None:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+                c.settimeout(60)
+                c.connect(sock)
+                c.sendall(b"GET /ajax-api/2.0/mlflow/experiments/search?max_results=100 HTTP/1.0\r\nHost: localhost\r\n\r\n")
+                while c.recv(65536):
+                    pass
+        except Exception:
+            pass
+    threading.Thread(target=go, name="mlflow-warm", daemon=True).start()
+
+
 def _mlflow_for_hub(cfg: DashboardConfig, hub: "ray_hub.Hub") -> None:
     """Start the page's own MLflow on a socket file only you can open, and give it to the page (which serves without it until then).
     MLflow has no login: on a TCP port of a shared login node every user of that node could read your runs and models."""
@@ -653,6 +673,7 @@ def _mlflow_for_hub(cfg: DashboardConfig, hub: "ray_hub.Hub") -> None:
         import atexit
         atexit.register(lambda: proc.poll() is None and proc.terminate())
         hub.mlflow_port = sock
+        _warm_mlflow(sock)
         print("MLflow is ready; the page links to it.", flush=True)
     except Exception as e:  # the page keeps working without MLflow
         print(f"MLflow could not be started ({e}); the page works without it.", flush=True)
