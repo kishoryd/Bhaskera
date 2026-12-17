@@ -461,6 +461,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._api_log(query)
         if path == "/api/diagnose":
             return self._api_diagnose(query)
+        if path == "/api/timeline":
+            return self._api_timeline(query)
         if path == "/api/media" and hub.launcher is not None:
             return self._api_media(query)
         self._send(404, "Open the list of jobs at http://localhost first.")
@@ -509,6 +511,15 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         except OSError as e:
             return {"error": str(e)}
         return {"job": job_id, "line": line, "rows": rows, "path": str(path)}
+
+    def _api_timeline(self, query: str) -> None:
+        """/api/timeline?job=ID: the stages the job and its trainer recorded (logs/timeline_<id>.tsv next to its log)."""
+        job = _query_args(query).get("job", "")
+        path = self._own_log(job)
+        if path is None:
+            return self._json({"job": job, "events": []})
+        from bhaskera.utils import timeline
+        self._json({"job": job, "events": timeline.read(path.parent / f"timeline_{job}.tsv")})
 
     def _api_diagnose(self, query: str) -> None:
         """/api/diagnose?job=ID: how the job ended and why, each finding with its log line (bhaskera-diagnose --json),

@@ -703,6 +703,8 @@ def _evaluate(model, val_dataset, cfg, s: _Settings, tracker, rank, epoch, step,
     if rank == 0:
         acc_txt = f" eval_acc={eval_acc:.4f}" if eval_acc is not None else ""
         logger.info(f"[epoch {epoch}][step {step}] eval_loss={eval_loss:.4f}{acc_txt}")
+        from bhaskera.utils import timeline
+        timeline.mark("eval", f"step {step}: eval loss {eval_loss:.4f}{acc_txt.replace(' eval_acc=', ', accuracy ')}")
         if tracker:
             tracker.log({"eval/loss": eval_loss, "eval/perplexity": math.exp(min(eval_loss, 30.0)),
                          **({"eval/accuracy": eval_acc} if eval_acc is not None else {})}, step=step)

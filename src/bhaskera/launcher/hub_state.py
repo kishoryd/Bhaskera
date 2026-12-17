@@ -719,8 +719,10 @@ def parse_sacct(text: str, run_folder: str = "") -> list[dict]:
             continue
         kind = next((t for t in _TASKS if name.startswith(f"bhaskera-{t}")), "train")
         ran = parse_duration(f[8]) if len(f) > 8 and f[8].strip() else None      # how long it ran; 0 for a job cancelled before it started
+        when = lambda i: f[i].strip() if len(f) > i and f[i].strip() not in ("", "Unknown", "None") else ""      # noqa: E731
         out.append({"id": jid, "name": name, "state": state, "exit_code": code, "end": end, "workdir": workdir, "partition": part,
-                    "node_count": int(nodes) if nodes.isdigit() else 0, "kind": kind, "elapsed_s": ran or None})
+                    "node_count": int(nodes) if nodes.isdigit() else 0, "kind": kind, "elapsed_s": ran or None,
+                    "submitted": when(9), "started": when(10)})
     return sorted(out, key=lambda j: int(j["id"]), reverse=True)
 
 
@@ -739,7 +741,7 @@ def sacct_ended(hours: Optional[int] = None) -> list[dict]:
     hours = _history_hours() if hours is None else hours
     try:
         text = subprocess.run(["sacct", "-X", "-n", "-P", "-u", os.environ.get("USER", ""), "-S", f"now-{hours}hours",
-                               "-o", "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes,Elapsed"],
+                               "-o", "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes,Elapsed,Submit,Start"],
                               capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return []

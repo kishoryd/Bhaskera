@@ -95,6 +95,10 @@ else
 fi
 WORKERS=$(( SLURM_NNODES * GPUS_PER_NODE ))
 
+# When each stage happened, for the dashboard's Timeline tab (the trainer adds its own stages to the same file).
+export BHASKERA_TIMELINE="${SLURM_SUBMIT_DIR:-.}/logs/timeline_${SLURM_JOB_ID}.tsv"
+tl() { printf '%s\t%s\t%s\n' "$(date +%s.%N | cut -c1-12)" "$1" "${2:-}" >> "$BHASKERA_TIMELINE" 2>/dev/null || true; }
+tl started "$SLURM_NNODES node(s): $SLURM_JOB_NODELIST"
 echo "=== bhaskera: job $SLURM_JOB_ID, $SLURM_NNODES nodes, $WORKERS GPUs, config $CONFIG ==="
 echo "=== bhaskera: $(git -C "$BHASKERA_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown) in $BHASKERA_DIR ==="
 
@@ -102,10 +106,12 @@ echo "=== bhaskera: $(git -C "$BHASKERA_DIR" rev-parse --short HEAD 2>/dev/null 
 # it is remembered, so the next job of yours keeps away from it. BHASKERA_NODECHECK=0 skips this.
 NODEMAP="${SLURM_SUBMIT_DIR:-.}/logs/nodes_${SLURM_JOB_ID}.json"
 if [[ "${BHASKERA_NODECHECK:-1}" != "0" ]]; then
+    tl node-check "checking every node"
     CHECK="$(timeout 300 srun --nodes="$SLURM_NNODES" --ntasks="$SLURM_NNODES" --ntasks-per-node=1 \
              python -m bhaskera.launcher.nodecheck check --gpus "$GPUS_PER_NODE" --config "$CONFIG" 2>&1)"
     echo "$CHECK" | python -m bhaskera.launcher.nodecheck summarize --nodes "$SLURM_NNODES" --save-map "$NODEMAP"
     NC_RC=${PIPESTATUS[1]}
+    if [[ $NC_RC -eq 0 ]]; then tl node-check-ok "all nodes healthy"; else tl node-check-failed "$(echo "$CHECK" | grep -m1 PROBLEM | sed 's/^ *//')"; fi
     if [[ $NC_RC -eq 4 ]]; then
         echo "=== stopped before training: the recipe or the install needs a change (see above); resubmitting alone would not help ==="
         exit 4
@@ -115,6 +121,7 @@ if [[ "${BHASKERA_NODECHECK:-1}" != "0" ]]; then
     fi
 fi
 
+tl ray "starting Ray on every node, then the training"
 # After "Training finished", Ray prints its shutdown messages from every node (on many nodes, megabytes of agent command lines).
 # They do not mean the job failed (the exit code below does), so they are left out; anything Ray reports before that point is kept.
 srun --nodes="$SLURM_NNODES" --ntasks="$SLURM_NNODES" \
@@ -125,6 +132,7 @@ srun --nodes="$SLURM_NNODES" --ntasks="$SLURM_NNODES" \
     | awk '/Training finished/ {done=1} !(done && (/scripts\.py:[0-9]+ -- |\(raylet\)|\[state-dump\]/ || /^[[:space:]]*(""|$)/)) {print; fflush()}'
 RC=${PIPESTATUS[0]}
 echo "=== training exit code: $RC ==="
+tl ended "training exit code $RC"
 if [[ $RC -ne 0 ]]; then                       # say in plain words what went wrong, and on which node
     JOBLOG="$(scontrol show job "$SLURM_JOB_ID" 2>/dev/null | sed -n 's/.*StdOut=//p' | head -1)"
     [[ -n "$JOBLOG" ]] && python -m bhaskera.launcher.diagnose "$JOBLOG" ${NODEMAP:+--map "$NODEMAP"} || true
@@ -139,6 +147,7 @@ if [[ $RC -ne 0 ]]; then                       # say in plain words what went wr
             # possible, put this job back in the queue instead (Slurm then cannot be told to avoid the nodes).
             if NEWJOB="$(python -m bhaskera.launcher.autorestart resubmit --job "$SLURM_JOB_ID" --exclude "${_exclude:--}" 2>&1)" && [[ "$NEWJOB" =~ ^[0-9]+$ ]]; then
                 echo "=== restarted as job $NEWJOB${_exclude:+, away from $_exclude}; it continues from its last checkpoint ==="
+                tl restarted "as job $NEWJOB${_exclude:+, away from $_exclude}"
             else
                 echo "=== could not resubmit ($NEWJOB); trying to put this job back in the queue ==="
                 trap '' TERM HUP

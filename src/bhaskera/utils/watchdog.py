@@ -60,6 +60,8 @@ class StartupWatchdog:
             logger.info(
                 f"[startup] '{self._phase}' took {now - self._phase_start:.0f}s; now '{name}'"
             )
+            from bhaskera.utils import timeline
+            timeline.mark("phase", name)
         self._phase, self._phase_start = name, now
 
     def done(self) -> None:
@@ -67,6 +69,8 @@ class StartupWatchdog:
             return
         self._done.set()
         if self.rank == 0:
+            from bhaskera.utils import timeline
+            timeline.mark("first-step", "the first forward and backward pass finished")
             logger.info(
                 f"[startup] first training step (forward+backward) completed "
                 f"{time.monotonic() - self._start:.0f}s after worker start"

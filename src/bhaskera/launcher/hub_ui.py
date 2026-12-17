@@ -482,6 +482,15 @@ header.shell{grid-column:1/-1;grid-row:1;min-width:0;display:flex;align-items:st
 .cmdl{display:flex;align-items:center;gap:8px;margin-top:8px;min-width:0;white-space:normal}.cmdl .cmdh{font-size:12px;color:var(--tx3);flex:none}
 .cmdl code{flex:1;min-width:0;font:12px/1.5 var(--mono);background:var(--l2,rgba(141,141,141,.12));padding:4px 8px;overflow-x:auto;white-space:nowrap}
 .prsn{max-height:45vh;overflow:auto;flex:none}
+.tlbar{display:flex;height:12px;gap:2px;margin:4px 0 8px}.tlbar i{display:block;min-width:2px;border-radius:2px}
+.tlq{background:#a8a8a8}.tls{background:#a6c8ff}.tlt{background:#0f62fe}.tlw{background:#6f6f6f}
+.tllegend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--tx2)}.tllegend span{display:inline-flex;align-items:center;gap:6px}.tllegend i{width:10px;height:10px;border-radius:2px;display:inline-block}.tllegend b{font-weight:600;color:var(--tx)}
+ol.tl{list-style:none;margin:0;padding:0}ol.tl li{display:grid;grid-template-columns:64px 1fr;gap:12px;position:relative;padding:0 0 14px}
+ol.tl li::before{content:"";position:absolute;left:71px;top:7px;width:7px;height:7px;border-radius:50%;background:var(--tx3)}
+ol.tl li::after{content:"";position:absolute;left:74px;top:16px;bottom:0;width:1px;background:var(--bd)}ol.tl li:last-child::after{display:none}
+ol.tl li>div{padding-left:18px;font-size:14px;min-width:0;overflow-wrap:anywhere}.tltime{font-size:12px;color:var(--tx3);padding-top:2px;white-space:nowrap}
+ol.tl .tlg{display:block;font-size:12px;color:var(--tx3);margin-top:2px}ol.tl li.long .tlg{color:var(--tx);font-weight:600}
+ol.tl li.bad::before{background:var(--badc)}ol.tl li.now::before{background:#0f62fe;box-shadow:0 0 0 3px rgba(15,98,254,.2)}.tlnote{font-size:13px;margin-top:4px}
 .evid{margin:12px 24px 0;padding:12px 16px;border:1px solid var(--bd);border-radius:var(--r);background:var(--l1)}
 dd .cmdl{flex-wrap:wrap;align-items:flex-start;margin-top:0}dd .cmdl code{flex:1 1 100%;white-space:pre-wrap;word-break:break-all;overflow:visible}dd{min-width:0}.evid h4{margin:0 0 8px;font-size:14px;font-weight:600}.evid h4 code{font-size:12px;white-space:nowrap}
 .evid p{margin:4px 0 6px;font-size:14px}.evf{margin-bottom:10px}.evl{display:flex;gap:8px;align-items:baseline;min-width:0}
@@ -4906,7 +4915,7 @@ function renderJobsPage(){
 }
 
 /* the details panel */
-function jtabs(r){ var t=["Summary"]; if(r.st==="running"&&(r.j.nodes||[]).length) t.push("Nodes"); if(r.st==="running"&&r.j.linked&&(r.j.kind||"train")==="train") t.push("Metrics"); t.push("Logs"); return t; }
+function jtabs(r){ var t=["Summary"]; if(r.st==="running"&&(r.j.nodes||[]).length) t.push("Nodes"); if(r.st==="running"&&r.j.linked&&(r.j.kind||"train")==="train") t.push("Metrics"); t.push("Timeline"); t.push("Logs"); return t; }
 function kvList(rows){ return '<dl>'+rows.filter(function(x){return x[1]!=null&&x[1]!==""}).map(function(x){return '<dt>'+x[0]+'</dt><dd>'+x[1]+'</dd>'}).join("")+'</dl>'; }
 function mcards(list){ list=list.filter(function(c){return c[1]!=null}); if(!list.length) return ""; return '<div class="blk"><div class="mgrid three">'+list.map(function(c){return '<div class="mcard"><div class="k">'+c[0]+'</div><div class="v">'+c[1]+'</div></div>'}).join("")+'</div></div>'; }
 function jlinks(r){
@@ -5048,7 +5057,45 @@ function jreason(r){
   if(r.st==="completed"&&j.state==="TIMEOUT") return '<div class="reason neutral">The endpoint ran until its time limit, which is how endpoints end. Start it again from Serve to chat more.</div>';
   return "";
 }
-function jbody(r){ return JS.ptab==="Nodes"?jnodes(r):JS.ptab==="Logs"?jlogs(r):JS.ptab==="Metrics"?jmetrics(r):jsummary(r); }
+function jbody(r){ return JS.ptab==="Nodes"?jnodes(r):JS.ptab==="Logs"?jlogs(r):JS.ptab==="Metrics"?jmetrics(r):JS.ptab==="Timeline"?jtimeline(r):jsummary(r); }
+/* What happened, and when: Slurm's times (submitted, started, ended) and the stages the job and its trainer recorded. */
+JS.tl={};
+function tlEvents(r){ var c=JS.tl[r.id], live=/running|queued|serving/.test(r.st);
+  if(!c||(!c.loading&&live&&Date.now()-c.at>20000)){ var keep=c&&c.ev; JS.tl[r.id]=c={loading:!keep,at:Date.now(),ev:keep||[]};
+    api("api/timeline?job="+r.id,{headers:{"X-Requested-With":"bhaskera"}}).then(function(x){ JS.tl[r.id]={at:Date.now(),ev:(x.j&&x.j.events)||[]}; if(JS.sel===r.id&&JS.ptab==="Timeline") drawPanel(true); })
+      .catch(function(){ JS.tl[r.id]={at:Date.now(),ev:[]}; }); }
+  return c; }
+var TL_NAME={"node-check":"Node check started","node-check-ok":"Node check passed","node-check-failed":"Node check found a problem","ray":"Ray starting on the nodes",
+  "first-step":"First training step done","eval":"Evaluation","checkpoint":"Checkpoint saved","finished":"Training finished","ended":"Job script finished","restarted":"Restarted"};
+function tlTime(v){ if(!v) return null; var t=typeof v==="number"?v*1000:Date.parse(v); return isNaN(t)?null:t; }
+function jtimeline(r){
+  var j=r.j, c=tlEvents(r), now=Date.now(), rows=[];
+  var sub=tlTime(j.submitted), start=tlTime(j.started)||(r.st==="running"&&r.secs!=null?now-r.secs*1000:(r.end&&r.secs?r.end-r.secs*1000:null)), end=r.end||null;
+  if(sub) rows.push({t:sub,k:"slurm",name:"Submitted",d:"waiting in the "+(r.part||"")+" queue"});
+  if(start) rows.push({t:start,k:"slurm",name:"Nodes given",d:(r.nodes?r.nodes+(r.nodes===1?" node":" nodes"):"")+((j.nodes||[]).length?": "+j.nodes.map(function(n){return n.host||n}).join(", "):"")});
+  (c.ev||[]).forEach(function(e){ if(e.event==="started") return;
+    rows.push({t:e.t*1000,k:e.event,name:e.event==="phase"?"Start-up: "+e.detail:(TL_NAME[e.event]||e.event),d:e.event==="phase"?"":e.detail}); });
+  if(end) rows.push({t:end,k:"slurm",name:"Ended",d:(j.state||"")+(j.exit_code?" · exit code "+String(j.exit_code).split(":")[0]:"")});
+  else if(r.st==="queued") rows.push({t:now,k:"now",name:"Now",d:"still waiting"+(j.start_est&&tlTime(j.start_est)?"; Slurm expects it to start at "+when(tlTime(j.start_est)):"")});
+  else rows.push({t:now,k:"now",name:"Now",d:"still running"});
+  rows.sort(function(a,b){ return a.t-b.t; });
+  /* where the time went: queue, setting up, training, wrap-up */
+  var first=(c.ev||[]).filter(function(e){return e.event==="first-step"})[0], fin=(c.ev||[]).filter(function(e){return e.event==="finished"||e.event==="ended"})[0];
+  var t1=first?first.t*1000:null, t2=fin?fin.t*1000:null, last=end||now, parts=[];
+  if(sub&&start) parts.push(["Queue",start-sub,"q"]);
+  if(start&&t1) parts.push(["Setting up",t1-start,"s"]);
+  if(t1) parts.push(["Training",(t2||last)-t1,"t"]);
+  if(t2&&end&&end>t2) parts.push(["Wrap-up",end-t2,"w"]);
+  if(start&&!t1) parts.push([r.st==="running"?"Running":"Ran",last-start,"t"]);
+  var total=parts.reduce(function(a,p){return a+Math.max(0,p[1])},0);
+  var bar=total>0?'<div class="tlbar" role="img" aria-label="'+esc(parts.map(function(p){return p[0]+" "+dur(p[1]/1000)}).join(", "))+'">'+parts.map(function(p){ var w=Math.max(0,p[1])/total*100; return '<i class="tl'+p[2]+'" style="width:'+w.toFixed(2)+'%" title="'+esc(p[0]+": "+dur(p[1]/1000))+'"></i>'; }).join("")+'</div><div class="tllegend">'+parts.map(function(p){ return '<span><i class="tl'+p[2]+'"></i>'+esc(p[0])+' <b>'+dur(Math.max(0,p[1])/1000)+'</b></span>'; }).join("")+'</div>':"";
+  var gaps=rows.map(function(x,i){ return i<rows.length-1?rows[i+1].t-x.t:0; }), big=gaps.indexOf(Math.max.apply(null,gaps));
+  var list='<ol class="tl">'+rows.map(function(x,i){ var g=gaps[i];
+    return '<li class="'+(x.k==="node-check-failed"?"bad":x.k==="now"?"now":"")+(i===big&&g>60000&&rows.length>2?" long":"")+'"><span class="tltime mono">'+esc(new Date(x.t).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}))+'</span><div><b>'+esc(x.name)+'</b>'+(x.d?'<span class="muted"> '+esc(x.d)+'</span>':'')+
+      (i<rows.length-1&&g>=1000?'<span class="tlg">'+dur(g/1000)+(i===big&&g>60000&&rows.length>2?' · the longest stage':'')+'</span>':'')+'</div></li>'; }).join("")+'</ol>';
+  var note=c.loading?'<p class="muted">Reading the timeline …</p>':(!(c.ev||[]).length&&(j.kind||r.k)==="train"&&r.st!=="queued"?'<p class="muted tlnote">Only Slurm\'s times are known for this job. Training jobs started from now on also record each stage inside the job: the node check, Ray, model loading, the first step, every evaluation and checkpoint.</p>':'');
+  return '<div class="blk"><h3>Where the time went</h3>'+(bar||'<p class="muted">Not started yet.</p>')+'</div><div class="blk"><h3>What happened</h3>'+list+note+'</div>';
+}
 function drawPanel(refresh){
   var r=JS.sel!=null?jrow(JS.sel):null; document.body.classList.toggle("open",!!r); if(!r){ stopPanelLog(); return; }
   var tabs=jtabs(r); if(tabs.indexOf(JS.ptab)<0) JS.ptab="Summary";
