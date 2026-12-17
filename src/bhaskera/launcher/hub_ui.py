@@ -478,6 +478,16 @@ header.shell{grid-column:1/-1;grid-row:1;min-width:0;display:flex;align-items:st
 .search:focus-within{background:#262626}
 .search input{all:unset;flex:1;color:#f4f4f4;font-size:14px;min-width:0}
 .search input::placeholder{color:#8d8d8d}
+.search,.search *{cursor:text}
+.cmdl{display:flex;align-items:center;gap:8px;margin-top:8px;min-width:0;white-space:normal}.cmdl .cmdh{font-size:12px;color:var(--tx3);flex:none}
+.cmdl code{flex:1;min-width:0;font:12px/1.5 var(--mono);background:var(--l2,rgba(141,141,141,.12));padding:4px 8px;overflow-x:auto;white-space:nowrap}
+.prsn{max-height:45vh;overflow:auto;flex:none}
+.evid{margin:12px 24px 0;padding:12px 16px;border:1px solid var(--bd);border-radius:var(--r);background:var(--l1)}
+dd .cmdl{flex-wrap:wrap;align-items:flex-start;margin-top:0}dd .cmdl code{flex:1 1 100%;white-space:pre-wrap;word-break:break-all;overflow:visible}dd{min-width:0}.evid h4{margin:0 0 8px;font-size:14px;font-weight:600}.evid h4 code{font-size:12px;white-space:nowrap}
+.evid p{margin:4px 0 6px;font-size:14px}.evf{margin-bottom:10px}.evl{display:flex;gap:8px;align-items:baseline;min-width:0}
+.evl .linkbtn{flex:none;font-size:12px;padding:0}.evl code{font:12px var(--mono);color:var(--tx2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.logx{margin:6px 0 8px;max-height:280px;overflow:auto;font:12px/1.5 var(--mono);background:var(--l2,rgba(141,141,141,.12));padding:6px 0}
+.logx span{display:block;padding:0 8px;white-space:pre}.logx span.hit{background:rgba(218,30,40,.14)}.logx i{font-style:normal;color:var(--tx3);display:inline-block;width:5.5ch;text-align:right;margin-right:12px;user-select:none}
 .search kbd{font:12px var(--mono);border:1px solid #525252;padding:0 5px;color:#a8a8a8}
 .hr{margin-left:auto;display:flex;align-items:stretch}
 .cstat{display:flex;align-items:center;gap:8px;padding:0 16px;font-size:12px;letter-spacing:.32px;border:0;border-left:1px solid #393939;white-space:nowrap;background:none;color:#c6c6c6}
@@ -1228,7 +1238,7 @@ html.calm *,html.calm *::before,html.calm *::after{animation-duration:0s!importa
 odo-w{display:inline-block;line-height:1.15em;white-space:nowrap;font-family:inherit;font-size:inherit;font-weight:inherit;color:inherit}odo-d{display:inline-block;font:inherit;font-variant-numeric:tabular-nums;height:1.15em;line-height:1.15em;overflow:hidden;vertical-align:top}
 odo-s{display:block;transition:transform .6s cubic-bezier(.2,0,.38,.9)}odo-s>i{display:block;font-style:normal;height:1.15em}
 @media (prefers-reduced-motion:reduce){odo-s{transition:none}}
-.view{position:relative}
+
 .skel{position:absolute;left:0;right:0;bottom:0;z-index:40;padding:24px;display:flex;flex-direction:column;gap:16px;overflow:hidden;pointer-events:none;transition:opacity .2s ease}
 .skel.out{opacity:0}.skel .sr{display:flex;gap:24px;align-items:center}.skel .sc{background:var(--l1);border:1px solid var(--bd);padding:16px 24px;display:flex;flex-direction:column;gap:14px}
 .skel i{display:block;height:12px;flex:1;border-radius:4px;background:linear-gradient(90deg,var(--l2) 25%,var(--hov) 50%,var(--l2) 75%);background-size:200% 100%;animation:skw 1.2s linear infinite}
@@ -2774,13 +2784,13 @@ var SK_FORM=Array(5).join('<div class="sr"><i class="lb"></i></div><div class="s
 function skelOn(host,top,html,ready){
   if(!host||(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
   var old=host.querySelector(":scope>.skel"); if(old) old.remove();
-  if(getComputedStyle(host).position==="static") host.style.position="relative";
+  var pos0=host.style.position; if(getComputedStyle(host).position==="static") host.style.position="relative";   /* only while the placeholder shows: the job panel inside a page is placed against the content area */
   var bg=getComputedStyle(host).backgroundColor; if(!bg||bg==="rgba(0, 0, 0, 0)"||bg==="transparent") bg=getComputedStyle(document.body).backgroundColor;
   var d=document.createElement("div"); d.className="skel"; d.setAttribute("aria-hidden","true"); d.style.top=top+"px"; d.style.background=bg; d.innerHTML=html; host.appendChild(d);
   if(host.tagName!=="DIALOG"){ d.style.bottom="auto"; d.style.height=Math.max(host.offsetHeight-top, innerHeight-host.getBoundingClientRect().top-top-24)+"px"; }   /* a short page still gets a full skeleton */
   var t0=performance.now();
   (function done(){ if(ready&&!ready()&&performance.now()-t0<8000) return setTimeout(done,80);
-    setTimeout(function(){ d.classList.add("out"); setTimeout(function(){ d.remove(); },220); }, Math.max(0,240-(performance.now()-t0))); })();
+    setTimeout(function(){ d.classList.add("out"); setTimeout(function(){ d.remove(); if(!host.querySelector(":scope>.skel")) host.style.position=pos0; },220); }, Math.max(0,240-(performance.now()-t0))); })();
 }
 (function(){ var show=HTMLDialogElement.prototype.showModal;
   HTMLDialogElement.prototype.showModal=function(){ show.apply(this,arguments); if(this.id==="bye") return;
@@ -4252,9 +4262,12 @@ function formData(action){
     if(launchForm.kind==="eval"||launchForm.kind==="serve"){ if(launchForm.part) f.partition=launchForm.part; if(nodeNames().length) f.nodelist=nodeNames().join(","); } }
   return f;
 }
-function showResult(cls,title,body){
-  var o=$("#startout"); o.hidden=false; o.className="result "+cls; o.innerHTML="<b>"+esc(title)+"</b>"+(body?"\n"+esc(body):""); o.scrollIntoView({block:"nearest"});
+function showResult(cls,title,body,cmd){
+  var o=$("#startout"); o.hidden=false; o.className="result "+cls; o.innerHTML="<b>"+esc(title)+"</b>"+(body?"\n"+esc(body):"")+(cmd?cmdLine(cmd,"The same from a terminal"):""); o.scrollIntoView({block:"nearest"});
 }
+/* The shell line behind an action, to copy into a terminal or a script. */
+function cmdLine(cmd,label){ return '<div class="cmdl">'+(label?'<span class="cmdh">'+esc(label)+'</span>':'')+'<code>'+esc(cmd)+'</code><button type="button" class="btn small ghost" data-copycmd="'+esc(cmd)+'">Copy</button></div>'; }
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("[data-copycmd]"); if(b){ copyText(b.getAttribute("data-copycmd"),"Command copied."); } });
 function toast(msg,o){ o=o||{}; var t=$("#toast"); t.textContent=msg;
   if(o.check){ t.innerHTML='<svg class="tcheck" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.2 12.4l3.2 3.2 6.4-6.6"/></svg><span></span>'; t.lastChild.textContent=msg; } t.hidden=false; t.classList.toggle("busy",!!o.busy); clearTimeout(toast.t); clearInterval(toast.tick); if(!o.sticky) toast.t=setTimeout(function(){ t.hidden=true; t.classList.remove("busy"); },o.ms||6000); }
 /* A message that stays, with a spinner and the seconds so far, until done() replaces it: the person always sees that something is happening. */
@@ -4286,7 +4299,7 @@ function send(action){
       startGo("train",true); launchForm.step=0; api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(o){ launchForm.opts=o.j; renderStart(); }); return;
     }
     if(launchForm.kind==="tools"&&launchForm.tl.tool==="recommend"){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Recommended setup":"Could not recommend", r.j.output); return; }
-    if(r.j.dry){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Everything checks out. Nothing was submitted.":"A check failed. Nothing was submitted.", r.j.output); return; }
+    if(r.j.dry){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Everything checks out. Nothing was submitted.":"A check failed. Nothing was submitted.", r.j.output, r.j.command); return; }
     if(launchForm.kind==="sweep"&&!r.j.dry){
       var js=r.j.jobs||[];
       if(r.j.ok&&r.j.output.indexOf("waiting for room")<0){ toast("Sweep queued: "+js.length+" jobs (#"+js.join(", #")+"). The runs appear under Training runs; compare them there.",{check:true}); $("#startbox").close(); refresh(); return; }
@@ -4314,7 +4327,7 @@ function followStart(token, what){
       stop();
       if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Endpoint"?". The chat opens on this page when the model is loaded.":". Its card is under Jobs; it waits there until Slurm starts it."),{ms:9000,check:true}); refresh();
         setTimeout(function(){ var c=document.querySelector('[data-job-card="'+j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500); }
-      else { toast(what+" was not submitted: the reason is in the form.",{ms:8000}); openStart(launchForm.kind); setTimeout(function(){ showResult("bad",what+" was not submitted",j.output||""); },300); }
+      else { toast(what+" was not submitted: the reason is in the form.",{ms:8000}); openStart(launchForm.kind); setTimeout(function(){ showResult("bad",what+" was not submitted",j.output||"",j.command); },300); }
     }).catch(function(){ if(++tries<400) setTimeout(look,3000); else stop(); });
   };
   setTimeout(look, 600);
@@ -4932,7 +4945,8 @@ function jsummary(r){
     ["Ended",r.end?when(r.end):null],
     ["MLflow run",L.mlflow?'<a href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">'+esc(L.mlflowWait?"Open MLflow":((r.run&&r.run.name)||"Open"))+'</a>'+(L.mlflowWait?' <span class="muted">(the run appears when training starts)</span>':''):null],
     ["Ray Dashboard",L.ray?'<a href="'+esc(L.ray)+'" target="_blank" rel="noopener">Open</a>':null],
-    ["Log",j.log?'<span class="mono">'+esc(j.log)+'</span>':null]])+'</div>';
+    ["Log",j.log?'<span class="mono">'+esc(j.log)+'</span>':null],
+    ["Command",jdiag(r).command?cmdLine(jdiag(r).command):null]])+'</div>';
   return h;
 }
 function jnodes(r){
@@ -5004,10 +5018,32 @@ function jactions(r){
   if(!/running|serving|queued/.test(r.st)) a.push('<button class="xbtn x2" type="button" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove</button>');
   return a.join("");
 }
+/* What bhaskera-diagnose says about a job, and the command it was started with: asked once per job when its panel opens. */
+JS.diag={};
+function jdiag(r){ var key=r.id+":"+r.st, d=JS.diag[key]; if(d) return d;
+  JS.diag[key]=d={loading:true};
+  api("api/diagnose?job="+r.id+(r.st==="failed"?"":"&log=0"),{headers:{"X-Requested-With":"bhaskera"}}).then(function(x){
+    JS.diag[key]=x.j||{}; if(JS.sel===r.id) drawPanel(true); }).catch(function(){ JS.diag[key]={}; });
+  return d; }
+function evLine(n,text){ return '<div class="evl"><button type="button" class="linkbtn mono" data-around="'+n+'" title="Show the log around this line">log line '+n+'</button><code>'+esc(text||"")+'</code></div><div class="evx" hidden></div>'; }
+function jevidence(r){ var d=jdiag(r); if(d.loading) return '<div class="muted evwait">Reading the log …</div>';
+  if(d.error||!d.end) return "";
+  var h="", e=d.end;
+  if(e.state==="cancelled"||e.state==="node-check"){ h+='<p>'+esc(e.text)+'</p>'; if(e.line_no) h+=evLine(e.line_no,e.evidence); (e.problems||[]).forEach(function(p){ h+=evLine(p[0],p[1]); }); }
+  (d.findings||[]).forEach(function(f){ h+='<div class="evf"><b>'+esc(f.title.charAt(0).toUpperCase()+f.title.slice(1))+(f.host?' on <span class="mono">'+esc(f.host)+'</span>':'')+'</b><p>'+esc(f.hint)+'</p>'+(f.line_no?evLine(f.line_no,f.evidence):'')+'</div>'; });
+  if(d.first_error) h+='<p>No known cause matched. The first error in the log:</p>'+evLine(d.first_error.line_no,d.first_error.text);
+  return h?'<div class="evid"><h4>What the log shows<span class="muted"> · the same as <code>bhaskera-diagnose</code></span></h4>'+h+'</div>':""; }
+document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("[data-around]"); if(!b) return;
+  var x=b.parentNode.nextElementSibling; if(!x) return;
+  if(!x.hidden){ x.hidden=true; return; }
+  var n=Number(b.getAttribute("data-around")); x.hidden=false; x.innerHTML='<span class="muted">Reading …</span>';
+  api("api/log?job="+JS.sel+"&around="+n,{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){ var j=r.j||{};
+    if(j.error){ x.textContent=j.error; return; }
+    x.innerHTML='<pre class="logx">'+(j.rows||[]).map(function(row){ return '<span'+(row[0]===n?' class="hit"':'')+'><i>'+row[0]+'</i>'+esc(row[1])+'</span>'; }).join("")+'</pre>'; }); });
 function jreason(r){
   var j=r.j;
   if(r.st==="queued") return '<div class="reason neutral">Waiting because '+esc(j.reason?waitText(j.reason):"no nodes are free yet")+'.'+(j.start_est&&!isNaN(Date.parse(j.start_est))?' Slurm expects it to start about '+when(Date.parse(j.start_est))+'.':'')+'</div>';
-  if(r.st==="failed"){ var why=(j.reason||[]); return (r.fixed?'<div class="reason" style="border-color:var(--okc,#24a148)"><b style="font-weight:600">Resolved</b> Run again as <button type="button" class="linkbtn" data-jopen="'+r.fixed.id+'">#'+r.fixed.id+'</button>, which '+(r.fixed.st==="completed"?"completed":"is "+r.fixed.st)+'.</div>':'')+'<div class="reason"><b style="font-weight:600">'+esc(FAIL_LABEL[j.state]||"The job stopped with an error")+'</b>'+(why.length?'<ul>'+why.map(function(x){ var w=plainWhy(x); return '<li>'+esc(w.charAt(0).toUpperCase()+w.slice(1))+'</li>'}).join("")+'</ul>':'')+'</div>'; }
+  if(r.st==="failed"){ var why=(j.reason||[]); return (r.fixed?'<div class="reason" style="border-color:var(--okc,#24a148)"><b style="font-weight:600">Resolved</b> Run again as <button type="button" class="linkbtn" data-jopen="'+r.fixed.id+'">#'+r.fixed.id+'</button>, which '+(r.fixed.st==="completed"?"completed":"is "+r.fixed.st)+'.</div>':'')+'<div class="reason"><b style="font-weight:600">'+esc(FAIL_LABEL[j.state]||"The job stopped with an error")+'</b>'+(why.length?'<ul>'+why.map(function(x){ var w=plainWhy(x); return '<li>'+esc(w.charAt(0).toUpperCase()+w.slice(1))+'</li>'}).join("")+'</ul>':'')+'</div>'+jevidence(r); }
   if(r.st==="cancelled") return '<div class="reason neutral">Cancelled before it finished.</div>';
   if(r.st==="completed"&&j.state==="TIMEOUT") return '<div class="reason neutral">The endpoint ran until its time limit, which is how endpoints end. Start it again from Serve to chat more.</div>';
   return "";
@@ -5019,13 +5055,14 @@ function drawPanel(refresh){
   if(refresh&&$("#panel .pbody")&&$("#panel").getAttribute("data-for")===String(r.id)){
     if(JS.ptab!=="Logs"&&JS.ptab!=="Metrics"){ var pb=$("#panel .pbody"), top=pb.scrollTop; pb.innerHTML=jbody(r); pb.scrollTop=top; }
     $("#panel .pfoot").innerHTML=jactions(r); $("#panel .phd .st").outerHTML=jTag(r);
+    var rs=jreason(r), rb=$("#panel .prsn"); if(rb&&rb._h!==rs){ rb.innerHTML=rs; rb._h=rs; }     /* only when it changed: an open log excerpt stays open */
     return;
   }
   $("#panel").setAttribute("data-for",r.id);
   $("#panel").innerHTML='<div class="phd"><div class="w"><small>'+esc(r.kind)+' · #'+r.id+'</small><h2>'+esc(r.name)+'</h2>'+jTag(r)+'</div><button class="ibtn" id="pclose" type="button" aria-label="Close details">'+ic("close")+'</button></div>'+
-    jreason(r)+'<div class="ptabs" role="tablist">'+tabs.map(function(t){return '<button role="tab" type="button" data-p="'+t+'" class="'+(t===JS.ptab?"on":"")+'" aria-selected="'+(t===JS.ptab)+'">'+t+'</button>'}).join("")+'</div>'+
+    '<div class="prsn">'+jreason(r)+'</div><div class="ptabs" role="tablist">'+tabs.map(function(t){return '<button role="tab" type="button" data-p="'+t+'" class="'+(t===JS.ptab?"on":"")+'" aria-selected="'+(t===JS.ptab)+'">'+t+'</button>'}).join("")+'</div>'+
     '<div class="pbody">'+jbody(r)+'</div><div class="pfoot">'+jactions(r)+'</div>';
-  cink($("#panel .ptabs")); panelLogTimer();
+  cink($("#panel .ptabs")); panelLogTimer(); $("#panel .prsn")._h=jreason(r);
 }
 function panelLogTimer(){
   metricsTimer();

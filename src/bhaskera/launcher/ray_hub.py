@@ -459,6 +459,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._api_chat(path, query)
         if path == "/api/log" and hub.log_provider is not None:
             return self._api_log(query)
+        if path == "/api/diagnose":
+            return self._api_diagnose(query)
         if path == "/api/media" and hub.launcher is not None:
             return self._api_media(query)
         self._send(404, "Open the list of jobs at http://localhost first.")
@@ -476,8 +478,65 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         args = _query_args(query)
         if args.get("full") and self.hub.log_file_provider is not None:
             return self._send_log_file(args.get("job", ""), bool(args.get("download")))
+        if args.get("around", "").isdigit():
+            return self._json(self._log_around(args.get("job", ""), int(args["around"])))
         lines = int(args["lines"]) if args.get("lines", "").isdigit() else 300
         self._json(self.hub.log_provider(args.get("job", ""), lines))
+
+    def _own_log(self, job_id: str) -> Optional[Path]:
+        """The log file of one of this user's jobs (the provider checks that), or None."""
+        if self.hub.log_file_provider is None or not re.fullmatch(r"\d+", job_id or ""):
+            return None
+        try:
+            return self.hub.log_file_provider(job_id)
+        except Exception:
+            return None
+
+    def _log_around(self, job_id: str, line: int, before: int = 8, after: int = 8) -> dict:
+        """/api/log?job=ID&around=N: lines N-8 to N+8 of the log, numbered, so the page can show the evidence of a finding in place."""
+        path = self._own_log(job_id)
+        if path is None:
+            return {"error": "no log for this job"}
+        from .diagnose import _clean
+        lo, hi, rows = max(1, line - before), line + after, []
+        try:
+            with open(path, errors="replace") as fh:
+                for n, text in enumerate(fh, 1):
+                    if n >= lo:
+                        rows.append([n, _clean(text, 400)])
+                    if n >= hi:
+                        break
+        except OSError as e:
+            return {"error": str(e)}
+        return {"job": job_id, "line": line, "rows": rows, "path": str(path)}
+
+    def _api_diagnose(self, query: str) -> None:
+        """/api/diagnose?job=ID: how the job ended and why, each finding with its log line (bhaskera-diagnose --json),
+        and the command the page started it with, when it did."""
+        args = _query_args(query)
+        job = args.get("job", "")
+        out: dict = {"job": job, "command": ""}
+        if self.hub.launcher is not None:
+            try:
+                out["command"] = self.hub.launcher.command_for(job)
+            except Exception:
+                pass
+        if args.get("log") == "0":                              # only the command (a job that did not fail)
+            return self._json(out)
+        path = self._own_log(job)
+        if path is None:
+            out["error"] = "no log for this job"
+            return self._json(out)
+        try:
+            if path.stat().st_size > 64 * 2 ** 20:
+                out["error"] = "the log is larger than 64 MB; run bhaskera-diagnose on it in a terminal"
+                return self._json(out)
+            from . import diagnose
+            text = path.read_text(errors="replace")
+            out.update(diagnose.as_dict(text))
+        except Exception as e:                                  # a broken log must not break the page
+            out["error"] = f"could not read the log: {e}"
+        self._json(out)
 
     def _api_launch(self) -> None:
         """/api/launch: GET gives what the form offers, POST starts (or checks) a job from a small form."""

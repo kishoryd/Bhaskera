@@ -158,6 +158,15 @@ def report(findings: list[Finding], text: str = "", end: Optional[dict] = None) 
     return "\n".join(lines)
 
 
+def as_dict(text: str, ip_map: Optional[dict[str, str]] = None) -> dict:
+    """The whole answer as plain data: how the job ended, each cause with its log line, and the first error when no cause is known."""
+    end = outcome(text)
+    findings = diagnose(text, ip_map) if end["state"] == "failed" else []
+    fe = first_error(text) if end["state"] == "failed" and not findings else None
+    return {"end": end, "findings": [f.__dict__ for f in findings],
+            "first_error": {"line_no": fe[0], "text": fe[1]} if fe else None}
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="bhaskera-diagnose", description="Explain why an ExaAI job failed.")
     p.add_argument("log", help="the job log file")
@@ -179,9 +188,7 @@ def main() -> None:
     end = outcome(text)
     findings = diagnose(text, ip_map) if end["state"] == "failed" else []
     if args.json:
-        fe = first_error(text) if end["state"] == "failed" and not findings else None
-        print(json.dumps({"end": end, "findings": [f.__dict__ for f in findings],
-                          "first_error": {"line_no": fe[0], "text": fe[1]} if fe else None}, indent=1))
+        print(json.dumps(as_dict(text, ip_map), indent=1))
     else:
         print(report(findings, text, end))
     if not args.no_remember:

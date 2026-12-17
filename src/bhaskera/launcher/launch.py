@@ -1240,14 +1240,32 @@ class Launcher:
     def _launched_file(self) -> Path:
         return self.kit / ".bhaskera" / "launched.json"
 
-    def _remember(self, job: str, args: list, extra: dict) -> None:
-        """What a chat server or a benchmark was started with, so Restart can send the same job again. The newest 200 are kept."""
+    def command_line(self, args: list, extra: dict, dry: bool = False) -> str:
+        """The shell line that does what the page just did, to copy into a terminal or a script."""
+        import shlex
+        env = dict(extra)
+        if dry:
+            env["DRY_RUN"] = "1"
+        pre = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items())
+        return f"cd {shlex.quote(str(self.kit))} && " + (pre + " " if pre else "") + "./submit.sh " + " ".join(shlex.quote(str(a)) for a in args)
+
+    def command_for(self, job: str) -> str:
+        """The command a job was started with from this page, or "" when it was not."""
+        try:
+            rec = json.loads(self._launched_file().read_text()).get(str(job))
+        except (OSError, ValueError, AttributeError):
+            return ""
+        return rec.get("cmd", "") if isinstance(rec, dict) else ""
+
+    def _remember(self, job: str, args: list, extra: dict, cmd: str = "") -> None:
+        """What a job was started with: Restart sends a chat server or a benchmark again with it, and the job's panel shows the
+        command. The newest 200 are kept."""
         f = self._launched_file()
         try:
             known = json.loads(f.read_text()) if f.is_file() else {}
         except (OSError, ValueError):
             known = {}
-        known[job] = {"args": [str(a) for a in args], "extra": {k: str(v) for k, v in extra.items()}, "t": int(time.time())}
+        known[job] = {"args": [str(a) for a in args], "extra": {k: str(v) for k, v in extra.items()}, "t": int(time.time()), "cmd": cmd}
         known = dict(sorted(known.items(), key=lambda kv: kv[1].get("t", 0))[-200:])
         try:
             f.parent.mkdir(parents=True, exist_ok=True)
@@ -1569,11 +1587,12 @@ class Launcher:
             out = ((done.stdout or "") + (done.stderr or "")).strip()
             found = SUBMITTED.search(out)
             ok = done.returncode == 0 and (dry or bool(found))
+            command = self.command_line(args, extra or {}, dry)
             if ok and not dry:
                 self._starts.append(now)
-                if found and args and args[0] in RESTARTABLE:
-                    self._remember(found.group(1), args, extra or {})
-            return {"ok": ok, "job": found.group(1) if found else None, "dry": dry, "output": out[-6000:]}
+                if found:
+                    self._remember(found.group(1), args, extra or {}, command)
+            return {"ok": ok, "job": found.group(1) if found else None, "dry": dry, "output": out[-6000:], "command": command}
         finally:
             self._lock.release()
 
