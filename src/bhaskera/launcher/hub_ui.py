@@ -1236,6 +1236,20 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
 .view .phead h1,.view .ph h1{margin-top:0!important}
 .inner{padding-top:16px!important}
 .view .ph{margin:0 0 12px!important}
+.mxbar{display:flex;gap:16px;align-items:center;justify-content:space-between;margin:0 0 12px}
+.mxbar select{font:inherit}
+.mxmenu summary{cursor:pointer;color:var(--link,#0f62fe)}
+.mxlist{display:flex;flex-direction:column;gap:6px;padding:8px 0}
+.mxpick{display:flex;gap:8px;align-items:center}
+.mxchart{border-top:1px solid var(--line,#e0e0e0);padding:10px 0 6px}
+.mxhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px}
+.mxsvg{width:100%;height:110px;display:block}
+.mxaxis{stroke:var(--line,#c6c6c6);stroke-width:1}
+.mxscale{font-size:12px}
+.mxlegend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;margin-top:4px}
+.mxkey i{display:inline-block;width:10px;height:3px;margin-right:4px;vertical-align:middle}
+.mxempty{padding:14px 0}
+.mxnote{font-size:12px;margin-top:10px}
 </style>
 </head>
 <body>
@@ -4632,12 +4646,14 @@ function renderJobsPage(){
 }
 
 /* the details panel */
-function jtabs(r){ var t=["Summary"]; if(r.st==="running"&&(r.j.nodes||[]).length) t.push("Nodes"); t.push("Logs"); return t; }
+function jtabs(r){ var t=["Summary"]; if(r.st==="running"&&(r.j.nodes||[]).length) t.push("Nodes"); if(r.st==="running"&&r.j.linked&&(r.j.kind||"train")==="train") t.push("Metrics"); t.push("Logs"); return t; }
 function kvList(rows){ return '<dl>'+rows.filter(function(x){return x[1]!=null&&x[1]!==""}).map(function(x){return '<dt>'+x[0]+'</dt><dd>'+x[1]+'</dd>'}).join("")+'</dl>'; }
 function mcards(list){ list=list.filter(function(c){return c[1]!=null}); if(!list.length) return ""; return '<div class="blk"><div class="mgrid three">'+list.map(function(c){return '<div class="mcard"><div class="k">'+c[0]+'</div><div class="v">'+c[1]+'</div></div>'}).join("")+'</div></div>'; }
 function jlinks(r){
   var out={};
-  if(r.run&&r.run.run_id&&r.run.experiment_id&&!(PROXY&&!((state||{}).portal||{}).mlflow)) out.mlflow=runUrl(r.run);
+  var mlOk=!(PROXY&&!((state||{}).portal||{}).mlflow);
+  if(r.run&&r.run.run_id&&r.run.experiment_id&&mlOk) out.mlflow=runUrl(r.run);
+  else if(mlOk&&r.k==="train"&&r.st==="running"&&(state||{}).mlflow!==false){ out.mlflow=MLFLOW; out.mlflowWait=true; }   /* the run is created once Ray's workers are up (about 2 min): MLflow opens at once, then the link moves to the run */
   if(!PROXY&&r.st==="running"&&r.k==="train"&&r.j.linked) out.ray="http://job-"+r.id+".localhost:"+PORT+"/";
   return out;
 }
@@ -4666,7 +4682,7 @@ function jsummary(r){
     ["Nodes",hosts.length?'<span class="mono">'+esc(hosts.join(", "))+'</span>':null],
     ["Time limit",j.limit_s?dur(j.limit_s):null],["Estimated start",r.st==="queued"&&j.start_est&&!isNaN(Date.parse(j.start_est))?when(Date.parse(j.start_est))+" (Slurm's estimate)":null],
     ["Ended",r.end?when(r.end):null],
-    ["MLflow run",L.mlflow?'<a href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">'+esc((r.run&&r.run.name)||"Open")+'</a>':null],
+    ["MLflow run",L.mlflow?'<a href="'+esc(L.mlflow)+'" target="_blank" rel="noopener">'+esc(L.mlflowWait?"Open MLflow":((r.run&&r.run.name)||"Open"))+'</a>'+(L.mlflowWait?' <span class="muted">(the run appears when training starts)</span>':''):null],
     ["Ray Dashboard",L.ray?'<a href="'+esc(L.ray)+'" target="_blank" rel="noopener">Open</a>':null],
     ["Log",j.log?'<span class="mono">'+esc(j.log)+'</span>':null]])+'</div>';
   return h;
@@ -4748,12 +4764,12 @@ function jreason(r){
   if(r.st==="completed"&&j.state==="TIMEOUT") return '<div class="reason neutral">The endpoint ran until its time limit, which is how endpoints end. Start it again from Serve to chat more.</div>';
   return "";
 }
-function jbody(r){ return JS.ptab==="Nodes"?jnodes(r):JS.ptab==="Logs"?jlogs(r):jsummary(r); }
+function jbody(r){ return JS.ptab==="Nodes"?jnodes(r):JS.ptab==="Logs"?jlogs(r):JS.ptab==="Metrics"?jmetrics(r):jsummary(r); }
 function drawPanel(refresh){
   var r=JS.sel!=null?jrow(JS.sel):null; document.body.classList.toggle("open",!!r); if(!r){ stopPanelLog(); return; }
   var tabs=jtabs(r); if(tabs.indexOf(JS.ptab)<0) JS.ptab="Summary";
   if(refresh&&$("#panel .pbody")&&$("#panel").getAttribute("data-for")===String(r.id)){
-    if(JS.ptab!=="Logs"){ var pb=$("#panel .pbody"), top=pb.scrollTop; pb.innerHTML=jbody(r); pb.scrollTop=top; }
+    if(JS.ptab!=="Logs"&&JS.ptab!=="Metrics"){ var pb=$("#panel .pbody"), top=pb.scrollTop; pb.innerHTML=jbody(r); pb.scrollTop=top; }
     $("#panel .pfoot").innerHTML=jactions(r); $("#panel .phd .st").outerHTML=jTag(r);
     return;
   }
@@ -4764,6 +4780,7 @@ function drawPanel(refresh){
   cink($("#panel .ptabs")); panelLogTimer();
 }
 function panelLogTimer(){
+  metricsTimer();
   if(JS.ptab==="Logs"&&JS.sel!=null){ if(JS.logFor!==JS.sel){ stopPanelLog(); JS.logFor=JS.sel; } loadPanelLog(); clearInterval(JS.logTimer); JS.logTimer=setInterval(loadPanelLog,5000); }
   else stopPanelLog();
 }
@@ -4772,6 +4789,52 @@ function switchPanelTab(t){
   document.querySelectorAll("#panel .ptabs button").forEach(function(b){ var on=b.getAttribute("data-p")===t; b.classList.toggle("on",on); b.setAttribute("aria-selected",on); });
   cink($("#panel .ptabs")); var pb=$("#panel .pbody"); pb.innerHTML=jbody(r); pb.scrollTop=0; panelLogTimer();
 }
+/* Metrics tab: hardware charts of a running training job, read from its Prometheus (no Grafana page). The user picks the charts;
+   the choice is kept in this browser. */
+var MX={cat:null,timer:null,mins:30,data:{}};
+var MX_COLORS=["#0f62fe","#8a3ffc","#d12771","#198038","#b28600","#007d79","#fa4d56","#002d9c","#a56eff","#ee5396"];
+function mxChosen(){ try{ var v=JSON.parse(localStorage.getItem("exaai.metrics")||"null"); if(Array.isArray(v)) return v; }catch(e){}
+  return (MX.cat||[]).filter(function(c){return c.default}).map(function(c){return c.key}); }
+function mxSave(v){ try{ localStorage.setItem("exaai.metrics",JSON.stringify(v)); }catch(e){} }
+function jmetrics(r){
+  if(!MX.cat){ fetch("api/metrics?list=1",{cache:"no-store"}).then(function(x){return x.json()}).then(function(d){ MX.cat=d.charts||[]; if(JS.ptab==="Metrics") switchPanelTab("Metrics"); }); return '<p class="muted">Loading the chart list …</p>'; }
+  var on=mxChosen();
+  var pick=MX.cat.map(function(c){ return '<label class="mxpick"><input type="checkbox" data-mx="'+c.key+'"'+(on.indexOf(c.key)>=0?" checked":"")+'> '+esc(c.title)+'</label>'; }).join("");
+  var rng=[[15,"15 min"],[30,"30 min"],[60,"1 h"],[360,"6 h"]].map(function(x){ return '<option value="'+x[0]+'"'+(MX.mins===x[0]?" selected":"")+'>'+x[1]+'</option>'; }).join("");
+  var charts=on.filter(function(k){ return MX.cat.some(function(c){return c.key===k}); }).map(function(k){ return '<div class="mxchart" id="mx-'+k+'">'+mxDraw(MX.data[k],k)+'</div>'; }).join("");
+  return '<div class="mxbar"><label>Last <select id="mx-mins">'+rng+'</select></label><details class="mxmenu"><summary>Charts ('+on.length+')</summary><div class="mxlist">'+pick+'</div></details></div>'+
+    (charts||'<p class="muted">No charts chosen. Add some from Charts.</p>')+'<p class="muted mxnote">From the job\'s Prometheus, every 30 s. Training loss and speed are in MLflow.</p>';
+}
+function mxDraw(d,k){
+  var c=(MX.cat||[]).filter(function(x){return x.key===k})[0]||{title:k,unit:""};
+  var head='<div class="mxhead"><b>'+esc(c.title)+'</b><span class="muted">'+esc(c.unit)+'</span></div>';
+  if(!d) return head+'<div class="muted mxempty">Loading …</div>';
+  if(d.error) return head+'<div class="muted mxempty">'+esc(d.error)+'</div>';
+  var ss=(d.series||[]).filter(function(x){return x.points.length}); if(!ss.length) return head+'<div class="muted mxempty">No data yet.</div>';
+  var W=340,H=110,P=4,t0=Infinity,t1=-Infinity,mx=0;
+  ss.forEach(function(x){ x.points.forEach(function(p){ if(p[0]<t0)t0=p[0]; if(p[0]>t1)t1=p[0]; if(p[1]>mx)mx=p[1]; }); });
+  if(c.unit==="%") mx=Math.max(mx,100); mx=mx||1; var span=Math.max(t1-t0,1);
+  var lines=ss.map(function(x,i){ var pts=x.points.map(function(p){ return (P+(p[0]-t0)/span*(W-2*P)).toFixed(1)+","+(H-P-(p[1]/mx)*(H-2*P)).toFixed(1); }).join(" ");
+    return '<polyline fill="none" stroke="'+MX_COLORS[i%MX_COLORS.length]+'" stroke-width="2" points="'+pts+'"><title>'+esc(x.name)+'</title></polyline>'; }).join("");
+  var last=ss.map(function(x,i){ var v=x.points[x.points.length-1][1]; return '<span class="mxkey"><i style="background:'+MX_COLORS[i%MX_COLORS.length]+'"></i>'+esc(x.name)+' <b>'+(Math.round(v*10)/10)+'</b></span>'; }).join("");
+  return head+'<svg viewBox="0 0 '+W+' '+H+'" class="mxsvg" role="img" aria-label="'+esc(c.title)+'"><line x1="0" x2="'+W+'" y1="'+(H-P)+'" y2="'+(H-P)+'" class="mxaxis"/>'+lines+'</svg>'+
+    '<div class="mxscale muted"><span>max '+(Math.round(mx*10)/10)+' '+esc(c.unit)+'</span></div><div class="mxlegend">'+last+'</div>';
+}
+function mxLoad(){
+  var id=JS.sel; if(id==null||JS.ptab!=="Metrics"||!MX.cat) return;
+  mxChosen().forEach(function(k){
+    fetch("api/metrics?job="+encodeURIComponent(id)+"&key="+k+"&mins="+MX.mins,{cache:"no-store"}).then(function(x){return x.json()}).then(function(d){
+      if(JS.sel!==id||JS.ptab!=="Metrics") return; MX.data[k]=d; var el=$("#mx-"+k); if(el) el.innerHTML=mxDraw(d,k);
+    }).catch(function(){});
+  });
+}
+function metricsTimer(){ clearInterval(MX.timer); MX.timer=null; if(JS.ptab==="Metrics"&&JS.sel!=null){ MX.data={}; mxLoad(); MX.timer=setInterval(mxLoad,30000); } }
+document.addEventListener("change",function(e){
+  var t=e.target; if(!t||!t.closest||!t.closest("#panel")) return;
+  if(t.id==="mx-mins"){ MX.mins=parseInt(t.value,10)||30; MX.data={}; switchPanelTab("Metrics"); }
+  else if(t.getAttribute&&t.getAttribute("data-mx")){ var k=t.getAttribute("data-mx"), v=mxChosen().filter(function(x){return x!==k}); if(t.checked) v.push(k);
+    v=MX.cat.map(function(c){return c.key}).filter(function(x){return v.indexOf(x)>=0}); mxSave(v); switchPanelTab("Metrics"); var m=$("#panel .mxmenu"); if(m) m.open=true; }
+});
 function jselect(id,keepTab){ if(!keepTab) JS.ptab="Summary"; JS.sel=id; markSel(); drawPanel(false); }
 
 /* menus: New job, row actions, kinds, account, help */

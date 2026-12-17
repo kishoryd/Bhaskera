@@ -190,6 +190,31 @@ class Hub:
             pass
         return path
 
+    def job_metrics(self, query: str) -> dict:
+        """One chart of a running training job of this user, read from its Prometheus through its Grafana link."""
+        from . import job_metrics
+        q = urllib.parse.parse_qs(query)
+        job_id = (q.get("job") or [""])[0]
+        if (q.get("list") or [""])[0]:
+            return {"charts": job_metrics.catalogue()}
+        link = self._links.get(job_id)
+        if link is None or link.kind != "train" or not link.grafana_port:
+            return {"error": "the job is not running, or it is not a training job"}
+
+        def get(path: str) -> tuple[int, bytes]:
+            try:
+                c = connection(link.grafana_port, timeout=20)
+                c.request("GET", path, headers={"Host": "localhost"})
+                r = c.getresponse()
+                return r.status, r.read()
+            except OSError:
+                return 0, b""
+        try:
+            minutes = float((q.get("mins") or ["30"])[0])
+        except ValueError:
+            minutes = 30.0
+        return job_metrics.query(job_id, (q.get("key") or [""])[0], minutes, get)
+
     def links(self) -> list[JobLink]:
         with self._lock:
             return sorted(self._links.values(), key=lambda l: int(l.job_id))
@@ -415,6 +440,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._send(200, hub.index_html())
         if path == "/api/state" and hub.state_provider is not None:
             return self._json(hub.state_provider())
+        if path == "/api/metrics":
+            return self._json(hub.job_metrics(query))
         if path == "/api/gpus":
             from .hub_state import gpu_availability
             return self._json(gpu_availability())
