@@ -629,6 +629,9 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
 
     # Listen first, then start MLflow: MLflow's checks can take minutes on a busy shared disk, and a browser tab that is already open
     # would meanwhile get 'connection refused' through the tunnel. The page works at once; its MLflow link appears when MLflow is up.
+    built: dict = {}
+    hub_ready = threading.Event()
+    threading.Thread(target=_mlflow_for_hub, args=(cfg, lambda: (hub_ready.wait(), built["hub"])[1]), daemon=True).start()
     hub = _make_hub(cfg, job, local_port, None)
     try:
         server = ray_hub.serve(hub, hub_port())
@@ -636,7 +639,8 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
     except OSError as e:
         _die(f"cannot listen on the login-node port {hub_port()} ({e}); is another "
              "'bhaskera-dashboard ray' of yours running? Stop it first (Ctrl-C).")
-    threading.Thread(target=_mlflow_for_hub, args=(cfg, hub), daemon=True).start()
+    built["hub"] = hub
+    hub_ready.set()
     print(f"Open http://localhost:{local_port} in your browser. Keep this window open; it closes with Ctrl-C.")
     print("Jobs that start later are added by themselves, and MLflow stays available after they end.\n", flush=True)
     _watch(hub, server)
@@ -662,9 +666,11 @@ def _warm_mlflow(sock: str) -> None:
     threading.Thread(target=go, name="mlflow-warm", daemon=True).start()
 
 
-def _mlflow_for_hub(cfg: DashboardConfig, hub: "ray_hub.Hub") -> None:
+def _mlflow_for_hub(cfg: DashboardConfig, hub) -> None:
     """Start the page's own MLflow on a socket file only you can open, and give it to the page (which serves without it until then).
-    MLflow has no login: on a TCP port of a shared login node every user of that node could read your runs and models."""
+    MLflow has no login: on a TCP port of a shared login node every user of that node could read your runs and models.
+    `hub` may be a function that returns the hub once it exists: MLflow is then started before the page is built, so its
+    slow start (loading MLflow takes 6 to 30 s on a busy login node) overlaps with building the page."""
     try:
         started = start_private_mlflow(cfg)
         if started is None:
@@ -672,6 +678,8 @@ def _mlflow_for_hub(cfg: DashboardConfig, hub: "ray_hub.Hub") -> None:
         proc, sock = started
         import atexit
         atexit.register(lambda: proc.poll() is None and proc.terminate())
+        if callable(hub):
+            hub = hub()
         hub.mlflow_port = sock
         _warm_mlflow(sock)
         print("MLflow is ready; the page links to it.", flush=True)
