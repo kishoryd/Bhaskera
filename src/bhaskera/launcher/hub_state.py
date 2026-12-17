@@ -79,9 +79,42 @@ def parse_training(text: str) -> dict:
     return out
 
 
+_PHASES = {"distributed init": "connecting the GPUs", "build_model": "loading the model", "load model": "loading the model", "load_model": "loading the model", "wrap_model": "preparing the model for the GPUs",
+           "resume checkpoint": "looking for a checkpoint to resume", "first batch + first step": "running the first step",
+           "data": "loading the data", "load data": "loading the data", "build dataloader": "loading the data"}
+
+
+def job_stage(text: str) -> dict:
+    """Which stage a training job is in, from the newest marker in its (cleaned) log: setup (with what it is doing), training, or
+    finishing. Empty when the log says nothing yet."""
+    for line in reversed(text.splitlines()):
+        l = line.strip()
+        if not l:
+            continue
+        if "=== training exit code" in l or "Training finished" in l or "=== restarted as job" in l or "=== stopped before training" in l:
+            return {"stage": "finishing", "label": "finishing"}
+        if re.search(r"\[epoch \d+\]\[step \d+\].*loss=", l):
+            return {"stage": "training", "label": "training"}
+        if "Checkpoint saved" in l:
+            return {"stage": "training", "label": "saving a checkpoint"}
+        m = re.search(r"\[startup\] '[^']*' took \d+s; now '([^']+)'", l)
+        if m:
+            return {"stage": "setup", "label": _PHASES.get(m.group(1), m.group(1))}
+        if "Loading checkpoint shards" in l:
+            return {"stage": "setup", "label": "loading the model"}
+        if re.search(r"=== all \d+ nodes are healthy|=== charts:|Started a local Ray|Ray runtime started|symmetric-run", l):
+            return {"stage": "setup", "label": "starting Ray on the nodes"}
+        if l.startswith("=== node check") or "PROBLEM:" in l:
+            return {"stage": "setup", "label": "checking the nodes"}
+        if l.startswith("=== bhaskera: job"):
+            return {"stage": "setup", "label": "starting"}
+    return {}
+
+
 def config_path_from_log(head: str) -> Optional[str]:
     """The recipe a job runs, from the line the launcher prints at the start of the log."""
-    m = re.search(r"'--config',\s*'([^']+)'", head) or re.search(r"--config\s+(\S+\.ya?ml)", head)
+    m = (re.search(r"'--config',\s*'([^']+)'", head) or re.search(r"--config\s+(\S+\.ya?ml)", head)
+         or re.search(r"^=== bhaskera: job \d+.*?, config (\S+\.ya?ml) ===", head, re.M))      # the job script's first line: there even when it stopped before training
     return m.group(1) if m else None
 
 
@@ -121,6 +154,15 @@ def parse_squeue(text: str) -> list[dict]:
     return jobs
 
 
+def _gres_type(gres: str) -> str:
+    """The GPU type a sinfo GRES string names, "gpu:a100:8" -> "A100"; empty for a plain "gpu:2"."""
+    for item in re.split(r",(?![^(]*\))", gres or ""):
+        parts = item.split("(")[0].split(":")
+        if parts[0] == "gpu" and len(parts) == 3 and not parts[1].isdigit():
+            return parts[1].upper()
+    return ""
+
+
 def _gres_gpus(gres: str) -> int:
     """GPUs per node from a sinfo GRES string such as "gpu:2", "gpu:a100:8(S:0-1)" or "gpu:2,shard:4"."""
     for item in re.split(r",(?![^(]*\))", gres or ""):
@@ -148,20 +190,126 @@ def parse_sinfo_gpus(text: str) -> list[dict]:
             continue
         gpn = _gres_gpus(gres)
         row = parts.setdefault(name, {"partition": name, "up": avail == "up", "gpus_per_node": gpn, "free_nodes": 0, "busy_nodes": 0,
-                                      "down_nodes": 0, "nodes": 0, "free_gpus": 0, "gpus": 0})
+                                      "down_nodes": 0, "nodes": 0, "free_gpus": 0, "gpus": 0, "gpu_name": _gres_type(gres)})
         row["free_nodes"] += idle; row["busy_nodes"] += alloc; row["down_nodes"] += other; row["nodes"] += total
         row["free_gpus"] += idle * gpn; row["gpus"] += total * gpn
         row["gpus_per_node"] = max(row["gpus_per_node"], gpn)
+        row["gpu_name"] = row["gpu_name"] or _gres_type(gres)
     return [r for r in parts.values() if r["gpus"]]
 
 
+# sinfo's %F counts reserved and planned nodes as idle, but nobody else can start a job on them. Here only idle is free; a reservation's
+# nodes are "reserved"; a planned node is held for a waiting job of someone else, so it is busy, like draining nodes that still run jobs.
+# Everything else (down, drain, fail, maint, inval ...) is down.
+_FREE = {"idle"}
+_HELD = {"resv", "reserved"}
+_BUSY = {"alloc", "mix", "comp", "completing", "allocated", "mixed", "drng", "draining", "plnd", "planned"}
+
+
+def parse_sinfo_nodes(text: str) -> dict:
+    """Node names by partition and state, from `sinfo -h -N -o '%N|%R|%t'`: {partition: {"free": [...], "reserved": [...], "busy": [...], "down": [...]}}.
+    Free is idle only; reserved nodes are "reserved"; mixed, draining and planned count as busy; every other state is down."""
+    out: dict[str, dict] = {}
+    for line in text.splitlines():
+        p = line.strip().split("|")
+        if len(p) < 3 or not p[0]:
+            continue
+        st = p[2].strip().rstrip("*~#!%$@^-+").lower()
+        kind = "free" if st in _FREE else "reserved" if st in _HELD else "busy" if st in _BUSY else "down"
+        names = out.setdefault(p[1].strip(), {"free": [], "reserved": [], "busy": [], "down": []})[kind]
+        if p[0] not in names:
+            names.append(p[0])
+    for groups in out.values():
+        for names in groups.values():
+            names.sort(key=lambda n: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", n)])
+    return out
+
+
+def expand_hostlist(text: str) -> list[str]:
+    """Slurm's short form to names: cbcn[0001-0003,0007],gpu5 -> cbcn0001 cbcn0002 cbcn0003 cbcn0007 gpu5 (zero padding kept)."""
+    out, depth, cur, parts = [], 0, "", []
+    for ch in text.strip():
+        if ch == "," and depth == 0:
+            parts.append(cur); cur = ""
+            continue
+        depth += ch == "["; depth -= ch == "]"
+        cur += ch
+    if cur:
+        parts.append(cur)
+    for part in parts:
+        m = re.fullmatch(r"([^\[]*)\[([^\]]+)\](.*)", part)
+        if not m:
+            out.append(part)
+            continue
+        head, body, tail = m.groups()
+        for r in body.split(","):
+            a, _, b = r.partition("-")
+            if b and a.isdigit() and b.isdigit():
+                out.extend(f"{head}{str(i).zfill(len(a))}{tail}" for i in range(int(a), int(b) + 1))
+            else:
+                out.append(head + a + tail)
+    return out
+
+
+def grouped_to_nodes(text: str) -> str:
+    """`sinfo -h -o '%R|%t|%N'` (one line per partition and state, fast) as the per-node lines parse_sinfo_nodes reads.
+    `sinfo -N` gives the same, but takes about a minute on a large cluster."""
+    lines = []
+    for line in text.splitlines():
+        p = line.strip().split("|")
+        if len(p) >= 3 and p[2].strip():
+            lines.extend(f"{n}|{p[0].strip()}|{p[1].strip()}" for n in expand_hostlist(p[2]))
+    return "\n".join(lines)
+
+
+_GPU_CACHE: list = [0.0, None]
+GPU_CACHE_S = 15.0
+
+
 def gpu_availability() -> dict:
+    """What the GPU partitions have free, kept for GPU_CACHE_S seconds: every open page asks every 30 s and sinfo on a busy
+    login node takes about half a second, so several pages or tabs share one answer."""
+    import time
+    now = time.monotonic()
+    if _GPU_CACHE[1] is not None and now - _GPU_CACHE[0] < GPU_CACHE_S:
+        return _GPU_CACHE[1]
+    out = _gpu_availability_now()
+    _GPU_CACHE[0], _GPU_CACHE[1] = now, out
+    return out
+
+
+def _gpu_availability_now() -> dict:
     """What the GPU partitions of the cluster have free right now (empty when sinfo is not there)."""
     try:
         out = subprocess.run(["sinfo", "-h", "-o", "%R|%a|%F|%G"], capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return {"partitions": [], "error": "sinfo is not available here"}
     rows = sorted(parse_sinfo_gpus(out), key=lambda r: (-r["free_gpus"], r["partition"]))
+    try:
+        from . import cluster_profile
+        prof = cluster_profile.current()
+        name, rules = prof.gpu_name, sorted(prof.partitions, key=lambda r: r.max_nodes)
+    except Exception:
+        name, rules = "", []
+    sizes, low = {}, 1
+    for rule in rules:                               # a job goes to the first partition that fits, so each one takes a range of sizes
+        sizes.setdefault(rule.name, (low, rule.max_nodes))
+        low = rule.max_nodes + 1
+    for r in rows:
+        r["gpu_name"] = r.get("gpu_name") or name
+        if r["partition"] in sizes:
+            r["min_nodes"], r["max_nodes"] = sizes[r["partition"]]
+    try:
+        names = parse_sinfo_nodes(grouped_to_nodes(subprocess.run(["sinfo", "-h", "-o", "%R|%t|%N"], capture_output=True, text=True, timeout=30).stdout))
+    except (OSError, subprocess.SubprocessError):
+        names = {}
+    for r in rows:
+        if r["partition"] in names:
+            nn = r["node_names"] = names[r["partition"]]
+            # %F counts reserved and planned nodes as idle; the node states say what they really are
+            r["free_nodes"], r["reserved_nodes"] = len(nn["free"]), len(nn["reserved"])
+            r["busy_nodes"], r["down_nodes"] = len(nn["busy"]), len(nn["down"])
+            r["free_gpus"] = r["free_nodes"] * (r.get("gpus_per_node") or 0)
     return {"partitions": rows, "free_gpus": sum(r["free_gpus"] for r in rows if r["up"])}
 
 
@@ -224,6 +372,15 @@ def _tag(run: Path, name: str) -> str:
         return (run / "tags" / name).read_text().strip()
     except OSError:
         return ""
+
+
+def _base_model(run: Path) -> str:
+    """The model a run trained, as its folder or hub name ends (Qwen3-14B), from the logged config."""
+    try:
+        name = (run / "params" / "model.name").read_text().strip()
+    except OSError:
+        return ""
+    return name.rstrip("/").rsplit("/", 1)[-1]
 
 
 STALE_AFTER_S = 20 * 60
@@ -320,13 +477,14 @@ def recent_runs(store: str | Path, limit: int = 40, now: Optional[float] = None)
         metrics = run / "metrics"
         stale = status == "RUNNING" and now - _newest_mtime(metrics, meta) > STALE_AFTER_S
         adapter = (run / "artifacts" / "adapter" / "adapter_config.json").exists()
-        energy = _energy_kwh(metrics / "cluster_gpu_power_w_sum")
+        power = metrics / "system" / "cluster_gpu_power_w_sum"      # system/ since runs keep hardware readings apart
+        energy = _energy_kwh(power if power.is_file() else metrics / "cluster_gpu_power_w_sum")
         runs.append({
             "energy_kwh": round(energy[0], 3) if energy else None, "avg_kw": round(energy[1], 2) if energy else None,
             "has_adapter": adapter, "lm_eval": _lm_eval_deltas(metrics), "lm_scores": _lm_eval_scores(metrics),
             "run_id": run.name, "experiment_id": run.parent.name, "name": info["run_name"], "status": status,
             "started": started, "duration_s": int((ended or now) - started) if started else None, "stale": stale,
-            "job": _tag(run, "slurm_job"), "group": _tag(run, "group"),
+            "job": _tag(run, "slurm_job"), "group": _tag(run, "group"), "model": _base_model(run),
             "dataset": ({"name": _tag(run, "dataset.name"), "version": _tag(run, "dataset.version"), "status": _tag(run, "dataset.status")}
                         if _tag(run, "dataset.name") else None),
             "loss": _last_value(metrics / "loss"), "eval_loss": _min_value(metrics / "eval_loss"),
@@ -434,6 +592,7 @@ class StateBuilder:
         if files.get("stdout"):
             head, tail = self._cached(f"log:{job['id']}", self.ttl, lambda: read_head_tail(Path(files["stdout"])))
             detail["train"] = parse_training(clean(tail))
+            detail["train"].update({"stage_" + k: v for k, v in job_stage(clean(tail)).items()})
             config = config_path_from_log(head)
             if config:
                 recipe = Path(config) if os.path.isabs(config) else Path(files.get("workdir", ".")) / config
@@ -501,9 +660,10 @@ class StateBuilder:
         }
 
     def _ended(self) -> list[dict]:
-        """Jobs that ended in the last day, with the reason for those that did not complete (read from their logs)."""
+        """Jobs that ended recently (see _history_hours), with the reason for those that did not complete (read from their logs)."""
         out = []
-        for job in self._list_ended()[:20]:
+        hidden = hidden_jobs()
+        for job in [j for j in self._list_ended() if j["id"] not in hidden][:ENDED_MAX]:
             item = dict(job)
             log = ended_log(job)
             item["log"] = str(log) if log else ""
@@ -513,16 +673,31 @@ class StateBuilder:
             out.append(item)
         return out
 
-    def log(self, job_id: str, lines: int = 300) -> dict:
-        """The end of the log of one of this user's jobs, running or ended in the last day."""
+    def _log_files(self, job_id: str) -> Optional[dict]:
+        """The log files of one of this user's jobs (running, or ended in the last day); None if there are none or they are someone else's."""
         if not re.fullmatch(r"\d+", job_id or ""):
-            return {"error": "bad job id"}
+            return None
         files = self._job_files(job_id)
         if not files.get("stdout"):                       # Slurm has forgotten it: an ended job of this user's, from sacct
             ended = next((j for j in self._cached("ended", 30.0, self._ended) if j["id"] == job_id), None)
             if ended and ended.get("log"):
                 files = {"stdout": ended["log"], "user": self.user}
         if not files.get("stdout") or files.get("user") != self.user:
+            return None
+        return files
+
+    def log_path(self, job_id: str) -> Optional[Path]:
+        """The whole log file of one of this user's jobs, for "View full log" (sent in pieces, never read whole)."""
+        files = self._log_files(job_id)
+        p = Path(files["stdout"]) if files else None
+        return p if p is not None and p.is_file() else None
+
+    def log(self, job_id: str, lines: int = 300) -> dict:
+        """The end of the log of one of this user's jobs, running or ended in the last day."""
+        if not re.fullmatch(r"\d+", job_id or ""):
+            return {"error": "bad job id"}
+        files = self._log_files(job_id)
+        if not files:
             return {"error": "no log for this job"}
         _head, tail = read_head_tail(Path(files["stdout"]))
         rows = clean(tail).splitlines()
@@ -534,8 +709,35 @@ ENDED_STATES = {"COMPLETED", "FAILED", "CANCELLED", "TIMEOUT", "NODE_FAIL", "OUT
 _TASKS = ("train", "serve", "eval", "judge", "tokenize", "tool")
 
 
+def _hidden_file() -> Path:
+    from .. import paths
+    return paths.state_dir() / "hidden_jobs.json"
+
+
+def hidden_jobs() -> set:
+    """Ended jobs the user took off the Jobs page (their logs and results stay)."""
+    try:
+        data = json.loads(_hidden_file().read_text())
+        return {str(i) for i in data} if isinstance(data, list) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def hide_jobs(ids: list) -> int:
+    """Take ended jobs off the Jobs page. Kept per user; only the newest 2000 ids are remembered."""
+    keep = [i for i in json.loads(_hidden_file().read_text())] if _hidden_file().is_file() else []
+    new = [i for i in dict.fromkeys(str(i) for i in ids) if i.isdigit() and i not in set(map(str, keep))]
+    keep = (list(map(str, keep)) + new)[-2000:]
+    f = _hidden_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f.name + ".tmp")
+    tmp.write_text(json.dumps(keep))
+    tmp.replace(f)
+    return len(new)
+
+
 def parse_sacct(text: str, run_folder: str = "") -> list[dict]:
-    """Ended jobs from ``sacct -X -n -P -o JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes``: the ExaAI jobs only, i.e. those named
+    """Ended jobs from ``sacct -X -n -P -o JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes,Elapsed`` (Elapsed may be missing): the ExaAI jobs only, i.e. those named
     bhaskera-<task>-... or started from the run folder. Newest first."""
     out = []
     for line in text.splitlines():
@@ -549,15 +751,30 @@ def parse_sacct(text: str, run_folder: str = "") -> list[dict]:
         if not (name.startswith("bhaskera-") or (run_folder and workdir.rstrip("/") == run_folder.rstrip("/"))):
             continue
         kind = next((t for t in _TASKS if name.startswith(f"bhaskera-{t}")), "train")
+        ran = parse_duration(f[8]) if len(f) > 8 and f[8].strip() else None      # how long it ran; 0 for a job cancelled before it started
+        when = lambda i: f[i].strip() if len(f) > i and f[i].strip() not in ("", "Unknown", "None") else ""      # noqa: E731
         out.append({"id": jid, "name": name, "state": state, "exit_code": code, "end": end, "workdir": workdir, "partition": part,
-                    "node_count": int(nodes) if nodes.isdigit() else 0, "kind": kind})
+                    "node_count": int(nodes) if nodes.isdigit() else 0, "kind": kind, "elapsed_s": ran or None,
+                    "submitted": when(9), "started": when(10)})
     return sorted(out, key=lambda j: int(j["id"]), reverse=True)
 
 
-def sacct_ended(hours: int = 24) -> list[dict]:
+def _history_hours() -> int:
+    """How far back the page lists ended jobs: $BHASKERA_JOB_HISTORY_DAYS (default 30 days)."""
+    try:
+        return max(1, int(float(os.environ.get("BHASKERA_JOB_HISTORY_DAYS", "30")) * 24))
+    except ValueError:
+        return 30 * 24
+
+
+ENDED_MAX = 200          # ended jobs on the page, newest first
+
+
+def sacct_ended(hours: Optional[int] = None) -> list[dict]:
+    hours = _history_hours() if hours is None else hours
     try:
         text = subprocess.run(["sacct", "-X", "-n", "-P", "-u", os.environ.get("USER", ""), "-S", f"now-{hours}hours",
-                               "-o", "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes"],
+                               "-o", "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes,Elapsed,Submit,Start"],
                               capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return []

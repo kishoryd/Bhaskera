@@ -77,9 +77,8 @@ class MonitoringContext:
             lines.append(f"  MLflow UI      : {self.mlflow_ui_url}")
         else:
             lines += [
-                "  MLflow UI      : not running on this node",
-                "                   start with: bhaskera-dashboard",
-                "                   (run on your login node, not here)",
+                "  MLflow         : open the ExaAI dashboard (bhaskera-dashboard ray, on a login node);",
+                "                   this run is listed there with its MLflow link",
             ]
 
         lines.append(
@@ -112,12 +111,8 @@ def setup_monitoring(cfg) -> MonitoringContext:
             metrics_export_port = int(getattr(mon, "metrics_export_port",  _DEFAULT_METRICS_EXPORT_PORT)),
         )
 
-    # Surface the MLflow UI URL if bhaskera-dashboard has been run.
-    saved = _load_mlflow_ui_config()
-    if saved:
-        port = saved.get("port", 5000)
-        node = saved.get("login_node") or socket.gethostname()
-        ctx.mlflow_ui_url = f"http://{node}:{port}"
+    # No MLflow address here: each user's MLflow is private to their ExaAI dashboard (a socket file on the login node), so an
+    # address saved by an older version pointed at a shared server and only misled.
 
     return ctx
 

@@ -11,7 +11,7 @@ writes checkpoints and logs every run to MLflow. Vision-language and audio model
 It has been run on PARAM Rudra (2 × A100 80 GB per node) on 8 to 128 nodes, with models from 14B to 235B parameters. All
 cluster-specific settings live in a small [cluster profile](#other-clusters).
 
-**Version 1.0.0** · Python 3.11 · PyTorch 2.6 · transformers 4.57
+**Version 1.1.0** · Python 3.11 · PyTorch 2.6 · transformers 4.57
 
 - Full guide: <https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/>
 - Every command, flag, recipe setting and environment variable: [Command Reference](docs/cli.md)
@@ -137,11 +137,17 @@ bhaskera-dashboard ray
 The command prints one SSH command to run on your laptop; then open <http://localhost:8265>. The dashboard is private to
 your user and runs on a login node with internet access.
 
-- **Jobs and runs:** live loss, MFU, GPU load and energy, progress, logs, and links to MLflow and the Ray Dashboard.
-- **Train:** create a recipe from a few choices, get a suggested setup, check it, then start, resume or cancel.
-- **Serve and Evaluate:** chat with a trained or base model, benchmark models, judge them with a stronger model and compare results.
-- **Registry:** registered models and data versions, model export, and Hugging Face downloads.
-- **Data versions:** a name, version and fingerprint for each data folder, recorded with every run.
+The side menu has one page per task; each page's actions are in its header.
+
+- **Home:** what needs attention, recent runs and the cluster at a glance.
+- **Jobs:** every job with live loss, MFU, GPU load, progress and logs; cancel, resume or open a job in MLflow.
+- **Datasets:** registered data versions, Hugging Face downloads and data preparation.
+- **Training:** create a recipe for a language or vision-language model, check it and start it.
+- **Evaluation:** benchmark trained, base or your own models and compare their scores.
+- **Models:** registered models, export and registration.
+- **Deploy:** start a chat server on Ray Serve, vLLM, SGLang or Transformers and chat with the model.
+- **Cluster:** free nodes per partition, where a job can start now, and faulty nodes.
+- **MLflow:** every run's metrics and artifacts.
 
 `BHASKERA_HUB_LAUNCH=0` disables starting jobs from the dashboard.
 

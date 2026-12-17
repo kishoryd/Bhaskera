@@ -15,6 +15,8 @@ exists in the run folder, so that nobody's runs disappear. Without a run folder 
 from __future__ import annotations
 
 import os
+import json
+import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -115,6 +117,58 @@ def run_folder(env: Optional[dict] = None, cwd: Optional[Path] = None) -> Option
     return None
 
 
+_REFRESHED: set = set()
+
+
+def kit_folder(env: Optional[dict] = None) -> Optional[Path]:
+    """The shared kit: ``$BHASKERA_KIT``, else ``$BHASKERA_DIR/slurm``; None when neither has submit.sh."""
+    env = os.environ if env is None else env
+    for c in (env.get("BHASKERA_KIT"), Path(env["BHASKERA_DIR"]) / "slurm" if env.get("BHASKERA_DIR") else None):
+        if c and (Path(c) / "submit.sh").is_file():
+            return Path(c)
+    return None
+
+
+def refresh_scripts(folder: Optional[Path], env: Optional[dict] = None, today: Optional[str] = None,
+                    only: Optional[set] = None) -> list[str]:
+    """Bring a run folder's job scripts (submit.sh, *.sbatch) up to the shared kit's: a run folder gets its own copy once, so without this
+    an updated module would still submit with old scripts. A script that differs is kept as <name>.before-<date> first, so nothing the
+    user changed is lost. Recipes, data, logs and everything else are never touched. Returns the names brought up to date."""
+    if folder is None:
+        return []
+    folder = Path(folder)
+    kit = kit_folder(env)
+    if kit is None or not (folder / "submit.sh").is_file():
+        return []
+    try:
+        if kit.resolve() == folder.resolve():
+            return []
+    except OSError:
+        return []
+    import shutil
+    import time
+    stamp = today or time.strftime("%Y%m%d")
+    done = []
+    for src in sorted([kit / "submit.sh"] + list(kit.glob("*.sbatch"))):
+        if only is not None and src.name not in only:
+            continue
+        dst = folder / src.name
+        try:
+            if dst.is_file() and dst.read_bytes() == src.read_bytes():
+                continue
+            if dst.exists():
+                keep, n = folder / f"{src.name}.before-{stamp}", 2
+                while keep.exists():
+                    keep, n = folder / f"{src.name}.before-{stamp}-{n}", n + 1
+                dst.rename(keep)
+            shutil.copy(src, dst)
+            dst.chmod(dst.stat().st_mode | 0o200)
+            done.append(src.name)
+        except OSError:
+            continue                                  # a folder we cannot write: leave it, the job runs with what it has
+    return done
+
+
 def ensure_default(env: Optional[dict] = None) -> Optional[Path]:
     """The default run folder, made from the shared kit (``$BHASKERA_KIT``, else ``$BHASKERA_DIR/slurm``) when it does not exist yet.
 
@@ -146,6 +200,71 @@ def _pick(name: str, legacy: Path, env: Optional[dict], cwd: Optional[Path]) -> 
     if legacy.exists():
         return legacy
     return run / name if run else legacy
+
+
+_NOT_MERGED = {"ports.json", "mlflow-ui.json", "mlflow-ui.pid", "workdirs", "sockets", "mlflow-cache", "launched.json"}
+
+
+def _merge_json(old, new):
+    """New wins; what only the old copy has is added. Data versions of one name are joined (renumbered after the new ones)."""
+    if isinstance(old, list) and isinstance(new, list):
+        seen = {json.dumps(x, sort_keys=True) for x in new}
+        paths_ = {x.get("path") for x in new if isinstance(x, dict) and x.get("path")}
+        return new + [x for x in old if json.dumps(x, sort_keys=True) not in seen and not (isinstance(x, dict) and x.get("path") in paths_)]
+    if isinstance(old, dict) and isinstance(new, dict):
+        out = dict(new)
+        for k, v in old.items():
+            if k not in out:
+                out[k] = v
+            elif isinstance(v, dict) and isinstance(out[k], dict) and isinstance(v.get("versions"), list) and isinstance(out[k].get("versions"), list):
+                have = {x.get("hash") for x in out[k]["versions"]} | {x.get("path") for x in out[k]["versions"]}
+                top = max((x.get("version", 0) for x in out[k]["versions"]), default=0)
+                extra = [dict(x) for x in sorted(v["versions"], key=lambda x: x.get("version", 0)) if x.get("hash") not in have and x.get("path") not in have]
+                for i, x in enumerate(extra, 1):
+                    x["version"] = top + i
+                out[k] = {**out[k], "versions": out[k]["versions"] + extra}
+        return out
+    return new
+
+
+def merge_old_state(env: Optional[dict] = None, cwd: Optional[Path] = None) -> list[str]:
+    """Once per run folder: bring what was kept in ~/.bhaskera (older versions) into <run folder>/.bhaskera.
+
+    When <run folder>/.bhaskera appears it is read instead of ~/.bhaskera, so registered data, downloaded models, model names and
+    hidden jobs kept in the old folder would vanish from the page. Nothing in the old folder is changed or removed."""
+    run = run_folder(env, cwd)
+    legacy = Path.home() / ".bhaskera"
+    if not run or not legacy.is_dir():
+        return []
+    new = run / ".bhaskera"
+    if not new.is_dir() or new.resolve() == legacy.resolve() or (new / ".merged-home").exists():
+        return []
+    done = []
+    for item in sorted(legacy.iterdir()):
+        name, dst = item.name, new / item.name
+        if name in _NOT_MERGED or name.startswith(".") or name.endswith((".log", ".pid", ".sock")) or item.is_socket():
+            continue
+        try:
+            if item.is_file():
+                if not dst.exists():
+                    shutil.copy2(item, dst); done.append(name)
+                elif name.endswith(".json"):
+                    old, cur = json.loads(item.read_text()), json.loads(dst.read_text())
+                    merged = _merge_json(old, cur)
+                    if merged != cur:
+                        tmp = dst.with_suffix(".json.tmp"); tmp.write_text(json.dumps(merged, indent=1)); os.replace(tmp, dst); done.append(name)
+            elif item.is_dir():
+                dst.mkdir(exist_ok=True)
+                for c in item.iterdir():
+                    if not (dst / c.name).exists():
+                        (shutil.copytree if c.is_dir() else shutil.copy2)(c, dst / c.name); done.append(f"{name}/{c.name}")
+        except (OSError, ValueError, shutil.Error):
+            continue
+    try:
+        (new / ".merged-home").write_text("\n".join(done) + "\n")
+    except OSError:
+        pass
+    return done
 
 
 def state_dir(env: Optional[dict] = None, cwd: Optional[Path] = None) -> Path:
@@ -187,3 +306,32 @@ def apply_cache_env(env: Optional[dict] = None, cwd: Optional[Path] = None) -> N
     target = hf_home(env, cwd)
     if target is not None:
         os.environ.setdefault("HF_HOME", str(target))
+
+
+def refresh_old_submit(folder: Optional[Path] = None, env: Optional[dict] = None) -> list[str]:
+    """For a submit.sh copied before submit.sh refreshed itself: replace only submit.sh (the running one is renamed, not changed, so it
+    finishes as it is, with its own job scripts). Its next run brings the rest up to date."""
+    folder = Path(folder or Path.cwd())
+    try:
+        if "bhaskera.paths refresh" in (folder / "submit.sh").read_text(errors="replace"):
+            return []
+    except OSError:
+        return []
+    return refresh_scripts(folder, env, only={"submit.sh"})
+
+
+def _main(argv: Optional[list] = None) -> int:
+    import sys
+    a = list(sys.argv[1:] if argv is None else argv)
+    if not a or a[0] != "refresh":
+        print("usage: python -m bhaskera.paths refresh [run folder]", file=sys.stderr)
+        return 2
+    folder = Path(a[1]) if len(a) > 1 else Path.cwd()
+    done = refresh_scripts(folder)
+    if done:
+        print(f"Updated the job scripts in {folder} to this ExaAI version: {', '.join(done)} (old copies kept as <name>.before-<date>)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())

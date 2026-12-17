@@ -63,7 +63,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .base import BaseLogger
-from .mlflow_metrics import normalize_level, wanted
+from .mlflow_metrics import is_system, normalize_level, wanted
 
 logger = logging.getLogger(__name__)
 
@@ -447,7 +447,7 @@ class MLflowLogger(BaseLogger):
                 continue
             key = self._translate_key(raw_key)
             if wanted(key, self._metrics_level):
-                safe[key] = fv
+                safe["system/" + key if is_system(str(raw_key).replace("/", "_")) else key] = fv
         if not safe:
             return
         self._mlflow.log_metrics(safe, step=step, run_id=self._run_id)

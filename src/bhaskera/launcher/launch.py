@@ -34,7 +34,9 @@ SUBMITTED = re.compile(r"(?i)submitted (?:batch )?job (\d+)")             # subm
 TEST_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 PLACEHOLDER = re.compile(r"<project>|<username>|REPLACE_")
-KINDS = ("train", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask", "sweep", "tool")
+RESTARTABLE = ("serve", "eval")       # jobs whose start settings are kept so Restart can send them again
+HIDDEN_TAG = "exaai.hidden"           # set on a model version taken off the page; MLflow keeps the version
+KINDS = ("train", "restart", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask", "sweep", "tool")
 TOOLS = ("recommend", "export", "clean", "judge")
 DATA_FORMATS = ("chatml", "alpaca", "sharegpt", "prompt_completion", "dolly", "qa", "scored_response", "tool_calling", "reasoning", "text")
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
@@ -51,6 +53,16 @@ def _methods() -> dict:
     return METHODS
 
 
+
+def _card_note(text) -> str:
+    """The note kept with a registered version, without the command-line hint older versions carry."""
+    lines = [x for x in str(text or "").splitlines() if not x.startswith("Use: the adapter needs the base model")]
+    return "\n".join(lines).strip()[:900]
+
+import threading as _threading
+_MEDIA_SLOTS = _threading.BoundedSemaphore(4)
+
+
 class LaunchError(ValueError):
     """The form is not acceptable; the text says why, in words for the person who filled it in."""
 
@@ -59,7 +71,13 @@ def find_kit(env: Optional[dict] = None, cwd: Optional[Path] = None) -> Optional
     """The run folder (the one with submit.sh): $BHASKERA_WORKDIR, the current folder, the run folder used last, then the user's own default
     folder (see ``paths.default_folder``), which is made from the shared kit when it does not exist yet. The shared kit itself is never used as
     a run folder."""
-    return paths.run_folder(env, cwd) or paths.ensure_default(env)
+    kit = paths.run_folder(env, cwd) or paths.ensure_default(env)
+    if kit is not None and str(kit) not in paths._REFRESHED:          # once per folder and process: the job scripts follow the module
+        paths._REFRESHED.add(str(kit))
+        updated = paths.refresh_scripts(kit, env)
+        if updated:
+            print(f"Updated the job scripts in {kit} to this ExaAI version: {', '.join(updated)} (old copies kept as <name>.before-<date>)", flush=True)
+    return kit
 
 
 def recipe_dirs(kit: Path, env: Optional[dict] = None) -> list[Path]:
@@ -224,7 +242,7 @@ class Launcher:
         return {"enabled": not reason, "reason": reason, "recipes": recipes, "runs": runs, "stopped": self._stopped(), "models": self._models(),
                 "caches": caches, "model_folders": self._model_folders(), "model_catalog": catalog, "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
                 "starters": self._starters(), "schema": self._schema(), "own_tests": self._own_tests(),
-                "datasets": self._datasets(), "downloaded": downloads.records(),
+                "datasets": self._datasets(), "downloaded": downloads.records(), "model_dirs": self._model_dirs(), "model_removed": [m for m in self._model_dirs(all_=True) if (self._model_marks().get(m["path"]) or {}).get("hidden")],
                 "partitions": rules, "starts_per_hour": STARTS_PER_HOUR, "vllm": _vllm_ready(self._env), "sglang": _sglang_ready(self._env),
                 "gpus_per_node": prof.gpus_per_node, "default_hours": 2, "max_nodes": MAX_NODES, "max_hours": MAX_HOURS}
 
@@ -357,7 +375,7 @@ class Launcher:
     def path_hints(self, prefix: str, kind: str) -> list[str]:
         """Completions for a path box on the page (see pathhint)."""
         from . import pathhint
-        return pathhint.suggest(prefix, kind if kind in ("dir", "data", "file") else "dir", pathhint.starts(self.kit, self._env))
+        return pathhint.suggest(prefix, kind if kind in ("dir", "data", "file") else "dir", pathhint.starts(self.kit, self._env), pathhint.hidden_roots(self._env))
 
     def refresh_models(self) -> list[dict]:
         """Load the registry list now (at start-up in the background, and right after a model is registered)."""
@@ -368,11 +386,11 @@ class Launcher:
         """The models already in the registry (name, number of versions, aliases), to offer when registering another version."""
         try:
             from . import register
-            ours = [{**m, "versions": [v for v in m["versions"] if v["tags"].get("framework") == "bhaskera"]} for m in register.listing(register.make_client(self._store or register._store_default()))]
+            ours = [{**m, "versions": [v for v in m["versions"] if v["tags"].get("framework") == "bhaskera" and v["tags"].get(HIDDEN_TAG) != "1"]} for m in register.listing(register.make_client(self._store or register._store_default()))]
             return [{"name": m["name"], "versions": len(m["versions"]), "aliases": sorted({a for v in m["versions"] for a in v["aliases"]}),
                      "refs": [{"ref": f"{m['name']}:{v['version']}", "version": v["version"], "run_id": v["run_id"], "aliases": v["aliases"],
                                "run_name": v["tags"].get("run_name", ""), "base_model": v["tags"].get("base_model", ""),
-                               "eval_loss": v["tags"].get("eval_loss", ""), "eval_accuracy": v["tags"].get("eval_accuracy", ""), "note": (v.get("description") or "")[:900]} for v in m["versions"]]}
+                               "eval_loss": v["tags"].get("eval_loss", ""), "eval_accuracy": v["tags"].get("eval_accuracy", ""), "note": _card_note(v.get("description"))} for v in m["versions"]]}
                     for m in ours if m["versions"]]
         except Exception:
             return []
@@ -481,13 +499,100 @@ class Launcher:
             if action == "add":
                 return {"ok": True, "task": self.downloads.hash_dataset(form.get("name"), form.get("path"), form.get("note") or "")}
             if action == "verify":
-                dataversions._check_name(form.get("name"))
-                return {"ok": True, "task": self.downloads.hash_dataset(form.get("name"), None, verify_only=True, version=form.get("version"))}
+                return {"ok": True, **dataversions.available(dataversions._check_name(form.get("name")), form.get("version"))}
             if action == "remove":
                 return {"ok": True, **dataversions.remove(form.get("name"), form.get("version"))}
+            if action == "edit":
+                return {"ok": True, **dataversions.edit(form.get("name"), form.get("version"), form.get("new_name"), form.get("note"), form.get("label"))}
+            if action == "rows":
+                return {"ok": True, **self._data_rows(form)}
         except (dataversions.DataError, downloads.DownloadError) as e:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for datasets")
+
+    @property
+    def uploads(self):
+        """Files sent from the user's computer through the page; they land in the run folder (see uploads.py)."""
+        if getattr(self, "_uploads", None) is None:
+            if self.kit is None:
+                raise LaunchError("there is no run folder to upload into")
+            from .uploads import Uploads
+            self._uploads = Uploads(Path(self.kit))
+        return self._uploads
+
+    def _upload(self, form: dict) -> dict:
+        """An upload from the page: begin (check and make room), status (what has arrived), finish (move and register), cancel.
+        The file pieces themselves go to /api/upload."""
+        from .uploads import UploadError
+        action = form.get("action")
+        try:
+            if action == "begin":
+                return {"ok": True, **self.uploads.begin(form.get("what"), form.get("name"), form.get("files"), form.get("note") or "")}
+            if action == "status":
+                return {"ok": True, **self.uploads.status(form.get("id"))}
+            if action == "cancel":
+                return {"ok": True, **self.uploads.cancel(form.get("id"))}
+            if action == "finish":
+                man = self.uploads.finish(form.get("id"))
+                if man["kind"] == "model":
+                    try:
+                        self._model_dir_add({"path": man["path"], "name": "", "note": man.get("note") or ""})
+                    except LaunchError as e:
+                        raise LaunchError(f"the files are in {man['path']}, but it could not be added to Models: {e}")
+                    marks = self._model_marks()
+                    if man["path"] in marks:
+                        marks[man["path"]]["uploaded"] = True
+                        self._save_marks(marks)
+                    return {"ok": True, "kind": "model", "path": man["path"], "name": man["name"]}
+                task = self.downloads.hash_dataset(man["name"], man["path"], man.get("note") or "", source={"type": "upload"})
+                return {"ok": True, "kind": "data", "path": man["path"], "name": man["name"], "task": task}
+        except (UploadError, dataversions.DataError, downloads.DownloadError) as e:
+            raise LaunchError(str(e))
+        raise LaunchError("unknown action for uploads")
+
+    def data_media(self, name: str, version: str, row: str, column: str) -> dict:
+        """One picture, sound or video of a registered data version, for the row viewer. It is read in a child process and written
+        to a private temporary file: {"path", "mime", "name"}. The caller sends the file and removes the folder ("dir")."""
+        import shutil
+        import tempfile
+        v = dataversions.get(dataversions._check_name(name), version)
+        try:
+            number = int(row)
+        except (TypeError, ValueError):
+            raise LaunchError("row is a whole number")
+        if number < 1 or not column or len(column) > 200:
+            raise LaunchError("no such cell")
+        if not Path(v.get("path") or "").exists():
+            raise LaunchError(f"the folder of {v['name']} v{v['version']} is missing")
+        from . import peek
+        tmp = tempfile.mkdtemp(prefix="exaai-media-")           # mode 700: only this user can read it
+        out = Path(tmp) / "media"
+        try:
+            with _MEDIA_SLOTS:                                   # a page of thumbnails: at most a few readers at once on the login node
+                got = peek.media(v["path"], number, column, str(out))
+        except peek.PeekError as e:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise LaunchError(str(e))
+        return {"path": str(out), "dir": tmp, "mime": got["mime"], "name": got["name"]}
+
+    def _data_rows(self, form: dict) -> dict:
+        """A page of records from a registered data version, for viewing: at most 50 rows, long values cut short (read in a child process)."""
+        v = dataversions.get(dataversions._check_name(form.get("name")), form.get("version"))
+        try:
+            start = max(0, int(form.get("offset") or 0))
+            count = min(50, max(1, int(form.get("limit") or 20)))
+        except (TypeError, ValueError):
+            raise LaunchError("offset and limit are whole numbers")
+        if not Path(v.get("path") or "").exists():
+            raise LaunchError(f"the folder of {v['name']} v{v['version']} is missing: {v.get('path')}")
+
+        from . import peek
+        try:
+            got = peek.rows(v["path"], start, count)
+        except peek.PeekError as e:
+            raise LaunchError(str(e))
+        rows, columns, more = got["rows"], got["columns"], got["more"]
+        return {"name": v["name"], "version": v["version"], "offset": start, "columns": columns, "rows": rows, "more": more, "total": v.get("rows")}
 
     def _download(self, form: dict) -> dict:
         """Download a model or dataset from Hugging Face into a folder: preview, start, cancel, status."""
@@ -497,11 +602,14 @@ class Launcher:
                 return {"ok": True, "preview": downloads.preview(form.get("what"), form.get("repo"), form.get("revision"), self._env)}
             if action == "start":
                 return {"ok": True, "task": self.downloads.start_download(form.get("what"), form.get("repo"), form.get("revision"), form.get("target"),
-                                                                         confirm_large=form.get("confirm_large") is True, name=form.get("name") or ""), "tasks": self.downloads.tasks()}
+                                                                         confirm_large=form.get("confirm_large") is True, name=form.get("name") or "",
+                                                                         label=form.get("label") or ""), "tasks": self.downloads.tasks()}
             if action == "cancel":
                 return {"ok": True, "task": self.downloads.cancel(form.get("id") or None), "tasks": self.downloads.tasks()}
             if action == "status":
                 return {"ok": True, "task": self.downloads.status(), "tasks": self.downloads.tasks()}
+            if action == "clear":
+                return {"ok": True, "task": {"state": "idle"}, "tasks": self.downloads.clear()}
         except (downloads.DownloadError, dataversions.DataError) as e:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for downloads")
@@ -519,6 +627,38 @@ class Launcher:
         except downloads.DownloadError as e:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for Hugging Face access")
+
+    def _hide_jobs(self, form: dict) -> dict:
+        """Take ended jobs off the Jobs page. Nothing is cancelled or deleted: Slurm, the logs and MLflow keep everything."""
+        ids = form.get("ids")
+        if form.get("action") != "remove" or not isinstance(ids, list) or not ids or len(ids) > 500 or not all(isinstance(i, (str, int)) and str(i).isdigit() for i in ids):
+            raise LaunchError("choose the jobs to remove from the list")
+        from .hub_state import hide_jobs
+        n = hide_jobs([str(i) for i in ids])
+        if self.after_change:
+            self.after_change()
+        return {"ok": True, "removed": n}
+
+    def _model_version_edit(self, form: dict) -> dict:
+        """Take a registered model version off the page. MLflow keeps the version and its adapter files; a tag only hides it,
+        so `mlflow` tools can bring it back. Only versions ExaAI registered."""
+        name, ver = form.get("name"), str(form.get("version") or "")
+        if form.get("action") != "remove":
+            raise LaunchError("unknown action")
+        if not isinstance(name, str) or not name or len(name) > 200 or not ver.isdigit():
+            raise LaunchError("choose the model version to remove")
+        if not any(m["name"] == name and any(str(v["version"]) == ver for v in m["refs"]) for m in self._models()):
+            raise LaunchError(f"{name} v{ver} is not one of your ExaAI models")
+        from . import register
+        client = register.make_client(self._store or register._store_default())
+        try:
+            client.set_model_version_tag(name, ver, HIDDEN_TAG, "1")
+        except Exception as e:
+            raise LaunchError(f"could not remove {name} v{ver}: {str(e)[:160]}")
+        self.refresh_models()
+        if self.after_change:
+            self.after_change()
+        return {"ok": True, "removed": name, "version": ver}
 
     def _remove_runs(self, form: dict) -> dict:
         """Take runs off the page: MLflow marks them deleted (they can be restored with `mlflow` tools). Only ExaAI's own runs that are not
@@ -618,12 +758,218 @@ class Launcher:
             return []
 
     def _model_catalog(self) -> list[dict]:
-        """The base models to choose from: those shared on this cluster and those your own recipes use, with their kind and size."""
+        """The base models to choose from: those shared on this cluster, those your own recipes use, downloaded and merged ones."""
         try:
             from . import recipes
-            return recipes.model_catalog(recipes.shared_folders(self._env, "models"), recipes.suggested_models(self._recipe_files()) + [m for m in downloads.downloaded_models() if m not in recipes.suggested_models(self._recipe_files())])
+            mine = recipes.suggested_models(self._recipe_files())
+            extra = downloads.downloaded_models() + [e["path"] for e in self._exports()] + [e["path"] for e in self._added_dirs()]
+            return recipes.model_catalog(recipes.shared_folders(self._env, "models"), mine + [m for m in extra if m not in mine])
         except Exception:
             return []
+
+    def _exports(self) -> list[dict]:
+        """Models merged with Export (exports/<name> in the run folder), newest first."""
+        out = []
+        root = self.kit / "exports" if self.kit else None
+        if not root or not root.is_dir():
+            return out
+        for d in root.iterdir():
+            try:
+                if not (d / "config.json").is_file():
+                    continue
+                info = {}
+                if (d / "export_info.json").is_file():
+                    info = json.loads((d / "export_info.json").read_text())
+                size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file())
+                out.append({"name": d.name, "path": str(d), "bytes": size, "date": int(d.stat().st_mtime), "source": "merged",
+                            "base": Path(str(info.get("base_model") or "")).name, "adapter": str(info.get("adapter") or ""),
+                            "run": str(info.get("run") or "") or next(iter(re.findall(r"(?<![0-9a-f])[0-9a-f]{32}(?![0-9a-f])", str(info.get("adapter") or ""))), "")})
+            except (OSError, ValueError):
+                continue
+        return sorted(out, key=lambda e: -e["date"])
+
+    def _model_marks(self) -> dict:
+        try:
+            data = json.loads((paths.state_dir() / "model_folders.json").read_text())
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _added_dirs(self) -> list[dict]:
+        """Model folders added by hand with "Add a model folder" (kept in model_folders.json)."""
+        out = []
+        for path, m in self._model_marks().items():
+            if isinstance(m, dict) and m.get("added") and Path(path).is_dir():
+                out.append({"name": Path(path).name, "path": path, "bytes": m.get("bytes") or 0, "date": m.get("date") or 0, "source": "upload" if m.get("uploaded") else "folder"})
+        return out
+
+    def _model_dir_add(self, form: dict) -> dict:
+        """Put a model folder that is already on the cluster on the Models page, or bring back one that was removed."""
+        raw = form.get("path")
+        if not isinstance(raw, str) or not raw.strip():
+            raise LaunchError("give the path of the model folder")
+        d = Path(os.path.expanduser(raw.strip()))
+        if not d.is_absolute():
+            raise LaunchError("give the full path of the folder, starting with / or ~")
+        if not d.is_dir():
+            raise LaunchError(f"{d} is not a folder you can read")
+        if not (d / "config.json").is_file():
+            raise LaunchError(f"{d} has no config.json: give the folder that holds the model's config and weight files")
+        if not any(d.glob("*.safetensors")) and not any(d.glob("*.bin")):
+            raise LaunchError(f"{d} has no weight files (.safetensors or .bin)")
+        name, note = form.get("name") or "", form.get("note") or ""
+        if not isinstance(name, str) or len(name) > 64 or any(ord(c) < 32 for c in name):
+            raise LaunchError("the name is at most 64 characters on one line")
+        if not isinstance(note, str) or len(note) > 2000:
+            raise LaunchError("the note is text of at most 2000 characters")
+        path = str(d)
+        marks = self._model_marks()
+        mark = dict(marks.get(path) or {})
+        mark.pop("hidden", None)
+        if name.strip():
+            mark["name"] = name.strip()
+        if note.strip():
+            mark["note"] = note.strip()
+        if path not in {m["path"] for m in self._model_dirs(all_=True)} or mark.get("added"):
+            try:
+                size = sum(f.stat().st_size for f in d.rglob("*") if f.is_file() and ".cache" not in f.relative_to(d).parts)
+            except OSError:
+                size = 0
+            mark.update(added=True, bytes=size, date=int(time.time()))
+        marks[path] = mark
+        self._save_marks(marks)
+        return {"ok": True, "path": path, "name": mark.get("name") or d.name}
+
+    def _save_marks(self, marks: dict) -> None:
+        f = paths.state_dir() / "model_folders.json"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps(marks, indent=1))
+        tmp.replace(f)
+        self.forget_options()
+
+    def _model_dir_edit(self, form: dict) -> dict:
+        """Name and note of a downloaded or merged model, or take it off the list (its files stay). Kept per user in model_folders.json."""
+        if form.get("action") == "add":
+            return self._model_dir_add(form)
+        path = form.get("path")
+        known = {m["path"] for m in self._model_dirs(all_=True)}
+        if not isinstance(path, str) or path not in known:
+            raise LaunchError("that model folder is not on the list")
+        marks = self._model_marks()
+        mark = dict(marks.get(path) or {})
+        action = form.get("action")
+        if action == "edit":
+            name, note = form.get("name"), form.get("note")
+            if not isinstance(name, str) or not name.strip() or len(name) > 64 or any(ord(c) < 32 for c in name):
+                raise LaunchError("the name is 1 to 64 characters on one line")
+            if note is not None and (not isinstance(note, str) or len(note) > 2000):
+                raise LaunchError("the note is text of at most 2000 characters")
+            mark.update(name=name.strip(), note=(note or "").strip())
+        elif action == "remove":
+            mark["hidden"] = True
+        elif action == "details":
+            return {"ok": True, **self._model_details(Path(path))}
+        elif action == "delete":
+            return self._model_delete(Path(path), form.get("confirm"))
+        else:
+            raise LaunchError("unknown action for model folders")
+        marks[path] = mark
+        self._save_marks(marks)
+        return {"ok": True, "path": path, **mark}
+
+    def _model_details(self, d: Path) -> dict:
+        """What a model folder holds, from its config.json, weight index, README and (merged ones) export_info.json."""
+        def read(name):
+            try:
+                return json.loads((d / name).read_text())
+            except (OSError, ValueError):
+                return {}
+        cfg = read("config.json")
+        text = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
+        files = [f for f in d.rglob("*") if f.is_file() and ".cache" not in f.relative_to(d).parts]
+        weights = [f for f in files if f.suffix in (".safetensors", ".bin")]
+        wbytes = sum(f.stat().st_size for f in weights)
+        dtype = str(cfg.get("torch_dtype") or text.get("torch_dtype") or cfg.get("dtype") or "")
+        per = {"bfloat16": 2, "float16": 2, "float32": 4}.get(dtype, 2)
+        lic = ""
+        try:
+            head = (d / "README.md").read_text(errors="replace")[:4000]
+            m = re.search(r"^license:\s*(\S+)", head, re.M)
+            lic = m.group(1) if m else ""
+        except OSError:
+            pass
+        out = {"architecture": ", ".join(cfg.get("architectures") or []) or cfg.get("model_type", ""), "model_type": cfg.get("model_type", ""),
+               "params_b": round(wbytes / per / 1e9, 2) if wbytes else None, "dtype": dtype,
+               "context": text.get("max_position_embeddings"), "layers": text.get("num_hidden_layers"), "hidden": text.get("hidden_size"),
+               "vocab": text.get("vocab_size"), "experts": text.get("num_experts") or text.get("num_local_experts"),
+               "multimodal": any(k in cfg for k in ("vision_config", "audio_config")), "files": len(files), "weight_files": len(weights),
+               "bytes": sum(f.stat().st_size for f in files), "license": lic, "path": str(d), "deletable": self._may_delete(d)}
+        info = read("export_info.json")
+        if info:
+            out["merged"] = {"base": info.get("base_model", ""), "adapter": info.get("adapter", ""), "rank": info.get("rank"), "alpha": info.get("alpha")}
+        return out
+
+    def _may_delete(self, d: Path) -> bool:
+        try:
+            r = d.resolve()
+            if not (r / "config.json").is_file():
+                return False
+            if self.kit and r != self.kit.resolve() and self.kit.resolve() in r.parents:
+                return True
+            # a model folder added from elsewhere: only one you own, in a folder you can write, never an install or top-level folder
+            from . import pathhint
+            hidden = [Path(h).resolve() for h in pathhint.hidden_roots(self._env)]
+            home = Path.home().resolve()
+            return any(Path(e["path"]).resolve() == r for e in self._added_dirs()) \
+                and r.stat().st_uid == os.getuid() and os.access(r.parent, os.W_OK) and len(r.parts) > 3 and r != home \
+                and not any(h == r or h in r.parents for h in hidden)
+        except OSError:
+            return False
+
+    def _model_delete(self, d: Path, confirm) -> dict:
+        """Delete a model folder inside the run folder, after its folder name was typed. Never a shared or outside folder."""
+        import shutil
+        if not self._may_delete(d):
+            raise LaunchError(f"{d} cannot be deleted here: only model folders of your own (in your run folder, or added by you) can be")
+        if confirm != d.name:
+            raise LaunchError(f"type the folder name ({d.name}) to confirm")
+        busy = [j for j in self._jobs_using(str(d))]
+        if busy:
+            raise LaunchError(f"job {busy[0]} is using this model: stop it first")
+        shutil.rmtree(d)
+        marks = self._model_marks()
+        if str(d) in marks:
+            del marks[str(d)]
+            (paths.state_dir() / "model_folders.json").write_text(json.dumps(marks, indent=1))
+        downloads.forget_record(str(d))
+        self.forget_options()
+        return {"ok": True, "deleted": str(d)}
+
+    def _jobs_using(self, path: str) -> list[str]:
+        """Your running or queued jobs whose command line names this folder (best effort; empty when Slurm cannot be asked)."""
+        try:
+            out = subprocess.run(["squeue", "--me", "-h", "-o", "%i|%o"], capture_output=True, text=True, timeout=15).stdout
+        except (OSError, subprocess.SubprocessError):
+            return []
+        return [ln.split("|", 1)[0] for ln in out.splitlines() if path in ln]
+
+    def _model_dirs(self, all_: bool = False) -> list[dict]:
+        """Model folders of your own for the Models page: downloaded from Hugging Face and merged with Export."""
+        rows = [{"name": Path(r["path"]).name, "path": r["path"], "bytes": r.get("bytes") or 0, "date": r.get("date") or 0, "source": "huggingface",
+                 "repo": r.get("repo", "")} for r in downloads.records() if r.get("kind") == "model" and Path(str(r.get("path", ""))).is_dir()]
+        marks = self._model_marks()
+        out = []
+        seen = {e["path"] for e in rows}
+        merged = self._exports()
+        seen |= {e["path"] for e in merged}
+        added = [e for e in self._added_dirs() if e["path"] not in seen]
+        for e in sorted(rows + merged + added, key=lambda e: -(e["date"] or 0)):
+            m = marks.get(e["path"]) or {}
+            if m.get("hidden") and not all_:
+                continue
+            out.append({**e, "folder": e["name"], "name": m.get("name") or e["name"], "note": m.get("note", ""), "deletable": self._may_delete(Path(e["path"]))})
+        return out
 
     def _model_folders(self) -> list[str]:
         try:
@@ -742,6 +1088,11 @@ class Launcher:
     def _tokenize(self, form: dict, dry: bool) -> dict:
         """Write a tokenising recipe for raw data and submit it as a CPU job (`./submit.sh tokenize`)."""
         from . import recipes
+        for key in ("train", "val"):
+            f = form.get(key)
+            if isinstance(f, str) and f and Path(f).is_dir() and (Path(f) / "submit.sh").is_file():
+                raise LaunchError(f"{f} is a run folder (recipes, logs and every dataset in it), not one dataset: give the data folder or file "
+                                  f"inside it, for example {f.rstrip('/')}/data/<name>")
         try:
             diskguard.floor(self.kit, "the prepared data and logs")
             raw = sum(os.path.getsize(f) for f in (form.get("train"), form.get("val")) if isinstance(f, str) and f and os.path.isfile(f))
@@ -840,6 +1191,8 @@ class Launcher:
             return self._build_train(form)
         if kind == "resume":
             return self._build_resume(form)
+        if kind == "restart":
+            return self._build_restart(form)
         return self._build_serve_or_eval(kind, form)
 
     def _build_train(self, form: dict) -> tuple[list[str], dict]:
@@ -850,9 +1203,107 @@ class Launcher:
         self._check_data(recipe)
         self._check_disk(recipe)
         extra = {"BHASKERA_AUTO_RESTART": "0"} if form.get("auto_restart") is False else {}     # on by default (train.sbatch)
+        extra.update(self._placement(form, nodes))
         if _context_parallel(recipe) > 1:
             extra["BHASKERA_EXPERIMENTAL"] = "1"            # context parallelism is still marked experimental; choosing it in a recipe is the opt-in
         return [str(recipe), str(nodes)] + ([str(hours)] if hours else []), extra
+
+    def _placement(self, form: dict, nodes: int) -> dict:
+        """A partition and node names picked on the page: checked here, passed to submit.sh for this one job."""
+        from . import cluster_profile, hub_state
+        out = {}
+        part = form.get("partition") or ""
+        if part:
+            if not isinstance(part, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", part):
+                raise LaunchError("pick a partition from the list")
+            rules = sorted(cluster_profile.current().partitions, key=lambda r: r.max_nodes)
+            if rules and part in {r.name for r in rules}:
+                low = 1
+                for r in rules:
+                    if r.name == part:
+                        if not low <= nodes <= r.max_nodes:
+                            raise LaunchError(f"{part} takes jobs of {low} to {r.max_nodes} nodes; you asked for {nodes}")
+                        break
+                    low = r.max_nodes + 1
+            out["BHASKERA_JOB_PARTITION"] = part
+        names = form.get("nodelist") or ""
+        if names:
+            if not isinstance(names, str) or not re.fullmatch(r"[A-Za-z0-9_.\-\[\],]{1,4000}", names.replace(" ", "")):
+                raise LaunchError("node names are letters, digits, - and _, separated by commas (cbgpu[001-004] works too)")
+            names = names.replace(" ", "")
+            count = len(hub_state.expand_hostlist(names))
+            if count > nodes:
+                raise LaunchError(f"you named {count} nodes for a job of {nodes}: name at most {nodes}, or raise the node count")
+            out["BHASKERA_JOB_NODELIST"] = names
+        return out
+
+    def _launched_file(self) -> Path:
+        return self.kit / ".bhaskera" / "launched.json"
+
+    def command_line(self, args: list, extra: dict, dry: bool = False) -> str:
+        """The shell line that does what the page just did, to copy into a terminal or a script."""
+        import shlex
+        env = dict(extra)
+        if dry:
+            env["DRY_RUN"] = "1"
+        pre = " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items())
+        return f"cd {shlex.quote(str(self.kit))} && " + (pre + " " if pre else "") + "./submit.sh " + " ".join(shlex.quote(str(a)) for a in args)
+
+    def command_for(self, job: str) -> str:
+        """The command a job was started with from this page, or "" when it was not."""
+        try:
+            rec = json.loads(self._launched_file().read_text()).get(str(job))
+        except (OSError, ValueError, AttributeError):
+            return ""
+        return rec.get("cmd", "") if isinstance(rec, dict) else ""
+
+    def _remember(self, job: str, args: list, extra: dict, cmd: str = "") -> None:
+        """What a job was started with: Restart sends a chat server or a benchmark again with it, and the job's panel shows the
+        command. The newest 200 are kept."""
+        f = self._launched_file()
+        try:
+            known = json.loads(f.read_text()) if f.is_file() else {}
+        except (OSError, ValueError):
+            known = {}
+        known[job] = {"args": [str(a) for a in args], "extra": {k: str(v) for k, v in extra.items()}, "t": int(time.time()), "cmd": cmd}
+        known = dict(sorted(known.items(), key=lambda kv: kv[1].get("t", 0))[-200:])
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text(json.dumps(known))
+            tmp.replace(f)
+        except OSError:
+            pass                                          # Restart then says it cannot find the settings; the job itself is fine
+
+    def _restart_same(self, jid: str) -> Optional[tuple[list[str], dict]]:
+        try:
+            rec = json.loads(self._launched_file().read_text()).get(jid)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(rec, dict) or not isinstance(rec.get("args"), list) or not rec["args"] or rec["args"][0] not in RESTARTABLE:
+            return None
+        return list(rec["args"]), dict(rec.get("extra") or {})
+
+    def _build_restart(self, form: dict) -> tuple[list[str], dict]:
+        """The same job again from the start. Training: the recipe its log names, on as many nodes; faulty nodes stay excluded.
+        A chat server or a benchmark: the same arguments and settings it was started with from this page."""
+        from . import hub_state
+        jid = str(form.get("job") or "")
+        if not jid.isdigit():
+            raise LaunchError("pick an ended job")
+        same = self._restart_same(jid)
+        if same:
+            return same
+        job = next((j for j in hub_state.sacct_ended(72) if j["id"] == jid), None)
+        if job and job.get("kind") in RESTARTABLE:
+            raise LaunchError("this job was not started from this page, so its settings are not known: start it again from Inference or Evaluation")
+        if not job or job.get("kind") != "train":
+            raise LaunchError("only a job that ended in the last 3 days can be restarted here")
+        log = hub_state.ended_log(job)
+        config = hub_state.config_path_from_log(hub_state.read_head_tail(log)[0]) if log and log.is_file() else None
+        if not config:
+            raise LaunchError("the job's log does not name its recipe: start it again from Training")
+        return self._build_train({"recipe": Path(config).name, "nodes": job.get("node_count") or 1, "auto_restart": form.get("auto_restart")})
 
     def _build_resume(self, form: dict) -> tuple[list[str], dict]:
         run = form.get("run")
@@ -878,11 +1329,11 @@ class Launcher:
             args.append("--4bit")
         if kind == "serve":
             args += self._serve_checkpoint_args(form, run)
-            if form.get("engine"):
-                args += self._serve_engine_args(form)
+            args += self._serve_engine_args(form)
         if kind == "eval":
             args += self._eval_args(form)
         extra = {"EVAL_HOURS" if kind == "eval" else "SERVE_HOURS": str(hours)}
+        extra.update(self._placement(form, _int(form.get("nodes"), "nodes", 1, MAX_NODES, required=False) or 1))
         if kind == "eval" and self._tasks_dir():
             extra["BHASKERA_TASKS_DIR"] = str(self._tasks_dir())
         return args, extra
@@ -890,11 +1341,20 @@ class Launcher:
     def _base_model_args(self, kind: str, form: dict) -> list[str]:
         model = form.get("model")
         if not isinstance(model, str) or model not in {m["path"] for m in self._model_catalog()}:
-            raise LaunchError("pick a base model from the list")
+            model = self._own_model_folder(model)       # not in the list: a model folder of your own (an export, a download elsewhere)
         args = [kind, "--model", model] + (["--mlflow"] if kind == "eval" else [])
         if form.get("checkpoint") not in (None, "", "final", 0):
             raise LaunchError("a base model has no saved checkpoints: choose a model you trained to serve one of its steps")
         return args
+
+    def _own_model_folder(self, value) -> str:
+        """A Hugging Face model folder typed by the user: it must exist and hold config.json. It is passed as an argument, never run."""
+        if not isinstance(value, str) or not value.strip():
+            raise LaunchError("pick a model from the list, or give the folder of your own model")
+        folder = self._path_arg(value, "model folder", folder=True)
+        if not (Path(folder) / "config.json").is_file():
+            raise LaunchError(f"{value} has no config.json: give a Hugging Face model folder (an exported model, or one you downloaded)")
+        return folder
 
     def _serve_checkpoint_args(self, form: dict, run: Optional[str]) -> list[str]:
         """--checkpoint STEP when the form asks for a saved step of the run instead of the final model."""
@@ -910,11 +1370,10 @@ class Launcher:
 
     def _serve_engine_args(self, form: dict) -> list[str]:
         """--engine and the options that belong to it (nodes, copies, GPUs, conversation length, users)."""
-        engine = form.get("engine")
+        given = form.get("engine")
+        engine = given or "ray"                                   # nothing chosen: the job's default, Ray Serve
         if engine not in ("ray", "vllm", "sglang", "auto", "transformers"):
             raise LaunchError("the chat engine is ray, vllm, sglang, auto or transformers")
-        if engine in ("vllm", "sglang") and form.get("four_bit") is True:
-            raise LaunchError("4-bit loading is for the Ray Serve and plain engines; vLLM and SGLang serve the model in its own precision")
         if engine == "vllm":
             from . import serve_vllm
             if not serve_vllm.available(self._env):
@@ -923,16 +1382,31 @@ class Launcher:
             from . import serve_sglang
             if not serve_sglang.available(self._env):
                 raise LaunchError(serve_sglang.install_hint())
-        args = ["--engine", engine]
+        args = ["--engine", engine] if given else []
         nodes = _int(form.get("nodes"), "nodes", 1, 64, required=False)
         if nodes and nodes > 1:
             args += ["--nodes", str(nodes)]
         copies = _int(form.get("replicas"), "copies", 1, 256, required=False)
-        if copies and engine == "ray":
+        if copies and engine == "transformers" and copies > 1:
+            raise LaunchError("the Transformers engine runs one replica; choose Ray Serve for several replicas of the same model")
+        if copies:
             args += ["--replicas", str(copies)]
         gpus = _int(form.get("tensor_parallel"), "GPUs", 1, 64, required=False)
         if gpus and gpus > 1:
             args += ["--tensor-parallel", str(gpus)]
+        dtype = form.get("dtype") or ""
+        if dtype not in ("", "bfloat16", "float16", "float32"):
+            raise LaunchError("precision is bfloat16, float16 or float32")
+        if dtype and dtype != "bfloat16":
+            args += ["--dtype", dtype]
+        cap = _int(form.get("max_answer"), "longest answer", 16, 32768, required=False)
+        if cap:
+            args += ["--max-new-tokens-cap", str(cap)]
+        if form.get("trust_remote_code") is True:
+            args.append("--trust-remote-code")
+        max_len = _int(form.get("context_len"), "max context length", 128, 4_000_000, required=False)
+        if max_len and engine != "auto":
+            args += ["--max-model-len", str(max_len)]
         if engine == "auto":
             context_len = _int(form.get("context_len"), "conversation length", 128, 4_000_000, required=False)
             if context_len:
@@ -961,6 +1435,34 @@ class Launcher:
             args += ["--num-fewshot", str(shots)]
         if form.get("skip_base") is True and not form.get("model"):     # a base model alone is the only thing to evaluate
             args.append("--skip-base")
+        batch = form.get("batch_size")
+        if batch not in (None, "", "auto"):
+            args += ["--batch-size", str(_int(batch, "questions per batch", 1, 1024))]
+        dtype = form.get("dtype") or ""
+        if dtype not in ("", "bfloat16", "float16", "float32"):
+            raise LaunchError("precision is bfloat16, float16 or float32")
+        if dtype and dtype != "bfloat16":
+            args += ["--dtype", dtype]
+        from . import cluster_profile
+        per_node = cluster_profile.current().gpus_per_node or 64
+        gpus = _int(form.get("gpus"), "GPUs", 1, per_node, required=False)
+        if gpus and gpus > 1:
+            args += ["--gpus", str(gpus)]
+        if form.get("tasks_dir"):
+            args += ["--tasks-dir", self._path_arg(form.get("tasks_dir"), "folder of your own tests", folder=True)]
+        nodes = _int(form.get("nodes"), "nodes", 1, MAX_NODES, required=False)
+        if nodes and nodes > 1:
+            from . import serve_vllm
+            if not serve_vllm.available(self._env):
+                raise LaunchError("a benchmark on several nodes runs the model with vLLM: " + serve_vllm.install_hint())
+            if form.get("four_bit") is True:
+                raise LaunchError("4-bit is for one node; on several nodes the model is split over them instead")
+            from . import evaluate
+            need = evaluate.api_ready()
+            if need:
+                raise LaunchError(need)
+            args = [a for i, a in enumerate(args) if a != "--gpus" and (i == 0 or args[i - 1] != "--gpus")]
+            args += ["--nodes", str(nodes)]
         return args
 
     # ---- tools: recommend (answered here), export and clean (CPU jobs), judge and code tests (a GPU job) ----------------------------
@@ -1033,14 +1535,17 @@ class Launcher:
     def _clean_args(self, form: dict) -> list[str]:
         """Clean a data file (remove duplicates and empty rows, optionally mask personal data)."""
         src = self._path_arg(form.get("input"), "data file or folder")
-        name = form.get("name") or "cleaned"
+        if Path(src).is_dir() and (Path(src) / "submit.sh").is_file():
+            raise LaunchError(f"{src} is a run folder (recipes, logs and every dataset in it), not one dataset: give the data folder inside it, "
+                              f"for example {src}/data/<name>. A dataset registered on the run folder needs registering again on its own folder.")
+        name = form.get("name") or (re.sub(r"[^A-Za-z0-9._-]+", "-", Path(src).name).strip("-.")[:50] or "data") + "-cleaned"
         if not isinstance(name, str) or not SAFE_NAME.match(name):
             raise LaunchError("the output name is letters, digits, _ . and -")
         fmt = form.get("format") or "chatml"
         if fmt not in DATA_FORMATS:
             raise LaunchError("the data format is one of " + ", ".join(DATA_FORMATS))
         out = self.kit / "data" / "clean" / (name if name.endswith(".jsonl") else name + ".jsonl")
-        args = ["tool", "data_tools", "clean", src, str(out), "--format", fmt]
+        args = ["tool", "data_tools", "clean", src, str(out), "--format", fmt, "--register", out.stem[:64]]
         if form.get("mask_pii") is True:
             args.append("--mask-pii")
         return args
@@ -1082,11 +1587,54 @@ class Launcher:
             out = ((done.stdout or "") + (done.stderr or "")).strip()
             found = SUBMITTED.search(out)
             ok = done.returncode == 0 and (dry or bool(found))
+            command = self.command_line(args, extra or {}, dry)
             if ok and not dry:
                 self._starts.append(now)
-            return {"ok": ok, "job": found.group(1) if found else None, "dry": dry, "output": out[-6000:]}
+                if found:
+                    self._remember(found.group(1), args, extra or {}, command)
+            return {"ok": ok, "job": found.group(1) if found else None, "dry": dry, "output": out[-6000:], "command": command}
         finally:
             self._lock.release()
+
+    def _eval_data_ready(self, args: list, extra: dict) -> Optional[dict]:
+        """Compute nodes have no internet, so a benchmark whose test data is not in the cache fails at once. Check it here (offline) and
+        download what is missing on this node first. None when all is there; otherwise the answer for the page, and nothing is submitted."""
+        from . import evaluate
+        val = lambda flag: args[args.index(flag) + 1] if flag in args[:-1] else ""      # noqa: E731
+        tasks = val("--tasks") or evaluate.DEFAULT_TASKS
+        folder = val("--tasks-dir") or extra.get("BHASKERA_TASKS_DIR", "")
+        cmd = [sys.executable, "-m", "bhaskera.launcher.evaluate", "cached", "--tasks", tasks] + (["--tasks-dir", folder] if folder else [])
+        env = {**self._env, **extra}
+        try:
+            done = self._run(cmd, cwd=str(self.kit), env=env, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return None                                   # could not tell: submit as before, the job says what is wrong
+        if done.returncode == 0:
+            return None
+        out = ((done.stdout or "") + (done.stderr or "")).strip()
+        missing = []
+        for line in reversed(out.splitlines()):
+            try:
+                missing = json.loads(line).get("missing") or []
+                break
+            except (ValueError, AttributeError):
+                continue
+        if done.returncode != 3 or not missing:
+            return {"ok": False, "job": None, "dry": False, "output": out[-1500:] or "the benchmark could not be checked"}
+        names = ",".join(missing)
+        online = {k: v for k, v in env.items() if k not in ("HF_HUB_OFFLINE", "HF_DATASETS_OFFLINE", "TRANSFORMERS_OFFLINE")}
+        get = [sys.executable, "-m", "bhaskera.launcher.evaluate", "prepare", "--tasks", names] + (["--tasks-dir", folder] if folder else [])
+        try:
+            got = self._run(get, cwd=str(self.kit), env=online, capture_output=True, text=True, timeout=1800, stdin=subprocess.DEVNULL)
+            ok, tail = got.returncode == 0, ((got.stdout or "") + (got.stderr or "")).strip()[-800:]
+        except (OSError, subprocess.SubprocessError) as e:
+            ok, tail = False, str(e)
+        if ok:
+            return None
+        return {"ok": False, "job": None, "dry": False,
+                "output": f"The test data for {names} is not on the cluster yet, and this node could not download it (it may have no internet).\n"
+                          f"Download it once on a login node with internet, then start again:\n"
+                          f"  python -m bhaskera.launcher.evaluate prepare --tasks {names}\n\n{tail}"}
 
     def _in_background(self, work: Callable[[], dict]) -> dict:
         """Run ``work`` (it calls submit.sh) in a thread and answer at once: the page asks for the result with the token, so the dialog closes
@@ -1139,7 +1687,7 @@ class Launcher:
     def _launch_form(self, form: dict) -> dict:
         """{'ok', 'job', 'output'} for action 'start' (a job is submitted) or 'check' (limits and preflight only)."""
         kind = form.get("kind")
-        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs}
+        files_only = {"dataset": self._data, "download": self._download, "hf": self._hf, "runs": self._remove_runs, "modeldir": self._model_dir_edit, "regmodel": self._model_version_edit, "jobs": self._hide_jobs, "upload": self._upload}
         if isinstance(kind, str) and kind in files_only:        # these need no Slurm account: they work on files and on Hugging Face
             return files_only[kind](form)
         reason = self.disabled_reason()
@@ -1155,7 +1703,11 @@ class Launcher:
             diskguard.floor(self.kit)                                  # logs and results need a little room, whatever the job is
         except diskguard.DiskError as e:
             raise LaunchError(str(e))
+        if not dry and args and args[0] == "eval":
+            work = lambda: self._eval_data_ready(args, extra) or self._submit(args, False, extra)     # noqa: E731
+        else:
+            work = lambda: self._submit(args, dry, extra)                                           # noqa: E731
         if not dry and self._bg and form.get("wait") is not True:
             self._guard(self._clock())                                  # the limits are checked now, so a refusal shows in the dialog
-            return self._in_background(lambda: self._submit(args, False, extra))
-        return self._submit(args, dry, extra)
+            return self._in_background(work)
+        return work()

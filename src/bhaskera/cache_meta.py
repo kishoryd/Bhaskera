@@ -54,8 +54,42 @@ def validate_tokenized_cache(tokenized_path: str, cfg) -> None:
         problem = vocab.data_problem(tokenized_path, str(cached_model), str(wanted_model))
         if problem:                                                    # stop here, not with a GPU assert on step 1
             raise ValueError(problem)
+        same = _same_tokenizer(str(cached_model), str(wanted_model))
+        if same:
+            logger.info(f"Tokenized cache {tokenized_path} was built from {cached_model!r}; {same}")
+            return
         logger.warning(
             f"Tokenized cache {tokenized_path} was built with the tokenizer of "
             f"{cached_model!r}, but model.name is {wanted_model!r}. Fine if both share "
             "a tokenizer; otherwise every token id is wrong for this model."
         )
+
+
+_TOK_FILES = ("tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt", "tokenizer.model")
+
+
+def _same_tokenizer(a: str, b: str) -> str:
+    """Why two model folders count as sharing a tokenizer, or "" when that cannot be shown.
+
+    Same tokenizer files (byte for byte) is proof. A cache built from a folder that no longer exists, with the same
+    folder name as the model now used, is a model that was moved (the vocabulary check above has already passed)."""
+    import hashlib
+
+    def digest(d: str) -> str:
+        h, n = hashlib.sha256(), 0
+        for f in _TOK_FILES:
+            p = os.path.join(d, f)
+            if os.path.isfile(p):
+                with open(p, "rb") as fh:
+                    h.update(f.encode() + b"\0" + fh.read())
+                n += 1
+        return h.hexdigest() if n else ""
+    try:
+        da, db = digest(a), digest(b)
+    except OSError:
+        return ""
+    if da and da == db:
+        return "the tokenizer files are identical to this model's."
+    if not os.path.isdir(a) and os.path.basename(os.path.normpath(a)) == os.path.basename(os.path.normpath(b)):
+        return "that folder no longer exists and has the same name as this model's, so it is taken as the same model, moved."
+    return ""

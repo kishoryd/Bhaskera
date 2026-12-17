@@ -1,7 +1,7 @@
 #!/bin/bash
 # Install ExaAI centrally for all PARAM Rudra users (run once, by the maintainer, on a login node).
 #
-#   bash install-bhaskera.sh                      # installs to /home/apps/bhaskera/1.0.0
+#   bash install-bhaskera.sh                      # installs to /home/apps/bhaskera/1.1.0
 #   WITH_ENGINES=1 bash install-bhaskera.sh       # also installs vLLM and SGLang (separate environments, a few GB each)
 #   PREFIX=/some/other/path bash install-bhaskera.sh
 #
@@ -11,11 +11,11 @@
 #   venv/       Python 3.11 environment: torch 2.6.0+cu124, flash-attn 2.7.3 (prebuilt), bitsandbytes
 #   observability/  Prometheus and Grafana (charts in the Ray Dashboard; skip with WITH_CHARTS=0)
 #   share/kit/  train.sbatch, tokenize.sbatch, submit.sh, make-quickstart.py, install-vllm.sh, recipes/, configs/  (users copy this to /scratch)
-# Then install the modulefile:  bhaskera/1.0.0.lua  ->  <a MODULEPATH dir>/bhaskera/1.0.0.lua
+# Then install the modulefile:  bhaskera/1.1.0.lua  ->  <a MODULEPATH dir>/bhaskera/1.1.0.lua
 #
 # The environment is built at its final path on purpose: Python environments cannot be moved.
 set -euo pipefail
-PREFIX="${PREFIX:-/home/apps/bhaskera/1.0.0}"
+PREFIX="${PREFIX:-/home/apps/bhaskera/1.1.0}"
 REPO="${REPO:-https://github.com/kishoryd/Bhaskera.git}"
 REF="${REF:-main}"                           # what to install: main, a branch, or a tag. (The tag v1.0.0 is the first build of 2026-11-23 and is not moved.)
 KIT="$(cd "$(dirname "$0")" && pwd)"         # folder holding train.sbatch, submit.sh, recipes/
@@ -54,7 +54,7 @@ uv pip install av soundfile -c "$KIT/requirements-paramrudra.lock"
 # EleutherAI lm-evaluation-harness, to benchmark a tuned model against its base (needs internet; skip with WITH_EVAL=0).
 # Installed under the benchmark pins, so it cannot change torch, transformers or the other tested versions.
 if [[ "${WITH_EVAL:-1}" == "1" ]]; then
-    uv pip install "lm-eval>=0.4.5" -c "$KIT/requirements-paramrudra.lock"
+    uv pip install "lm-eval[api]>=0.4.5" -c "$KIT/requirements-paramrudra.lock"
 fi
 
 # Prometheus and Grafana for the time-series charts of the Ray Dashboard (needs internet; skip with WITH_CHARTS=0).
@@ -77,4 +77,4 @@ import torch, flash_attn, bitsandbytes, bhaskera, transformers, ray, peft
 print(f"OK  torch {torch.__version__} (CUDA {torch.version.cuda})  flash-attn {flash_attn.__version__}  "
       f"bitsandbytes {bitsandbytes.__version__}  transformers {transformers.__version__}  ray {ray.__version__}  peft {peft.__version__}")
 EOF
-echo "== done. Modulefile: set 'root' to $PREFIX in bhaskera/1.0.0.lua and place it in a MODULEPATH directory."
+echo "== done. Modulefile: set 'root' to $PREFIX in bhaskera/1.1.0.lua and place it in a MODULEPATH directory."

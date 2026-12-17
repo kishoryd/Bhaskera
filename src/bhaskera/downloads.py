@@ -6,8 +6,9 @@ the dashboard (a login node), as the user, and writes into the folder the user n
 * The repository name is checked against Hugging Face's own format, and only Hugging Face is contacted: the page never takes a web address.
 * The folder must be a full path the user can write to. System folders are refused, and the operating system's permissions still apply.
 * A download is a separate process that can be cancelled, and starting the same download again resumes it (finished files are kept).
-* **Sign in:** a key pasted on the page is checked with Hugging Face, then kept in ``<hf home>/token`` (readable by the user only), the
-  place ``huggingface-cli login`` uses. It is never shown again, never logged and never put in a command line: a download gets it through
+* **Sign in:** a key pasted on the page is checked with Hugging Face when the node has internet, then kept in ``<hf home>/token``
+  (readable by the user only), the place ``huggingface-cli login`` uses, with the Hugging Face account name and the time of the sign-in in
+  ``<hf home>/last-login``. Nothing else about the user is kept. It is never shown again, never logged and never put in a command line: a download gets it through
   its environment. Sign out deletes the file.
 * A finished model is remembered (``<settings>/downloads.json``) so that the model lists offer it; a finished dataset is registered as a
   dataset version, with the repository and revision as its source.
@@ -76,45 +77,109 @@ def token(env: Optional[dict] = None) -> Optional[str]:
     return None
 
 
+def token_path(env: Optional[dict] = None) -> Optional[Path]:
+    """The saved file the key is read from (None when the key comes only from $HF_TOKEN or there is none)."""
+    for f in (token_file(env), Path.home() / ".cache" / "huggingface" / "token"):
+        try:
+            if f.read_text().strip():
+                return f
+        except OSError:
+            continue
+    return None
+
+
 def _whoami(tok: str) -> dict:
     from huggingface_hub import HfApi
     return HfApi(token=tok).whoami()
 
 
+def login_file(env: Optional[dict] = None) -> Path:
+    return _hf_dir(env) / "last-login"
+
+
+def _login_record(env: Optional[dict] = None) -> dict:
+    """{'time', 'user'} of the last sign-in (the Hugging Face account name, when it could be checked)."""
+    try:
+        text = login_file(env).read_text().strip()
+    except OSError:
+        return {}
+    try:
+        rec = json.loads(text)
+        return rec if isinstance(rec, dict) else {"time": float(rec)}
+    except ValueError:
+        return {}
+
+
+def _write_private(f: Path, text: str) -> None:
+    f.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(f), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as out:
+        out.write(text)
+    os.chmod(f, 0o600)
+
+
 def auth_status(env: Optional[dict] = None, whoami: Optional[Callable[[str], dict]] = None) -> dict:
-    """{'signed_in', 'user', 'source'} for the key in use; the key itself is never returned."""
+    """{'signed_in', 'source', 'user', 'last_login'}: whether this user has a key, the account it belongs to and when they last signed
+    in. The key is never returned."""
     tok = token(env)
     if not tok:
         return {"signed_in": False}
     source = "environment" if ((env or os.environ).get("HF_TOKEN") or (env or os.environ).get("HUGGING_FACE_HUB_TOKEN")) else "saved"
-    try:
-        who = (whoami or _whoami)(tok)
-        return {"signed_in": True, "user": who.get("name") or who.get("fullname") or "", "source": source}
-    except Exception as e:
-        return {"signed_in": False, "problem": _failure(e), "source": source}
+    rec = _login_record(env)
+    if not rec.get("user"):                          # a key saved elsewhere (huggingface-cli login, an older sign-in): look the name up once
+        name = _lookup_name(tok, whoami)
+        if name:
+            rec = dict(rec, user=name)
+            try:
+                _write_private(login_file(env), json.dumps({"time": rec.get("time"), "user": name}))
+            except OSError:
+                pass
+    return {"signed_in": True, "source": source, "user": rec.get("user", ""), "last_login": rec.get("time")}
+
+
+def _lookup_name(tok: str, whoami: Optional[Callable[[str], dict]] = None, timeout: float = 5.0) -> str:
+    """The Hugging Face account name of a key, or "" when it cannot be had within ``timeout`` (a node without internet)."""
+    out: list = []
+
+    def ask():
+        try:
+            who = (whoami or _whoami)(tok)
+            out.append(str(who.get("name") or who.get("fullname") or ""))
+        except Exception:
+            pass
+    t = threading.Thread(target=ask, daemon=True)
+    t.start()
+    t.join(timeout)
+    return out[0] if out else ""
+
+
+def _offline(e: Exception) -> bool:
+    name, text = type(e).__name__, _clean(str(e)).lower()
+    return any(w in name for w in ("Connection", "Timeout", "Offline", "SSL")) or any(w in text for w in ("connection", "timed out", "resolve", "network", "offline", "unreachable"))
 
 
 def sign_in(key, env: Optional[dict] = None, whoami: Optional[Callable[[str], dict]] = None) -> dict:
-    """Check the key with Hugging Face and keep it for this user. Returns the status; raises DownloadError when the key is refused."""
+    """Keep the key for this user (a private file) and note the time. A key Hugging Face refuses is not kept; when this node has no
+    internet the key cannot be checked here and is kept anyway (downloads run on a login node that has internet)."""
     if not isinstance(key, str) or not TOKEN.match(key.strip()):
         raise DownloadError("that does not look like a Hugging Face key: it starts with hf_ and has no spaces (create one at huggingface.co/settings/tokens)")
     key = key.strip()
+    user = ""
     try:
         who = (whoami or _whoami)(key)
+        user = str(who.get("name") or who.get("fullname") or "")
     except Exception as e:
-        raise DownloadError(_failure(e, signing_in=True))
-    f = token_file(env)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(f), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as out:
-        out.write(key)
-    os.chmod(f, 0o600)
-    return {"signed_in": True, "user": who.get("name") or who.get("fullname") or "", "source": "saved"}
+        if not _offline(e):
+            raise DownloadError(_failure(e, signing_in=True))
+    _write_private(token_file(env), key)
+    now = float(f"{time.time():.0f}")
+    _write_private(login_file(env), json.dumps({"time": now, "user": user}))
+    return {"signed_in": True, "source": "saved", "user": user, "last_login": now}
 
 
 def sign_out(env: Optional[dict] = None) -> dict:
     removed = False
-    for f in (token_file(env), Path.home() / ".cache" / "huggingface" / "token"):
+    for f in (token_file(env), login_file(env), Path.home() / ".cache" / "huggingface" / "token"):
         try:
             f.unlink()
             removed = True
@@ -129,16 +194,16 @@ def _failure(e: Exception, signing_in: bool = False) -> str:
     text = _clean(str(e))
     if name in ("GatedRepoError",):
         return "this repository needs access: open it on huggingface.co, accept its licence, and sign in with your key"
-    if name in ("RepositoryNotFoundError", "RevisionNotFoundError", "EntryNotFoundError"):
-        return "Hugging Face has no such repository or revision (a private one needs you to sign in first)"
+    if name == "RevisionNotFoundError":
+        return "this repository has no branch, tag or commit with that name: leave Revision empty for the latest version"
+    if name in ("RepositoryNotFoundError", "EntryNotFoundError"):
+        return "Hugging Face has no such repository (a private one needs you to sign in first)"
     if name in ("HTTPError", "HfHubHTTPError") and ("401" in text or "403" in text):
         return "Hugging Face did not accept this key" if signing_in else "Hugging Face refused access: sign in with a key that can read it"
     if "401" in text and signing_in:
         return "Hugging Face did not accept this key"
-    if any(w in name for w in ("Connection", "Timeout", "Offline", "SSL")) or any(w in text.lower() for w in ("connection", "timed out", "resolve", "network", "offline", "unreachable")):
-        import socket
-        return (f"could not reach Hugging Face from {socket.gethostname().split('.')[0]}: this node has no internet (or the connection timed out). "
-                "Downloads still run on a login node that has internet; to check your key here, restart the page on one of those")
+    if _offline(e):
+        return "Hugging Face could not be reached just now (the network was slow or the connection dropped): try again in a moment"
     return text[:300] or name
 
 
@@ -207,7 +272,7 @@ def download_hosts(env: Optional[dict] = None) -> list[str]:
 
 
 def _ssh(host: str, tty: bool = False) -> list[str]:
-    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", "-o", "StrictHostKeyChecking=accept-new", *(["-tt"] if tty else []), host]
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new", *(["-tt"] if tty else []), host]
 
 
 def _remote(host: str, args: list[str], env: Optional[dict] = None, tty: bool = False, python: Optional[str] = None) -> list[str]:
@@ -235,15 +300,15 @@ def route(env: Optional[dict] = None, probe: Callable[[], bool] = internet_ok, r
     hosts = [h for h in download_hosts(env) if h != here and not here.startswith(h + ".")]
     for h in hosts:
         try:
-            done = run(_remote(h, ["online"], env), capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL)
+            done = run(_remote(h, ["online"], env), capture_output=True, text=True, timeout=45, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             continue
         if done.returncode == 0:
             _route_cache[here] = (time.monotonic(), h)
             return h
-    _route_cache[here] = (time.monotonic(), None)
+    _route_cache.pop(here, None)                 # not remembered: the next try asks again (a slow network is often the cause)
     raise DownloadError(f"this page runs on {here}, which cannot reach the internet (compute nodes and some login nodes cannot). "
-                        + ("None of the other nodes listed in the cluster profile (download_hosts: " + ", ".join(hosts) + ") could be reached with internet either."
+                        + ("None of the other nodes listed in the cluster profile (download_hosts: " + ", ".join(hosts) + ") could be reached with internet either. This is often a slow or busy network for a moment: try again."
                            if hosts else "Name a login node that has internet in the cluster profile (download_hosts), or start the page on one that has.")
                         + " You can also download on a machine with internet and copy the files in.")
 
@@ -257,7 +322,9 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
         if host:                                               # this machine has no internet: ask one that has
             import json as _json
             try:
-                done = subprocess.run(_remote(host, ["preview", "--kind", kind, "--repo", repo, "--revision", rev], env), capture_output=True, text=True,
+                kf = token_path(env) if tok else None               # ssh does not carry HF_TOKEN: the key file's path, never the key
+                extra = ["--token-file", str(kf)] if kf else []
+                done = subprocess.run(_remote(host, ["preview", "--kind", kind, "--repo", repo, "--revision", rev, *extra], env), capture_output=True, text=True,
                                       timeout=60, stdin=subprocess.DEVNULL)
             except (OSError, subprocess.SubprocessError) as e:
                 raise DownloadError(f"could not reach {host} to look the repository up: {e}")
@@ -266,15 +333,20 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
             out = _json.loads(done.stdout.strip().splitlines()[-1])
             out["via"] = host
             return out
-    try:
-        if info_fn is not None:
-            info = info_fn(kind, repo, rev, tok)
-        else:
-            from huggingface_hub import HfApi
-            api = HfApi(token=tok)
-            info = (api.model_info if kind == "model" else api.dataset_info)(repo, revision=rev, files_metadata=True)
-    except Exception as e:
-        raise DownloadError(_failure(e))
+    for attempt in (1, 2, 3):                                  # a dropped connection is often gone a moment later
+        try:
+            if info_fn is not None:
+                info = info_fn(kind, repo, rev, tok)
+            else:
+                from huggingface_hub import HfApi
+                api = HfApi(token=tok)
+                info = (api.model_info if kind == "model" else api.dataset_info)(repo, revision=rev, files_metadata=True)
+            break
+        except Exception as e:
+            if attempt < 3 and _offline(e) and info_fn is None:
+                time.sleep(2 * attempt)
+                continue
+            raise DownloadError(_failure(e))
     files = sorted(((getattr(s, "rfilename", ""), int(getattr(s, "size", 0) or 0)) for s in (info.siblings or [])), key=lambda x: -x[1])
     total = sum(s for _, s in files)
     card = getattr(info, "card_data", None)
@@ -286,7 +358,7 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
     gated = bool(getattr(info, "gated", False))
     return {"kind": kind, "repo": repo, "revision": rev, "bytes": total, "files": len(files), "largest": [{"name": n, "bytes": s} for n, s in files[:8]],
             "gated": gated, "private": bool(getattr(info, "private", False)), "license": lic,
-            "access": _gate_access(kind, repo, tok, gated, info_fn is not None or local_only),
+            "access": _gate_access(kind, repo, tok, gated, info_fn is not None),     # also on the node that answers for a page without internet
             "page": f"https://huggingface.co/{'datasets/' if kind == 'dataset' else ''}{repo}",
             "sha": str(getattr(info, "sha", "") or "")[:12], "large": total > LARGE_BYTES}
 
@@ -304,7 +376,10 @@ def _gate_access(kind: str, repo: str, tok: Optional[str], gated: bool, offline:
         HfApi(token=tok).auth_check(repo, repo_type=kind)
         return "granted"
     except Exception as e:
-        return "needed" if type(e).__name__ in ("GatedRepoError", "HfHubHTTPError", "HTTPError") else ""
+        if type(e).__name__ == "GatedRepoError":
+            return "needed"
+        resp = getattr(e, "response", None)
+        return "needed" if getattr(resp, "status_code", None) in (401, 403) else ""      # a network hiccup or rate limit: not a refusal
 
 
 def _local_preview(kind, repo, rev) -> dict:
@@ -333,12 +408,33 @@ def _remember(rec: dict) -> None:
     os.replace(tmp, f)
 
 
+def forget_record(path: str) -> None:
+    """Drop the download records of a folder (after it was deleted)."""
+    f = records_file()
+    data = [r for r in records() if r.get("path") != path]
+    if f.exists():
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=1))
+        os.replace(tmp, f)
+
+
 def downloaded_models() -> list[str]:
     """Folders of models downloaded from this page that still exist."""
     return [r["path"] for r in records() if r.get("kind") == "model" and (Path(r["path"]) / "config.json").is_file()]
 
 
 # ---------------------------------------------------------------- the one running task
+def _own_folder(dest: Path, repo: str) -> None:
+    """A download goes into a folder of its own: an empty or new folder, or one an earlier download used (it resumes). Anything else,
+    such as the run folder itself, would mix the files with others and make the progress wrong."""
+    if not dest.is_dir():
+        return
+    entries = [e for e in os.listdir(dest) if e != ".cache"]
+    resumed = (dest / ".cache" / "huggingface").is_dir()
+    if (dest / "submit.sh").exists() or (entries and not resumed):
+        raise DownloadError(f"{dest} already holds other files; choose an empty or new folder, for example {dest / repo.split('/')[-1]}")
+
+
 def _tree_bytes(root: Path) -> int:
     total = 0
     for dirpath, _, names in os.walk(root):
@@ -418,7 +514,8 @@ class Manager:
             try:
                 if verify_only:
                     r = dataversions.verify(name, version, progress=lambda n: self._set(tid, done=n), stop=stop)
-                    self._set(tid, state="done", result=r, message=f"{name} v{r['version']}: {r['status']}", finished=time.time())
+                    self._set(tid, state="done", result=r, message=f"{name} v{r['version']}: " + {"ok": "the files are exactly as registered", "changed": "some files differ from the registered version",
+                                                                            "missing": "the folder is gone"}.get(r["status"], r["status"]), finished=time.time())
                 else:
                     root = dataversions._folder(path)
                     total = sum(f.stat().st_size for f in dataversions._files(root))
@@ -436,9 +533,11 @@ class Manager:
 
     # -- downloads
     def start_download(self, kind, repo, revision, target, confirm_large: bool = False, name: str = "",
-                       info_fn: Optional[Callable] = None) -> dict:
+                       info_fn: Optional[Callable] = None, label: str = "") -> dict:
+        label = dataversions.check_label(label)
         info = preview(kind, repo, revision, self._env, info_fn)
         dest = check_target(target)
+        _own_folder(dest, info["repo"])
         if info["large"] and not confirm_large:
             raise DownloadError(f"this is {info['bytes'] / 2**30:.0f} GB; confirm that you want a download this large on this machine")
         try:
@@ -458,18 +557,36 @@ class Manager:
         if via is None and info_fn is None:
             via = route(self._env)
         self._set(tid, via=via)
+        keyfile = None
+        if via and tok:
+            # ssh does not carry HF_TOKEN to the other node, so it is told where the key file is (a path, never the key itself).
+            # A key given only in the environment is written to a private file on the shared folder for this download.
+            keyfile = token_path(self._env) if not (self._env.get("HF_TOKEN") or self._env.get("HUGGING_FACE_HUB_TOKEN")) else None
+            if keyfile is None:
+                keyfile = paths.state_dir() / f"hf-key-{tid}"
+                keyfile.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(fd, "w") as fh:
+                    fh.write(tok)
+                self._set(tid, keyfile_tmp=str(keyfile))
+            args += ["--token-file", str(keyfile)]
         cmd = _remote(via, args, self._env, tty=True, python=self._python) if via else [self._python, "-m", "bhaskera.downloads", *args]
         try:
             proc = self._popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         except OSError as e:
+            if self._get(tid).get("keyfile_tmp"):
+                try:
+                    os.unlink(self._get(tid)["keyfile_tmp"])
+                except OSError:
+                    pass
             self._set(tid, state="failed", message=f"could not start the download: {e}", finished=time.time())
             return self._get(tid)
         with self._lock:
             self._procs[tid] = proc
-        threading.Thread(target=self._watch, args=(tid, proc, dest, info, name), kwargs={"stop": stop}, daemon=True).start()
+        threading.Thread(target=self._watch, args=(tid, proc, dest, info, name), kwargs={"stop": stop, "label": label}, daemon=True).start()
         return self._get(tid)
 
-    def _watch(self, tid: str, proc, dest: Path, info: dict, name: str, stop: threading.Event) -> None:
+    def _watch(self, tid: str, proc, dest: Path, info: dict, name: str, stop: threading.Event, label: str = "") -> None:
         tail = collections.deque(maxlen=12)
 
         def read():
@@ -483,6 +600,12 @@ class Manager:
             self._set(tid, done=_tree_bytes(dest), message="downloading" + (f" on {self._get(tid).get('via')}" if self._get(tid).get("via") else ""))
             time.sleep(max(2.0, 4 * (time.monotonic() - t0)))          # a folder of very many files is counted less often
         reader.join(timeout=2)
+        tmp = self._get(tid).get("keyfile_tmp")
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
         if stop.is_set():
             self._set(tid, state="cancelled", message="cancelled; start the same download again to continue from where it stopped", finished=time.time(), done=_tree_bytes(dest))
             return
@@ -500,13 +623,20 @@ class Manager:
                 self._set(tid, state="hashing", message="downloaded; fingerprinting the files", total=rec["bytes"], done=0)
                 v = dataversions.add(ds, str(dest), f"Downloaded from Hugging Face: {info['repo']} ({info['revision']})",
                                      {"type": "huggingface", "repo": info["repo"], "revision": info["revision"], "sha": info.get("sha", "")},
-                                     progress=lambda n: self._set(tid, done=n), stop=stop)
+                                     progress=lambda n: self._set(tid, done=n), stop=stop, label=label)
                 self._set(tid, state="done", finished=time.time(), result={"path": str(dest), "dataset": ds, "version": v["version"]},
-                          message=f"downloaded to {dest} and registered as {ds} v{v['version']}")
+                          message=f"downloaded to {dest} and registered as {ds} v{v['version']}" + (f" ({label})" if label else "") + ("" if v.get("new", True) else ": the same files as before, so no new version"))
             else:
                 self._set(tid, state="done", finished=time.time(), result={"path": str(dest)}, message=f"downloaded to {dest}")
         except Exception as e:
             self._set(tid, state="failed", message=_clean(str(e))[:400], finished=time.time())
+
+    def clear(self) -> list[dict]:
+        """Forget the finished tasks (done, failed, cancelled); running ones stay. The downloaded files are not touched."""
+        with self._lock:
+            for k in [k for k, t in self._tasks.items() if not self._live(t)]:
+                self._tasks.pop(k, None); self._procs.pop(k, None); self._stops.pop(k, None)
+            return [dict(t) for t in self._tasks.values()]
 
     def cancel(self, task_id: Optional[str] = None) -> dict:
         """Cancel one task by its id, or every running task when no id is given. Returns the task (or the newest one)."""
@@ -527,8 +657,15 @@ class Manager:
 # ---------------------------------------------------------------- the process that downloads
 def _run(args) -> int:
     from huggingface_hub import snapshot_download
+    tok = os.environ.get("HF_TOKEN") or None
+    if not tok and getattr(args, "token_file", None):
+        try:
+            tok = Path(args.token_file).read_text().strip() or None
+        except OSError:
+            tok = None
+    tok = tok or token()
     snapshot_download(repo_id=args.repo, repo_type=args.kind, revision=args.revision, local_dir=args.target, max_workers=int(MAX_WORKERS),
-                      token=os.environ.get("HF_TOKEN") or None)
+                      token=tok)
     return 0
 
 
@@ -540,18 +677,27 @@ def main(argv: Optional[list[str]] = None) -> int:
     r.add_argument("--kind", choices=KINDS, required=True, help="model or dataset")
     r.add_argument("--repo", required=True, help="Hugging Face name, for example Qwen/Qwen3-14B")
     r.add_argument("--revision", default="main", help="branch, tag or commit (default main)")
+    r.add_argument("--token-file", help="file holding the Hugging Face key (used when this runs on another node over ssh)")
     r.add_argument("--target", required=True, help="folder to download into")
     sub.add_parser("online", help="exit 0 when this machine can reach Hugging Face")
     pv = sub.add_parser("preview", help="print what a download would fetch, as JSON")
     pv.add_argument("--kind", choices=KINDS, required=True, help="model or dataset")
     pv.add_argument("--repo", required=True, help="Hugging Face name, for example Qwen/Qwen3-14B")
     pv.add_argument("--revision", default="main", help="branch, tag or commit (default main)")
+    pv.add_argument("--token-file", help="file holding the Hugging Face key (used when this runs on another node over ssh)")
     g = sub.add_parser("get", help="download into a folder, on a machine that has internet (this one, else one from download_hosts)")
     g.add_argument("--kind", choices=KINDS, required=True, help="model or dataset")
     g.add_argument("--repo", required=True, help="Hugging Face name, for example Qwen/Qwen3-14B")
     g.add_argument("--revision", default="main", help="branch, tag or commit (default main)")
     g.add_argument("--target", required=True, help="folder to download into")
     args = ap.parse_args(argv)
+    if getattr(args, "token_file", None) and not os.environ.get("HF_TOKEN"):
+        try:
+            key = Path(args.token_file).read_text().strip()
+            if key:
+                os.environ["HF_TOKEN"] = key                        # read from the file the page named; never on a command line
+        except OSError:
+            pass
     if args.cmd == "online":
         return 0 if internet_ok() else 1
     try:

@@ -63,3 +63,27 @@ def test_state_lists_ended_jobs_with_reason_and_serves_their_log(tmp_path):
     assert item["log"].endswith("my-run_139520.out") and any("cbgpu0093" in r for r in item["reason"])
     log = sb.log("139520")
     assert log["path"].endswith("my-run_139520.out") and any("stopped before training" in l for l in log["lines"])
+
+
+def test_ended_jobs_taken_off_the_list_stay_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(hub_state, "_hidden_file", lambda: tmp_path / "hidden_jobs.json")
+    ended = [{"id": str(i), "name": "n", "state": "COMPLETED", "exit_code": "0:0", "end": "", "workdir": str(tmp_path),
+              "partition": "p", "node_count": 1, "kind": "tool"} for i in (5, 4, 3)]
+
+    class Hub:
+        def links(self):
+            return []
+    sb = hub_state.StateBuilder(Hub(), str(tmp_path / "store"), "u", list_jobs=lambda: [], job_files=lambda j: {},
+                                bad_nodes=lambda: {}, partitions=lambda k: [], list_ended=lambda: ended)
+    assert [j["id"] for j in sb._ended()] == ["5", "4", "3"]
+    assert hub_state.hide_jobs(["4", "x", "4"]) == 1 and hub_state.hide_jobs(["4"]) == 0
+    assert [j["id"] for j in sb._ended()] == ["5", "3"]
+
+
+def test_sacct_elapsed_is_how_long_the_job_ran():
+    text = ("12|bhaskera-train-a|COMPLETED|0:0|2026-12-10T13:00:00|/w|gpu|2|01:02:03\n"
+            "13|bhaskera-train-b|CANCELLED by 1|0:0|2026-12-10T13:00:00|/w|gpu|2|00:00:00\n"
+            "14|bhaskera-train-c|FAILED|3:0|2026-12-10T13:00:00|/w|gpu|2|1-00:00:10\n"
+            "15|bhaskera-train-d|COMPLETED|0:0|2026-12-10T13:00:00|/w|gpu|2\n")
+    got = {j["id"]: j["elapsed_s"] for j in hub_state.parse_sacct(text)}
+    assert got == {"12": 3723, "13": None, "14": 86410, "15": None}      # never started, or an older sacct line: no time

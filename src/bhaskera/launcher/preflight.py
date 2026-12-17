@@ -67,13 +67,34 @@ def _check_model(cfg, rep: _Report) -> dict | None:
     return model_cfg
 
 
+def _own_tokenizer_code(model: str) -> bool:
+    """Whether the model's tokenizer is its own Python code (tokenizer_config.json maps AutoTokenizer to a file in the folder). A model
+    with its own model code often has an ordinary tokenizer, which the small tokenizers library reads."""
+    try:
+        with open(os.path.join(model, "tokenizer_config.json")) as f:
+            amap = json.load(f).get("auto_map") or {}
+    except (OSError, ValueError):
+        return True
+    return bool(amap.get("AutoTokenizer")) if isinstance(amap, dict) else True
+
+
+def _tokenizer_key(model: str) -> str:
+    """The tokenizer files of a model folder with their sizes and dates: a passing check is remembered until one of them changes."""
+    try:
+        names = sorted(n for n in os.listdir(model) if n.startswith(("tokenizer", "special_tokens", "vocab", "merges", "added_tokens"))
+                       or n.endswith(".py") or n == "config.json")
+        return ";".join(f"{n}:{os.path.getsize(os.path.join(model, n))}:{os.path.getmtime(os.path.join(model, n))}" for n in names)
+    except OSError:
+        return ""
+
+
 def _check_tokenizer(cfg, rep: _Report) -> None:
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
     # A model folder with tokenizer.json is read with the small tokenizers library (what transformers itself uses for it): about
     # 0.5 s, against about 20 s to import transformers and torch on a busy login node. Models with their own code still go the long way.
     tj = os.path.join(cfg.model.name, "tokenizer.json")
-    if os.path.isfile(tj) and not cfg.model.trust_remote_code:
+    if os.path.isfile(tj) and (not cfg.model.trust_remote_code or not _own_tokenizer_code(cfg.model.name)):
         try:
             from tokenizers import Tokenizer
 
@@ -82,13 +103,33 @@ def _check_tokenizer(cfg, rep: _Report) -> None:
             return
         except Exception:  # noqa: BLE001 -- let transformers try and report its own error
             pass
+    key = _tokenizer_key(cfg.model.name)
+    cache = os.path.join(os.path.expanduser("~"), ".cache", "bhaskera", "preflight_tokenizers.json")
+    try:
+        with open(cache) as f:
+            seen = json.load(f)
+    except (OSError, ValueError):
+        seen = {}
+    if key and seen.get(cfg.model.name, {}).get("key") == key:      # loaded before and its files have not changed
+        rep.add("PASS", "tokenizer", seen[cfg.model.name]["note"] + " (checked before)")
+        return
     try:
         from transformers import AutoTokenizer
 
         tok = AutoTokenizer.from_pretrained(
             cfg.model.name, trust_remote_code=bool(cfg.model.trust_remote_code)
         )
-        rep.add("PASS", "tokenizer", f"{type(tok).__name__}, vocab {len(tok)}")
+        note = f"{type(tok).__name__}, vocab {len(tok)}"
+        rep.add("PASS", "tokenizer", note)
+        if key:
+            try:
+                seen[cfg.model.name] = {"key": key, "note": note}
+                os.makedirs(os.path.dirname(cache), exist_ok=True)
+                with open(cache + ".tmp", "w") as f:
+                    json.dump(seen, f)
+                os.replace(cache + ".tmp", cache)
+            except OSError:
+                pass
     except Exception as e:  # noqa: BLE001 -- report any load failure verbatim
         rep.add("FAIL", "tokenizer", f"{type(e).__name__}: {str(e)[:200]}")
 

@@ -49,7 +49,7 @@ You do not call these directly.
 
 - **Starting a run** (`train.py`, `worker.py`). The driver joins the Ray cluster that `train.sbatch` started (or starts a local one), counts the GPUs, and launches one worker per GPU. Each worker builds the model, wraps it for the chosen parallelism, and hands over to the trainer.
 - **Choosing partition and hours** (`cluster_profile.py`, `qos.py`). The partition for a job of N nodes comes from the cluster profile; the time and job limits are read from Slurm, and a job that would be refused is stopped before it is submitted.
-- **Watching nodes** (`nodecheck.py`, `diagnose.py`, `bad_nodes.py`). Every node is checked before training, a failed job ends with a plain explanation, and faulty nodes are remembered for three days.
+- **Watching nodes** (`nodecheck.py`, `diagnose.py`, `bad_nodes.py`). Every node is checked before training, a failed job ends with a plain explanation, and faulty nodes are remembered for 24 hours.
 - **The dashboard** (`dashboard.py`, `ray_hub.py`, `hub_state.py`, `hub_ui.py`, `hub_guard.py`, `launch.py`). One local address for all your jobs, with one SSH link per running job. It accepts connections only from your own user, only for local host names, and the Ray Dashboard is read-only through it. `launch.py` turns the Start form into a `submit.sh` call after checking every field.
 - **Chat and benchmarks** (`serve.py`, `evaluate.py`). A small chat server for a tuned model, and the lm-evaluation-harness run that compares it with its base.
 - **Sweeps and data tools** (`sweep.py`, `data_tools.py`). Plan, queue and rank many runs within your Slurm limits; inspect, dedupe, filter and split a JSONL file.

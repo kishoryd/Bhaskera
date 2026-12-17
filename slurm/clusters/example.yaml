@@ -3,6 +3,7 @@
 name: My Cluster          # shown on the ExaAI dashboard
 gpus_per_node: 8
 gpu_mem_gb: 80         # memory of one GPU in GB, for the "will it fit" check before a job is submitted
+gpu_name: A100 80GB    # shown on the page next to the node map (optional; a GPU type in Slurm's GRES is used first)
 peak_tflops: 312         # bf16 peak of one GPU (A100 312, H100 989), for the time estimates of `recommend`
 cpus_per_node: 64         # CPUs asked for on each node
 mem_per_node: 400G        # host memory asked for on each node

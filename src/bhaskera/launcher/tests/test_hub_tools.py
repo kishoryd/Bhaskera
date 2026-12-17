@@ -165,3 +165,21 @@ def test_the_registry_list_is_cached_so_dialogs_open_at_once(kit, monkeypatch):
             break
         time.sleep(0.01)
     assert L._models()[0]["name"] == "m2"
+
+
+def test_an_ended_training_job_restarts_with_the_recipe_its_log_names(kit, monkeypatch, tmp_path):
+    from bhaskera.launcher import hub_state
+    L = make(kit, Fake())
+    monkeypatch.setattr(L, "_check_data", lambda r: None)
+    monkeypatch.setattr(L, "_check_disk", lambda r: None)
+    log = tmp_path / "logs" / "bhaskera-train-ok_77.out"
+    log.parent.mkdir()
+    log.write_text("starting ['python', '-m', 'bhaskera.train', '--config', 'recipes/ok.yaml']\n")
+    jobs = [{"id": "77", "name": "bhaskera-train-ok", "kind": "train", "workdir": str(tmp_path), "node_count": 2},
+            {"id": "78", "name": "bhaskera-serve-x", "kind": "serve", "workdir": str(tmp_path), "node_count": 1}]
+    monkeypatch.setattr(hub_state, "sacct_ended", lambda hours=24: jobs)
+    args, _ = L.build({"kind": "restart", "job": "77"})
+    assert args[0].endswith("ok.yaml") and args[1] == "2"
+    for bad in ("78", "99", "x"):
+        with pytest.raises(launch.LaunchError):
+            L.build({"kind": "restart", "job": bad})

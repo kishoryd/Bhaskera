@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bhaskera"
-version = "1.0.0"
+version = "1.1.0"
 description = "Ray-native distributed LLM training and inference framework with FSDP2, TurboQuant KV cache, speculative decoding, and integrated Ray Dashboard / Prometheus / Grafana observability"
 requires-python = ">=3.11"
 dependencies = [
@@ -34,7 +34,7 @@ dependencies = [
 [project.optional-dependencies]
 wandb     = ["wandb>=0.16"]
 mlflow    = ["mlflow>=2.10"]
-eval      = ["lm-eval>=0.4.5"]     # benchmark a tuned model against its base: python -m bhaskera.launcher.evaluate
+eval      = ["lm-eval[api]>=0.4.5"]     # benchmark a tuned model against its base: python -m bhaskera.launcher.evaluate
 flash     = ["flash-attn>=2.5"]
 dev       = ["pytest>=7", "ruff>=0.4"]
 inference = ["scipy>=1.10"]
@@ -59,6 +59,9 @@ bhaskera-data = "bhaskera.launcher.data_tools:main"
 bhaskera-diagnose = "bhaskera.launcher.diagnose:main"
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"bhaskera.launcher" = ["mlflow_app/*/*"]   # names the cached MLflow app to `mlflow ui`
 
 [tool.ruff]
 line-length = 100

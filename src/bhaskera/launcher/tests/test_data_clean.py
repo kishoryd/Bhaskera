@@ -189,3 +189,51 @@ def test_a_json_array_is_streamed_item_by_item(tmp_path):
     bad.write_text('[{"a": 1}, {"b":')
     with pytest.raises(rows_io.RowsError):
         list(rows_io.iter_rows(bad))
+
+
+def test_clean_makes_the_output_folder_and_errors_are_one_line(tmp_path, capsys):
+    from bhaskera.launcher import data_tools
+    src = tmp_path / "in.jsonl"
+    src.write_text('{"text": "hello there"}\n')
+    out = tmp_path / "new" / "deeper" / "out.jsonl"
+    assert data_tools.main(["clean", str(src), str(out), "--format", "text"]) == 0 and out.is_file()
+    assert data_tools.main(["clean", str(tmp_path / "missing.jsonl"), str(out), "--format", "text"]) == 1
+    assert capsys.readouterr().out.strip().splitlines()[-1].startswith("error:")
+
+
+def test_clean_that_keeps_nothing_names_the_likely_layout(tmp_path, capsys):
+    from bhaskera.launcher import data_tools
+    src = tmp_path / "chat.jsonl"
+    src.write_text('{"messages": [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]}\n')
+    assert data_tools.main(["clean", str(src), str(tmp_path / "o.jsonl"), "--format", "text"]) == 1
+    assert "look like chatml" in capsys.readouterr().out
+
+
+def test_clean_can_register_what_it_wrote(tmp_path, monkeypatch, capsys):
+    from pathlib import Path
+    from bhaskera import dataversions
+    from bhaskera.launcher import data_tools
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    src = tmp_path / "in.jsonl"
+    src.write_text('{"text": "hello there"}\n{"text": "hello there"}\n')
+    out = tmp_path / "clean" / "in-cleaned.jsonl"
+    assert data_tools.main(["clean", str(src), str(out), "--format", "text", "--register", "in-cleaned"]) == 0
+    assert "registered as in-cleaned v1" in capsys.readouterr().out
+    v = dataversions.get("in-cleaned")
+    assert v["path"] == str(out.resolve()) and v["rows"] == 1 and "Cleaned from" in v["note"]
+
+
+def test_pictures_inside_the_data_file_are_written_out_once(tmp_path):
+    from bhaskera.data import mm_formats
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 50
+    row = {"image": {"bytes": png, "path": None}, "text": "a green dragon"}
+    opts = {"media_dir": str(tmp_path / "media")}
+    m1 = mm_formats.row_to_messages(row, "caption", opts)
+    m2 = mm_formats.row_to_messages(dict(row), "caption", opts)
+    p = m1[0]["content"][0]["image"]
+    assert p.endswith(".png") and open(p, "rb").read() == png and m2[0]["content"][0]["image"] == p
+    assert m1[-1]["content"][-1]["text"] == "a green dragon"
+    import pytest
+    with pytest.raises(mm_formats.FormatError, match="media_dir"):
+        mm_formats.row_to_messages(row, "caption", {})

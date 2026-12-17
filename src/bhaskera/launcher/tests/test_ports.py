@@ -212,3 +212,19 @@ def test_a_port_that_something_listens_on_is_not_free():
         assert not ports.is_free(srv.getsockname()[1])
     finally:
         srv.close()
+
+
+def test_ray_typed_on_the_cluster_only_prints_the_laptop_command(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(dashboard, "_CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(dashboard, "_CONFIG_PATH", tmp_path / "mlflow-ui.json")
+    seen = []
+    monkeypatch.setattr(dashboard, "cmd_ray", lambda cfg, job, info, *a: seen.append(info))
+    monkeypatch.setattr(dashboard, "hop_to_internet_node", lambda args: seen.append("hop"))
+    for argv, want in ((["ray"], [True]), (["ray", "--hub-port", "20014"], ["hop", False]), (["ray", "--here"], ["hop", False]), (["ray", "--info"], [True])):
+        seen.clear()
+        monkeypatch.setattr("sys.argv", ["bhaskera-dashboard", *argv])
+        dashboard.main()
+        assert seen == want, argv
+    monkeypatch.setattr("sys.argv", ["bhaskera-dashboard", "ray"])
+    dashboard.main()
+    assert "Run that command on your laptop" in capsys.readouterr().out

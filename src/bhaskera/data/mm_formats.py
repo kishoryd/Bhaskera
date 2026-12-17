@@ -21,7 +21,9 @@ come first. Relative paths are resolved against ``data.media_root``. ``data.form
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 from typing import Any, Optional
 
@@ -48,6 +50,42 @@ def _plain(v: Any) -> Any:
     return v
 
 
+_MAGIC = ((b"\xff\xd8\xff", ".jpg"), (b"\x89PNG", ".png"), (b"GIF8", ".gif"), (b"RIFF", None), (b"ID3", ".mp3"), (b"\xff\xfb", ".mp3"),
+          (b"fLaC", ".flac"), (b"OggS", ".ogg"), (b"\x1aE\xdf\xa3", ".webm"), (b"BM", ".bmp"))
+
+
+def _suffix(data: bytes, name: str, kind: str) -> str:
+    ext = os.path.splitext(name or "")[1].lower()
+    if ext and len(ext) <= 6:
+        return ext
+    for magic, e in _MAGIC:
+        if data.startswith(magic):
+            if magic == b"RIFF":
+                return ".webp" if data[8:12] == b"WEBP" else ".avi" if data[8:12] == b"AVI " else ".wav"
+            return e
+    if data[4:8] == b"ftyp":
+        return ".mp4"
+    return {"image": ".png", "video": ".mp4", "audio": ".wav"}.get(kind, ".bin")
+
+
+def _save_embedded(item: dict, kind: str, opts: dict) -> str:
+    """Write a media file stored inside a row ({"bytes": ..., "path": name}) to the media folder; return its path. The same file is written once."""
+    folder = opts.get("media_dir")
+    if not folder:
+        raise FormatError("this data keeps its pictures, video or audio inside the data file; set data.format_options.media_dir to a folder "
+                          "they can be written to (the dashboard's Tokenize data does this for you)")
+    data = bytes(item["bytes"])
+    name = hashlib.sha1(data).hexdigest()[:20] + _suffix(data, str(item.get("path") or ""), kind)
+    path = os.path.join(folder, name[:2], name)
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    return path
+
+
 def _paths(row: dict, kind: str, opts: dict) -> list[str]:
     """The files of one kind in a row: from ``<kind>`` (one) or ``<kind>s`` (a list), or the configured column."""
     cols = [opts.get(f"{kind}_field"), kind, f"{kind}s"]
@@ -60,7 +98,9 @@ def _paths(row: dict, kind: str, opts: dict) -> list[str]:
             continue
         for item in (v if isinstance(v, list) else [v]):
             item = _plain(item)
-            if isinstance(item, dict):                                   # {"path": ...} or {"url": ...}
+            if isinstance(item, dict) and isinstance(item.get("bytes"), (bytes, bytearray)) and item["bytes"]:
+                item = _save_embedded(item, kind, opts)                  # Hugging Face Parquet: the file itself is in the row
+            elif isinstance(item, dict):                                 # {"path": ...} or {"url": ...}
                 item = item.get("path") or item.get("url") or item.get(kind)
             if item:
                 out.append(str(item))

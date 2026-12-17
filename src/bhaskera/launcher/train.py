@@ -88,6 +88,8 @@ def main() -> None:
 
     result = trainer.fit()
     logger.info(f"Training finished | best checkpoint: {result.best_checkpoints}")
+    from bhaskera.utils import timeline
+    timeline.mark("finished", "training finished")
 
 
 # Ray messages that are harmless and only fill the job log

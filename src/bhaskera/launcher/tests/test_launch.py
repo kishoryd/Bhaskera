@@ -307,6 +307,81 @@ def test_the_page_gets_the_form_options_at_once_and_a_change_clears_them(kit, mo
     assert len(builds) == 3                                          # anything the page posts makes the next call build afresh
 
 
+def test_benchmark_on_several_nodes_needs_vllm(kit, monkeypatch):
+    from bhaskera.launcher import serve_vllm
+    m = make(kit)
+    from bhaskera.launcher import evaluate
+    monkeypatch.setattr(serve_vllm, "available", lambda env=None: True)
+    monkeypatch.setattr(evaluate, "api_ready", lambda: None)
+    args = m.build({"kind": "eval", "run": RUN, "nodes": "4", "gpus": "2"})[0]
+    assert args[args.index("--nodes") + 1] == "4" and "--gpus" not in args
+    assert "--nodes" not in m.build({"kind": "eval", "run": RUN, "nodes": "1"})[0]
+    with pytest.raises(launch.LaunchError, match="4-bit"):
+        m.build({"kind": "eval", "run": RUN, "nodes": "2", "four_bit": True})
+    monkeypatch.setattr(serve_vllm, "available", lambda env=None: False)
+    with pytest.raises(launch.LaunchError, match="vLLM"):
+        m.build({"kind": "eval", "run": RUN, "nodes": "2"})
+    monkeypatch.setattr(serve_vllm, "available", lambda env=None: True)
+    monkeypatch.setattr(evaluate, "api_ready", lambda: "tenacity missing: pip install lm-eval[api]")
+    with pytest.raises(launch.LaunchError, match="lm-eval\\[api\\]"):
+        m.build({"kind": "eval", "run": RUN, "nodes": "2"})
+
+
+def test_training_on_a_chosen_partition_and_named_nodes(kit, monkeypatch):
+    from bhaskera.launcher import cluster_profile
+    rules = [cluster_profile.PartitionRule(4, "debug", 2.0), cluster_profile.PartitionRule(16, "small", 24.0)]
+    monkeypatch.setattr(cluster_profile, "current", lambda: type("P", (), {"partitions": rules, "gpus_per_node": 2})())
+    m = make(kit)
+    monkeypatch.setattr(m, "_check_gpus", lambda *a: None)
+    monkeypatch.setattr(m, "_check_data", lambda *a: None)
+    monkeypatch.setattr(m, "_check_disk", lambda *a: None)
+    env = m._placement({"partition": "small", "nodelist": "gpu[001-003], gpu010"}, 6)
+    assert env == {"BHASKERA_JOB_PARTITION": "small", "BHASKERA_JOB_NODELIST": "gpu[001-003],gpu010"}
+    assert m._placement({}, 2) == {}
+    for form, nodes in (({"partition": "small"}, 2), ({"partition": "debug"}, 5), ({"partition": "a b"}, 1),
+                        ({"nodelist": "gpu[001-004]"}, 2), ({"nodelist": "gpu1;rm"}, 2)):
+        with pytest.raises(launch.LaunchError):
+            m._placement(form, nodes)
+
+
+def test_serve_and_benchmark_on_a_chosen_partition_and_named_nodes(kit, monkeypatch):
+    from bhaskera.launcher import cluster_profile
+    rules = [cluster_profile.PartitionRule(4, "debug", 2.0), cluster_profile.PartitionRule(16, "small", 24.0)]
+    monkeypatch.setattr(cluster_profile, "current", lambda: type("P", (), {"partitions": rules, "gpus_per_node": 2})())
+    m = make(kit)
+    for kind in ("serve", "eval"):
+        extra = m.build({"kind": kind, "run": RUN, "partition": "debug", "nodelist": "gpu007"})[1]
+        assert extra.get("BHASKERA_JOB_PARTITION") == "debug" and extra.get("BHASKERA_JOB_NODELIST") == "gpu007"
+        assert "BHASKERA_JOB_NODELIST" not in m.build({"kind": kind, "run": RUN})[1]
+        with pytest.raises(launch.LaunchError):
+            m.build({"kind": kind, "run": RUN, "nodelist": "gpu[001-002]"})       # two names for a one-node job
+
+
+def test_a_chosen_partition_overrides_the_size_rule(monkeypatch):
+    from bhaskera.launcher import cluster_profile
+    prof = cluster_profile.ClusterProfile(partitions=[cluster_profile.PartitionRule(4, "debug", 2.0), cluster_profile.PartitionRule(16, "small", 24.0)])
+    assert prof.partition_for(2).name == "debug"
+    monkeypatch.setenv("BHASKERA_JOB_PARTITION", "small")
+    assert prof.partition_for(2).name == "small" and prof.partition_for(2).max_hours == 24.0
+    monkeypatch.setenv("BHASKERA_JOB_PARTITION", "other")
+    assert prof.partition_for(3).name == "other" and prof.partition_for(3).max_hours is None
+
+
+def test_benchmark_batch_precision_gpus_and_tests_folder(kit, tmp_path, monkeypatch):
+    from bhaskera.launcher import cluster_profile
+    monkeypatch.setattr(cluster_profile, "current", lambda: type("P", (), {"gpus_per_node": 4})())
+    m = make(kit)
+    (tmp_path / "tasks").mkdir()
+    args = m.build({"kind": "eval", "run": RUN, "batch_size": "16", "dtype": "float16", "gpus": "2", "tasks_dir": str(tmp_path / "tasks")})[0]
+    assert args[args.index("--batch-size") + 1] == "16" and args[args.index("--dtype") + 1] == "float16"
+    assert args[args.index("--gpus") + 1] == "2" and args[args.index("--tasks-dir") + 1] == str((tmp_path / "tasks").resolve())
+    plain = m.build({"kind": "eval", "run": RUN, "batch_size": "auto", "dtype": "bfloat16", "gpus": "1"})[0]
+    assert not {"--batch-size", "--dtype", "--gpus", "--tasks-dir"} & set(plain)
+    for bad in ({"batch_size": "0"}, {"batch_size": "x"}, {"dtype": "int8"}, {"gpus": "5"}, {"tasks_dir": str(tmp_path / "none")}):
+        with pytest.raises(launch.LaunchError):
+            m.build({"kind": "eval", "run": RUN, **bad})
+
+
 def test_serve_and_benchmark_a_shared_base_model(kit, monkeypatch):
     m = make(kit)
     monkeypatch.setattr(m, "_model_catalog", lambda: [{"path": "/apps/models/Qwen3-8B", "name": "Qwen3-8B", "kind": "text"}])
@@ -318,6 +393,42 @@ def test_serve_and_benchmark_a_shared_base_model(kit, monkeypatch):
             m.build({"kind": "serve", "model": bad})
     with pytest.raises(launch.LaunchError):
         m.build({"kind": "serve", "model": "/apps/models/Qwen3-8B", "checkpoint": 200})
+
+
+def test_benchmark_and_serve_a_model_folder_of_your_own(kit, tmp_path, monkeypatch):
+    m = make(kit)
+    monkeypatch.setattr(m, "_model_catalog", lambda: [])
+    own = tmp_path / "merged-model"
+    own.mkdir()
+    with pytest.raises(launch.LaunchError, match="config.json"):           # a folder, but not a model
+        m.build({"kind": "eval", "model": str(own)})
+    (own / "config.json").write_text("{}")
+    assert m.build({"kind": "eval", "model": str(own), "tasks": "arc_easy"})[0][:4] == ["eval", "--model", str(own.resolve()), "--mlflow"]
+    assert m.build({"kind": "serve", "model": str(own)})[0][:3] == ["serve", "--model", str(own.resolve())]
+
+
+def test_serve_options_reach_the_job(kit, tmp_path, monkeypatch):
+    m = make(kit)
+    monkeypatch.setattr(m, "_model_catalog", lambda: [])
+    own = tmp_path / "model"
+    own.mkdir()
+    (own / "config.json").write_text("{}")
+    args = m.build({"kind": "serve", "model": str(own), "nodes": "2", "replicas": "4", "tensor_parallel": "2",
+                    "dtype": "float16", "max_answer": "2048", "trust_remote_code": True})[0]
+    assert "--engine" not in args                                     # Ray Serve is the default; its nodes and replicas still count
+    for pair in (["--nodes", "2"], ["--replicas", "4"], ["--tensor-parallel", "2"], ["--dtype", "float16"], ["--max-new-tokens-cap", "2048"]):
+        assert " ".join(pair) in " ".join(args)
+    assert "--trust-remote-code" in args
+    assert "--max-model-len" not in args                              # no limit asked for
+    for engine in ("ray", "transformers"):                           # (vLLM and SGLang: test_serve_vllm / test_serve_pick)
+        a = m.build({"kind": "serve", "model": str(own), "engine": engine, "four_bit": True, "context_len": "8192"})[0]
+        assert "--4bit" in a and a[a.index("--max-model-len") + 1] == "8192"
+    with pytest.raises(launch.LaunchError, match="one replica"):
+        m.build({"kind": "serve", "model": str(own), "engine": "transformers", "replicas": "2"})
+    with pytest.raises(launch.LaunchError, match="precision"):
+        m.build({"kind": "serve", "model": str(own), "dtype": "int3"})
+    with pytest.raises(launch.LaunchError, match="longest answer"):
+        m.build({"kind": "serve", "model": str(own), "max_answer": "5"})
 
 
 def test_shipped_recipe_is_filled_from_the_shared_model_and_data(kit, monkeypatch):
@@ -340,3 +451,48 @@ def test_shipped_recipe_is_filled_from_the_shared_model_and_data(kit, monkeypatc
     monkeypatch.setattr(m, "_model_catalog", lambda: [])                 # the model is not shared here: stays blocked
     with pytest.raises(launch.LaunchError):
         m._recipe_path("qwen3-14b-qlora-ddp.yaml")
+
+
+class Steps:
+    """A runner that answers each call with the next (code, output) and records what was run."""
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), []
+
+    def __call__(self, argv, **kw):
+        self.calls.append((argv, kw))
+        code, out = self.answers.pop(0) if self.answers else (0, "submitted job 42: x")
+        return subprocess.CompletedProcess(argv, code, out, "")
+
+
+def test_benchmark_test_data_is_downloaded_before_the_job(kit):
+    steps = Steps((3, '{"missing": ["hellaswag"]}'), (0, "done"), (0, "submitted job 77: eval"))
+    out = make(kit, steps, env={"HF_HUB_OFFLINE": "1"}).launch({"action": "start", "kind": "eval", "run": RUN, "tasks": "arc_easy,hellaswag", "wait": True})
+    what = [c[0][3] if "bhaskera.launcher.evaluate" in c[0] else c[0][1] for c in steps.calls]
+    assert what[:2] == ["cached", "prepare"] and steps.calls[1][0][-1] == "hellaswag" and out["job"] == "77"
+    assert "HF_HUB_OFFLINE" not in steps.calls[1][1]["env"], "the download runs online"
+    none = Steps((0, '{"missing": []}'), (0, "submitted job 78: eval"))
+    assert make(kit, none).launch({"action": "start", "kind": "eval", "run": RUN, "wait": True})["job"] == "78" and len(none.calls) == 2
+
+
+def test_benchmark_is_not_submitted_when_its_data_cannot_be_downloaded(kit):
+    steps = Steps((3, '{"missing": ["arc_easy"]}'), (1, "ConnectionError: no network"))
+    out = make(kit, steps).launch({"action": "start", "kind": "eval", "run": RUN, "wait": True})
+    assert not out["ok"] and "evaluate prepare --tasks arc_easy" in out["output"] and len(steps.calls) == 2
+
+
+def test_a_chat_server_or_benchmark_restarts_with_the_settings_it_was_started_with(kit, monkeypatch):
+    from bhaskera.launcher import hub_state
+    fake = Fake()
+    m = make(kit, fake)
+    m.launch({"action": "start", "kind": "serve", "run": RUN, "hours": 3, "four_bit": True})
+    first, kw1 = fake.calls[-1]
+    m._last = 0
+    fake.out = "submitted job 43: x"
+    m.launch({"action": "start", "kind": "restart", "job": "42"})
+    again, kw2 = fake.calls[-1]
+    assert again == first and kw2["env"]["SERVE_HOURS"] == "3"
+    monkeypatch.setattr(hub_state, "sacct_ended", lambda h: [{"id": "77", "kind": "serve"}])
+    with pytest.raises(launch.LaunchError, match="not started from this page"):
+        m.build({"kind": "restart", "job": "77"})
+    rec = json.loads((kit / ".bhaskera" / "launched.json").read_text())
+    assert set(rec) == {"42", "43"} and rec["42"]["args"][0] == "serve"

@@ -68,13 +68,18 @@ def _is_doc(path) -> bool:
     name = _P(str(path)).name.lower()
     return name.endswith(".md") or name.split(".")[0] in _DOC_NAMES
 
+HUB_METADATA = ("dataset_info.json", "dataset_infos.json", "state.json", "dataset_dict.json")
+
+
 def resolve(path: str | Path) -> list[Path]:
     """The files behind a path: the file itself, every supported file in a folder, or the files a glob matches."""
     p = Path(path)
     if p.is_file():
         return [p]
     if p.is_dir():
-        files = sorted(f for f in p.rglob("*") if f.is_file() and kind_of(f.name))
+        files = sorted(f for f in p.rglob("*") if f.is_file() and kind_of(f.name) and ".cache" not in f.relative_to(p).parts)
+        if any(kind_of(f.name) not in ("text", "json") for f in files):     # Hugging Face's own description files beside the data
+            files = [f for f in files if f.name.lower() not in HUB_METADATA]
         if any(kind_of(f.name) != "text" for f in files):       # a downloaded dataset folder has a README.md: not data
             files = [f for f in files if not (kind_of(f.name) == "text" and _is_doc(f))]
             loose = [f.name for f in files if kind_of(f.name) == "text"]

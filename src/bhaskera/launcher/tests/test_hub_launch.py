@@ -126,4 +126,5 @@ def test_path_boxes_get_suggestions(server, tmp_path):
     r = c.getresponse()
     assert r.status == 200 and json.loads(r.read())["paths"] == [str(tmp_path / "data") + "/train.jsonl"]
     c.request("GET", "/api/paths?kind=dir&q=", headers={"Host": "localhost:8265"})
-    assert str(tmp_path.resolve()) + "/" in json.loads(c.getresponse().read())["paths"]        # the run folder is a starting point
+    import os
+    assert json.loads(c.getresponse().read())["paths"][0] == os.path.realpath(os.path.expanduser("~")) + "/"   # home first; then scratch

@@ -629,6 +629,9 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
 
     # Listen first, then start MLflow: MLflow's checks can take minutes on a busy shared disk, and a browser tab that is already open
     # would meanwhile get 'connection refused' through the tunnel. The page works at once; its MLflow link appears when MLflow is up.
+    built: dict = {}
+    hub_ready = threading.Event()
+    threading.Thread(target=_mlflow_for_hub, args=(cfg, lambda: (hub_ready.wait(), built["hub"])[1]), daemon=True).start()
     hub = _make_hub(cfg, job, local_port, None)
     try:
         server = ray_hub.serve(hub, hub_port())
@@ -636,15 +639,38 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
     except OSError as e:
         _die(f"cannot listen on the login-node port {hub_port()} ({e}); is another "
              "'bhaskera-dashboard ray' of yours running? Stop it first (Ctrl-C).")
-    threading.Thread(target=_mlflow_for_hub, args=(cfg, hub), daemon=True).start()
+    built["hub"] = hub
+    hub_ready.set()
     print(f"Open http://localhost:{local_port} in your browser. Keep this window open; it closes with Ctrl-C.")
     print("Jobs that start later are added by themselves, and MLflow stays available after they end.\n", flush=True)
     _watch(hub, server)
 
 
-def _mlflow_for_hub(cfg: DashboardConfig, hub: "ray_hub.Hub") -> None:
+def _warm_mlflow(sock: str) -> None:
+    """Ask the new MLflow for its experiment list once, in the background. Its file store reads the whole runs folder on the
+    first query (over a second on shared storage); doing it now means the MLflow tab opens at once later."""
+    import socket, threading
+    if not isinstance(sock, str):
+        return
+
+    def go() -> None:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
+                c.settimeout(60)
+                c.connect(sock)
+                c.sendall(b"GET /ajax-api/2.0/mlflow/experiments/search?max_results=100 HTTP/1.0\r\nHost: localhost\r\n\r\n")
+                while c.recv(65536):
+                    pass
+        except Exception:
+            pass
+    threading.Thread(target=go, name="mlflow-warm", daemon=True).start()
+
+
+def _mlflow_for_hub(cfg: DashboardConfig, hub) -> None:
     """Start the page's own MLflow on a socket file only you can open, and give it to the page (which serves without it until then).
-    MLflow has no login: on a TCP port of a shared login node every user of that node could read your runs and models."""
+    MLflow has no login: on a TCP port of a shared login node every user of that node could read your runs and models.
+    `hub` may be a function that returns the hub once it exists: MLflow is then started before the page is built, so its
+    slow start (loading MLflow takes 6 to 30 s on a busy login node) overlaps with building the page."""
     try:
         started = start_private_mlflow(cfg)
         if started is None:
@@ -652,13 +678,30 @@ def _mlflow_for_hub(cfg: DashboardConfig, hub: "ray_hub.Hub") -> None:
         proc, sock = started
         import atexit
         atexit.register(lambda: proc.poll() is None and proc.terminate())
+        if callable(hub):
+            hub = hub()
         hub.mlflow_port = sock
+        _warm_mlflow(sock)
         print("MLflow is ready; the page links to it.", flush=True)
     except Exception as e:  # the page keeps working without MLflow
         print(f"MLflow could not be started ({e}); the page works without it.", flush=True)
 
 
-def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240) -> Optional[tuple]:
+def mlflow_ui_command(exe: str, store: Path, net: list, cached: bool = True) -> tuple[list, dict]:
+    """The `mlflow ui` command and its environment. With cached=True MLflow serves the app in mlflow_cache.py, which keeps runs
+    it has read, so run lists stay fast on a store with hundreds of runs (BHASKERA_MLFLOW_CACHE=0 turns it off)."""
+    from . import mlflow_cache
+    env = {**os.environ, "MLFLOW_ALLOW_FILE_STORE": os.environ.get("MLFLOW_ALLOW_FILE_STORE", "true")}
+    cmd = [exe, "ui", "--backend-store-uri", f"file://{store.resolve()}", *net]
+    if cached and mlflow_cache.enabled():
+        env["PYTHONPATH"] = os.pathsep.join(p for p in (str(mlflow_cache.APP_DIR), env.get("PYTHONPATH", "")) if p)
+        env.update(BHASKERA_MLFLOW_CACHE_APP="1", BHASKERA_MLFLOW_STORE=str(store.resolve()),
+                   BHASKERA_MLFLOW_CACHE_FILE=str(mlflow_cache.cache_file(store)))
+        cmd += ["--app-name", mlflow_cache.APP_NAME, "--workers", "1"]   # one process, so one cache; requests still run in threads
+    return cmd, env
+
+
+def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240, cached: bool = True) -> Optional[tuple]:
     """MLflow's pages on a Unix socket in ~/.bhaskera/sockets (folder 0700). Returns (process, socket path), or None."""
     exe = shutil.which("mlflow")
     if not exe:
@@ -676,13 +719,12 @@ def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240) -> Optional[
         pass
     _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     log = open(_LOG_FILE.parent / "mlflow-page.log", "a")
-    env = {**os.environ, "MLFLOW_ALLOW_FILE_STORE": os.environ.get("MLFLOW_ALLOW_FILE_STORE", "true")}
-    proc = subprocess.Popen([exe, "ui", "--backend-store-uri", f"file://{store.resolve()}", "--uvicorn-opts", f"--uds {sock}"],
-                            stdout=log, stderr=log, env=env, start_new_session=True)
+    cmd, env = mlflow_ui_command(exe, store, ["--uvicorn-opts", f"--uds {sock}"], cached)
+    proc = subprocess.Popen(cmd, stdout=log, stderr=log, env=env, start_new_session=True)
     deadline = time.time() + wait_s
     while time.time() < deadline:
         if proc.poll() is not None:
-            return None
+            return start_private_mlflow(cfg, max(30.0, deadline - time.time()), cached=False) if cached else None
         try:
             c = ray_hub.connection(sock, timeout=5)
             c.request("GET", "/", headers={"Host": "localhost:5000"})
@@ -699,18 +741,24 @@ def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240) -> Optional[
 
 def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow: Optional[int]) -> "ray_hub.Hub":
     """The hub with its page and Start buttons wired to this user's runs."""
+    try:                                                     # data, models and names kept by an older version in ~/.bhaskera
+        from .. import paths as _paths
+        _paths.merge_old_state()
+    except Exception:
+        pass
     hub = ray_hub.Hub(lambda: hub_jobs(my_jobs(), job), head_node, forward_command, laptop_port=local_port, serve_forward_cmd=forward_command_serve,
                       mlflow_port=mlflow, sock_dir=ray_hub.private_socket_dir())
     from . import hub_state
     try:
         from importlib.metadata import version as _version
-        _bhaskera_version = _version("bhaskera")
+        _bhaskera_version = os.environ.get("BHASKERA_VERSION") or _version("bhaskera")   # a version that shares another one's environment names itself
     except Exception:
         _bhaskera_version = ""
     builder = hub_state.StateBuilder(
         hub, cfg.store, os.environ.get("USER", ""), version=_bhaskera_version,
         docs_url=os.environ.get("BHASKERA_DOCS_URL", "https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/"))
     hub.state_provider, hub.log_provider = builder.build, builder.log
+    hub.log_file_provider = builder.log_path
     kit = launch.find_kit()
     if kit:
         os.environ["BHASKERA_WORKDIR"] = str(kit)   # every part of the page (disk check, ended jobs, the Start buttons) uses the same folder
@@ -730,7 +778,7 @@ def _quietly(fn) -> None:
         logging.getLogger(__name__).debug("background load: %s", e)
 
 
-def _start_portal_mlflow(cfg: DashboardConfig, prefix: str) -> Optional[tuple]:
+def _start_portal_mlflow(cfg: DashboardConfig, prefix: str, cached: bool = True) -> Optional[tuple]:
     """MLflow's own pages for this session, served under <portal prefix>/mlflow so that they work inside the portal tab.
     Returns (process, port), or None when MLflow cannot start (the page then simply has no MLflow link)."""
     exe = shutil.which("mlflow")
@@ -750,11 +798,12 @@ def _start_portal_mlflow(cfg: DashboardConfig, prefix: str) -> Optional[tuple]:
     port = ray_hub.free_port()
     _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     log = open(_LOG_FILE.parent / "mlflow-portal.log", "a")
-    env = {**os.environ, "MLFLOW_ALLOW_FILE_STORE": os.environ.get("MLFLOW_ALLOW_FILE_STORE", "true")}
-    proc = subprocess.Popen([exe, "ui", "--backend-store-uri", f"file://{store.resolve()}", "--host", "127.0.0.1", "--port", str(port),
-                             "--static-prefix", f"{prefix}/mlflow"], stdout=log, stderr=log, env=env)
+    cmd, env = mlflow_ui_command(exe, store, ["--host", "127.0.0.1", "--port", str(port), "--static-prefix", f"{prefix}/mlflow"], cached)
+    proc = subprocess.Popen(cmd, stdout=log, stderr=log, env=env)
     for _ in range(60):
         if proc.poll() is not None:
+            if cached:
+                return _start_portal_mlflow(cfg, prefix, cached=False)
             print(f"MLflow exited at once (see {log.name}); the MLflow pages are not available.", flush=True)
             return None
         try:
@@ -889,6 +938,12 @@ def _build_parser() -> argparse.ArgumentParser:
              "(default: current hostname).",
     )
     p.add_argument(
+        "--here",
+        action="store_true",
+        help="With 'ray': run the page in this terminal, for a tunnel you make yourself. Without it, 'ray' typed on the cluster only "
+             "prints the laptop command, and that command starts the page.",
+    )
+    p.add_argument(
         "--stay",
         action="store_true",
         help="With 'ray': do not move to a login node with internet when this one has none.",
@@ -1008,9 +1063,15 @@ def _run_action(args, cfg: DashboardConfig) -> None:
     elif args.action == "ssh-config":
         cmd_ssh_config(cfg, args.ray_port)
     elif args.action == "ray":
-        if not args.info:
+        # The laptop's command passes --hub-port and starts the page; typed on the cluster, 'ray' only prints that command, so only one
+        # window (the laptop's) keeps running. --here keeps the page in this terminal instead.
+        print_only = args.info or (args.hub_port is None and not args.here)
+        if not print_only:
             hop_to_internet_node(sys.argv[1:])
-        cmd_ray(cfg, args.job, args.info, args.ray_port, args.node, args.hub_port)
+        cmd_ray(cfg, args.job, print_only, args.ray_port, args.node, args.hub_port)
+        if print_only and not args.info:
+            print("Run that command on your laptop: it starts the page and keeps it open. Nothing else needs to run here.")
+            print("(To run the page in this terminal instead, for a tunnel of your own: bhaskera-dashboard ray --here)")
     elif args.action == "portal":
         cmd_portal(cfg, args.bind, args.hub_port or hub_port())
 

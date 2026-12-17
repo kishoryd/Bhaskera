@@ -27,6 +27,7 @@ import subprocess
 import threading
 import urllib.parse
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Optional
 
 from . import hub_guard, launch
@@ -57,6 +58,22 @@ def free_port() -> int:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
 
+
+
+_GZ: dict = {}
+
+
+def _gzip_cached(data: bytes) -> bytes:
+    """gzip a response body, remembering the last few (the page itself is the same bytes on every load)."""
+    import gzip, hashlib
+    key = hashlib.sha1(data).digest()
+    hit = _GZ.get(key)
+    if hit is None:
+        hit = gzip.compress(data, compresslevel=6)
+        if len(_GZ) > 8:
+            _GZ.clear()
+        _GZ[key] = hit
+    return hit
 
 class _UnixHTTPConnection(http.client.HTTPConnection):
     """HTTP over a Unix socket file: the hub's links to job services are socket files only their owner can open."""
@@ -123,6 +140,7 @@ class Hub:
         # Set by the command: what the dashboard shows (see hub_state.py) and how it reads a job's log.
         self.state_provider: Optional[Callable[[], dict]] = None
         self.log_provider: Optional[Callable[[str, int], dict]] = None
+        self.log_file_provider: Optional[Callable[[str], Optional[Path]]] = None   # the whole log file of a job, for "View full log"
         self.launcher = None   # launch.Launcher: the Start buttons
         # Behind a web portal (Open OnDemand and the like) the hub is reached over the network, through the portal's own sign-in. It then
         # accepts a request only with this token (a cookie, set from the one link the portal gives the user), and shows no *.localhost links.
@@ -171,6 +189,31 @@ class Hub:
         except OSError:
             pass
         return path
+
+    def job_metrics(self, query: str) -> dict:
+        """One chart of a running training job of this user, read from its Prometheus through its Grafana link."""
+        from . import job_metrics
+        q = urllib.parse.parse_qs(query)
+        job_id = (q.get("job") or [""])[0]
+        if (q.get("list") or [""])[0]:
+            return {"charts": job_metrics.catalogue()}
+        link = self._links.get(job_id)
+        if link is None or link.kind != "train" or not link.grafana_port:
+            return {"error": "the job is not running, or it is not a training job"}
+
+        def get(path: str) -> tuple[int, bytes]:
+            try:
+                c = connection(link.grafana_port, timeout=20)
+                c.request("GET", path, headers={"Host": "localhost"})
+                r = c.getresponse()
+                return r.status, r.read()
+            except OSError:
+                return 0, b""
+        try:
+            minutes = float((q.get("mins") or ["30"])[0])
+        except ValueError:
+            minutes = 30.0
+        return job_metrics.query(job_id, (q.get("key") or [""])[0], minutes, get)
 
     def links(self) -> list[JobLink]:
         with self._lock:
@@ -255,8 +298,14 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def _send(self, code: int, body: str, ctype: str = "text/html; charset=utf-8") -> None:
         data = body.encode()
+        zipped = len(data) > 4096 and "gzip" in (self.headers.get("Accept-Encoding") or "")
+        if zipped:      # the page is about 500 KB of text; compressed it is a fifth of that, which matters over an SSH tunnel
+            data = _gzip_cached(data)
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if zipped:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         self._send_security_headers()
         self.end_headers()
@@ -391,6 +440,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._send(200, hub.index_html())
         if path == "/api/state" and hub.state_provider is not None:
             return self._json(hub.state_provider())
+        if path == "/api/metrics":
+            return self._json(hub.job_metrics(query))
         if path == "/api/gpus":
             from .hub_state import gpu_availability
             return self._json(gpu_availability())
@@ -400,12 +451,20 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._api_logout()
         if path == "/api/resume":
             return self._api_resume(query)
+        if path == "/api/upload":
+            return self._api_upload(query)
         if path == "/api/paths" and hub.launcher is not None:
             return self._api_paths(query)
         if path in ("/api/chat", "/api/serve"):
             return self._api_chat(path, query)
         if path == "/api/log" and hub.log_provider is not None:
             return self._api_log(query)
+        if path == "/api/diagnose":
+            return self._api_diagnose(query)
+        if path == "/api/timeline":
+            return self._api_timeline(query)
+        if path == "/api/media" and hub.launcher is not None:
+            return self._api_media(query)
         self._send(404, "Open the list of jobs at http://localhost first.")
 
     def _api_paths(self, query: str) -> None:
@@ -416,10 +475,79 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         self._json({"paths": self.hub.launcher.path_hints(text, kind)})
 
     def _api_log(self, query: str) -> None:
-        """/api/log?job=ID&lines=N: the end of a job's log (300 lines when N is missing)."""
+        """/api/log?job=ID&lines=N: the end of a job's log (300 lines when N is missing).
+        /api/log?job=ID&full=1 sends the whole file as plain text (&download=1 to save it), read and sent 1 MB at a time."""
         args = _query_args(query)
+        if args.get("full") and self.hub.log_file_provider is not None:
+            return self._send_log_file(args.get("job", ""), bool(args.get("download")))
+        if args.get("around", "").isdigit():
+            return self._json(self._log_around(args.get("job", ""), int(args["around"])))
         lines = int(args["lines"]) if args.get("lines", "").isdigit() else 300
         self._json(self.hub.log_provider(args.get("job", ""), lines))
+
+    def _own_log(self, job_id: str) -> Optional[Path]:
+        """The log file of one of this user's jobs (the provider checks that), or None."""
+        if self.hub.log_file_provider is None or not re.fullmatch(r"\d+", job_id or ""):
+            return None
+        try:
+            return self.hub.log_file_provider(job_id)
+        except Exception:
+            return None
+
+    def _log_around(self, job_id: str, line: int, before: int = 8, after: int = 8) -> dict:
+        """/api/log?job=ID&around=N: lines N-8 to N+8 of the log, numbered, so the page can show the evidence of a finding in place."""
+        path = self._own_log(job_id)
+        if path is None:
+            return {"error": "no log for this job"}
+        from .diagnose import _clean
+        lo, hi, rows = max(1, line - before), line + after, []
+        try:
+            with open(path, errors="replace") as fh:
+                for n, text in enumerate(fh, 1):
+                    if n >= lo:
+                        rows.append([n, _clean(text, 400)])
+                    if n >= hi:
+                        break
+        except OSError as e:
+            return {"error": str(e)}
+        return {"job": job_id, "line": line, "rows": rows, "path": str(path)}
+
+    def _api_timeline(self, query: str) -> None:
+        """/api/timeline?job=ID: the stages the job and its trainer recorded (logs/timeline_<id>.tsv next to its log)."""
+        job = _query_args(query).get("job", "")
+        path = self._own_log(job)
+        if path is None:
+            return self._json({"job": job, "events": []})
+        from bhaskera.utils import timeline
+        self._json({"job": job, "events": timeline.read(path.parent / f"timeline_{job}.tsv")})
+
+    def _api_diagnose(self, query: str) -> None:
+        """/api/diagnose?job=ID: how the job ended and why, each finding with its log line (bhaskera-diagnose --json),
+        and the command the page started it with, when it did."""
+        args = _query_args(query)
+        job = args.get("job", "")
+        out: dict = {"job": job, "command": ""}
+        if self.hub.launcher is not None:
+            try:
+                out["command"] = self.hub.launcher.command_for(job)
+            except Exception:
+                pass
+        if args.get("log") == "0":                              # only the command (a job that did not fail)
+            return self._json(out)
+        path = self._own_log(job)
+        if path is None:
+            out["error"] = "no log for this job"
+            return self._json(out)
+        try:
+            if path.stat().st_size > 64 * 2 ** 20:
+                out["error"] = "the log is larger than 64 MB; run bhaskera-diagnose on it in a terminal"
+                return self._json(out)
+            from . import diagnose
+            text = path.read_text(errors="replace")
+            out.update(diagnose.as_dict(text))
+        except Exception as e:                                  # a broken log must not break the page
+            out["error"] = f"could not read the log: {e}"
+        self._json(out)
 
     def _api_launch(self) -> None:
         """/api/launch: GET gives what the form offers, POST starts (or checks) a job from a small form."""
@@ -458,6 +586,40 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             launcher.forget_options()
         self._json(launcher.options_fast() if hasattr(launcher, "options_fast") else launcher.options())
 
+    def _api_upload(self, query: str) -> None:
+        """/api/upload?id=U&file=I&offset=N (POST, raw bytes): one piece of a file sent from the user's computer.
+        The piece is written to disk as it is read; nothing large is held in memory. Any problem becomes an answer
+        to the page, never a crash of the page's server."""
+        launcher = self.hub.launcher
+        if launcher is None or self.command != "POST":
+            return self._json({"error": "not available"}, 404)
+        if not self._comes_from_our_page():
+            self.close_connection = True
+            return self._json({"error": "this request does not come from the ExaAI page"}, 403)
+        from .uploads import CHUNK_MAX, Behind, UploadError
+        try:
+            length = self._body_length()
+        except ValueError:
+            return self._json({"error": "the size of the piece is missing"}, 400)
+        if length > CHUNK_MAX:
+            self.close_connection = True                       # do not read a body this large
+            return self._json({"error": f"a piece is at most {CHUNK_MAX // 2**20} MB"}, 413)
+        args = _query_args(query)
+        try:
+            self._json({"ok": True, **launcher.uploads.write(args.get("id"), args.get("file"), args.get("offset"), length, self.rfile)})
+        except Behind as e:
+            self.close_connection = True                       # the piece was not read
+            self._json({"error": str(e), "have": e.size}, 409)
+        except (UploadError, launch.LaunchError) as e:
+            self.close_connection = True
+            self._json({"error": str(e)}, 400)
+        except OSError as e:
+            self.close_connection = True
+            self._json({"error": f"the file could not be written: {e.strerror or e}"}, 507 if getattr(e, "errno", 0) in (28, 122) else 500)
+        except Exception as e:                                 # never let one piece take the page's server down
+            self.close_connection = True
+            self._json({"error": f"the piece could not be saved: {e}"[:300]}, 500)
+
     def _api_resume(self, query: str) -> None:
         """/api/resume?run=ID: what a stopped run left behind, and whether it can be resumed."""
         if self.hub.launcher is None or self.command != "GET":
@@ -466,6 +628,71 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._json(self.hub.launcher.resume_info(_query_args(query).get("run", "")))
         except launch.LaunchError as e:
             self._json({"error": str(e)}, 400)
+
+    def _api_media(self, query: str) -> None:
+        """/api/media?name=&version=&row=&col=: a picture, sound or video of a dataset row, for previewing on the page."""
+        import shutil
+        args = _query_args(query)
+        try:
+            got = self.hub.launcher.data_media(args.get("name", ""), args.get("version", ""), args.get("row", ""), args.get("col", ""))
+        except Exception as e:                     # LaunchError and anything unexpected: a short message, never a crash
+            return self._send(404, str(e)[:300] or "That file could not be read.", "text/plain; charset=utf-8")
+        try:
+            with open(got["path"], "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                self.send_response(200)
+                self.send_header("Content-Type", got["mime"])
+                self.send_header("Content-Length", str(size))
+                self.send_header("Cache-Control", "private, max-age=600")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+                name = re.sub(r"[^A-Za-z0-9_.-]", "_", got["name"]) or "media"
+                self.send_header("Content-Disposition", f'inline; filename="{name}"')
+                self.end_headers()
+                try:
+                    while True:
+                        buf = f.read(2**20)
+                        if not buf:
+                            break
+                        self.wfile.write(buf)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass                              # the preview was closed while sending
+        except OSError:
+            self._send(404, "That file could not be read.", "text/plain; charset=utf-8")
+        finally:
+            shutil.rmtree(got["dir"], ignore_errors=True)
+
+    def _send_log_file(self, job_id: str, download: bool) -> None:
+        try:
+            path = self.hub.log_file_provider(job_id)
+        except Exception:
+            path = None
+        if path is None:
+            return self._send(404, "There is no log for this job (it may be someone else's, or older than the job history the page keeps).", "text/plain; charset=utf-8")
+        try:
+            f = open(path, "rb")
+        except OSError:
+            return self._send(404, "The log file could not be opened.", "text/plain; charset=utf-8")
+        with f:
+            size = os.fstat(f.fileno()).st_size              # a running job's log grows: send what is there now
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            name = re.sub(r"[^A-Za-z0-9_.-]", "_", path.name) or f"job-{job_id}.log"
+            self.send_header("Content-Disposition", f'{"attachment" if download else "inline"}; filename="{name}"')
+            self.end_headers()
+            left = size
+            try:
+                while left > 0:
+                    buf = f.read(min(2**20, left))
+                    if not buf:
+                        break
+                    self.wfile.write(buf)
+                    left -= len(buf)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                                          # the tab was closed while sending
 
     def _api_logout(self) -> None:
         """/api/logout (POST). Behind a portal it clears the page's own cookie (the portal signs the user out itself).

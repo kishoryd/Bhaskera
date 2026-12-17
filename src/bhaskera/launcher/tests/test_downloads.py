@@ -107,11 +107,13 @@ def test_signing_in_checks_the_key_keeps_it_private_and_never_returns_it(world):
         with pytest.raises(dl.DownloadError, match="does not look like"):
             dl.sign_in(bad, whoami=ok)
     status = dl.sign_in(f"  {KEY}\n", whoami=ok)
-    assert status == {"signed_in": True, "user": "kishoryd", "source": "saved"} and KEY not in json.dumps(status)
+    assert status["signed_in"] and status["source"] == "saved" and status["last_login"] > 0 and KEY not in json.dumps(status)
+    assert stat.S_IMODE(dl.login_file().stat().st_mode) == 0o600
     f = dl.token_file()
     assert f.read_text() == KEY and stat.S_IMODE(f.stat().st_mode) == 0o600
     assert dl.token() == KEY
-    assert dl.auth_status(whoami=ok)["user"] == "kishoryd"
+    assert status["user"] == "kishoryd" and dl.auth_status()["user"] == "kishoryd"
+    assert dl.auth_status()["last_login"] == status["last_login"] and set(dl.auth_status()) == {"signed_in", "source", "user", "last_login"}
     out = dl.sign_out()
     assert out["signed_in"] is False and out["removed"] is True and not f.exists() and dl.token() is None
 
@@ -125,6 +127,13 @@ def test_a_refused_key_is_not_kept_and_the_error_does_not_contain_it(world):
     assert not dl.token_file().exists()
     st = dl.auth_status(whoami=refuse)
     assert st["signed_in"] is False
+
+
+def test_without_internet_the_key_is_kept_and_the_message_is_short(world):
+    def offline(k):
+        raise ConnectionError("Name resolution failed")
+    st = dl.sign_in(KEY, whoami=offline)
+    assert st["signed_in"] and dl.token() == KEY and st["last_login"] > 0 and st["user"] == ""      # the name is not known without internet
 
 
 def test_the_environment_key_wins_and_is_reported_as_such(world, monkeypatch):
@@ -148,7 +157,7 @@ def test_the_preview_reports_size_licence_and_access_without_downloading(world):
         raise GatedRepoError("403")
     with pytest.raises(dl.DownloadError, match="needs access"):
         dl.preview("model", "a/b", None, info_fn=gated)
-    with pytest.raises(dl.DownloadError, match="no internet"):
+    with pytest.raises(dl.DownloadError, match="^Hugging Face could not be reached just now"):
         dl.preview("model", "a/b", None, info_fn=lambda *a: (_ for _ in ()).throw(ConnectionError("Name resolution failed")))
 
 
@@ -282,8 +291,7 @@ def test_training_on_data_that_changed_after_it_was_registered_is_refused(launch
     r.write_text(yaml.safe_dump({"model": {"name": "/m/X"}, "data": {"tokenized_path": str(cache)}, "training": {"distributed": {"strategy": "ddp"}}}))
     L._check_data(r)                                              # unchanged: fine
     (cache / "x.parquet").write_bytes(b"12345678")
-    with pytest.raises(launch.LaunchError, match="changed since it was registered as sup v1"):
-        L._check_data(r)
+    L._check_data(r)                                              # touched files no longer stop a run
     assert dv.add("sup", str(cache))["version"] == 2
     L._check_data(r)
 
@@ -337,6 +345,30 @@ def test_runs_can_be_removed_but_never_a_running_one_or_one_that_is_not_ours(wor
     changed.clear()
     L.launch({"kind": "runs", "action": "remove", "runs": [ids["c"]]})
     assert changed == []                                                     # nothing removed, nothing to refresh
+
+
+def test_a_registered_model_version_is_hidden_not_deleted_and_only_ours(world, tmp_path, monkeypatch):
+    from bhaskera.launcher import register
+    kit = tmp_path / "kit"
+    (kit / "recipes").mkdir(parents=True)
+    (kit / "submit.sh").write_text("")
+    monkeypatch.setattr(cluster_profile, "current", lambda: NS(gpus_per_node=4, partitions=[]))
+    tags = {"1": {"framework": "bhaskera"}, "2": {"framework": "bhaskera"}}
+    listing = lambda client: [{"name": "sup", "versions": [{"version": v, "run_id": "r" * 32, "aliases": [], "tags": dict(t)} for v, t in tags.items()]}]
+    set_tags = []
+    def set_tag(n, v, k, val):
+        set_tags.append((n, v, k, val)); tags[v][k] = val
+    monkeypatch.setattr(register, "listing", listing)
+    monkeypatch.setattr(register, "make_client", lambda store: NS(set_model_version_tag=set_tag))
+    L = launch.Launcher(kit, runs=lambda: [], env={})
+    assert [r["version"] for r in L._models()[0]["refs"]] == ["1", "2"]
+    r = L.launch({"kind": "regmodel", "action": "remove", "name": "sup", "version": "2"})
+    assert r["ok"] and set_tags == [("sup", "2", launch.HIDDEN_TAG, "1")]
+    assert [r["version"] for r in L._models()[0]["refs"]] == ["1"]          # off the list at once, still in MLflow
+    for bad in ({"name": "sup", "version": "2"}, {"name": "other", "version": "1"}, {"name": "sup", "version": "x"}, {"name": None, "version": "1"}):
+        with pytest.raises(launch.LaunchError):
+            L.launch({"kind": "regmodel", "action": "remove", **bad})
+    assert len(set_tags) == 1
 
 
 # ---- a machine without internet: the preview and the download run on one that has it
@@ -436,3 +468,272 @@ def test_gated_repository_says_whether_this_key_has_access(monkeypatch):
     assert downloads._gate_access("model", "o/open", "tok", True, False) == "granted"
     assert downloads._gate_access("dataset", "o/locked", "tok", True, False) == "needed"
     assert calls == [("o/open", "model"), ("o/locked", "dataset")]
+
+
+def test_a_wrong_revision_says_so_and_how_to_fix_it():
+    class RevisionNotFoundError(Exception):
+        pass
+    with pytest.raises(dl.DownloadError, match="leave Revision empty"):
+        dl.preview("dataset", "tatsu-lab/alpaca", "Version-1", info_fn=lambda *a: (_ for _ in ()).throw(RevisionNotFoundError("404")))
+
+
+def test_a_download_needs_a_folder_of_its_own(tmp_path):
+    run = tmp_path / "runs"
+    run.mkdir()
+    (run / "submit.sh").write_text("")
+    with pytest.raises(dl.DownloadError, match="already holds other files"):
+        dl._own_folder(run, "tatsu-lab/alpaca")
+    busy = tmp_path / "busy"
+    busy.mkdir()
+    (busy / "notes.txt").write_text("x")
+    with pytest.raises(dl.DownloadError, match=str(busy / "alpaca")):
+        dl._own_folder(busy, "tatsu-lab/alpaca")
+    dl._own_folder(tmp_path / "new", "a/b")                       # a new folder is fine
+    again = tmp_path / "again"
+    (again / ".cache" / "huggingface").mkdir(parents=True)
+    (again / "data.json").write_text("{}")
+    dl._own_folder(again, "a/b")                                  # an earlier download of it: resumes
+
+
+def test_finished_tasks_can_be_cleared():
+    m = dl.Manager(env={})
+    m._tasks = {"1": {"id": "1", "state": "done"}, "2": {"id": "2", "state": "running"}, "3": {"id": "3", "state": "failed"}}
+    assert [t["id"] for t in m.clear()] == ["2"]
+
+
+def test_a_key_saved_elsewhere_gets_its_name_once(world, monkeypatch):
+    monkeypatch.setenv("HF_TOKEN", KEY)
+    calls = []
+    st = dl.auth_status(whoami=lambda k: (calls.append(k), {"name": "kishorYD"})[1])
+    assert st["user"] == "kishorYD" and len(calls) == 1
+    assert dl.auth_status(whoami=lambda k: (calls.append(k), {"name": "x"})[1])["user"] == "kishorYD" and len(calls) == 1   # remembered
+    def offline(k):
+        raise ConnectionError("no route")
+    dl.login_file().unlink()
+    assert dl.auth_status(whoami=offline)["user"] == ""                              # no internet: no name, no error
+
+
+def test_view_rows_of_a_saved_dataset_a_page_at_a_time(launcher, tmp_path, monkeypatch):
+    kit, L = launcher
+    folder = tmp_path / "ds"
+    folder.mkdir()
+    (folder / "train.jsonl").write_text("".join(json.dumps({"text": f"row {i}", "ids": list(range(30))}) + "\n" for i in range(45)) + "not json\n")
+    monkeypatch.setattr(dv, "get", lambda name, version=None: {"name": name, "version": 1, "path": str(folder), "rows": 46})
+    r = L.launch({"kind": "dataset", "action": "rows", "name": "demo", "version": "1"})
+    assert [x["#"] for x in r["rows"]] == list(range(1, 21)) and r["more"]
+    assert r["columns"][:3] == ["#", "text", "ids"] and r["rows"][0]["ids"].endswith("(30 items)")
+    r = L.launch({"kind": "dataset", "action": "rows", "name": "demo", "version": "1", "offset": 40})
+    assert [x["#"] for x in r["rows"]] == [41, 42, 43, 44, 45, 46] and not r["more"]
+    assert r["rows"][-1]["unreadable"] == "not json"
+    monkeypatch.setattr(dv, "get", lambda name, version=None: {"name": name, "version": 1, "path": str(tmp_path / "gone")})
+    with pytest.raises(launch.LaunchError, match="missing"):
+        L.launch({"kind": "dataset", "action": "rows", "name": "demo"})
+
+
+def test_the_layout_of_a_dataset_is_recognised_from_its_fields(tmp_path):
+    g = dv.guess_layout
+    assert g({"messages": [{"role": "user", "content": "hi"}]}) == "chatml"
+    assert g({"conversations": [{"from": "human", "value": "hi"}]}) == "sharegpt"
+    assert g({"instruction": "a", "input": "", "output": "b", "text": "x"}) == "alpaca"
+    assert g({"instruction": "a", "context": "", "response": "b", "category": "qa"}) == "dolly"
+    assert g({"prompt": "a", "completion": "b"}) == "prompt_completion"
+    assert g({"question": "a", "answer": "b"}) == "qa"
+    assert g({"text": "a"}) == "text" and g({"label": 1}) is None
+    pq = pytest.importorskip("pyarrow.parquet")
+    import pyarrow as pa
+    (tmp_path / "data").mkdir()
+    pq.write_table(pa.table({"instruction": ["a"] * 7, "context": [""] * 7, "response": ["b"] * 7}), tmp_path / "data" / "train.parquet")
+    (tmp_path / "README.md").write_text("# card\n")
+    meta = dv.describe(tmp_path)
+    assert meta["layout"] == "dolly" and meta["rows"] == 7
+
+
+def test_edit_renames_a_dataset_and_changes_a_note(world, tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for d in (a, b):
+        d.mkdir()
+        (d / "x.jsonl").write_text(json.dumps({"text": d.name}) + "\n")
+    dv.add("first", str(a), note="old")
+    dv.add("other", str(b))
+    assert dv.edit("first", 1, note="  better  ") == {"name": "first", "version": 1, "renamed": False}
+    assert dv.get("first", 1)["note"] == "better"
+    with pytest.raises(dv.DataError, match="already exists"):
+        dv.edit("first", 1, new_name="other")
+    with pytest.raises(dv.DataError):
+        dv.edit("first", 1, new_name="bad name!")
+    assert dv.edit("first", 1, new_name="renamed")["renamed"]
+    assert dv.get("renamed", 1)["note"] == "better" and [d["name"] for d in dv.listing()] == ["other", "renamed"]
+
+
+def test_a_version_name_is_kept_beside_the_number(world, tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for d, t in ((a, "one"), (b, "two")):
+        d.mkdir()
+        (d / "x.jsonl").write_text(json.dumps({"text": t}) + "\n")
+    assert dv.add("ds", str(a), label="march-2026")["label"] == "march-2026"
+    v2 = dv.add("ds", str(b), label="april")
+    assert v2["version"] == 2 and dv.get("ds", 2)["label"] == "april"
+    assert not dv.add("ds", str(b), label="april-again")["new"] and dv.get("ds", 2)["label"] == "april-again"
+    with pytest.raises(dv.DataError, match="version name"):
+        dv.add("ds", str(a), label="has space")
+    dv.edit("ds", 1, label="")
+    assert dv.get("ds", 1)["label"] == ""
+
+
+def test_peek_shows_pictures_as_files_and_skips_hub_metadata(tmp_path):
+    from bhaskera.launcher import peek, rows_io
+    assert peek._short({"bytes": b"x" * 3000, "path": None}) == "<file 3 KB>"
+    assert peek._short({"bytes": None, "path": "a.png"}) == "<file a.png>"
+    assert dv.guess_layout({"image": {}, "text": "a"}) == "image + text"
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "train.csv").write_text("text\na\n")
+    (tmp_path / "dataset_infos.json").write_text("{}")
+    assert [f.name for f in rows_io.resolve(tmp_path)] == ["train.csv"]
+
+
+def test_the_answering_node_checks_gated_access_too(monkeypatch):
+    calls = []
+    monkeypatch.setattr(dl, "_gate_access", lambda kind, repo, tok, gated, offline: calls.append(offline) or ("granted" if not offline else ""))
+    monkeypatch.setattr(dl, "token", lambda env=None: "hf_x")
+
+    class Info:
+        siblings, card_data, gated, private, sha = [], None, True, False, "abc"
+    import huggingface_hub
+    monkeypatch.setattr(huggingface_hub, "HfApi", lambda token=None: type("A", (), {"model_info": lambda self, *a, **k: Info()})())
+    assert dl._local_preview("model", "org/gated", "main")["access"] == "granted" and calls == [False]
+
+
+def test_models_page_lists_downloaded_and_merged_model_folders(launcher, tmp_path, monkeypatch):
+    kit, L = launcher
+    merged = kit / "exports" / "merged-a"
+    merged.mkdir(parents=True)
+    (merged / "config.json").write_text("{}")
+    (merged / "export_info.json").write_text(json.dumps({"base_model": "/m/Qwen3-14B", "adapter": "/r/adapter"}))
+    (kit / "exports" / "half-done").mkdir()                       # no config.json yet: not listed
+    got = tmp_path / "models" / "Qwen3-0.6B"
+    got.mkdir(parents=True)
+    monkeypatch.setattr(dl, "records", lambda: [{"kind": "model", "repo": "Qwen/Qwen3-0.6B", "path": str(got), "bytes": 5, "date": 1},
+                                                {"kind": "dataset", "repo": "x/y", "path": str(tmp_path), "date": 2}])
+    rows = L._model_dirs()
+    assert [(r["name"], r["source"]) for r in rows] == [("merged-a", "merged"), ("Qwen3-0.6B", "huggingface")]
+    assert rows[0]["base"] == "Qwen3-14B" and rows[0]["run"] == ""
+    rid = "0123456789abcdef0123456789abcdef"
+    (merged / "export_info.json").write_text(json.dumps({"base_model": "/m/Qwen3-14B", "adapter": f"/mlruns/1/{rid}/artifacts/adapter"}))
+    assert L._model_dirs()[0]["run"] == rid                       # older exports: the run id inside the adapter path
+    (merged / "export_info.json").write_text(json.dumps({"base_model": "/m/Qwen3-14B", "adapter": "/r/a", "run": "abc"}))
+    assert L._model_dirs()[0]["run"] == "abc"
+
+
+def test_a_model_folder_can_be_renamed_and_taken_off_the_list(launcher, tmp_path, monkeypatch, world):
+    kit, L = launcher
+    merged = kit / "exports" / "merged-b"
+    merged.mkdir(parents=True)
+    (merged / "config.json").write_text("{}")
+    monkeypatch.setattr(dl, "records", lambda: [])
+    p = str(merged)
+    r = L.launch({"kind": "modeldir", "action": "edit", "path": p, "name": "My tuned Qwen", "note": "for the demo"})
+    assert r["name"] == "My tuned Qwen"
+    row = L._model_dirs()[0]
+    assert row["name"] == "My tuned Qwen" and row["folder"] == "merged-b" and row["note"] == "for the demo"
+    with pytest.raises(launch.LaunchError, match="not on the list"):
+        L.launch({"kind": "modeldir", "action": "remove", "path": "/etc"})
+    L.launch({"kind": "modeldir", "action": "remove", "path": p})
+    assert L._model_dirs() == [] and merged.is_dir()
+
+
+def test_model_details_and_deleting_only_inside_the_run_folder(launcher, tmp_path, monkeypatch, world):
+    kit, L = launcher
+    merged = kit / "exports" / "merged-c"
+    merged.mkdir(parents=True)
+    (merged / "config.json").write_text(json.dumps({"architectures": ["Qwen3ForCausalLM"], "torch_dtype": "bfloat16", "max_position_embeddings": 40960,
+                                                    "num_hidden_layers": 40}))
+    (merged / "model.safetensors").write_bytes(b"0" * 4000)
+    (merged / "export_info.json").write_text(json.dumps({"base_model": "/m/Qwen3-14B", "adapter": "/r/a", "rank": 16, "alpha": 32}))
+    outside = tmp_path / "shared" / "Qwen3-0.6B"
+    outside.mkdir(parents=True)
+    (outside / "config.json").write_text("{}")
+    monkeypatch.setattr(dl, "records", lambda: [{"kind": "model", "repo": "Qwen/Qwen3-0.6B", "path": str(outside), "date": 1}])
+    monkeypatch.setattr(L, "_jobs_using", lambda p: [])
+    d = L.launch({"kind": "modeldir", "action": "details", "path": str(merged)})
+    assert d["architecture"] == "Qwen3ForCausalLM" and d["context"] == 40960 and d["params_b"] == 0.0 and d["merged"]["rank"] == 16 and d["deletable"]
+    with pytest.raises(launch.LaunchError, match="cannot be deleted here"):
+        L.launch({"kind": "modeldir", "action": "delete", "path": str(outside), "confirm": "Qwen3-0.6B"})
+    with pytest.raises(launch.LaunchError, match="type the folder name"):
+        L.launch({"kind": "modeldir", "action": "delete", "path": str(merged), "confirm": "nope"})
+    assert L.launch({"kind": "modeldir", "action": "delete", "path": str(merged), "confirm": "merged-c"})["ok"] and not merged.exists() and outside.is_dir()
+
+
+def test_a_model_folder_on_disk_can_be_added_and_a_removed_one_brought_back(launcher, tmp_path, monkeypatch, world):
+    kit, L = launcher
+    monkeypatch.setattr(dl, "records", lambda: [])
+    own = tmp_path / "shared" / "Qwen3-8B"
+    own.mkdir(parents=True)
+    with pytest.raises(launch.LaunchError, match="no config.json"):
+        L.launch({"kind": "modeldir", "action": "add", "path": str(own)})
+    (own / "config.json").write_text("{}")
+    with pytest.raises(launch.LaunchError, match="no weight files"):
+        L.launch({"kind": "modeldir", "action": "add", "path": str(own)})
+    (own / "model.safetensors").write_bytes(b"0" * 100)
+    with pytest.raises(launch.LaunchError, match="full path"):
+        L.launch({"kind": "modeldir", "action": "add", "path": "models/Qwen3-8B"})
+    r = L.launch({"kind": "modeldir", "action": "add", "path": str(own), "name": "Base 8B"})
+    assert r["ok"] and r["name"] == "Base 8B"
+    row = L._model_dirs()[0]
+    assert (row["name"], row["source"], row["folder"]) == ("Base 8B", "folder", "Qwen3-8B") and row["bytes"] >= 102
+    assert row["deletable"]                                       # a folder you added and own can be deleted from the page
+    merged = kit / "exports" / "merged-d"
+    merged.mkdir(parents=True)
+    (merged / "config.json").write_text("{}")
+    (merged / "model.safetensors").write_bytes(b"0")
+    L.launch({"kind": "modeldir", "action": "remove", "path": str(merged)})
+    assert [m["path"] for m in L._model_dirs()] == [str(own)]
+    L.launch({"kind": "modeldir", "action": "add", "path": str(merged)})
+    paths_now = [m["path"] for m in L._model_dirs()]
+    assert sorted(paths_now) == sorted([str(own), str(merged)]) and len(paths_now) == 2
+    assert [m["source"] for m in L._model_dirs() if m["path"] == str(merged)] == ["merged"]
+
+
+def test_a_download_on_another_node_is_told_where_the_key_file_is_never_the_key(world, tmp_path, monkeypatch):
+    seen = []
+    target = tmp_path / "m2"
+    monkeypatch.setattr(dl, "preview", lambda *a, **k: {"repo": "meta-llama/x", "revision": "main", "kind": "model", "bytes": 10,
+                                                       "large": False, "via": "login01", "sha": ""})
+
+    def popen(cmd, **kw):
+        seen.append(cmd)
+        return Proc(target, 0, [("config.json", 10)])
+    dl.token_file().parent.mkdir(parents=True, exist_ok=True)
+    dl.token_file().write_text(KEY)
+    m = dl.Manager(popen=popen)
+    m.start_download("model", "meta-llama/x", "main", str(target))
+    wait_for(m, ("done", "failed"))
+    line = " ".join(seen[0])
+    assert KEY not in line and "--token-file" in line and str(dl.token_file()) in line
+    # the downloading side reads it from there
+    import types
+    got = {}
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    import huggingface_hub
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda **kw: got.update(kw))
+    dl._run(types.SimpleNamespace(repo="meta-llama/x", kind="model", revision="main", target=str(target), token_file=str(dl.token_file())))
+    assert got["token"] == KEY
+
+
+def test_a_lookup_on_another_node_gets_the_key_file_and_the_cli_reads_it(world, tmp_path, monkeypatch):
+    dl.token_file().parent.mkdir(parents=True, exist_ok=True)
+    dl.token_file().write_text(KEY)
+    monkeypatch.setattr(dl, "route", lambda env=None: "login01")
+    seen = []
+
+    class Done:
+        returncode, stderr = 0, ""
+        stdout = json.dumps({"repo": "a/b", "revision": "main", "kind": "model", "bytes": 1, "large": False}) + "\n"
+    monkeypatch.setattr(dl.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or Done())
+    out = dl.preview("model", "a/b", None)
+    line = " ".join(seen[0])
+    assert out["via"] == "login01" and "--token-file" in line and KEY not in line
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setattr(dl, "_local_preview", lambda *a: {"key": dl.os.environ.get("HF_TOKEN")})
+    dl.main(["preview", "--kind", "model", "--repo", "a/b", "--token-file", str(dl.token_file())])
+    assert dl.os.environ.get("HF_TOKEN") == KEY
+    monkeypatch.delenv("HF_TOKEN", raising=False)

@@ -24,7 +24,8 @@ INSTALL = (SLURM / "install-bhaskera.sh").read_text()
 
 # Kinds of start that have no choice of their own in the Start dialog, because the page offers them elsewhere (a button on a card, a link).
 NO_START_CHOICE = {"cancel": "the Cancel button of a job card", "tokenize": "Prepare my data, under Create recipe",
-                   "evaltask": "Add a test of your own, inside Benchmark", "tool": "the Tools choice (kind 'tools' in the page)"}
+                   "evaltask": "Add a test of your own, inside Benchmark", "tool": "the Tools choice (kind 'tools' in the page)",
+                   "restart": "the Restart button of a failed training job's panel"}
 
 
 def test_every_job_script_is_copied_by_the_central_install():

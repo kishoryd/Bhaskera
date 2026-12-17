@@ -205,6 +205,8 @@ def save_checkpoint(
         save_dir = str(Path(path).parent)
         _cleanup_old_checkpoints(save_dir, keep_last_n)
         logger.info(f"Checkpoint saved → {path} (step={step})")
+        from bhaskera.utils import timeline
+        timeline.mark("checkpoint", f"step {step}: {path}")
 
     # Unblock all ranks after rank-0 finishes the rename
     if dist.is_available() and dist.is_initialized():

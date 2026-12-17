@@ -695,10 +695,7 @@ def validate(text: str) -> None:
         os.unlink(tmp)
     if unknown:
         raise RecipeError("the recipe has options that do nothing: " + "; ".join(unknown))
-    try:
-        from bhaskera.models.multimodal import check_multimodal_settings
-    except Exception:
-        return                      # the model libraries are not usable here (the page may run without them); the job checks again
+    from bhaskera.mm_settings import check_multimodal_settings     # reads the config only: no torch, so the page answers at once
     try:
         check_multimodal_settings(_cfg)
     except ValueError as e:
@@ -758,6 +755,8 @@ def tokenize_recipe(form: dict, workdir: Path) -> tuple[str, str]:
         root = raw(form.get("media_root"), "the media folder", False)
         if root:
             data["media_root"] = root
+        # Pictures, video or audio kept inside the data file (Hugging Face Parquet) are written out here once, for training to read.
+        data["format_options"] = {"media_dir": str((workdir / "data" / "media" / name).resolve())}
         data["loss_on"] = "assistant"
     import yaml
     text = ("# Written by the ExaAI dashboard (Prepare data): tokenises your files once. The training recipe then uses the cache it makes.\n"

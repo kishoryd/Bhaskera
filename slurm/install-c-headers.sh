@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Keep a copy of this host's C headers in <install>/c-headers, for compute nodes whose image has none.
 #
-#     bash install-c-headers.sh /home/apps/bhaskera/1.0.0
+#     bash install-c-headers.sh /home/apps/bhaskera/1.1.0
 #
 # Triton compiles a small C module with gcc when a GPU kernel first runs (Liger kernels, bitsandbytes, torch.compile). On a node
 # without /usr/include that fails with "stdlib.h: No such file or directory". Run this on a login node of the same OS release

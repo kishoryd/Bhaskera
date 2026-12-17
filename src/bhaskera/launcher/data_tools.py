@@ -455,6 +455,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     c.add_argument("--mask-pii", action="store_true", help="replace e-mail addresses, phone numbers, card numbers, IP addresses and secret keys")
     c.add_argument("--keep-without-answer", action="store_true", help="keep rows that have no assistant reply")
     c.add_argument("--keep-duplicates", action="store_true", help="keep repeated rows")
+    c.add_argument("--register", metavar="NAME", help="register the cleaned file as a dataset under this name (its next version if the name exists)")
     cv = sub.add_parser("convert", help="any file type into one JSONL file")
     cv.add_argument("input", help="data file, folder or pattern (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, .gz)")
     cv.add_argument("output", help="file to write (JSONL)")
@@ -474,10 +475,25 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = p.parse_args(argv)
 
     try:
+        for attr in ("output", "train_out", "val_out"):          # the folder of an output file is made when it is missing
+            if getattr(args, attr, None):
+                Path(getattr(args, attr)).expanduser().parent.mkdir(parents=True, exist_ok=True)
         return _run(args)
-    except rows_io.RowsError as e:
+    except (rows_io.RowsError, OSError, ValueError) as e:
         print(f"error: {e}")
         return 1
+
+
+def _layout_hint(path: str):
+    """The layout the first readable row looks like, or None."""
+    try:
+        from bhaskera.dataversions import guess_layout
+        for _n, row, _raw in read_rows(path):
+            if row is not None:
+                return guess_layout(row)
+    except Exception:
+        return None
+    return None
 
 
 def _run(args) -> int:
@@ -485,6 +501,20 @@ def _run(args) -> int:
         r = clean(args.input, args.output, args.format, _tokenizer(args.tokenizer), args.min_tokens, args.max_tokens, args.mask_pii,
                   not args.keep_without_answer, not args.keep_duplicates, args.text_split)
         print(clean_report(r) + f" -> {args.output}")
+        if r["read"] and not r["kept"]:
+            hint = _layout_hint(args.input)
+            print(f"error: no row was kept, so the layout {args.format} probably does not match this data"
+                  + (f": its rows look like {hint}. Run it again with that layout." if hint and hint != args.format else "."))
+            return 1
+        if getattr(args, "register", None):
+            from bhaskera import dataversions
+            try:
+                v = dataversions.add(args.register, str(Path(args.output).expanduser().resolve()),
+                                     f"Cleaned from {args.input} (layout {args.format}{', personal data masked' if args.mask_pii else ''})",
+                                     {"type": "cleaned", "from": str(args.input), "path": str(Path(args.output).expanduser().resolve())})
+                print(f"registered as {args.register} v{v['version']}" + ("" if v.get("new", True) else " (the same rows as before)"))
+            except dataversions.DataError as e:
+                print(f"warning: the cleaned file was written but not registered: {e}")
     elif args.action == "convert":
         r = convert(args.input, args.output, args.text_split)
         print(f"{r['rows']:,} rows" + (f" ({r['unreadable']:,} unreadable skipped)" if r["unreadable"] else "") + f" -> {args.output}")

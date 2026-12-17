@@ -340,11 +340,22 @@ class _Settings:
             log_experts_every=(getattr(moe, "log_every_n_steps", 10) if moe else 10) if log_experts else 0,
             metrics_cfg=m,
             stats_on=bool(_metric(m, "enabled", True)),
-            system_every=int(_metric(m, "system_every_n_steps", 10)),
-            cuda_every=int(_metric(m, "cuda_every_n_steps", 10)),
+            system_every=_for_short_runs(int(_metric(m, "system_every_n_steps", 10)), t.max_steps),
+            cuda_every=_for_short_runs(int(_metric(m, "cuda_every_n_steps", 10)), t.max_steps),
             node_every=int(_metric(m, "node_stats_every_n_steps", 10)),
             node_max=int(_metric(m, "node_stats_per_node_max", 16)),
         )
+
+
+def _for_short_runs(every: int, max_steps: int, points: int = 20) -> int:
+    """A short run still draws a curve: read CPU and GPU often enough for about 20 points.
+
+    Runs of 20 x every steps or more keep the interval they were given. The node gather is left alone,
+    because it makes every rank wait.
+    """
+    if every <= 0 or not max_steps or max_steps <= 0:
+        return every
+    return max(1, min(every, int(max_steps) // points))
 
 
 @dataclass
@@ -692,6 +703,8 @@ def _evaluate(model, val_dataset, cfg, s: _Settings, tracker, rank, epoch, step,
     if rank == 0:
         acc_txt = f" eval_acc={eval_acc:.4f}" if eval_acc is not None else ""
         logger.info(f"[epoch {epoch}][step {step}] eval_loss={eval_loss:.4f}{acc_txt}")
+        from bhaskera.utils import timeline
+        timeline.mark("eval", f"step {step}: eval loss {eval_loss:.4f}{acc_txt.replace(' eval_acc=', ', accuracy ')}")
         if tracker:
             tracker.log({"eval/loss": eval_loss, "eval/perplexity": math.exp(min(eval_loss, 30.0)),
                          **({"eval/accuracy": eval_acc} if eval_acc is not None else {})}, step=step)

@@ -137,8 +137,9 @@ def test_a_registered_version_carries_a_hand_off_note():
     register.add(c, RUN, "my-model", note="For support questions. Weak on legal text.")
     text = c.versions[0].description
     assert text.startswith("For support questions. Weak on legal text.")
-    for part in ("Base model: /m/Qwen3-14B", f"({RUN})", "LoRA rank 16, alpha 32", "QLoRA (4-bit base)", "500 steps", "eval loss 1.0200", "arc easy acc norm 0.830", "same path"):
+    for part in ("Base model: /m/Qwen3-14B", f"({RUN})", "LoRA rank 16, alpha 32", "QLoRA (4-bit base)", "500 steps", "eval loss 1.0200", "arc easy acc norm 0.830"):
         assert part in text, part
+    assert "submit.sh" not in text
     assert "Results:" in register.model_card(NS(info=NS(run_name=""), data=NS(params={}, metrics={})), RUN) and "not evaluated yet" in register.model_card(NS(info=NS(run_name=""), data=NS(params={}, metrics={})), RUN)
     assert register.listing(c)[0]["versions"][0]["description"] == text
 

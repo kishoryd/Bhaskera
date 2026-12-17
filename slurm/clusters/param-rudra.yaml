@@ -2,6 +2,7 @@
 name: PARAM Rudra
 gpus_per_node: 2
 gpu_mem_gb: 80
+gpu_name: A100 80GB       # shown on the page
 peak_tflops: 312         # bf16 peak of one GPU (A100 312, H100 989), for the time estimates of `recommend`
 cpus_per_node: 48
 mem_per_node: 170G        # the GPU partitions give only 20 GB per node by default

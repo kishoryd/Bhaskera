@@ -33,6 +33,8 @@ def test_newest_training_numbers_come_from_the_log_tail():
 
 def test_recipe_steps_progress_and_eta(tmp_path):
     assert hs.config_path_from_log(LOG_HEAD) == "recipes/demo.yaml"
+    banner = "=== bhaskera: job 143387, 2 nodes, 4 GPUs, config /h/u/runs/recipes/my-run-1.yaml ===\n=== node check ===\n"
+    assert hs.config_path_from_log(banner) == "/h/u/runs/recipes/my-run-1.yaml"     # stopped at the node check, before training
     recipe = tmp_path / "r.yaml"
     recipe.write_text("model:\n  name: m\ntraining:\n  lr: 0.1\n  max_steps: 400\n  eval_steps: 100\nlora:\n  max_steps: 7\n")
     assert hs.max_steps_of(recipe) == 400                                    # the one under training:, not another section
@@ -250,13 +252,25 @@ def test_free_gpus_per_partition_from_sinfo():
     assert by["gpu-small"]["free_gpus"] == 6 * 2 + 8 and by["gpu-small"]["gpus"] == 18 * 2 + 8
     assert by["gpu-small"]["free_nodes"] == 7 and by["gpu-small"]["down_nodes"] == 2 and by["gpu-small"]["gpus_per_node"] == 8
     assert by["gpu-debug"]["up"] is False and by["gpu-debug"]["free_gpus"] == 8
+    assert by["gpu-small"]["gpu_name"] == "A100" and by["gpu-debug"]["gpu_name"] == ""   # the GPU type when sinfo names one
 
 
 def test_gpu_availability_without_sinfo(monkeypatch):
     def boom(*a, **k):
         raise FileNotFoundError("sinfo")
     monkeypatch.setattr(hs.subprocess, "run", boom)
+    monkeypatch.setattr(hs, "_GPU_CACHE", [0.0, None])
     assert hs.gpu_availability()["partitions"] == []
+
+
+def test_gpu_availability_is_shared_for_a_few_seconds(monkeypatch):
+    calls = []
+    monkeypatch.setattr(hs, "_GPU_CACHE", [0.0, None])
+    monkeypatch.setattr(hs, "_gpu_availability_now", lambda: calls.append(1) or {"partitions": [len(calls)]})
+    assert hs.gpu_availability() == hs.gpu_availability() == {"partitions": [1]}
+    assert len(calls) == 1
+    monkeypatch.setattr(hs, "GPU_CACHE_S", 0.0)
+    assert hs.gpu_availability() == {"partitions": [2]}
 
 
 def test_ray_shutdown_messages_do_not_hide_the_end_of_training():
@@ -286,3 +300,32 @@ def test_the_job_script_drops_ray_shutdown_lines_only_after_training(tmp_path):
                      "adapter stored with the MLflow run"]) + "\n"
     out = subprocess.run(["awk", awk], input=log, capture_output=True, text=True).stdout.splitlines()
     assert out == ["(raylet) startup warning kept", "[epoch 0][step 1] loss=1.0", "Training finished", "adapter stored with the MLflow run"]
+
+
+def test_node_names_by_state_follow_sinfo():
+    from bhaskera.launcher.hub_state import parse_sinfo_nodes
+    out = parse_sinfo_nodes("gpu010|gpu|idle\ngpu002|gpu|mix\ngpu001|gpu|alloc\ngpu003|gpu|drain*\ngpu009|gpu|idle\ngpu001|debug|alloc\n")
+    assert out["gpu"] == {"free": ["gpu009", "gpu010"], "reserved": [], "busy": ["gpu001", "gpu002"], "down": ["gpu003"]}
+    assert out["debug"]["busy"] == ["gpu001"]
+
+
+def test_reserved_nodes_are_reserved_and_planned_ones_busy():
+    from bhaskera.launcher.hub_state import parse_sinfo_nodes
+    out = parse_sinfo_nodes("g1|gpu|plnd\ng2|gpu|resv\ng3|gpu|drng\ng4|gpu|inval\ng5|gpu|down*\ng6|gpu|idle\n")
+    assert out["gpu"] == {"free": ["g6"], "reserved": ["g2"], "busy": ["g1", "g3"], "down": ["g4", "g5"]}
+
+
+def test_hostlists_expand_and_grouped_sinfo_gives_node_states():
+    from bhaskera.launcher.hub_state import expand_hostlist, grouped_to_nodes, parse_sinfo_nodes
+    assert expand_hostlist("cbcn[0009-0011,0020],cbhm0317,gpu[7]") == ["cbcn0009", "cbcn0010", "cbcn0011", "cbcn0020", "cbhm0317", "gpu7"]
+    out = parse_sinfo_nodes(grouped_to_nodes("gpu|idle|g[01-02]\ngpu|resv|g03\ngpu|plnd|g[04,06]\ngpu|down*|g05\n"))
+    assert out["gpu"] == {"free": ["g01", "g02"], "reserved": ["g03"], "busy": ["g04", "g06"], "down": ["g05"]}
+
+
+def test_the_page_is_sent_compressed_when_the_browser_accepts_it():
+    import gzip
+    from bhaskera.launcher import ray_hub
+    body = b"x" * 10000
+    z = ray_hub._gzip_cached(body)
+    assert gzip.decompress(z) == body and len(z) < 1000
+    assert ray_hub._gzip_cached(body) is z          # the same page is compressed once

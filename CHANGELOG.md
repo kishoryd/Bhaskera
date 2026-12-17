@@ -5,12 +5,25 @@ All notable changes to Bhaskera are listed here. The format follows
 [Semantic Versioning](https://semver.org/): **MAJOR** for config or API changes that break existing
 runs, **MINOR** for new features that keep existing configs working, **PATCH** for fixes only.
 
-## [1.0.0] - 2026-12-01
+## [1.1.0] - 2026-12-17
 
-There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
+Version 1.1.0 replaces 1.0.0 (2026-12-01): the new console design and everything listed below. On PARAM Rudra `bhaskera/1.1.0` is the one shared install and the default module (`module load bhaskera`); it is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
 ### The latest changes
 
+- **Dashboard.** Copy buttons, and Verify on a dataset that checks out, show a tick; Delete files on a model is hold to confirm; the message after submitting is shorter; a running job's panel shows one time line (time used of the limit); the Jobs table shows the step bar for training and the stage in words otherwise.
+- **Run folders keep up with the module from the command line too.** `./submit.sh` now brings its folder's job scripts up to the installed ExaAI before each run (`python -m bhaskera.paths refresh`) and starts again if `submit.sh` itself changed; a copy that differs is kept as `<name>.before-<date>`. Run folders made before this replace their old `submit.sh` on their next run and the rest on the run after. Opening the dashboard did this already.
+- **Training jobs show their stage.** The Jobs table and the job panel show where a training job is: Queued, Setting up (with what it is doing, such as connecting the GPUs or loading the model), Training (with the step meter) or Finishing. When the node check stops a job, the Timeline now says which node and why. Also fixed: the magnetic hover now applies to every page's header buttons, including Add dataset.
+- **A Timeline for every job.** The job panel's Timeline tab shows where the time went (queue, setting up, training, wrap-up) and each stage with its time: submitted, nodes given, the node check, Ray, each start-up step of the trainer, the first step, every evaluation and checkpoint, and the end. The longest stage is marked. Training jobs write the stages to `logs/timeline_<job id>.tsv` (`BHASKERA_TIMELINE`); older jobs show Slurm's times only.
+- **The page shows its evidence and its commands.** A failed job's panel lists what `bhaskera-diagnose` found, each with the log line it rests on; a click shows the lines around it. Check first and every job started from the page show the `./submit.sh` line behind them, with Copy. Also fixed: the job panel no longer leaves a gap on the right of wide screens, and the top search box shows a text cursor.
+- **Shared memory is freed when a job ends.** Killed jobs (cancelled, failed, out of time) used to leave files in `/dev/shm` that held a node's memory until the staff cleared them; the node check then stopped the next job there. Each node's part of a training, evaluation or serving job now runs through `bhaskera.launcher.shmclean`, which removes your files made during the job once nothing uses them, however the job ends. Nothing is removed while another job of yours runs on the same node. `BHASKERA_SHM_CLEAN=0` turns it off. Tested on PARAM Rudra after a normal end and after `scancel`.
+- **`bhaskera-diagnose` says how a job ended.** Finished, cancelled, stopped by the node check, or failed and why, each with the log line and its number. When no known cause matches it shows the first real error. `--json` gives the same for scripts.
+- **`bhaskera-diag` measures properly and exits cleanly.** Warm-up calls, 20 timed all-reduces of 256 MB, bus bandwidth (as nccl-tests reports it) and the nodes used. A worker no longer aborts after PASSED. On PARAM Rudra NCCL uses InfiniBand between nodes (8.5 to 9 GB/s bus bandwidth on the 100 Gb/s port).
+- **Preflight is quicker and quieter.** The tokenizer check reads `tokenizer.json` without loading transformers (Check first: about 4 s instead of 35 s). Tokenized data made from a moved copy of the same model no longer warns.
+- **Dashboard.** Settings in the account menu (dark theme, Home charts, job-end alerts, menus on hover, less motion, forget saved filters); a sun and moon theme switch; failures that were run again count as resolved; the bell can be cleared item by item, all at once or by swiping; hold to confirm also on Cancel job and Stop endpoint; a tick when a job is submitted; a Metrics tab with charts for every node; loading placeholders while a page or dialog opens; filters remembered per page; 30 days of ended jobs.
+
+- **MLflow's run lists open fast on a large store.** The MLflow the dashboard starts keeps every run it has read and reads a run's files again only when they change, so a run list no longer re-reads every metric file of every run. Set `BHASKERA_MLFLOW_CACHE=0` for plain MLflow.
+- **A faulty node is used again after 24 hours.** It was three days. Set `BHASKERA_BAD_NODE_HOURS` for another limit.
 - **The dashboard opens on the folder you work in.** `submit.sh` remembers its folder, and the dashboard uses it when it is started
   from anywhere else: another folder, the home folder after the move to a login node with internet, or the one-line command from a
   laptop (which now also passes the folder). `bhaskera-dashboard ray --workdir <folder>` opens a page on any run folder, so separate
@@ -193,5 +206,6 @@ clusters with Ray.
 - `configs/` has the option reference, one starter per parallelism for text and for multimodal, and a tokenizer config for each
   model type. Tested recipes for the supported models are in `slurm/recipes/`.
 
-[Unreleased]: https://github.com/kishoryd/Bhaskera/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/kishoryd/Bhaskera/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/kishoryd/Bhaskera/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/kishoryd/Bhaskera/releases/tag/v1.0.0

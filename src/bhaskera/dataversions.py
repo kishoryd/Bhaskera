@@ -112,21 +112,94 @@ def fingerprint(root: Path, progress: Optional[Callable[[int], None]] = None, st
 
 
 def describe(root: Path) -> dict:
-    """What a folder holds: tokenised cache (rows, sequence length, tokenizer) or raw files (lines of JSONL, when small)."""
+    """What a folder holds: tokenised cache (rows, sequence length, tokenizer) or raw files (rows when cheap to count, and the layout)."""
     from .launcher import recipes
     info = recipes.cache_info(root) if root.is_dir() else None
     if info:
         return {"kind": "tokenized", "rows": info.get("rows"), "seq_len": info.get("seq_len"), "tokenizer": info.get("model") or None}
-    rows, small = 0, 0
+    from .launcher import peek
+    got = peek.describe(str(root))                      # Parquet is read in a child process: never in the dashboard's threads
+    return {"kind": "raw", "rows": got.get("rows"), "seq_len": None, "tokenizer": None, "layout": got.get("layout")}
+
+
+def _count_rows(root: Path) -> Optional[int]:
+    """Rows of JSONL (lines, when small) and Parquet (from the file footer); None when other files make the count unknown."""
+    rows, small, known = 0, 0, False
+    from .launcher.rows_io import HUB_METADATA
     for f in _files(root):
-        if f.suffix.lower() in (".jsonl", ".json"):
-            size = f.stat().st_size
-            small += size
+        suffix = f.suffix.lower()
+        if f.name.lower() in HUB_METADATA:
+            continue
+        if suffix in (".jsonl", ".ndjson"):
+            small += f.stat().st_size
             if small > ROWS_LIMIT:
-                return {"kind": "raw", "rows": None, "seq_len": None, "tokenizer": None}
+                return None
             with open(f, "rb") as fh:
                 rows += sum(block.count(b"\n") for block in iter(lambda: fh.read(CHUNK), b""))
-    return {"kind": "raw", "rows": rows or None, "seq_len": None, "tokenizer": None}
+            known = True
+        elif suffix == ".parquet":
+            try:
+                import pyarrow.parquet as pq
+                rows += pq.ParquetFile(f).metadata.num_rows
+                known = True
+            except Exception:
+                return None
+        elif suffix in (".json", ".csv", ".tsv", ".arrow", ".txt", ".gz"):
+            return None
+    return rows if known else None
+
+
+def guess_layout(row) -> Optional[str]:
+    """The training layout one record is written in, from its fields: chatml, sharegpt, alpaca, dolly, prompt_completion, qa or text."""
+    if not isinstance(row, dict):
+        return None
+    keys = set(row)
+    msgs = row.get("messages")
+    if isinstance(msgs, list):
+        if any(isinstance(m, dict) and m.get("tool_calls") for m in msgs):
+            return "tool_calling"
+        if any(isinstance(m, dict) and m.get("reasoning_content") for m in msgs):
+            return "reasoning"
+        return "chatml"
+    if isinstance(row.get("conversations"), list):
+        return "sharegpt"
+    media = [k for k in ("image", "images", "audio", "video") if k in keys]
+    if media:
+        return "+".join(m.rstrip("s") for m in media) + " + text"
+    if {"instruction", "output"} <= keys:
+        return "alpaca"
+    if {"instruction", "response"} <= keys:
+        return "dolly"
+    if {"prompt", "completion"} <= keys:
+        return "prompt_completion"
+    if {"question", "answer"} <= keys:
+        return "qa"
+    if "text" in keys:
+        return "text"
+    return None
+
+
+def layout_of(root: Path) -> Optional[str]:
+    """The layout of the first readable record in the folder or file; None when it cannot be told."""
+    try:
+        from .launcher import rows_io
+        for _number, row, _raw in rows_io.iter_rows(root):
+            if row is not None:
+                return guess_layout(row)
+    except Exception:
+        return None
+    return None
+
+
+LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
+
+
+def check_label(label) -> str:
+    if label in (None, ""):
+        return ""
+    if not isinstance(label, str) or not LABEL.match(label.strip()):
+        raise DataError("a version name is letters, digits, _, - and . (at most 40), starting with a letter or digit")
+    return label.strip()
 
 
 def _check_name(name) -> str:
@@ -149,10 +222,16 @@ def _folder(path) -> Path:
 
 
 def add(name, path, note: str = "", source: Optional[dict] = None, progress: Optional[Callable[[int], None]] = None,
-        stop: Optional[threading.Event] = None) -> dict:
-    """Register the data at ``path`` under ``name``. The same content again returns its version (``new`` False); changed content is the next number."""
+        stop: Optional[threading.Event] = None, label: str = "") -> dict:
+    """Register the data at ``path`` under ``name``. The same content again returns its version (``new`` False); changed content is the next number.
+
+    ``label`` is an optional version name shown beside the number, such as march-2026."""
     name = _check_name(name)
+    label = check_label(label)
     root = _folder(path)
+    if root.is_dir() and (root / "submit.sh").is_file():
+        raise DataError(f"{root} is a run folder (it has submit.sh, recipes and logs), not a dataset: register the data folder inside it, "
+                        f"for example {root}/data/<name>")
     if not isinstance(note, str) or len(note) > 2000:
         raise DataError("the note is text of at most 2000 characters")
     digest, nfiles, nbytes = fingerprint(root, progress, stop)
@@ -162,13 +241,16 @@ def add(name, path, note: str = "", source: Optional[dict] = None, progress: Opt
         versions = reg.setdefault(name, {"versions": []})["versions"]
         for v in versions:
             if v["hash"] == digest:
+                if label and v.get("label") != label:
+                    v["label"] = label
+                    _save(reg)
                 if str(root) != v["path"]:
                     v["path"], v["quick"] = str(root), quick_signature(root)      # the same content, kept in another place now
                     _save(reg)
                 return {**v, "name": name, "new": False}
         v = {"version": max((x["version"] for x in versions), default=0) + 1, "hash": digest, "path": str(root), "quick": quick_signature(root),
              "files": nfiles, "bytes": nbytes, "created": int(time.time()), "note": note.strip(), "source": source or {"type": "path", "path": str(root)},
-             "user": os.environ.get("USER", ""), **meta}
+             "user": os.environ.get("USER", ""), "label": label, **meta}
         versions.append(v)
         _save(reg)
     return {**v, "name": name, "new": True}
@@ -180,7 +262,8 @@ _seen: dict[tuple, tuple[float, str]] = {}
 
 
 def status(v: dict, fresh: bool = False) -> str:
-    """'ok' when the files are as they were registered, 'changed' when not, 'missing' when the folder is gone (no file is read).
+    """'ok' when the files look as registered (or Verify found the same contents), 'changed' when Verify found different contents,
+    'unverified' when sizes or dates moved but nobody has compared the contents yet, 'missing' when the folder is gone (no file is read).
 
     Small versions are checked every time. A version of more than ``BIG_FILES`` files is remembered for ``BIG_MAX_AGE`` seconds
     unless ``fresh`` is set (the check before a training run always is)."""
@@ -194,7 +277,8 @@ def status(v: dict, fresh: bool = False) -> str:
         out = "missing"
     else:
         try:
-            out = "ok" if quick_signature(root) == v.get("quick") else "changed"
+            q = quick_signature(root)
+            out = "ok" if q == v.get("quick") else "changed" if q == v.get("changed_quick") else "unverified"
         except OSError:
             out = "missing"
     _seen[key] = (time.monotonic(), out)
@@ -206,9 +290,27 @@ def listing() -> list[dict]:
     out = []
     for name, entry in sorted(_load().items()):
         versions = sorted(entry.get("versions", []), key=lambda v: -v["version"])
+        for v in versions:
+            if v.get("kind") == "raw" and "layout" not in v and Path(v["path"]).exists():
+                from .launcher import peek
+                got = peek.describe(v["path"])                # registered before layouts were recorded
+                v["layout"], v["rows"] = got.get("layout"), got.get("rows") if got.get("rows") is not None else v.get("rows")
+                _remember_layout(name, v["version"], v["layout"], v["rows"])
         out.append({"name": name, "latest": versions[0]["version"] if versions else None,
                     "versions": [{**v, "status": status(v)} for v in versions]})
     return out
+
+
+def _remember_layout(name, version, layout, rows) -> None:
+    try:
+        with _lock:
+            reg = _load()
+            for v in reg.get(name, {}).get("versions", []):
+                if v["version"] == version:
+                    v["layout"], v["rows"] = layout, rows
+            _save(reg)
+    except Exception:
+        pass
 
 
 def get(name, version=None) -> dict:
@@ -236,8 +338,35 @@ def verify(name, version=None, progress: Optional[Callable[[int], None]] = None,
     root = Path(v["path"])
     if not root.exists():
         return {"name": name, "version": v["version"], "status": "missing", "path": v["path"]}
+    q = quick_signature(root)
     digest, _, _ = fingerprint(root, progress, stop)
-    return {"name": name, "version": v["version"], "status": "ok" if digest == v["hash"] else "changed", "path": v["path"]}
+    result = "ok" if digest == v["hash"] else "changed"
+    with _lock:                                     # remember the answer, so the list shows it until the files move again
+        reg = _load()
+        for x in reg.get(name, {}).get("versions", []):
+            if x["version"] == v["version"]:
+                if result == "ok":
+                    x["quick"] = q
+                    x.pop("changed_quick", None)
+                else:
+                    x["changed_quick"] = q
+        _save(reg)
+    _seen.clear()
+    return {"name": name, "version": v["version"], "status": result, "path": v["path"]}
+
+
+def available(name, version=None) -> dict:
+    """Whether the data of a version is still where it was registered: the folder, and how many files and bytes it holds now."""
+    v = get(name, version)
+    root = Path(v["path"])
+    if not root.exists():
+        return {"name": name, "version": v["version"], "path": v["path"], "available": False}
+    try:
+        files = _files(root)
+        nbytes = sum(f.stat().st_size for f in files)
+    except OSError as e:
+        return {"name": name, "version": v["version"], "path": v["path"], "available": False, "problem": str(e)}
+    return {"name": name, "version": v["version"], "path": v["path"], "available": bool(files), "files": len(files), "bytes": nbytes}
 
 
 def remove(name, version) -> dict:
@@ -250,6 +379,31 @@ def remove(name, version) -> dict:
             del reg[name]
         _save(reg)
     return {"name": name, "version": v["version"], "removed": True}
+
+
+def edit(name, version, new_name=None, note=None, label=None) -> dict:
+    """Change the note of one version and/or rename the whole dataset (every version moves). Files are not touched."""
+    v = get(_check_name(name), version)
+    if note is not None and (not isinstance(note, str) or len(note) > 2000):
+        raise DataError("the note is text of at most 2000 characters")
+    target = name if new_name in (None, "", name) else _check_name(new_name)
+    label = None if label is None else check_label(label)
+    with _lock:
+        reg = _load()
+        if target != name and target in reg:
+            raise DataError(f"a dataset called {target} already exists: choose another name")
+        if note is not None:
+            for x in reg[name]["versions"]:
+                if x["version"] == v["version"]:
+                    x["note"] = note.strip()
+        if label is not None:
+            for x in reg[name]["versions"]:
+                if x["version"] == v["version"]:
+                    x["label"] = label
+        if target != name:
+            reg[target] = reg.pop(name)
+        _save(reg)
+    return {"name": target, "version": v["version"], "renamed": target != name}
 
 
 def for_path(path, fresh: bool = True) -> Optional[dict]:

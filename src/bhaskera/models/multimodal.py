@@ -32,13 +32,15 @@ import torch.nn as nn
 
 logger = logging.getLogger(__name__)
 
+from bhaskera.mm_settings import (DATA_MODALITIES, _KIND_ALIASES, normalize_kind,  # noqa: E402,F401  (re-exported)
+                                  check_multimodal_settings)
+
 # modality -> (attribute of the HF config that marks it, names the tower goes by in the module tree)
 ENCODER_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     "vision": ("vision_config", ("visual", "vision_tower", "vision_model")),
     "audio":  ("audio_config",  ("audio_tower", "audio_encoder", "audio_model")),
 }
 MODALITIES = tuple(ENCODER_SPECS)               # encoder modalities a model can have
-DATA_MODALITIES = ("text", "image", "video", "audio")   # what a data row can carry
 _BLOCK_LIST_NAMES = ("blocks", "layers")
 
 
@@ -74,16 +76,6 @@ def config_modalities(config) -> list[str]:
 
 def is_multimodal_config(config) -> bool:
     return bool(config_modalities(config))
-
-
-_KIND_ALIASES = {"image_text": "multimodal", "vit": "image_classifier", "image_classification": "image_classifier"}
-
-
-def normalize_kind(kind: str) -> str:
-    kind = _KIND_ALIASES.get((kind or "auto").lower(), (kind or "auto").lower())
-    if kind not in ("auto", "causal_lm", "multimodal", "image_classifier"):
-        raise ValueError(f"model.kind must be auto, causal_lm, multimodal or image_classifier, got {kind!r}")
-    return kind
 
 
 def resolve_kind(kind: str, model_config) -> str:
@@ -267,36 +259,5 @@ def encoder_exclude_regex(modalities: Iterable[str]) -> Optional[str]:
     return rf"(.*\.)?({'|'.join(names)})\..*" if names else None
 
 
-# ── settings that cannot work with non-text data ───────────────────────
+# ── settings that cannot work with non-text data: bhaskera.mm_settings (no torch needed) ──
 
-def check_multimodal_settings(cfg) -> None:
-    """
-    Fail early, with a plain message, on settings that cannot work with image, video or
-    audio data. Called by the launcher on the driver and by every worker.
-    """
-    modalities = [str(m).lower() for m in (getattr(cfg.data, "modalities", None) or ["text"])]
-    unknown = [m for m in modalities if m not in DATA_MODALITIES]
-    if unknown:
-        raise ValueError(f"data.modalities has unknown entries {unknown}; allowed: {list(DATA_MODALITIES)}")
-    kind = normalize_kind(getattr(cfg.model, "kind", "auto"))
-    if kind == "image_classifier":                 # checked by trainer/vision_loop.check_settings instead
-        return
-    non_text = [m for m in modalities if m != "text"]
-    if not non_text and kind != "multimodal":
-        return
-    strategy = str(cfg.training.distributed.strategy).lower()
-    problems = []
-    if non_text and kind == "causal_lm":
-        problems.append(f"data.modalities has {non_text} but model.kind is causal_lm")
-    if strategy == "pipeline":
-        problems.append("training.distributed.strategy: pipeline does not support multimodal models yet (use fsdp or ddp)")
-    if getattr(cfg.data, "runtime_packing", False):
-        problems.append("data.runtime_packing is text-only; set it to false for multimodal data")
-    if str(getattr(cfg.model, "quantization", "none")).lower() != "none":
-        problems.append("model.quantization (QLoRA) is not supported for multimodal models yet")
-    if non_text and not getattr(cfg.data, "tokenized_path", None) and not getattr(cfg.data, "cache_dir", None):
-        # live tokenisation works but re-decodes every image / audio file on every run
-        logger.warning("multimodal data without data.tokenized_path decodes every media file at start-up; "
-                       "run bhaskera-tokenize first")
-    if problems:
-        raise ValueError("Multimodal settings problem(s):\n  - " + "\n  - ".join(problems))

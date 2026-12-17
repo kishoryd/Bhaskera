@@ -27,10 +27,10 @@ with a message that says what is missing.
 - [ ] A row in `RELEASE_TESTING.md`: what ran, and what is still open.
 
 ## 5. Ship it
-There is one version number, 1.0.0, and one shared install on PARAM Rudra, `bhaskera/1.0.0`, which is updated in place. There are no per-feature version numbers and no new tags to make.
+There is one version number, 1.1.0, and one shared install on PARAM Rudra, `bhaskera/1.1.0`, which is updated in place. There are no per-feature version numbers and no new tags to make.
 
 - [ ] `CHANGELOG.md`: a line for the feature under *The latest changes*.
-- [ ] `slurm/modulefiles/bhaskera/1.0.0.lua`: the help text says what it can do now.
+- [ ] `slurm/modulefiles/bhaskera/1.1.0.lua`: the help text says what it can do now.
 - [ ] `python scripts/release.py check` has no errors (it needs a clean git tree, so commit first).
 - [ ] Push to `main`.
 - [ ] On PARAM Rudra, as the maintainer account, on a login node with internet: `bash scripts/update_central.sh` switches the shared install to the latest `main` (it refuses if the new code needs different packages or if ExaAI jobs are running, and it keeps a dated backup to go back to).
