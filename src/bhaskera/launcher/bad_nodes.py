@@ -93,6 +93,12 @@ def main() -> None:
     args = p.parse_args()
     if args.action == "exclude":
         print(exclude_list(extra=args.extra))
+        if os.environ.get("SLURM_ACCOUNT"):               # called by a run folder's submit.sh (every version does this)
+            try:
+                from bhaskera import paths
+                paths.refresh_old_submit()
+            except Exception:
+                pass
     elif args.action == "forget":
         if not args.host:
             p.error("forget needs a node name")

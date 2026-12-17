@@ -32,3 +32,39 @@ def test_the_kit_itself_and_folders_without_submit_are_left_alone(tmp_path):
     other = tmp_path / "other"; other.mkdir()
     assert paths.refresh_scripts(kit, {"BHASKERA_KIT": str(kit)}) == []
     assert paths.refresh_scripts(other, {"BHASKERA_KIT": str(kit)}) == [] and not (other / "submit.sh").exists()
+
+
+def test_an_old_submit_is_replaced_alone_and_a_new_one_refreshes_itself(tmp_path):
+    kit, run = tmp_path / "kit", tmp_path / "run"
+    kit.mkdir(); run.mkdir()
+    (kit / "submit.sh").write_text("python -m bhaskera.paths refresh")
+    (kit / "train.sbatch").write_text("new train")
+    (run / "submit.sh").write_text("old submit")
+    (run / "train.sbatch").write_text("old train")
+    env = {"BHASKERA_KIT": str(kit)}
+    assert paths.refresh_old_submit(run, env) == ["submit.sh"]
+    assert (run / "train.sbatch").read_text() == "old train", "the running old submit.sh keeps its own job scripts"
+    assert paths.refresh_old_submit(run, env) == [], "a submit.sh that refreshes itself is left to do so"
+    assert paths.refresh_scripts(run, env) == ["train.sbatch"]
+
+
+def test_the_shell_submit_restarts_itself_after_an_update(tmp_path):
+    import os, shutil, subprocess, sys
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[4] / "slurm" / "submit.sh"
+    kit, run = tmp_path / "kit", tmp_path / "run"
+    kit.mkdir(); run.mkdir()
+    shutil.copy(src, kit / "submit.sh")
+    (kit / "train.sbatch").write_text("new train")
+    (run / "submit.sh").write_text(src.read_text().replace("Follow the module", "an older copy"))
+    (run / "submit.sh").chmod(0o755)
+    (run / "train.sbatch").write_text("old train")
+    bindir = tmp_path / "bin"; bindir.mkdir()
+    (bindir / "python").symlink_to(sys.executable)
+    env = dict(os.environ, BHASKERA_KIT=str(kit), BHASKERA_DIR=str(tmp_path / "nodir"), HOME=str(tmp_path),
+               PATH=f"{bindir}:{os.environ['PATH']}", PYTHONPATH=str(Path(paths.__file__).resolve().parents[1]))
+    r = subprocess.run(["./submit.sh"], cwd=run, env=env, capture_output=True, text=True, timeout=60)
+    assert "Updated the job scripts" in r.stdout and "submit.sh" in r.stdout and "train.sbatch" in r.stdout
+    assert (run / "submit.sh").read_bytes() == (kit / "submit.sh").read_bytes()
+    assert (run / "train.sbatch").read_text() == "new train"
+    assert [p.read_text() for p in run.glob("train.sbatch.before-*")] == ["old train"]

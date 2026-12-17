@@ -22,6 +22,15 @@ cd "$(dirname "$0")"
 # This folder is the user's run folder: everything the user creates stays in it (see src/bhaskera/paths.py). A copy a user already keeps in the
 # home folder (~/mlflow-runs, ~/.cache/huggingface) is used until a copy or a link exists here, so that no run disappears.
 export BHASKERA_WORKDIR="$PWD"
+# Follow the module: bring this folder's job scripts up to the shared kit's (python -m bhaskera.paths refresh; a changed copy is kept as
+# <name>.before-<date>), and start again if submit.sh itself changed.
+if [[ -z "${BHASKERA_REFRESHED:-}" ]] && command -v python >/dev/null; then
+    UPDATED="$(python -m bhaskera.paths refresh "$PWD" 2>/dev/null || true)"
+    if [[ -n "$UPDATED" ]]; then
+        echo "$UPDATED"
+        [[ "$UPDATED" == *submit.sh* ]] && BHASKERA_REFRESHED=1 exec ./submit.sh "$@"
+    fi
+fi
 # Remember this folder (newest first, at most 8), so that the dashboard opens here even when it is started from another folder or node.
 if [[ -w "$PWD" ]] && mkdir -p "$HOME/.bhaskera" 2>/dev/null; then
     { echo "$PWD"; { grep -vxF "$PWD" "$HOME/.bhaskera/workdirs" 2>/dev/null || true; } | head -7; } > "$HOME/.bhaskera/.workdirs.$$" \

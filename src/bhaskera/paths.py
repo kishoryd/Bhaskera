@@ -129,7 +129,8 @@ def kit_folder(env: Optional[dict] = None) -> Optional[Path]:
     return None
 
 
-def refresh_scripts(folder: Optional[Path], env: Optional[dict] = None, today: Optional[str] = None) -> list[str]:
+def refresh_scripts(folder: Optional[Path], env: Optional[dict] = None, today: Optional[str] = None,
+                    only: Optional[set] = None) -> list[str]:
     """Bring a run folder's job scripts (submit.sh, *.sbatch) up to the shared kit's: a run folder gets its own copy once, so without this
     an updated module would still submit with old scripts. A script that differs is kept as <name>.before-<date> first, so nothing the
     user changed is lost. Recipes, data, logs and everything else are never touched. Returns the names brought up to date."""
@@ -149,6 +150,8 @@ def refresh_scripts(folder: Optional[Path], env: Optional[dict] = None, today: O
     stamp = today or time.strftime("%Y%m%d")
     done = []
     for src in sorted([kit / "submit.sh"] + list(kit.glob("*.sbatch"))):
+        if only is not None and src.name not in only:
+            continue
         dst = folder / src.name
         try:
             if dst.is_file() and dst.read_bytes() == src.read_bytes():
@@ -303,3 +306,32 @@ def apply_cache_env(env: Optional[dict] = None, cwd: Optional[Path] = None) -> N
     target = hf_home(env, cwd)
     if target is not None:
         os.environ.setdefault("HF_HOME", str(target))
+
+
+def refresh_old_submit(folder: Optional[Path] = None, env: Optional[dict] = None) -> list[str]:
+    """For a submit.sh copied before submit.sh refreshed itself: replace only submit.sh (the running one is renamed, not changed, so it
+    finishes as it is, with its own job scripts). Its next run brings the rest up to date."""
+    folder = Path(folder or Path.cwd())
+    try:
+        if "bhaskera.paths refresh" in (folder / "submit.sh").read_text(errors="replace"):
+            return []
+    except OSError:
+        return []
+    return refresh_scripts(folder, env, only={"submit.sh"})
+
+
+def _main(argv: Optional[list] = None) -> int:
+    import sys
+    a = list(sys.argv[1:] if argv is None else argv)
+    if not a or a[0] != "refresh":
+        print("usage: python -m bhaskera.paths refresh [run folder]", file=sys.stderr)
+        return 2
+    folder = Path(a[1]) if len(a) > 1 else Path.cwd()
+    done = refresh_scripts(folder)
+    if done:
+        print(f"Updated the job scripts in {folder} to this ExaAI version: {', '.join(done)} (old copies kept as <name>.before-<date>)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_main())
