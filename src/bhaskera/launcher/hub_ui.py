@@ -686,6 +686,10 @@ ol.jsb li.c i{border-color:#0f62fe;box-shadow:0 0 0 4px rgba(15,98,254,.18);anim
 tr:hover .ovb,tr.on .ovb,.ovb:focus-visible,.ovb[aria-expanded=true]{opacity:1}
 .rowmenu>summary.ovb{display:grid;margin-left:auto}.rowmenu>summary.ovb .ic{width:16px;height:16px;fill:currentColor}.rowmenu[open]>summary.ovb,tr.sel .ovb,tr[aria-selected=true] .ovb{opacity:1}
 .ovb:hover{background:var(--bdi)}
+.dt td.jidc{white-space:nowrap}.jdel,.jdel0{display:inline-grid;place-items:center;width:24px;height:24px;margin:-4px -4px -4px 6px;vertical-align:middle}
+.jdel{border:0;border-radius:4px;background:none;color:var(--muted);cursor:pointer;opacity:0;transition:opacity var(--fast) var(--std)}
+.jdel .ic{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4}
+#rows tr:hover .jdel,.jdel:focus-visible{opacity:1}.jdel:not(.jcp):hover{color:var(--bad);background:var(--bdi)}.jcp:hover{color:var(--tx);background:var(--bdi)}.jcp.copied{color:var(--ok)}.jcp+.jdel,.jcp+.jdel0{margin-left:2px}
 .pg{display:flex;align-items:stretch;height:48px;border-top:1px solid var(--bd);font-size:15px;color:var(--tx2)}
 .pg>*{display:flex;align-items:center;padding:0 16px;border-right:1px solid var(--bd)}
 .pg .grow{flex:1}
@@ -1406,7 +1410,7 @@ dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,9
  <symbol id="i-chevl" viewBox="0 0 16 16"><path d="M10 4L6 8l4 4"/></symbol>
  <symbol id="i-chevr" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
  <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M2.5 8h11M9 3.5L13.5 8 9 12.5"/></symbol>
- <symbol id="i-close" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></symbol>
+ <symbol id="i-close" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></symbol><symbol id="i-trash" viewBox="0 0 16 16"><path d="M2.5 4h11M6 4V2.5h4V4M3.8 4l.8 9.5h6.8l.8-9.5M6.6 6.5v4.8M9.4 6.5v4.8"/></symbol>
  <symbol id="i-over" viewBox="0 0 16 16"><circle cx="8" cy="3.5" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="8" cy="12.5" r="1"/></symbol>
  <symbol id="i-sort" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"/></symbol>
  <symbol id="i-filter" viewBox="0 0 16 16"><path d="M2 3h12L9.5 8.5V13l-3 1.5v-6z"/></symbol>
@@ -4843,7 +4847,7 @@ function drawJobs(anim){
       '<td class="c-kind">'+esc(x.kind)+'</td>'+
       '<td class="c-prog">'+prog+'</td>'+
       '<td class="r mono">'+(x.secs==null?"–":hms(x.secs))+'</td>'+
-      '<td class="r mono">'+x.id+'</td>'+
+      '<td class="r mono jidc">'+x.id+'<button type="button" class="jdel jcp" data-jcp="'+x.id+'" aria-label="Copy job ID '+x.id+'" title="Copy job ID">'+ic("copy")+'</button>'+(/running|serving|queued/.test(x.st)?'<span class="jdel0"></span>':'<button type="button" class="jdel" data-jdel="'+x.id+'" aria-label="Remove job '+x.id+' from the list" title="Remove from the list. Its log, files and MLflow run stay.">'+ic("trash")+'</button>')+'</td>'+
       '</tr>';
   }).join(""):'<tr><td colspan="7" class="xempty">'+(all.length?'<b>No jobs match</b>Clear the filter or pick another tab.':
       '<b>No jobs yet</b>Start one from Training, Datasets or Evaluation. Jobs from the last 24 hours are listed here.')+'</td></tr>';
@@ -5116,7 +5120,6 @@ function jactions(r){
   else if(r.st==="completed"&&r.k==="train"&&r.run){ a.push('<button class="xbtn" type="button" data-start="register"'+runAttr+'>Register model'+ic("arrow")+'</button>'); a.push(restartXbtn(r,false)); a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>':logb); }
   else if(/failed|cancelled|completed/.test(r.st)&&(r.k==="serve"||r.k==="eval")){ a.push(restartXbtn(r,true)); a.push(logb); }
   else a.push(logb);
-  if(!/running|serving|queued/.test(r.st)) a.push('<button class="xbtn x2" type="button" data-jhide="'+r.id+'" title="Take it off this list. Its log, files and MLflow run stay.">Remove</button>');
   return a.join("");
 }
 /* What bhaskera-diagnose says about a job, and the command it was started with: asked once per job when its panel opens. */
@@ -5438,6 +5441,8 @@ document.addEventListener("click",function(e){
   if((b=t.closest("input[data-c]"))){ JS.checked[b.getAttribute("data-c")]=b.checked; syncChecks(); return; }
   if(t.closest("#cball")){ var on=t.checked; jvisible().forEach(function(x){ JS.checked[x.id]=on; }); document.querySelectorAll("input[data-c]").forEach(function(c){ c.checked=on; }); syncChecks(); return; }
   if(t.closest("td.cb")) return;
+  if((b=t.closest("#rows [data-jcp]"))){ var jid=b.getAttribute("data-jcp"); (navigator.clipboard?navigator.clipboard.writeText(jid):Promise.reject()).then(function(){ copiedTick(b,"Job ID copied"); }).catch(function(){ window.prompt("Copy this:",jid); }); return; }
+  if((b=t.closest("#rows [data-jdel]"))){ hideJobs([b.getAttribute("data-jdel")]); return; }
   if((b=t.closest("#rows tr[data-id]"))&&!t.closest("a,button")){ var id=Number(b.getAttribute("data-id")); jselect(JS.sel===id?null:id); return; }
   if((b=t.closest("#stabs button"))){ setTab(b.getAttribute("data-t")); return; }
   if((b=t.closest("[data-tab]"))){ e.preventDefault(); go("home"); setTab(b.getAttribute("data-tab")); var dt=$("#jobs .dt"); if(dt) dt.scrollIntoView({behavior:"smooth",block:"start"}); return; }
