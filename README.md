@@ -11,7 +11,7 @@ writes checkpoints and logs every run to MLflow. Vision-language and audio model
 It has been run on PARAM Rudra (2 × A100 80 GB per node) on 8 to 128 nodes, with models from 14B to 235B parameters. All
 cluster-specific settings live in a small [cluster profile](#other-clusters).
 
-**Version 1.1.0** · Python 3.11 · PyTorch 2.6 · transformers 4.57
+**Version 1.0.0** · Python 3.11 · PyTorch 2.6 · transformers 4.57
 
 - Full guide: <https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/>
 - Every command, flag, recipe setting and environment variable: [Command Reference](docs/cli.md)

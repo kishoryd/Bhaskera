@@ -5,7 +5,7 @@
 #     bash scripts/update_central.sh            # the latest code on main
 #     bash scripts/update_central.sh <tag>      # or a branch, or a tag
 #
-# On PARAM Rudra there is one shared version, "bhaskera/1.1.0". Users type "module load bhaskera" and never have to change what they type;
+# On PARAM Rudra there is one shared version, "bhaskera/1.0.0". Users type "module load bhaskera" and never have to change what they type;
 # this script changes what is inside.
 #
 # Run it on a login node that has internet, as the account that owns /home/apps/bhaskera.
@@ -20,7 +20,7 @@
 set -euo pipefail
 
 REF="${1:-main}"
-NAME="${NAME:-1.1.0}"                                    # the name of the shared install (the folder and the module)
+NAME="${NAME:-1.0.0}"                                    # the name of the shared install (the folder and the module)
 APPS="${APPS:-/home/apps/bhaskera}"
 MODULES="${MODULES:-/home/apps/AIStack/bhaskera}"
 REPO="${REPO:-https://github.com/kishoryd/Bhaskera.git}"

@@ -1,7 +1,7 @@
 
 # Command Reference
 
-ExaAI is used from the terminal first; the [dashboard](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/homepage/) runs the same commands. Load it with `module load bhaskera/1.1.0`
+ExaAI is used from the terminal first; the [dashboard](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/homepage/) runs the same commands. Load it with `module load bhaskera/1.0.0`
 (or `source <install>/bhaskera-activate.sh`) and work in your run folder (`~/bhaskera-runs`, a copy of the kit with `submit.sh`).
 This page lists every option ExaAI has: each command with every flag (the command's own `--help`, collected from the installed version), every `submit.sh` mode, every [recipe setting](#recipe-settings) and every [environment variable](#environment-variables).
 

@@ -5,9 +5,9 @@ All notable changes to Bhaskera are listed here. The format follows
 [Semantic Versioning](https://semver.org/): **MAJOR** for config or API changes that break existing
 runs, **MINOR** for new features that keep existing configs working, **PATCH** for fixes only.
 
-## [1.1.0] - 2026-12-17
+## [1.0.0] - 2026-12-01
 
-Version 1.1.0 replaces 1.0.0 (2026-12-01): the new console design and everything listed below. On PARAM Rudra `bhaskera/1.1.0` is the one shared install and the default module (`module load bhaskera`); it is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
+There is one version number, 1.0.0, and the shared install on PARAM Rudra is updated in place. This section lists everything that changed since the first build of 2026-11-23, newest first.
 
 ### The latest changes
 
@@ -207,6 +207,5 @@ clusters with Ray.
 - `configs/` has the option reference, one starter per parallelism for text and for multimodal, and a tokenizer config for each
   model type. Tested recipes for the supported models are in `slurm/recipes/`.
 
-[Unreleased]: https://github.com/kishoryd/Bhaskera/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/kishoryd/Bhaskera/compare/v1.0.0...v1.1.0
+[Unreleased]: https://github.com/kishoryd/Bhaskera/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/kishoryd/Bhaskera/releases/tag/v1.0.0
