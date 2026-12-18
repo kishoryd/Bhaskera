@@ -490,7 +490,7 @@ header.shell{grid-column:1/-1;grid-row:1;min-width:0;display:flex;align-items:st
 .hbtn:hover{background:#353535;color:#f4f4f4}
 .hbtn .ic,.hbtn>svg{width:20px;height:20px}
 #navbtn{display:none}
-.prod{display:flex;align-items:center;padding:0 16px;width:256px;color:#f4f4f4;white-space:nowrap;border-right:1px solid #393939}
+.prod{display:flex;align-items:center;padding:0 16px;width:208px;color:#f4f4f4;white-space:nowrap;border-right:1px solid #393939}
 .prod b{font-weight:600;margin-left:4px}
 .prod svg{width:24px;height:24px;margin-right:10px;flex:none}
 .search{flex:0 1 560px;display:flex;align-items:center;gap:12px;padding:0 16px;color:#a8a8a8;transition:background-color var(--fast) var(--std)}
@@ -526,7 +526,7 @@ dd .cmdl{flex-wrap:wrap;align-items:flex-start;margin-top:0}dd .cmdl code{flex:1
 .gpuw{display:flex}.gpuw .gpupop{top:48px;margin-top:0;color:var(--tx)}
 
 /* side nav */
-#sidenav{grid-column:1;grid-row:2;width:256px;background:var(--l1);border-right:1px solid var(--bd);overflow:auto;display:flex;flex-direction:column;padding:8px 0 0;z-index:20}
+#sidenav{grid-column:1;grid-row:2;width:208px;background:var(--l1);border-right:1px solid var(--bd);overflow:auto;display:flex;flex-direction:column;padding:8px 0 0;z-index:20}
 .ngh{display:flex;align-items:center;gap:16px;width:100%;height:32px;padding:0 16px;border:0;background:none;color:var(--tx);font-weight:600;text-align:left}
 .ngh:hover{background:var(--hov)}
 .ngh .chev{margin-left:auto;transition:transform var(--mod) var(--std)}
@@ -1420,7 +1420,12 @@ svg.fl .fring0{fill:none;stroke:var(--facs);stroke-width:10}svg.fl .fring{fill:n
 svg.fl .fhat{fill:url(#flhat)}svg.fl .fhb{fill:var(--fgr0)}svg.fl .fhl{stroke:var(--fln);stroke-width:2}
 /* side menu: icons only (button at the top left), and by itself while a details panel is open */
 .nhome{display:flex;align-items:center}.nhome .ni{flex:1;min-width:0;width:auto}
-.nrail{position:fixed;top:64px;left:244px;z-index:25;width:24px;height:24px;padding:0;display:grid;place-items:center;border:1px solid var(--bd);border-radius:50%;background:var(--l1);color:var(--tx2);cursor:pointer;
+header.shell .search{margin-left:24px}
+.card.tablebox{padding:0}.card.tablebox th:first-child,.card.tablebox td:first-child{padding-left:20px}.card.tablebox th:last-child,.card.tablebox td:last-child{padding-right:20px}
+.nfoot{font-size:12px;letter-spacing:0}
+.nfoot .dot{border-radius:50%}
+.card.tablebox .pg{padding-left:20px!important;padding-right:20px!important}
+.nrail{position:fixed;top:64px;left:196px;z-index:25;width:24px;height:24px;padding:0;display:grid;place-items:center;border:1px solid var(--bd);border-radius:50%;background:var(--l1);color:var(--tx2);cursor:pointer;
   box-shadow:0 1px 3px rgba(0,0,0,.12);transition:left .2s cubic-bezier(.2,0,.38,.9),color .15s,border-color .15s,box-shadow .15s}
 .nrail:hover{color:var(--accent,#0f62fe);border-color:var(--accent,#0f62fe);box-shadow:0 2px 6px rgba(0,0,0,.18)}
 .nrail:focus-visible{outline:2px solid var(--accent,#0f62fe);outline-offset:2px}
@@ -1535,11 +1540,10 @@ table:not(.dt) th[aria-sort=descending] .sa{transform:rotate(180deg)}
   <button type="button" class="ni topi" data-go="train" data-nav="train"><svg class="ic"><use href="#i-train"/></svg><span class="nl">Training</span></button>
   <button type="button" class="ni topi" data-go="evaluate" data-nav="evaluate"><svg class="ic"><use href="#i-eval"/></svg><span class="nl">Evaluation</span></button>
   <button type="button" class="ni topi" data-go="serve" data-nav="serve"><svg class="ic"><use href="#i-deploy"/></svg><span class="nl">Inference</span></button>
-  <button type="button" class="ni topi off planned" disabled title="Agent builder, tools, traces and agent evaluation"><svg class="ic"><use href="#i-agent"/></svg><span class="nl">Agents</span><span class="tag">Planned</span></button>
   <div class="nsep"></div>
   <button type="button" class="ni topi" data-go="cluster" data-nav="cluster"><svg class="ic"><use href="#i-mon"/></svg><span class="nl">Cluster</span></button>
   <button type="button" class="ni topi" data-go="mlflow" data-nav="mlflow"><svg class="ic"><use href="#i-chart"/></svg><span class="nl">MLflow</span></button>
-  <div class="nfoot"><div class="live" title="The page refreshes by itself"><span class="dot" id="dot"></span><span id="updated">connecting…</span></div><span id="nver">ExaAI · powered by Bhaskera</span><br>© 2026 C-DAC · <a id="nav-docs" href="#" target="_blank" rel="noopener">Documentation</a></div>
+  <div class="nfoot"><div class="live" title="The page refreshes by itself"><span class="dot" id="dot"></span><span id="updated">connecting…</span></div><span id="nver">ExaAI</span><br>Powered by Bhaskera<br>© 2026 C-DAC · <a id="nav-docs" href="#" target="_blank" rel="noopener">Documentation</a></div>
 </nav>
 <script>(function(){ var n=document.getElementById("sidenav"), g=document.createElement("span"); g.className="nglide"; g.setAttribute("aria-hidden","true"); n.insertBefore(g,n.firstChild);
   n.addEventListener("pointerover",function(e){ var b=e.target.closest(".ni:not([disabled])"); if(!b) return; var first=!n.classList.contains("glide");
@@ -3155,7 +3159,7 @@ function renderMenus(){
       {ic:"wrench",t:"Troubleshooting",d:"Where it breaks and what to do",href:base?base+"troubleshooting/":"#",off:!base},
       {ic:"code",t:"Source code",d:"The project on GitHub",href:DOCS_SOURCE}]);
   var pl=s.portal||{};
-  $("#nav-docs").href=base||"#"; $("#nver").textContent="ExaAI "+(s.version||"")+" · powered by Bhaskera";
+  $("#nav-docs").href=base||"#"; $("#nver").textContent="ExaAI "+(s.version||"");
   var wd=s.workdir||"", others=(s.workdirs||[]).filter(function(p){return p!==wd}).slice(0,4), base_=function(p){ return p.split("/").filter(Boolean).pop()||p; };
   /* account menu: who, the run folder (click copies the path), settings, then two actions */
   var frow=function(p,act,tip,sub){ return '<button type="button" class="xmi arow" role="menuitem" data-act="'+act+'" data-path="'+esc(p)+'" title="'+esc(tip)+'">'+
