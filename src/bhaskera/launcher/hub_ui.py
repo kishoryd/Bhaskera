@@ -307,7 +307,12 @@ dialog.small{width:min(640px,94vw);height:auto;max-height:86vh}
 .gcta{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 16px;border-radius:0;font-weight:600;font-size:14.5px;background:var(--ink);color:var(--paper);border:0;margin:0 6px 0 10px;flex:none;white-space:nowrap;transition:background .14s,transform .14s}
 .gcta:hover{background:var(--accent);color:#fff}.gcta svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .gb.ub{padding:5px 10px 5px 6px;gap:8px;color:var(--text);font-weight:600}.gp.acct{min-width:260px}.mu{padding:10px 12px 8px;border-bottom:1px solid var(--border);margin:-2px -2px 6px}.mu b{display:block;font-size:15px}.mu span{font-size:13.5px;color:var(--muted)}
-.byepage{max-width:520px;margin:20vh auto 0;padding:0 24px;text-align:center}.byepage h1{margin:18px 0 8px;font:650 27px/1.2 var(--sans);letter-spacing:-.02em}.byepage p{color:var(--muted);line-height:1.6}.byepage code{display:inline-block;margin-top:6px}
+.byepage{max-width:560px;margin:16vh auto 0;padding:32px;background:var(--surface);border:1px solid var(--border);border-radius:4px;text-align:left}
+.byebrand{display:flex;align-items:center;gap:10px;font:600 15px/1 var(--sans);color:var(--text)}.byebrand .logo{width:28px;height:28px}
+.byepage h1{margin:24px 0 8px;font:600 24px/1.25 var(--sans);color:var(--text)}.byepage p{margin:0;color:var(--muted);font-size:15px;line-height:1.6}
+.byestep{margin:20px 0 24px;padding:16px;background:var(--bg);border:1px solid var(--border);border-radius:4px;display:grid;gap:8px;color:var(--muted);font-size:14px;line-height:1.5}
+.byestep code{justify-self:start;padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:4px;font:14px/1.4 var(--mono);color:var(--text)}
+.pslink.done{color:var(--ok)}
 .av{width:26px;height:26px;border-radius:50%;display:inline-grid;place-items:center;background:var(--accent-soft);color:var(--accent-ink);font-size:13px;font-weight:700}
 .pill.status{flex:none;box-sizing:border-box;height:32px;display:inline-flex;align-items:center;gap:7px;padding:0 12px;border:1px solid var(--border);border-radius:999px;background:var(--surface)}
 section,details.more,#chat-live,#cmpsec,#modsec{scroll-margin-top:84px}
@@ -459,6 +464,19 @@ body{font:15px/21px var(--sans);letter-spacing:.16px;font-feature-settings:"tnum
 :focus-visible{outline:2px solid var(--ac);outline-offset:-2px}
 .ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:square;vertical-align:middle}
 .copied{justify-content:center;color:var(--ok)!important}.copied .ic{stroke-width:2;margin:0}
+/* the tick of a copy that worked, with a short sparkle around it */
+.tkw{position:relative;display:inline-grid;place-items:center}
+.tkw>.ic{animation:tkpop .35s cubic-bezier(.2,1.6,.4,1) both;stroke-width:2;color:var(--ok)}
+.spk{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
+.spk i{position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:var(--ok);opacity:0;animation:spk .6s ease-out .05s both}
+.spk i:nth-child(2n){background:#f1c21b;width:3px;height:3px}
+.spk i:nth-child(1){--a:0deg}.spk i:nth-child(2){--a:60deg}.spk i:nth-child(3){--a:120deg}.spk i:nth-child(4){--a:180deg}.spk i:nth-child(5){--a:240deg}.spk i:nth-child(6){--a:300deg}
+@keyframes spk{0%{opacity:1;transform:rotate(var(--a)) translateX(4px) scale(1)}100%{opacity:0;transform:rotate(var(--a)) translateX(14px) scale(.4)}}
+@keyframes tkpop{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}
+html.calm .spk{display:none}html.calm .tkw>.ic{animation:none}
+@media (prefers-reduced-motion:reduce){.spk{display:none}.tkw>.ic{animation:none}}
+.pop .acct .arow>.acp.done{opacity:1;color:var(--ok);display:flex;align-items:center;gap:6px}
+.acct .acl{font-size:13px;font-weight:500}
 .ic.f{fill:currentColor;stroke:none}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .tag{display:inline-flex;align-items:center;height:18px;padding:0 8px;font-size:13px;letter-spacing:.32px;border-radius:9px;background:var(--l3);color:var(--tx2);vertical-align:1px;font-weight:400}
@@ -2976,7 +2994,8 @@ document.addEventListener("change",function(e){ var i=e.target; if(!i.matches||!
   }catch(x){} });
 document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#pop [data-setact=filters]"); if(!b) return;
   try{ Object.keys(localStorage).forEach(function(k){ if(k.indexOf("exa-fq-")===0||k.indexOf("exa-ft-")===0) localStorage.removeItem(k); }); }catch(x){}
-  toast("Saved filters forgotten. Pages open with all items shown next time."); });
+  if(b._t) clearTimeout(b._t); else b._h=b.textContent; b.textContent="Forgotten"; b.classList.add("done");
+  b._t=setTimeout(function(){ b.textContent=b._h; b.classList.remove("done"); b._t=0; },1400); });
 function renderMenus(){
   var offers=offer(), s=state||{}, ok=function(a){ return a.filter(Boolean); };
   var base=/^https?:\/\//.test(s.docs_url||"")?s.docs_url:"";
@@ -3057,6 +3076,9 @@ function closeMenus(){ closePop(); }
 $("#brand").addEventListener("click",function(e){ e.preventDefault(); closeMenus(); go("home"); });
 document.addEventListener("click",function(e){
   var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.phact [data-open],.cmpstart [data-open],.ni,.xmi,.hstrip [data-go],.glance [data-go],.hlist [data-go],.hmore [data-go]"); if(!it||it.classList.contains("off")) return;
+  if(it.getAttribute("data-act")==="wd-copy"){ var wp=it.getAttribute("data-path")||"";      /* the menu stays open; the row says it worked */
+    (navigator.clipboard?navigator.clipboard.writeText(wp):Promise.reject()).then(function(){ rowCopied(it); }).catch(function(){ window.prompt("Copy this:",wp); });
+    return; }
   closeMenus();
   var kind=it.getAttribute("data-open"), gp=it.getAttribute("data-go"), sc=it.getAttribute("data-scroll"), dg=it.getAttribute("data-dialog"), act=it.getAttribute("data-act");
   if(act==="logout"){ askLogout(); return; }
@@ -3103,8 +3125,10 @@ $("#bye-ok").addEventListener("click",function(){
     $("#bye").close();
     if(!r.j||!r.j.ok){ toast("Could not log out: "+((r.j&&r.j.error)||"the hub did not answer")); return; }
     if(r.j.mode==="portal"){ var pl=(state&&state.portal)||{}; location.href=pl.logout||"/logout"; return; }
-    document.body.innerHTML='<div class="byepage"><svg class="logo" viewBox="0 0 36 36" style="width:56px;height:56px" aria-hidden="true"><rect width="36" height="36" rx="10" fill="var(--accent)"/><path d="M9.5 19.5a8.5 8.5 0 0 1 17 0z" fill="#fff"/><rect x="8" y="22" width="20" height="2.4" rx="1.2" fill="#fff"/><rect x="11.5" y="26" width="13" height="2.4" rx="1.2" fill="#fff" opacity=".85"/><rect x="15" y="30" width="6" height="2.4" rx="1.2" fill="#fff" opacity=".7"/></svg>'+
-      '<h1>ExaAI has stopped</h1><p>You are logged out. Your jobs keep running on the cluster.<br>To open the page again, run the same command you used to start it, then reload this tab.</p></div>';
+    document.body.innerHTML='<main class="byepage"><div class="byebrand"><svg class="logo" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="8" fill="var(--accent)"/><path d="M9.5 19.5a8.5 8.5 0 0 1 17 0z" fill="#fff"/><rect x="8" y="22" width="20" height="2.4" rx="1.2" fill="#fff"/><rect x="11.5" y="26" width="13" height="2.4" rx="1.2" fill="#fff" opacity=".85"/><rect x="15" y="30" width="6" height="2.4" rx="1.2" fill="#fff" opacity=".7"/></svg><b>ExaAI</b></div>'+
+      '<h1>You are logged out</h1><p>Your jobs keep running on the cluster.</p>'+
+      '<div class="byestep"><span>Run your ssh command again, then reload.</span></div>'+
+      '<button type="button" class="btn primary" onclick="location.reload()">Reload</button></main>';
   }).catch(function(){ $("#bye").close(); toast("The page could not reach the hub."); });
 });
 
@@ -3218,7 +3242,7 @@ function render(){
 }
 function clock(){
   var dot=$("#dot"), el=$("#updated");
-  if(!lastOk){ return; }
+  if(!lastOk||!dot||!el){ return; }
   var age=Math.round((Date.now()-lastOk)/1000);
   dot.classList.toggle("stale", age>30);
   el.title = age>30 ? "The page lost its connection and is retrying." : ""; el.textContent = age>30 ? "reconnecting …" : (age<3 ? "live" : "updated "+age+" s ago");
@@ -4890,7 +4914,7 @@ function bellMenu(){
   var h='<div class="pmh bhead"><span>Notifications</span>'+(f.length?'<button type="button" class="blink" data-bclear="all">Clear all</button>':'')+'</div>'+(f.length?f.slice(0,5).map(function(r){
     var why=((r.j.reason||[])[0]&&plainWhy(r.j.reason[0]))||jstatus(r);
     return '<div class="bnote" data-bid="'+r.id+'"><button type="button" class="bx" data-bclear="'+r.id+'" aria-label="Clear this notification" title="Clear">&times;</button><button type="button" class="two xmi'+(r.id>seen?" unread":"")+'" role="menuitem" data-jopen="'+r.id+'"><span class="pic"><svg class="ic" style="color:var(--bad)"><use href="#i-err"/></svg></span><span>'+esc(r.name)+' failed <span class="muted">#'+r.id+'</span><span class="d">'+esc(why.length>110?why.slice(0,107)+"…":why)+'</span></span></button></div>';
-  }).join(""):'<div class="pmh" style="text-transform:none;padding-bottom:12px">Nothing new. Failed jobs of the last 24 hours show here until you clear them.</div>');
+  }).join(""):'<div class="pmh" style="text-transform:none;padding-bottom:12px">Nothing new. Failed jobs of the last 24 hours show here.</div>');
   if(f.length>5||f.length) h+='<hr><button type="button" class="xmi" role="menuitem" data-tab="failed">Show all failed jobs'+(f.length>5?" ("+f.length+")":"")+'</button>';
   try{ if(f.length) localStorage.setItem("exaai-bell-seen",String(f[0].id)); }catch(e){}
   $("#bell-n").hidden=true; $("#bellbtn").setAttribute("aria-label","Notifications");
@@ -5352,9 +5376,16 @@ function kindPop(){
 function kindLabel(){ $("#kind-l").textContent=JS.kinds.length?JS.kinds.length+(JS.kinds.length>1?" kinds":" kind"):"All kinds"; }
 function copyText(t,said,btn){ (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){ btn?copiedTick(btn):toast(said); }).catch(function(){ window.prompt("Copy this:",t); }); }
 /* A copy button says it worked with a tick in place, not a toast. */
+var SPARK='<span class="spk" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>';
+function rowCopied(row){
+  var a=row.querySelector(".acp"); if(!a) return;
+  if(a._t) clearTimeout(a._t); else a._h=a.innerHTML;
+  a.innerHTML='<span class="tkw">'+ic("check")+SPARK+'</span><span class="acl">Copied</span>'; a.classList.add("done"); row.setAttribute("aria-label","Path copied");
+  a._t=setTimeout(function(){ a.innerHTML=a._h; a.classList.remove("done"); row.removeAttribute("aria-label"); a._t=0; },1600);
+}
 function copiedTick(btn,said){
   if(btn._tick) clearTimeout(btn._tick); else { btn._html=btn.innerHTML; btn.style.minWidth=btn.offsetWidth+"px"; }
-  btn.innerHTML=ic("check"); btn.classList.add("copied"); btn.setAttribute("aria-label",said||"Copied");
+  btn.innerHTML='<span class="tkw">'+ic("check")+SPARK+'</span>'; btn.classList.add("copied"); btn.setAttribute("aria-label",said||"Copied");
   btn._tick=setTimeout(function(){ btn.innerHTML=btn._html; btn.classList.remove("copied"); btn.removeAttribute("aria-label"); btn.style.minWidth=""; btn._tick=0; },1500);
 }
 function batchCancel(){
@@ -5393,10 +5424,10 @@ document.addEventListener("click",function(e){
     var kc=t.closest("input[data-k]");
     if(kc){ var k=kc.getAttribute("data-k"), i=JS.kinds.indexOf(k); if(kc.checked&&i<0) JS.kinds.push(k); if(!kc.checked&&i>=0) JS.kinds.splice(i,1); kindLabel(); JS.page=0; drawJobs(true); return; }
     if(t.closest("[data-kclear]")){ JS.kinds=[]; kindLabel(); drawJobs(true); closePop(); return; }
-    if(t.closest("a[role=menuitem],button[role=menuitem]")&&!t.closest(".off")) setTimeout(closePop,0);
+    if(t.closest("a[role=menuitem],button[role=menuitem]")&&!t.closest(".off")&&!t.closest("[data-act=wd-copy]")) setTimeout(closePop,0);
     return;
   }
-  if(popFor&&!t.closest("[aria-haspopup]")&&!window.KEEP_POP) closePop();
+  if(popFor&&!t.closest("[aria-haspopup]")&&!t.closest("#pop [data-act=wd-copy]")&&!window.KEEP_POP) closePop();
   if((b=t.closest("#b-new"))){ popFor===b?closePop():openPop(b,newJobMenu(),"pwide"); return; }
   if((b=t.closest("[data-menu]"))){ popFor===b?closePop():openPop(b,pageMenu(b.getAttribute("data-menu")),"pwide"); return; }
   if((b=t.closest("#b-kind"))){ popFor===b?closePop():openPop(b,kindPop()); return; }
