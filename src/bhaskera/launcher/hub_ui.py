@@ -549,7 +549,7 @@ dd .cmdl{flex-wrap:wrap;align-items:flex-start;margin-top:0}dd .cmdl code{flex:1
 /* main */
 main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflow:hidden;padding:0}
 .content{height:100%;overflow:auto;min-width:0;container-type:inline-size;container-name:content}
-.inner{padding:24px 32px 64px;max-width:1584px}
+.inner{padding:24px 32px 64px}
 .crumb{font-size:13px;letter-spacing:.32px;color:var(--tx2);display:flex;gap:8px}.crumb a{color:var(--link)}
 .ph{display:flex;align-items:flex-end;gap:24px;margin:8px 0 32px;flex-wrap:wrap}
 .ph h1,.phead h1{margin:0;font:300 33px/41px var(--sans);letter-spacing:0}
@@ -690,11 +690,11 @@ tr:hover .ovb,tr.on .ovb,.ovb:focus-visible,.ovb[aria-expanded=true]{opacity:1}
 #datarows td.dact{width:1%;white-space:nowrap;vertical-align:middle;padding-top:4px;padding-bottom:4px}#datarows td.dact .runact{gap:0;align-items:center}
 .ria{width:32px;height:32px;border:0;border-radius:var(--rs,4px);background:none;color:var(--muted);display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity var(--fast) var(--std)}
 .ria .ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4}.ria:hover{background:var(--bdi);color:var(--tx)}.rdel:hover,.ria[data-sure]{color:var(--bad)}.ria[data-sure]{width:auto;padding:0 8px;opacity:1;font-size:13px;white-space:nowrap}
-#datarows tr:hover .ria,.ria:focus-visible{opacity:1}#datarows .rowmenu>summary.ovb{margin-left:0}
+tr:hover .ria,.ria:focus-visible{opacity:1}#datarows .rowmenu>summary.ovb{margin-left:0}
 .rowmenu-list .btn.danger{color:var(--bad);background:transparent}.rowmenu-list .btn.danger:hover{background:var(--bdi)}.dt th.c-jid,.dt td.jidc{width:150px}.dt th.r .sa{margin-left:0;margin-right:8px}.jdel,.jdel0{display:inline-grid;place-items:center;width:24px;height:24px;margin:-4px -4px -4px 6px;vertical-align:middle}
 .jdel{border:0;border-radius:4px;background:none;color:var(--muted);cursor:pointer;opacity:0;transition:opacity var(--fast) var(--std)}
 .jdel .ic{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4}
-#rows tr:hover .jdel,.jdel:focus-visible{opacity:1}.jdel:not(.jcp):hover{color:var(--bad);background:var(--bdi)}.jcp:hover{color:var(--tx);background:var(--bdi)}.jcp.copied{color:var(--ok)}.jcp+.jdel,.jcp+.jdel0{margin-left:2px}
+tr:hover .jdel,.jdel:focus-visible{opacity:1}.jdel:not(.jcp):hover{color:var(--bad);background:var(--bdi)}.jcp:hover{color:var(--tx);background:var(--bdi)}.jcp.copied{color:var(--ok)}.jcp+.jdel,.jcp+.jdel0{margin-left:2px}
 .pg{display:flex;align-items:stretch;height:48px;border-top:1px solid var(--bd);font-size:15px;color:var(--tx2)}
 .pg>*{display:flex;align-items:center;padding:0 16px;border-right:1px solid var(--bd)}
 .pg .grow{flex:1}
@@ -1420,9 +1420,11 @@ svg.fl .fring0{fill:none;stroke:var(--facs);stroke-width:10}svg.fl .fring{fill:n
 svg.fl .fhat{fill:url(#flhat)}svg.fl .fhb{fill:var(--fgr0)}svg.fl .fhl{stroke:var(--fln);stroke-width:2}
 /* side menu: icons only (button at the top left), and by itself while a details panel is open */
 .nhome{display:flex;align-items:center}.nhome .ni{flex:1;min-width:0;width:auto}
-.nrail{flex:none;width:32px;height:32px;margin-right:8px;display:grid;place-items:center;border:0;background:none;color:var(--sider-dim,var(--tx2));cursor:pointer;position:relative;z-index:1}
-.nrail:hover{background:var(--hov);color:var(--tx)}
-.nrail .rico{width:18px;height:18px;overflow:visible}
+.nrail{position:fixed;top:64px;left:244px;z-index:25;width:24px;height:24px;padding:0;display:grid;place-items:center;border:1px solid var(--bd);border-radius:50%;background:var(--l1);color:var(--tx2);cursor:pointer;
+  box-shadow:0 1px 3px rgba(0,0,0,.12);transition:left .2s cubic-bezier(.2,0,.38,.9),color .15s,border-color .15s,box-shadow .15s}
+.nrail:hover{color:var(--accent,#0f62fe);border-color:var(--accent,#0f62fe);box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.nrail:focus-visible{outline:2px solid var(--accent,#0f62fe);outline-offset:2px}
+.nrail .rico{width:14px;height:14px;overflow:visible}
 .nrail .rfr{fill:none;stroke:currentColor;stroke-width:1.2}
 .nrail .rpn{fill:var(--accent,#0f62fe);opacity:.85;transform-box:fill-box;transform-origin:left center;transition:transform .25s cubic-bezier(.2,0,.38,.9),fill .25s}
 .nrail:hover .rpn{opacity:1}
@@ -1433,7 +1435,7 @@ svg.fl .fhat{fill:url(#flhat)}svg.fl .fhb{fill:var(--fgr0)}svg.fl .fhl{stroke:va
   body.rail #sidenav,body.open #sidenav,body.ropen #sidenav{width:64px;overflow-x:hidden}
   body.rail .nhome,body.open .nhome,body.ropen .nhome{flex-direction:column}
   body.rail .nhome .ni,body.open .nhome .ni,body.ropen .nhome .ni{width:calc(100% - 8px);flex:none}
-  body.rail .nrail,body.open .nrail,body.ropen .nrail{position:absolute;left:50%;bottom:16px;margin:0;transform:translateX(-50%)}
+  body.rail .nrail,body.open .nrail,body.ropen .nrail{left:52px}
   body.rail #sidenav .nl,body.open #sidenav .nl,body.ropen #sidenav .nl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   body.rail #sidenav .tag,body.open #sidenav .tag,body.ropen #sidenav .tag,body.rail .nfoot,body.open .nfoot,body.ropen .nfoot{display:none}
 }
@@ -1458,6 +1460,16 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
 .hfhow ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px}
 .hfhow a{color:var(--link);display:inline-flex;align-items:center;gap:4px}.hfhow a .ic{width:14px;height:14px}
 .hffoot{margin:0;padding-top:12px;border-top:1px solid var(--bd);color:var(--tx2);font-size:13px}
+
+/* the same list pieces on every page */
+table:not(.dt) th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+table:not(.dt) th .sa{width:16px;height:16px;vertical-align:-3px;opacity:0;margin-left:8px;transition:opacity .15s,transform .2s}
+table:not(.dt) th.num .sa{margin-left:0;margin-right:8px}
+table:not(.dt) th.sortable:hover .sa,table:not(.dt) th[aria-sort] .sa{opacity:1}
+table:not(.dt) th[aria-sort=descending] .sa{transform:rotate(180deg)}
+.mtab td.dact{text-align:right;white-space:nowrap;width:1%}
+.mtab td.dact .runact{display:inline-flex;align-items:center;gap:2px;justify-content:flex-end}
+.mtab td.jidc,.mtab th.c-jid{white-space:nowrap;text-align:left}
 </style>
 </head>
 <body>
@@ -1604,7 +1616,7 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
   <section id="runsec">
     <h2>Runs <span class="count" id="runcount">0</span></h2>
     <div class="card ftb" id="runtools" hidden><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="q" type="search" placeholder="Filter by name, job number or group" autocomplete="off"></label><div class="tabs" id="filter" role="tablist" aria-label="Filter by status">
-      <button role="tab" data-f="" aria-pressed="true" class="on">All<span class="n"></span></button><button role="tab" data-f="RUNNING" aria-pressed="false">Running<span class="n"></span></button><button role="tab" data-f="FINISHED" aria-pressed="false">Finished<span class="n"></span></button><button role="tab" data-f="FAILED" aria-pressed="false">Failed<span class="n"></span></button><button role="tab" data-f="KILLED" aria-pressed="false">Killed<span class="n"></span></button>
+      <button role="tab" data-f="" aria-pressed="true" class="on">All<span class="n"></span></button><button role="tab" data-f="RUNNING" aria-pressed="false">Running<span class="n"></span></button><button role="tab" data-f="FINISHED" aria-pressed="false">Completed<span class="n"></span></button><button role="tab" data-f="FAILED" aria-pressed="false">Failed<span class="n"></span></button><button role="tab" data-f="KILLED" aria-pressed="false">Cancelled<span class="n"></span></button>
     </div><button type="button" class="fclr" data-fclr="r" hidden>Clear filters</button></div></div>
     <div class="card tablebox">
       <div class="scroll"><table>
@@ -1652,8 +1664,8 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
     <h2>Endpoints <span class="count" id="depcount">0</span></h2>
     <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="depq" type="search" placeholder="Filter by model or job ID" autocomplete="off"></label><div class="tabs" id="deptabs" role="tablist" aria-label="Filter by status"></div></div></div>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:15%"><col style="width:31%"><col style="width:19%"><col style="width:12%"><col style="width:11%"><col style="width:12%"></colgroup>
-      <thead><tr><th>Status</th><th>Model</th><th>Where</th><th class="num">Time</th><th class="num">Job ID</th><th><span class="vh">Actions</span></th></tr></thead>
+      <colgroup><col style="width:15%"><col style="width:31%"><col style="width:19%"><col style="width:12%"><col style="width:150px"><col style="width:96px"></colgroup>
+      <thead><tr><th class="sortable" data-sk="dep:st">Status<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="dep:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Where</th><th class="num sortable" data-sk="dep:secs"><svg class="ic sa"><use href="#i-sort"/></svg>Elapsed</th><th class="sortable c-jid" data-sk="dep:id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th><th><span class="vh">Actions</span></th></tr></thead>
       <tbody id="deprows"></tbody>
     </table></div><div id="pg-dep"></div></div>
   </section>
@@ -1662,7 +1674,7 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
     <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="readyq" type="search" placeholder="Filter by name" autocomplete="off"></label><div class="tabs" id="readytabs" role="tablist" aria-label="Filter by kind"></div></div></div>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:30%"><col style="width:34%"><col style="width:18%"><col style="width:18%"></colgroup>
-      <thead><tr><th>Model</th><th>What it is</th><th>Added</th><th><span class="vh">Start inference</span></th></tr></thead>
+      <thead><tr><th class="sortable" data-sk="ready:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th>What it is</th><th class="sortable" data-sk="ready:t">Added<svg class="ic sa"><use href="#i-sort"/></svg></th><th><span class="vh">Actions</span></th></tr></thead>
       <tbody id="readyrows"></tbody>
     </table></div><div id="pg-ready"></div></div>
   </section>
@@ -1673,7 +1685,7 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
   <section id="evsec" hidden>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
       <colgroup><col style="width:25%"><col style="width:18%"><col style="width:9%"><col style="width:15%"><col style="width:18%"><col style="width:11%"><col style="width:56px"></colgroup>
-      <thead><tr><th>Model</th><th>Registered as</th><th class="num">Tests</th><th class="num">Change vs base</th><th>Best test</th><th>Trained</th><th><span class="vh">Actions</span></th></tr></thead>
+      <thead><tr><th class="sortable" data-sk="ev:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Registered as</th><th class="num sortable" data-sk="ev:n"><svg class="ic sa"><use href="#i-sort"/></svg>Tests</th><th class="num sortable" data-sk="ev:avg"><svg class="ic sa"><use href="#i-sort"/></svg>Change vs base</th><th>Best test</th><th class="sortable" data-sk="ev:started">Trained<svg class="ic sa"><use href="#i-sort"/></svg></th><th><span class="vh">Actions</span></th></tr></thead>
       <tbody id="evrows"></tbody>
     </table></div><div id="pg-ev"></div></div>
   </section>
@@ -1686,8 +1698,8 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
     <h3 class="subhead">Evaluation jobs</h3>
     <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="ejq" type="search" placeholder="Filter by name or job ID" autocomplete="off"></label><div class="tabs" id="ejtabs" role="tablist" aria-label="Filter by status"></div></div></div>
     <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:30%"><col style="width:14%"><col style="width:16%"><col><col style="width:12%"></colgroup>
-      <thead><tr><th>Evaluation</th><th>Kind</th><th>Status</th><th>Details</th><th class="num">Job ID</th></tr></thead>
+      <colgroup><col style="width:16%"><col style="width:28%"><col style="width:14%"><col><col style="width:150px"></colgroup>
+      <thead><tr><th class="sortable" data-sk="ej:st">Status<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="ej:name">Evaluation<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="ej:kind">Kind<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Details</th><th class="sortable c-jid" data-sk="ej:id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th></tr></thead>
       <tbody id="evjobs"></tbody>
     </table></div></div>
   </section>
@@ -1699,8 +1711,8 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
     <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="mq" data-fq="m" placeholder="Filter by name, base model, run or folder" autocomplete="off"></label><div class="tabs" id="mtabs" role="tablist"></div><button class="ddb" id="b-msrc" data-fsrc="m" hidden type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="msrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="m" hidden>Clear filters</button></div></div>
     <div id="msec-t">
     <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:22%"><col style="width:12%"><col style="width:25%"><col style="width:12%"><col style="width:9%"><col style="width:10%"><col style="width:10%"></colgroup>
-      <thead><tr><th>Model</th><th>Type</th><th>From</th><th>Version</th><th class="num">Size</th><th style="padding-left:24px">Added</th><th class="num">Eval loss</th></tr></thead>
+      <colgroup><col style="width:22%"><col style="width:11%"><col style="width:22%"><col style="width:11%"><col style="width:9%"><col style="width:10%"><col style="width:8%"><col style="width:112px"></colgroup>
+      <thead><tr><th class="sortable" data-sk="mt:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="mt:type">Type<svg class="ic sa"><use href="#i-sort"/></svg></th><th>From</th><th>Version</th><th class="num sortable" data-sk="mt:size"><svg class="ic sa"><use href="#i-sort"/></svg>Size</th><th class="sortable" data-sk="mt:t" style="padding-left:24px">Added<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="num sortable" data-sk="mt:loss"><svg class="ic sa"><use href="#i-sort"/></svg>Eval loss</th><th><span class="vh">Actions</span></th></tr></thead>
       <tbody id="modeldl"></tbody>
       <tbody id="models"></tbody>
     </table></div><div id="pg-mt"></div></div>
@@ -1708,13 +1720,13 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
   </section>
   </div>
   <div class="view" data-view="datasets" hidden>
-    <div class="phead phbtn"><div><h1>Datasets</h1><span id="data-prog" class="dprog"></span></div><div class="phact"><button class="btn" type="button" data-menu="data-process" aria-haspopup="menu">Process data<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+    <div class="phead phbtn"><div><h1>Datasets</h1><span id="data-prog" class="dprog"></span></div><div class="phact"><button class="btn" type="button" data-menu="data-process" aria-haspopup="menu" title="Prepare, clean and convert data">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section id="datasec">
     <span class="count" id="datacount" hidden>0</span>
     <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="dq" data-fq="d" placeholder="Filter by name, version, note or folder" autocomplete="off"></label><div class="tabs" id="dtabs" role="tablist"></div><button class="ddb" id="b-dsrc" data-fsrc="d" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="dsrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="d" hidden>Clear filters</button></div></div>
     <div class="card tablebox">
       <div class="scroll"><table>
-        <thead><tr><th>Dataset</th><th>Version</th><th>Content</th><th>Source</th><th></th></tr></thead>
+        <thead><tr><th class="sortable" data-sk="d:name">Dataset<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Version</th><th>Content</th><th>Source</th><th></th></tr></thead>
         <tbody id="datadl"></tbody>
         <tbody id="datarows"></tbody>
       </table></div>
@@ -1872,11 +1884,11 @@ function formatNumber(v,d){ return v==null||isNaN(v) ? "–" : Number(v).toFixed
 function big(v){ if(v==null) return "–"; return v>=1e6 ? (v/1e6).toFixed(1)+"M" : v>=1e3 ? (v/1e3).toFixed(1)+"k" : String(Math.round(v)); }
 function runBadge(r){                             /* the run's state the way the Jobs list shows a job's: a small icon and a plain word */
   if(r.status==="RUNNING" && r.stale) return '<span class="st" title="No new numbers for a while: the job has probably ended without closing the run">'+stIcon("cancelled")+'Stalled</span>';
-  var m={RUNNING:["running","Running"],FINISHED:["completed","Finished"],FAILED:["failed","Failed"],KILLED:["cancelled","Killed"],SCHEDULED:["queued","Scheduled"]}[r.status]||["cancelled",r.status||"–"];
+  var m={RUNNING:["running","Running"],FINISHED:["completed","Completed"],FAILED:["failed","Failed"],KILLED:["cancelled","Cancelled"],SCHEDULED:["queued","Queued"]}[r.status]||["cancelled",r.status||"–"];
   return '<span class="st">'+stIcon(m[0])+esc(m[1])+'</span>';
 }
 function badge(st){
-  var label={RUNNING:"Running",FINISHED:"Finished",COMPLETED:"Completed",PENDING:"Queued",COMPLETING:"Finishing",FAILED:"Failed",KILLED:"Killed",CANCELLED:"Cancelled",TIMEOUT:"Time limit",NODE_FAIL:"Node failure",OUT_OF_MEMORY:"Out of memory"}[st]||st;
+  var label={RUNNING:"Running",FINISHED:"Completed",COMPLETED:"Completed",PENDING:"Queued",COMPLETING:"Finishing",FAILED:"Failed",KILLED:"Cancelled",CANCELLED:"Cancelled",TIMEOUT:"Time limit",NODE_FAIL:"Node failure",OUT_OF_MEMORY:"Out of memory"}[st]||st;
   var icon={RUNNING:"running",FINISHED:"completed",COMPLETED:"completed",PENDING:"queued",COMPLETING:"running",SCHEDULED:"queued",FAILED:"failed",NODE_FAIL:"failed",OUT_OF_MEMORY:"failed",BOOT_FAIL:"failed"}[st]||"cancelled";
   return '<span class="st">'+stIcon(icon)+esc(label)+'</span>';                     /* the same small icon and plain word everywhere */
 }
@@ -2090,7 +2102,7 @@ function renderRuns(){
   $("#runtools").hidden=(state.runs||[]).length<=6;
   Array.prototype.forEach.call($("#filter").querySelectorAll("button"),function(b){ var f=b.getAttribute("data-f"); b.querySelector(".n").textContent=(state.runs||[]).filter(function(r){ return !f||r.status===f; }).length; });
   var all=state.runs||[], hasEval=all.some(function(r){return r.eval_loss!=null}), hasBench=all.some(function(r){return r.lm_eval&&Object.keys(r.lm_eval).length}), hasEnergy=all.some(function(r){return r.energy_kwh!=null});
-  $("#runhead").innerHTML='<tr><th>Run</th><th>Status</th><th>Started</th><th class="num" title="How long the run has been training, or trained for">Training time</th>'+(hasEval?'<th class="num">Eval loss</th>':'')+(hasEnergy?'<th class="num" title="Energy the GPUs of the run used, worked out from the power they drew. CPUs, fans and the network are not counted.">GPU energy</th>':'')+(hasBench?'<th>Benchmarks</th>':'')+'<th></th></tr>';
+  $("#runhead").innerHTML='<tr>'+sth("r","status","Status")+sth("r","name","Run")+sth("r","started","Started")+sth("r","secs","Elapsed","num",'How long the run has been training, or trained for')+(hasEval?sth("r","loss","Eval loss","num"):'')+(hasEnergy?sth("r","kwh","GPU energy","num",'Energy the GPUs of the run used, worked out from the power they drew. CPUs, fans and the network are not counted.'):'')+(hasBench?'<th>Benchmarks</th>':'')+'<th><span class="vh">Actions</span></th></tr>';
   var shown=pageOf("r",rows);
   $("#runs").innerHTML = rows.length ? shown.map(function(r){
     var items=[];
@@ -2101,9 +2113,13 @@ function renderRuns(){
     }
     if(r.has_adapter&&r.status!=="RUNNING"&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) items.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(r.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
     if(r.status!=="RUNNING"||r.stale) items.push('<button class="btn small" data-rm="'+esc(r.run_id)+'" title="Take this run off the list (MLflow keeps it hidden, so it can be restored)">Remove</button>');
-    var act='';   /* actions are in the side panel */
-    return '<tr data-side="run|'+esc(r.run_id)+'"><td>'+(PROXY&&!(state.portal&&state.portal.mlflow)?'<span class="run">'+esc(r.name)+'</span>':'<a class="run" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>')+(r.group?' <span class="chip">'+esc(r.group)+'</span>':"")+(r.dataset?' <span class="chip" title="The data this run trained on'+(r.dataset.status==="changed"?" (the files differed from the registered version when it started)":"")+'">'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+(r.dataset.status==="changed"?" ⚠":"")+'</span>':"")+'</td>'+
-      '<td>'+runBadge(r)+'</td><td class="muted">'+ago(r.started)+'</td><td class="num">'+(r.duration_s!=null?dur(r.duration_s):'<span class="muted">–</span>')+'</td>'+(hasEval?'<td class="num">'+formatNumber(r.eval_loss,3)+'</td>':'')+(hasEnergy?'<td class="num">'+formatEnergy(r.energy_kwh)+'</td>':'')+(hasBench?'<td>'+bench(r)+'</td>':'')+'<td>'+act+'</td></tr>';
+    var ic2=[], more=[];
+    if(r.has_adapter&&r.status!=="RUNNING"){ ic2.push(riaBtn("chat","Chat with it",'data-start="serve" data-run="'+esc(r.run_id)+'"'),riaBtn("eval","Benchmark it",'data-start="eval" data-run="'+esc(r.run_id)+'"')); }
+    items.forEach(function(x){ if(!/data-start="(serve|eval)"/.test(x)&&!/data-rm=/.test(x)) more.push(x); });
+    if(r.status!=="RUNNING"||r.stale) ic2.push(riaBtn("trash","Remove from the list",'data-rm="'+esc(r.run_id)+'"',"rdel"));
+    var act=rowActs(ic2,"r|"+r.run_id,more);
+    return '<tr data-side="run|'+esc(r.run_id)+'"><td>'+runBadge(r)+'</td><td>'+(PROXY&&!(state.portal&&state.portal.mlflow)?'<span class="run">'+esc(r.name)+'</span>':'<a class="run" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>')+(r.group?' <span class="chip">'+esc(r.group)+'</span>':"")+(r.dataset?' <span class="chip" title="The data this run trained on'+(r.dataset.status==="changed"?" (the files differed from the registered version when it started)":"")+'">'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+(r.dataset.status==="changed"?" ⚠":"")+'</span>':"")+'</td>'+
+      '<td class="muted">'+ago(r.started)+'</td><td class="num">'+(r.duration_s!=null?dur(r.duration_s):'<span class="muted">–</span>')+'</td>'+(hasEval?'<td class="num">'+formatNumber(r.eval_loss,3)+'</td>':'')+(hasEnergy?'<td class="num">'+formatEnergy(r.energy_kwh)+'</td>':'')+(hasBench?'<td>'+bench(r)+'</td>':'')+'<td class="dact">'+act+'</td></tr>';
   }).join("") : '<tr><td colspan="9" class="muted" style="text-align:center;padding:26px">'+(all.length?"No runs match.":"No runs yet.")+'</td></tr>';
   runFoot(rows,all); sideMark(); if(RS&&RS.key.indexOf("run|")===0) sideRefresh();
 }
@@ -2588,8 +2604,11 @@ document.addEventListener("click",function(e){
   if(t.closest&&t.closest("#rpclose")){ sideClose(); return; }
   var tr=t.closest&&t.closest("tr[data-side]"); if(!tr||t.closest("button,a,input,summary,details,.runact,.noteic")) return;
   var k=tr.getAttribute("data-side"); if(RS&&RS.key===k&&document.body.classList.contains("ropen")){ sideClose(); return; }
-  var p=k.split("|"); if(p[0]==="data") analyseData(p[1],p[2]); else if(p[0]==="model") analyseModel(p[1],p[2]); else if(p[0]==="run") runDetails(p[1]); else if(p[0]==="eval") evDetails(p[1]); else modelDetails(p[1]);
+  sideOpenKey(k);
 });
+function sideOpenKey(k){
+  var p=k.split("|"); if(p[0]==="data") analyseData(p[1],p[2]); else if(p[0]==="model") analyseModel(p[1],p[2]); else if(p[0]==="run") runDetails(p[1]); else if(p[0]==="eval") evDetails(p[1]); else modelDetails(p[1]);
+}
 document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&RS&&!document.querySelector("dialog[open]")&&!popFor) sideClose(); });
 function openAna(title,html){ $("#anatitle").textContent=title; $("#anabody").innerHTML=html; if(!$("#anabox").open) $("#anabox").showModal(); $("#anabody").scrollTop=0; }
 $("#anaclose").addEventListener("click",function(){ $("#anabox").close(); });
@@ -2660,8 +2679,37 @@ if(window.ResizeObserver) window.addEventListener("DOMContentLoaded",function(){
 window.addEventListener("hashchange",function(){ pgFitNow.n=0; setTimeout(pgFit,60); });
 function pgSel(k){ var z=pgSize(k); return '<label class="pgz">'+(PG_DEF[k]?'<span class="vh">Items per page</span>':'Items per page')+'<select data-pgs="'+k+'" aria-label="Items per page">'+(PG_SIZES.indexOf(z)<0?PG_SIZES.concat(z).sort(function(a,b){return a-b}):PG_SIZES).map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
 document.addEventListener("change",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-pgs"); if(!k) return; try{ localStorage.setItem("exa-pgs2-"+k,e.target.value); }catch(x){} if(k==="j"){ JS.page=0; drawJobs(true); } else { PG[k]=0; PG_DRAW[k](); } });
-var PG_DRAW={dep:function(){ renderDeploy(); },ready:function(){ renderDeploy(); },hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
+var PG_DRAW={ej:function(){ renderEvJobs(); },dep:function(){ renderDeploy(); },ready:function(){ renderDeploy(); },hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
+/* ---- the same pieces on every list: sortable headers, row icons with a menu, the Job ID cell ---- */
+var SORTS={}, SORTF={
+  r:{status:function(x){return x.status},name:function(x){return String(x.name||"").toLowerCase()},started:function(x){return x.started},secs:function(x){return x.duration_s},loss:function(x){return x.eval_loss},kwh:function(x){return x.energy_kwh}},
+  ev:{name:function(x){return String(x.name||"").toLowerCase()},n:function(x){return evStats(x).n},avg:function(x){return evStats(x).avg},started:function(x){return x.started}},
+  ej:{st:function(x){return x.st},name:function(x){return String(x.name||"").toLowerCase()},kind:function(x){return x.kind},id:function(x){return Number(x.id)}},
+  dep:{st:function(x){return x.st},name:function(x){ var sv=(x.j&&x.j.serve)||{}; return String(sv.model||(x.run&&x.run.name)||x.name||"").split("/").pop().toLowerCase(); },secs:function(x){return x.secs},id:function(x){return x.id}},
+  ready:{name:function(x){return String(x.name||"").toLowerCase()},t:function(x){return x.t}},
+  mt:{name:function(x){return String(x.name||"").toLowerCase()},type:function(x){return x.type},size:function(x){return x.size},t:function(x){return x.t},loss:function(x){return x.loss}},
+  d:{name:function(x){return String(x.d&&x.d.name||"").toLowerCase()}}};
+function sortList(k,list){ var s=SORTS[k], f=s&&SORTF[k]&&SORTF[k][s.col]; if(!f) return list;
+  return list.map(function(x,i){return [x,i]}).sort(function(a,b){ var va=f(a[0]), vb=f(b[0]), na=va==null||va===""||(typeof va==="number"&&isNaN(va)), nb=vb==null||vb===""||(typeof vb==="number"&&isNaN(vb));
+    if(na||nb) return na&&nb?a[1]-b[1]:na?1:-1; var c=va<vb?-1:va>vb?1:0; return c?c*s.dir:a[1]-b[1]; }).map(function(p){return p[0]}); }
+function sth(k,col,label,cls,title){ var s=SORTS[k], on=s&&s.col===col, ar='<svg class="ic sa"><use href="#i-sort"/></svg>', num=/num/.test(cls||"");
+  return '<th class="sortable'+(cls?" "+cls:"")+'" data-sk="'+k+':'+col+'"'+(on?' aria-sort="'+(s.dir>0?"ascending":"descending")+'"':'')+(title?' title="'+esc(title)+'"':'')+'>'+(num?ar+label:label+ar)+'</th>'; }
+function markSorts(){ document.querySelectorAll("th[data-sk]").forEach(function(th){ var a=th.getAttribute("data-sk").split(":"), s=SORTS[a[0]];
+  if(s&&s.col===a[1]) th.setAttribute("aria-sort",s.dir>0?"ascending":"descending"); else th.removeAttribute("aria-sort"); }); }
+document.addEventListener("click",function(e){ var th=e.target.closest&&e.target.closest("th[data-sk]"); if(!th) return; var a=th.getAttribute("data-sk").split(":"), s=SORTS[a[0]];
+  var num=/^(started|t|secs|size|loss|kwh|n|avg|id)$/.test(a[1]);
+  SORTS[a[0]]=s&&s.col===a[1]?{col:a[1],dir:-s.dir}:{col:a[1],dir:num?-1:1}; PG[a[0]]=0; (PG_DRAW[a[0]]||function(){})(); markSorts(); });
+function riaBtn(icon,label,attrs,cls){ return '<button type="button" class="ria'+(cls?" "+cls:"")+'" '+attrs+' aria-label="'+esc(label)+'" title="'+esc(label)+'">'+ic(icon)+'</button>'; }
+function rowActs(icons,key,more){ return '<div class="runact">'+icons.join("")+(more&&more.length?rowMenu(key,more):'')+'</div>'; }
+function jidCell(id){ return '<td class="jidc">'+esc(id)+'<button type="button" class="jdel jcp" data-jcp="'+esc(id)+'" aria-label="Copy job ID '+esc(id)+'" title="Copy job ID">'+ic("copy")+'</button></td>'; }
+document.addEventListener("click",function(e){ var t=e.target; if(!t.closest) return; var b;
+  if((b=t.closest("[data-jcp]"))&&!b.closest("#rows")){ e.stopPropagation(); var jid=b.getAttribute("data-jcp"); (navigator.clipboard?navigator.clipboard.writeText(jid):Promise.reject()).then(function(){ copiedTick(b,"Job ID copied"); }).catch(function(){ window.prompt("Copy this:",jid); }); return; }
+  if((b=t.closest("[data-ropen]"))){ var tr=b.closest("tr[data-side]"); if(tr) sideOpenKey(tr.getAttribute("data-side")); return; }
+  if((b=t.closest("[data-dep-path]"))&&!b.closest("#readyrows")){ e.stopPropagation(); launchForm.hours=""; launchForm.pick="m:"+b.getAttribute("data-dep-path"); launchForm.run=null; openStart("serve"); return; }
+  if((b=t.closest("[data-open=serve]"))&&!b.closest("#readyrows")){ e.stopPropagation(); launchForm.hours=""; openStart("serve",b.getAttribute("data-run")); return; }
+},true);
 function pageOf(k,list){
+  list=sortList(k,list); setTimeout(markSorts,0);
   var z=pgSize(k), pages=Math.max(1,Math.ceil(list.length/z)); if((PG[k]||0)>=pages) PG[k]=pages-1; var p=PG[k]||0, from=p*z, part=list.slice(from,from+z);
   var el=document.getElementById("pg-"+k);
   if(el&&PG_DEF[k]) el.innerHTML=list.length?'<div class="pg pgs"><span class="grow">'+(from+1)+'–'+(from+part.length)+' of '+list.length+'</span>'+
@@ -2896,14 +2944,14 @@ function renderModels(){
   dl.forEach(function(t){ if(t.target) busy[t.target]=1; });
   var all=[];
   (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ var r=findRun(v.run_id);
-    all.push({kind:"finetuned",side:"model|"+m.name+"|"+v.version,name:m.name,note:v.note,t:Number(v.created||0)/1000||(r&&r.started)||0,
+    all.push({kind:"finetuned",run:v.run_id,side:"model|"+m.name+"|"+v.version,name:m.name,note:v.note,t:Number(v.created||0)/1000||(r&&r.started)||0,
       type:"Fine-tuned",from:v.run_name||v.base_model||String(v.run_id||"").slice(0,8),fromTitle:(v.base_model?"Base model "+v.base_model+" · ":"")+"Run "+(v.run_name||v.run_id),
       ver:'v'+esc(v.version)+((v.aliases||[]).length?' '+(v.aliases||[]).map(function(a){return '<span class="chip">'+esc(a)+'</span>'}).join(" "):''),
       size:null,loss:v.eval_loss!=null&&v.eval_loss!==""?Number(v.eval_loss):(r&&r.eval_loss),
       text:[m.name,"v"+v.version,v.run_name,v.run_id,v.base_model,(v.aliases||[]).join(" "),v.note].join(" ")}); }); });
   ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ if(busy[m.path]) return; var k=mkind(m);
     var from=m.source==="merged"?(m.base||""):m.source==="huggingface"?(m.repo||""):m.path.split("/").slice(-2).join("/");
-    all.push({kind:k[0],side:"mdir|"+m.path,name:m.name,note:m.note,t:m.date||0,type:k[1],from:from,fromTitle:m.path,ver:'<span class="muted">–</span>',size:m.bytes,loss:null,
+    all.push({kind:k[0],path:m.path,side:"mdir|"+m.path,name:m.name,note:m.note,t:m.date||0,type:k[1],from:from,fromTitle:m.path,ver:'<span class="muted">–</span>',size:m.bytes,loss:null,
       text:[m.name,m.folder,m.path,m.repo,m.base,m.note,k[1]].join(" ")}); });
   var counts={all:all.length}; all.forEach(function(x){ counts[x.kind]=(counts[x.kind]||0)+1; });
   rfTabs("m",counts);
@@ -2918,8 +2966,8 @@ function renderModels(){
   var page=pageOf("mt",rows);
   $("#models").innerHTML=rows.length?page.map(function(x){
     return '<tr data-side="'+esc(x.side)+'"><td><b>'+esc(x.name)+'</b>'+noteIc(x.note)+'</td><td>'+esc(x.type)+'</td><td class="muted ell" title="'+esc(x.fromTitle||x.from)+'">'+esc(x.from||"–")+'</td><td>'+x.ver+'</td>'+
-      '<td class="num">'+(x.size!=null?formatBytes(x.size):'<span class="muted">–</span>')+'</td><td class="muted" style="padding-left:24px">'+(x.t?ago(x.t):"–")+'</td><td class="num">'+(x.loss!=null&&!isNaN(x.loss)?formatNumber(x.loss,3):'<span class="muted">–</span>')+'</td></tr>';
-  }).join(""):(showDl&&dl.length?'':'<tr><td colspan="7" class="muted" style="text-align:center;padding:22px">'+(regModels===null&&!pathOpts?"Loading …":all.length?'Nothing matches the filter.':'No model yet. Register a finished run, download a model, or add a folder.')+'</td></tr>');
+      '<td class="num">'+(x.size!=null?formatBytes(x.size):'<span class="muted">–</span>')+'</td><td class="muted" style="padding-left:24px">'+(x.t?ago(x.t):"–")+'</td><td class="num">'+(x.loss!=null&&!isNaN(x.loss)?formatNumber(x.loss,3):'<span class="muted">–</span>')+'</td><td class="dact">'+rowActs([riaBtn("eye","Open details",'data-ropen="1"')].concat(x.run?[riaBtn("chat","Chat with it",'data-start="serve" data-run="'+esc(x.run)+'"'),riaBtn("eval","Benchmark it",'data-start="eval" data-run="'+esc(x.run)+'"')]:x.path?[riaBtn("deploy","Start inference",'data-dep-path="'+esc(x.path)+'"')]:[]),"",[])+'</td></tr>';
+  }).join(""):(showDl&&dl.length?'':'<tr><td colspan="8" class="muted" style="text-align:center;padding:22px">'+(regModels===null&&!pathOpts?"Loading …":all.length?'Nothing matches the filter.':'No model yet. Register a finished run, download a model, or add a folder.')+'</td></tr>');
   sideMark();
 }
 
@@ -3254,26 +3302,26 @@ function renderEvJobs(){
   var isEv=function(j){ return j.kind==="eval"||j.kind==="judge"||/^bhaskera-(eval|judge)-/.test(String(j.name||"")); };
   var s=state||{}, rows=[], seen={};
   (s.jobs||[]).filter(isEv).forEach(function(j){ seen[j.id]=1; var wait=j.state==="PENDING";
-    rows.push({id:j.id,name:jobLabel(j),kind:/judge/.test(j.kind+j.name)?"LLM judge":"Benchmark",st:wait?"queued":"running",label:wait?"Waiting":"Running",
+    rows.push({id:j.id,name:jobLabel(j),kind:/judge/.test(j.kind+j.name)?"LLM judge":"Benchmark",st:wait?"queued":"running",label:wait?"Queued":"Running",
       det:wait?(j.reason?"Waiting: "+waitText(j.reason):"Waiting for nodes"):"Running for "+hms(j.elapsed_s||0)+(j.node_list?" on "+j.node_list:"")}); });
   (s.ended||[]).filter(isEv).forEach(function(j){ if(seen[j.id]||j.state==="COMPLETED") return; var c=j.state==="CANCELLED";
     rows.push({id:j.id,name:jobLabel(j),kind:/judge/.test(j.kind+j.name)?"LLM judge":"Benchmark",st:c?"cancelled":"failed",label:c?"Cancelled":"Failed",
       det:(c?"Cancelled":"Stopped with exit code "+String(j.exit_code||"").split(":")[0])+(j.elapsed_s?" after "+hms(j.elapsed_s):"")+". Open the job for its log."}); });
   $("#evjobsec").hidden=!rows.length;
   var cnt={all:rows.length}; rows.forEach(function(r){ cnt[r.st]=(cnt[r.st]||0)+1; });
-  $("#ejtabs").innerHTML=[["all","All"],["running","Running"],["queued","Waiting"],["failed","Failed"],["cancelled","Cancelled"]].map(function(t){ return '<button role="tab" data-ejt="'+t[0]+'" aria-selected="'+(EJF.tab===t[0])+'" class="'+(EJF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(cnt[t[0]]||0)+'</span></button>'; }).join("");
+  $("#ejtabs").innerHTML=[["all","All"],["running","Running"],["queued","Queued"],["failed","Failed"],["cancelled","Cancelled"]].map(function(t){ return '<button role="tab" data-ejt="'+t[0]+'" aria-selected="'+(EJF.tab===t[0])+'" class="'+(EJF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(cnt[t[0]]||0)+'</span></button>'; }).join("");
   var q=EJF.q.toLowerCase();
-  rows=rows.filter(function(r){ return (EJF.tab==="all"||r.st===EJF.tab)&&(!q||(r.name+" "+r.id+" "+r.kind).toLowerCase().indexOf(q)>=0); });
-  $("#evjobs").innerHTML=(rows.length?"":'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>')+rows.map(function(r){ return '<tr data-evjob="'+esc(r.id)+'" style="cursor:pointer" title="Open this job"><td><b>'+esc(r.name)+'</b></td><td>'+r.kind+'</td><td><span class="st">'+stIcon(r.st)+r.label+'</span></td><td class="muted ell" title="'+esc(r.det)+'">'+esc(r.det)+'</td><td class="num">'+esc(r.id)+'</td></tr>'; }).join("");
+  rows=sortList("ej",rows.filter(function(r){ return (EJF.tab==="all"||r.st===EJF.tab)&&(!q||(r.name+" "+r.id+" "+r.kind).toLowerCase().indexOf(q)>=0); }));
+  $("#evjobs").innerHTML=(rows.length?"":'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>')+rows.map(function(r){ return '<tr data-evjob="'+esc(r.id)+'" style="cursor:pointer" title="Open this job"><td><span class="st">'+stIcon(r.st)+r.label+'</span></td><td><b>'+esc(r.name)+'</b></td><td>'+r.kind+'</td><td class="muted ell" title="'+esc(r.det)+'">'+esc(r.det)+'</td>'+jidCell(r.id)+'</tr>'; }).join("");
 }
-document.addEventListener("click",function(e){ var t=e.target.closest&&e.target.closest("[data-evjob]"); if(!t) return; var id=Number(t.getAttribute("data-evjob")); go("home"); setTimeout(function(){ jselect(id); },0); });
+document.addEventListener("click",function(e){ var t=e.target.closest&&e.target.closest("[data-evjob]"); if(!t||e.target.closest("[data-jcp],summary,details")) return; var id=Number(t.getAttribute("data-evjob")); go("home"); setTimeout(function(){ jselect(id); },0); });
 function renderCompare(){
   renderEvJobs();
   var runs=(state.runs||[]).filter(function(r){return r.lm_scores&&Object.keys(r.lm_scores).length});
   $("#evsec").hidden=!runs.length;
   var reg={}; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ (reg[v.run_id]=reg[v.run_id]||[]).push(m.name+" v"+v.version); }); });
   $("#evrows").innerHTML=pageOf("ev",runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); })).map(function(r){ var st=evStats(r);
-    return '<tr data-side="eval|'+esc(r.run_id)+'"><td><b>'+esc(r.name)+'</b></td><td class="muted">'+esc((reg[r.run_id]||[]).join(", ")||"–")+'</td><td class="num">'+st.n+'</td><td class="num">'+evChange(st.avg)+'</td><td class="muted">'+(st.best?esc(st.best.k.replace(/_/g," "))+" "+evChange(st.best.d):"–")+'</td><td class="muted">'+(r.started?ago(r.started):"")+'</td><td></td></tr>'; }).join("");
+    return '<tr data-side="eval|'+esc(r.run_id)+'"><td><b>'+esc(r.name)+'</b></td><td class="muted">'+esc((reg[r.run_id]||[]).join(", ")||"–")+'</td><td class="num">'+st.n+'</td><td class="num">'+evChange(st.avg)+'</td><td class="muted">'+(st.best?esc(st.best.k.replace(/_/g," "))+" "+evChange(st.best.d):"–")+'</td><td class="muted">'+(r.started?ago(r.started):"")+'</td><td class="dact">'+rowActs([riaBtn("eye","Open the scores",'data-ropen="1"')],"",[])+'</td></tr>'; }).join("");
   sideMark(); if(RS&&RS.key.indexOf("eval|")===0) sideRefresh();
   $("#cmpsec").hidden=!runs.length; $("#cmpempty").hidden=runs.length>0; if(!runs.length) return;
   var chosen=runs.filter(function(r){return compareSelection[r.run_id]});
@@ -3458,17 +3506,17 @@ function renderDeploy(){
   var eps=jrows().filter(function(r){ return r.k==="serve"; }).sort(function(a,b){ return b.id-a.id; });
   $("#depsec").hidden=!eps.length; $("#depcount").textContent=eps.length;
   var dc={all:eps.length}; eps.forEach(function(r){ dc[r.st]=(dc[r.st]||0)+1; });
-  $("#deptabs").innerHTML=[["all","All"],["serving","Serving"],["running","Loading"],["queued","Waiting"],["completed","Completed"],["failed","Failed"],["cancelled","Cancelled"]].filter(function(t){ return t[0]==="all"||dc[t[0]]; }).map(function(t){ return '<button role="tab" data-dept="'+t[0]+'" aria-selected="'+(DPF.tab===t[0])+'" class="'+(DPF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(dc[t[0]]||0)+'</span></button>'; }).join("");
+  $("#deptabs").innerHTML=[["all","All"],["serving","Serving"],["running","Starting"],["queued","Queued"],["completed","Completed"],["failed","Failed"],["cancelled","Cancelled"]].filter(function(t){ return t[0]==="all"||dc[t[0]]; }).map(function(t){ return '<button role="tab" data-dept="'+t[0]+'" aria-selected="'+(DPF.tab===t[0])+'" class="'+(DPF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(dc[t[0]]||0)+'</span></button>'; }).join("");
   var dq=DPF.q.toLowerCase();
   eps=eps.filter(function(r){ var sv=(r.j&&r.j.serve)||{}; return (DPF.tab==="all"||r.st===DPF.tab)&&(!dq||(String(sv.model||"")+" "+((r.run&&r.run.name)||r.name)+" "+r.id).toLowerCase().indexOf(dq)>=0); });
   if(!eps.length&&dc.all) $("#deprows").innerHTML='<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>'; else
   $("#deprows").innerHTML=pageOf("dep",eps).map(function(r){ var sv=(r.j&&r.j.serve)||{};
     var model=sv.model||((r.run&&r.run.name)||r.name);
-    var t=r.ended?(r.end?ago(r.end/1000):"ended"):(r.secs!=null?(r.st==="queued"?hms(r.secs):liveHms(r.secs,r.j&&r.j.limit_s)):"–");
-    return '<tr data-dep="'+r.id+'"><td>'+stTag(r.st)+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.engine?'<span class="sb" style="display:block" >'+esc(sv.engine)+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+t+'</td><td class="num mono">'+r.id+'</td><td class="r">'+(/failed|cancelled|completed/.test(r.st)?'<button class="btn small" type="button" data-restart="'+r.id+'" title="Start the same endpoint again: same model, settings, partition and time limit.">Restart</button>':'')+'</td></tr>'; }).join("");
+    var t=r.secs!=null?(r.ended||r.st==="queued"?hms(r.secs):liveHms(r.secs,r.j&&r.j.limit_s)):"–";
+    return '<tr data-dep="'+r.id+'"><td>'+stTag(r.st)+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.engine?'<span class="sb" style="display:block" >'+esc(sv.engine)+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+t+'</td>'+jidCell(r.id)+'<td class="dact">'+rowActs([riaBtn("eye","Open the job",'data-depopen="1"')],"dep|"+r.id,/failed|cancelled|completed/.test(r.st)?['<button class="btn small" type="button" data-restart="'+r.id+'" title="Start the same endpoint again: same model, settings, partition and time limit.">Restart</button>']:[])+'</td></tr>'; }).join("");
   var ready=[];
-  (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ ready.push({t:0,k:"adapter",n:m.name+" "+(v.run_name||""),h:'<tr data-side="model|'+esc(m.name)+'|'+esc(v.version)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b> <span class="muted">v'+esc(v.version)+'</span></td><td class="muted">Trained'+(v.run_name?" in "+esc(v.run_name):"")+(v.eval_loss?" · eval loss "+esc(v.eval_loss):"")+'</td><td class="muted">–</td><td class="r"><button class="btn small" type="button" data-open="serve" data-run="'+esc(v.run_id)+'">Start</button></td></tr>'}); }); });
-  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ ready.push({t:m.date||0,k:m.source==="merged"?"full":(m.source==="folder"||m.source==="upload")?"added":"downloaded",n:m.name+" "+(m.base||"")+" "+(m.repo||""),h:'<tr data-side="mdir|'+esc(m.path)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b></td><td class="muted">'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</td><td class="muted">'+(m.date?ago(m.date):"–")+'</td><td class="r"><button class="btn small" type="button" data-dep-path="'+esc(m.path)+'">Start</button></td></tr>'}); });
+  (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ ready.push({t:Number(v.created||0)/1000||0,name:m.name,k:"adapter",n:m.name+" "+(v.run_name||""),h:'<tr data-side="model|'+esc(m.name)+'|'+esc(v.version)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b> <span class="muted">v'+esc(v.version)+'</span></td><td class="muted">Trained'+(v.run_name?" in "+esc(v.run_name):"")+(v.eval_loss?" · eval loss "+esc(v.eval_loss):"")+'</td><td class="muted">–</td><td class="dact">'+rowActs([riaBtn("eye","Open details",'data-ropen="1"'),riaBtn("deploy","Start inference",'data-open="serve" data-run="'+esc(v.run_id)+'"')],"",[])+'</td></tr>'}); }); });
+  ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ ready.push({t:m.date||0,name:m.name,k:m.source==="merged"?"full":(m.source==="folder"||m.source==="upload")?"added":"downloaded",n:m.name+" "+(m.base||"")+" "+(m.repo||""),h:'<tr data-side="mdir|'+esc(m.path)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b></td><td class="muted">'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</td><td class="muted">'+(m.date?ago(m.date):"–")+'</td><td class="dact">'+rowActs([riaBtn("eye","Open details",'data-ropen="1"'),riaBtn("deploy","Start inference",'data-dep-path="'+esc(m.path)+'"')],"",[])+'</td></tr>'}); });
   $("#readysec").hidden=!ready.length; $("#readycount").textContent=ready.length;
   var rc={all:ready.length}; ready.forEach(function(x){ rc[x.k]=(rc[x.k]||0)+1; });
   $("#readytabs").innerHTML=[["all","All"],["adapter","Trained adapters"],["full","Full models"],["downloaded","Downloaded"],["added","Added"]].filter(function(t){ return t[0]==="all"||rc[t[0]]; }).map(function(t){ return '<button role="tab" data-rdyt="'+t[0]+'" aria-selected="'+(RDF.tab===t[0])+'" class="'+(RDF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(rc[t[0]]||0)+'</span></button>'; }).join("");
@@ -3482,7 +3530,7 @@ document.addEventListener("click",function(e){
   if(!t.closest) return;
   if((b=t.closest("#readyrows [data-open]"))){ launchForm.hours=""; openStart("serve",b.getAttribute("data-run")); return; }
   if((b=t.closest("#readyrows [data-dep-path]"))){ launchForm.hours=""; launchForm.pick="m:"+b.getAttribute("data-dep-path"); launchForm.run=null; openStart("serve"); return; }
-  if(t.closest("#deprows [data-restart]")) return;
+  if(t.closest("#deprows [data-restart],#deprows [data-jcp],#deprows summary,#deprows details")&&!t.closest("[data-depopen]")) return;
   if((b=t.closest("#deprows tr[data-dep]"))){ go("home"); jselect(Number(b.getAttribute("data-dep"))); }
 });
 /* ---- Home charts, drawn as plain SVG from the runs the page already has ---- */
@@ -4848,7 +4896,7 @@ function jTag(r){ return (r.st==="running"||r.st==="serving")&&jstopping(r.j)?'<
 function barStyle(r){ return r.st==="failed"?"background:var(--badc)":/completed|cancelled/.test(r.st)?"background:var(--tx3)":""; }
 
 /* the table */
-var JTABS=[["all","All",function(){return true}],["active","Active",function(r){return /running|serving|queued/.test(r.st)}],["failed","Failed",function(r){return r.st==="failed"}],["ended","Ended",function(r){return r.ended}]];
+var JTABS=[["all","All",function(){return true}],["running","Running",function(r){return /running|serving/.test(r.st)}],["queued","Queued",function(r){return r.st==="queued"}],["completed","Completed",function(r){return r.st==="completed"}],["failed","Failed",function(r){return r.st==="failed"}],["cancelled","Cancelled",function(r){return r.st==="cancelled"}]];
 function jvisible(rows){
   var t=JTABS.filter(function(x){return x[0]===JS.tab})[0][2], q=JS.q.trim().toLowerCase();
   var r=(rows||jrows()).filter(function(x){ return t(x)&&(!JS.kinds.length||JS.kinds.indexOf(x.kind)>=0)&&(!q||(x.name+" "+x.kind+" "+x.id+" "+x.part+" "+((x.run&&x.run.name)||"")).toLowerCase().indexOf(q)>=0); });
