@@ -4833,7 +4833,9 @@ function prepareData(){
   showResult("","Submitting the tokenising job …","");
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(x){
     if(x.j.error){ showResult("bad","Not started",x.j.error); return; }
-    if(x.j.ok){ (launchForm.flow=launchForm.flow||{}).data=x.j.job; toast("Tokenization job #"+x.j.job+" started. Next: the recipe. The data appears under Training data when the job finishes.",{check:true}); refresh();
+    if(x.j.ok){ (launchForm.flow=launchForm.flow||{}).data=x.j.job; refresh();
+      if(!launchForm.flowOn){ $("#startbox").close(); toast("Tokenization job #"+x.j.job+" started. Follow it in Jobs; the data appears under Training data when it finishes.",{check:true}); return; }
+      toast("Tokenization job #"+x.j.job+" started. Next: the recipe. The data appears under Training data when the job finishes.",{check:true});
       launchForm.rc.prepOnly=false; launchForm.kind="recipe"; renderStart(); var bd=$("#startbox .dlgbody"); if(bd) bd.scrollTop=0; }
     else showResult("bad","Not submitted",x.j.output);
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.prepBusy=false; });
@@ -4842,7 +4844,7 @@ function prepareData(){
    returns to the form before with what was typed in it. */
 /* Training is three forms in a row: prepare the data, write the recipe, start it. The bar on top shows where you are and
    moves between them both ways; every choice made on a step stays when you come back to it. */
-function flowStep(){ var k=launchForm.kind; return k==="train"?"train":k==="recipe"?(launchForm.rc.prepOnly?"data":"recipe"):""; }
+function flowStep(){ var k=launchForm.kind; if(!launchForm.flowOn) return ""; return k==="train"?"train":k==="recipe"?(launchForm.rc.prepOnly?"data":"recipe"):""; }
 function renderSteps(){
   var bar=$("#startsteps"), cur=flowStep(), r=launchForm.rc, fl=launchForm.flow||(launchForm.flow={});
   bar.hidden=!cur; if(!cur){ return; } $("#startback").hidden=true;
@@ -4866,7 +4868,8 @@ $("#startback").addEventListener("click",function(){ var t=launchForm.trail||[];
 $("#startbox").addEventListener("close",function(){ launchForm.trail=[]; launchForm.flow={}; $("#startback").hidden=true; });
 document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#f-newrecipe"); if(!b) return; startGo("recipe"); launchForm.step=0; renderStart(); });
 function openStart(kind,run){
-  if(!$("#startbox").open){ launchForm.part=""; launchForm.nodelist=""; NP.open=false; launchForm.trail=[]; }
+  if(!$("#startbox").open){ launchForm.part=""; launchForm.nodelist=""; NP.open=false; launchForm.trail=[];
+    launchForm.flowOn=!((kind||launchForm.kind)==="recipe"&&launchForm.rc.prepOnly); }   /* Tokenize data opened from Datasets stands alone: no step bar */
   startGo(kind||launchForm.kind); if(run){ launchForm.run=run; launchForm.pick=run; launchForm.evalSel=[run]; }
   var cached=launchForm.opts||pathOpts;
   if(cached){ launchForm.opts=cached; renderStart(); if(!$("#startbox").open) $("#startbox").showModal(); }      /* open at once with what the page has */
