@@ -24,6 +24,7 @@ import http.server
 import re
 import socket
 import subprocess
+import sys
 import threading
 import urllib.parse
 from dataclasses import dataclass, field
@@ -276,6 +277,10 @@ def _query_args(query: str) -> dict:
     return dict(part.split("=", 1) for part in query.split("&") if "=" in part)
 
 
+# The page's sections, which it shows at their own address (/training, /models ...). Keep in step with XSLUG in hub_ui.
+PAGE_PATHS = frozenset("/" + p for p in ("home", "jobs", "datasets", "models", "training", "evaluation", "inference", "cluster", "mlflow"))
+
+
 class HubRequestHandler(http.server.BaseHTTPRequestHandler):
     """Answers every request to the hub's port. Two kinds of address arrive here:
 
@@ -286,6 +291,32 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
 
     hub: Hub
     server_version = "bhaskera-hub"
+    # Keep connections open and reuse them. Over an SSH tunnel every new connection is a new channel through the
+    # login node; HTTP/1.0 opened one per request, and a busy page opened dozens at once, which broke the tunnel.
+    protocol_version = "HTTP/1.1"
+    timeout = 30                     # an idle connection is closed after this, so it does not hold a place
+
+    def parse_request(self):
+        self._consumed = False       # whether this request's body has been read
+        return super().parse_request()
+
+    def end_headers(self):
+        """Close the connection after this answer when the request body was not read (it would be taken for the
+        next request) or when the answer has no length (its end is the end of the connection)."""
+        headers = getattr(self, "headers", None)
+        try:
+            waiting = headers is not None and (int(headers.get("Content-Length") or 0) > 0 or bool(headers.get("Transfer-Encoding")))
+        except ValueError:
+            waiting = True
+        if self.close_connection or (waiting and not getattr(self, "_consumed", False)):
+            self.close_connection = True
+            self.send_header("Connection", "close")
+        super().end_headers()
+
+    def _read(self, length: int) -> bytes:
+        data = self.rfile.read(length)
+        self._consumed = True
+        return data
 
     def log_message(self, *args):
         pass
@@ -416,7 +447,7 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         if self.command == "POST" and path.rstrip("/") == "":
             length = self._body_length()
             if 0 < length <= 4096:
-                form = urllib.parse.parse_qs(self.rfile.read(length).decode(errors="replace"))
+                form = urllib.parse.parse_qs(self._read(length).decode(errors="replace"))
                 given = form.get("password", [""])[0]
         elif self.command == "GET":
             given = urllib.parse.parse_qs(query).get("password", [""])[0]
@@ -436,7 +467,7 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         path, _, query = self.path.partition("?")
         if hub.proxy_token and hub.mlflow_port and (path == "/mlflow" or path.startswith("/mlflow/")):
             return self._mlflow_in_portal(path, query)
-        if path in ("/", "/index.html"):
+        if path in ("/", "/index.html") or path in PAGE_PATHS:       # the page's own sections (/jobs, /datasets ...) are the same page
             return self._send(200, hub.index_html())
         if path == "/api/state" and hub.state_provider is not None:
             return self._json(hub.state_provider())
@@ -604,7 +635,7 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         if length > hub_guard.MAX_FORM_BODY:
             return self._json({"error": "request too large"}, 413)
         try:
-            form = json.loads(self.rfile.read(length) or b"{}")
+            form = json.loads(self._read(length) or b"{}")
             if not isinstance(form, dict):
                 raise ValueError
         except ValueError:
@@ -644,7 +675,9 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._json({"error": f"a piece is at most {CHUNK_MAX // 2**20} MB"}, 413)
         args = _query_args(query)
         try:
-            self._json({"ok": True, **launcher.uploads.write(args.get("id"), args.get("file"), args.get("offset"), length, self.rfile)})
+            done = launcher.uploads.write(args.get("id"), args.get("file"), args.get("offset"), length, self.rfile)
+            self._consumed = True
+            self._json({"ok": True, **done})
         except Behind as e:
             self.close_connection = True                       # the piece was not read
             self._json({"error": str(e), "have": e.size}, 409)
@@ -764,7 +797,7 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         length = self._body_length()
         if length > hub_guard.MAX_CHAT_BODY:
             return self._json({"error": "request too large"}, 413)
-        body = self.rfile.read(length) if length else b"{}"
+        body = self._read(length) if length else b"{}"
         self._relay(link.serve_port, link.serve_remote_port, "/v1/chat/completions", body, "The chat server")
 
     def _mlflow_in_portal(self, path: str, query: str) -> None:
@@ -775,7 +808,7 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         length = self._body_length()
         if length > hub_guard.MAX_BODY:
             return self._send(413, "Request too large.")
-        body = self.rfile.read(length) if length else None
+        body = self._read(length) if length else None
         address = self.hub.portal_prefix + path + (f"?{query}" if query else "")
         self._relay(self.hub.mlflow_port, self.hub.mlflow_port, address, body, "MLflow", strip_auth=True)
 
@@ -796,7 +829,7 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         length = self._body_length()
         if length > hub_guard.MAX_BODY:
             return self._send(413, "Request too large.")
-        body = self.rfile.read(length) if length else None
+        body = self._read(length) if length else None
         self._relay(port, service_port, self.path, body, what, back_link=kind in ("mlflow", "job"))
 
     def _upstream(self, kind: str, job_id: str) -> tuple[Optional[int], int, str]:
@@ -855,6 +888,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def _stream_answer(self, resp) -> None:
         """Pass the answer on piece by piece, as it arrives."""
+        if resp.getheader("Content-Length") is None and self.command != "HEAD" and resp.status not in (204, 304):
+            self.close_connection = True          # no length: the end of the connection marks the end of the answer
         self.send_response(resp.status)
         for name, value in resp.getheaders():
             if name.lower() not in _HOP:
@@ -880,14 +915,17 @@ def _handler(hub: Hub):
 
 
 class _Server(http.server.ThreadingHTTPServer):
-    """A threaded server that serves at most MAX_CONNECTIONS connections at once and drops the rest."""
+    """A threaded server that serves at most MAX_CONNECTIONS connections at once. More wait their turn (up to
+    SLOT_WAIT seconds) instead of being cut: a cut connection looks like a broken tunnel to the person's browser."""
+
+    SLOT_WAIT = 15
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._slots = threading.BoundedSemaphore(hub_guard.MAX_CONNECTIONS)
 
     def process_request(self, request, client_address):
-        if not self._slots.acquire(blocking=False):
+        if not self._slots.acquire(timeout=self.SLOT_WAIT):
             self.shutdown_request(request)
             return
         super().process_request(request, client_address)
@@ -897,6 +935,11 @@ class _Server(http.server.ThreadingHTTPServer):
             super().process_request_thread(request, client_address)
         finally:
             self._slots.release()
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return          # the browser closed a connection it kept open, or it sat idle too long: normal, not an error
+        super().handle_error(request, client_address)
 
 
 def serve(hub: Hub, port: int, bind: str = "127.0.0.1") -> http.server.ThreadingHTTPServer:

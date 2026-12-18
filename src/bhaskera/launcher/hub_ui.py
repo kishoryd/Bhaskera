@@ -13,8 +13,15 @@ INDEX_HTML = r"""<!doctype html>
 <script>/* show the page named in the address from the first paint (route() takes over once the page has loaded) */
 /* The address names the page as the menu does (#/training, #/models); the page code keeps its own short ids. Old addresses still work. */
 window.XSLUG={home:"jobs",overview:"home",train:"training",evaluate:"evaluation",serve:"inference",registry:"models",datasets:"datasets",cluster:"cluster",mlflow:"mlflow"};
-window.XROUTE=function(h){ var m=/^#\/(\w+)/.exec(h||""), s=m&&m[1]; if(!s) return "home"; for(var k in XSLUG) if(XSLUG[k]===s) return k; return XSLUG[s]?s:"home"; };
-(function(){ var r=XROUTE(location.hash);
+/* The section is the last part of the address (/datasets); XBASE is what comes before it, so the page also works under a portal prefix. */
+window.XFROM=function(s){ if(!s) return "home"; for(var k in XSLUG) if(XSLUG[k]===s) return k; return XSLUG[s]?s:"home"; };
+(function(){ var parts=location.pathname.split("/"), last=parts[parts.length-1], known=false; for(var k in XSLUG) if(XSLUG[k]===last) known=true;
+  window.XBASE=known?parts.slice(0,-1).join("/")+"/":location.pathname.replace(/[^\/]*$/,"");
+  var h=/^#\/(\w*)/.exec(location.hash||"");               /* an old #/page address: show it at its new address */
+  if(h){ last=XSLUG[XFROM(h[1])]; known=true; try{ history.replaceState(null,"",XBASE+last+location.search); }catch(e){} }
+  window.XCUR=known?last:""; })();
+window.XROUTE=function(){ return XFROM(window.XCUR); };
+(function(){ var r=XROUTE();
   document.write('<style id="preroute">.view:not([data-view="'+r+'"]){display:none!important}.view[data-view="'+r+'"]{display:block!important}</style>'); })();</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='40 195 345 365'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%230050FF'/%3E%3Cstop offset='1' stop-color='%2300C8FF'/%3E%3C/linearGradient%3E%0A%3ClinearGradient id='g2' x1='0' y1='1' x2='0.4' y2='0'%3E%3Cstop offset='0' stop-color='%230046F0'/%3E%3Cstop offset='1' stop-color='%231AA3FF'/%3E%3C/linearGradient%3E%0A%3ClinearGradient id='g3' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%2300C8FF'/%3E%3Cstop offset='1' stop-color='%230A6CFF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpolygon fill='url%28%23g1%29' points='135,347 242,268 370,204 298,308'/%3E%3Cpolygon fill='url%28%23g2%29' points='298,308 370,204 370,438 298,501'/%3E%3Cpolygon fill='url%28%23g1%29' points='60,443 167,374 269,337 216,404'/%3E%3Cpolygon fill='url%28%23g2%29' points='216,404 269,337 269,482 216,531'/%3E%3Cpolygon fill='url%28%23g1%29' points='52,513 106,460 186,433 140,490'/%3E%3Cpolygon fill='url%28%23g2%29' points='140,490 186,433 186,508 140,551'/%3E%3C/svg%3E">
 <style>
@@ -493,7 +500,7 @@ header.shell{grid-column:1/-1;grid-row:1;min-width:0;display:flex;align-items:st
 .hbtn:hover{background:#353535;color:#f4f4f4}
 .hbtn .ic,.hbtn>svg{width:20px;height:20px}
 #navbtn{display:none}
-.prod{display:flex;align-items:center;padding:0 16px;width:208px;color:#f4f4f4;white-space:nowrap;border-right:1px solid #393939}
+.prod{display:flex;align-items:center;padding:0 16px;width:var(--navw,208px);color:#f4f4f4;white-space:nowrap;border-right:1px solid #393939}
 .prod b{font-weight:600;margin-left:4px}
 .prod svg{width:24px;height:24px;margin-right:10px;flex:none}
 .search{flex:0 1 560px;display:flex;align-items:center;gap:12px;padding:0 16px;color:#a8a8a8;transition:background-color var(--fast) var(--std)}
@@ -529,7 +536,7 @@ dd .cmdl{flex-wrap:wrap;align-items:flex-start;margin-top:0}dd .cmdl code{flex:1
 .gpuw{display:flex}.gpuw .gpupop{top:48px;margin-top:0;color:var(--tx)}
 
 /* side nav */
-#sidenav{grid-column:1;grid-row:2;width:208px;background:var(--l1);border-right:1px solid var(--bd);overflow:auto;display:flex;flex-direction:column;padding:8px 0 0;z-index:20}
+#sidenav{grid-column:1;grid-row:2;width:var(--navw,208px);background:var(--l1);border-right:1px solid var(--bd);overflow:auto;display:flex;flex-direction:column;padding:8px 0 0;z-index:20}
 .ngh{display:flex;align-items:center;gap:16px;width:100%;height:32px;padding:0 16px;border:0;background:none;color:var(--tx);font-weight:600;text-align:left}
 .ngh:hover{background:var(--hov)}
 .ngh .chev{margin-left:auto;transition:transform var(--mod) var(--std)}
@@ -595,7 +602,7 @@ main{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;overflo
 .kpi .sub a{color:var(--link)}
 .meter{height:8px;background:var(--l3);margin:8px 0 8px;overflow:hidden}
 .meter i,.pbar i{display:block;height:100%;background:var(--ac);transform-origin:left;animation:cgrow var(--slow) var(--in) both;transition:width var(--slow) var(--std)}
-.cnodes{background:var(--l1);padding:16px;display:flex;flex-direction:column;gap:10px}
+.cnodes{min-width:0;overflow:hidden;background:var(--l1);padding:16px;display:flex;flex-direction:column;gap:10px}
 .cnodes .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;letter-spacing:.32px;color:var(--tx2)}
 .cnodes .hd b{font-weight:400;color:var(--tx2)}
 .cnodes .hd span{white-space:nowrap;margin-right:12px}.cnodes .hd b{text-align:right}
@@ -687,7 +694,7 @@ ol.jsb li.c i{border-color:#0f62fe;box-shadow:0 0 0 4px rgba(15,98,254,.18);anim
 .prog span{font-size:13px;letter-spacing:.32px}
 .ovb{width:48px;height:48px;border:0;background:none;color:var(--tx);display:grid;place-items:center;opacity:0;transition:opacity var(--fast) var(--std),background-color var(--fast) var(--std)}
 tr:hover .ovb,tr.on .ovb,.ovb:focus-visible,.ovb[aria-expanded=true]{opacity:1}
-.rowmenu>summary.ovb{display:grid;margin-left:auto}.rowmenu>summary.ovb .ic{width:16px;height:16px;fill:currentColor}.rowmenu[open]>summary.ovb,tr.sel .ovb,tr[aria-selected=true] .ovb{opacity:1}
+.rowmenu>summary.ovb{display:grid;margin-left:auto}.rowmenu>summary.ovb .ic{width:16px;height:16px;fill:currentColor}.rowmenu[open]>summary.ovb,.rowmenu>summary.ovb.copied,tr.sel .ovb,tr[aria-selected=true] .ovb{opacity:1}
 .ovb:hover{background:var(--bdi)}
 .dt td.jidc{white-space:nowrap}
 #datarows td.dact{width:1%;white-space:nowrap;vertical-align:middle;padding-top:4px;padding-bottom:4px}#datarows td.dact .runact{gap:0;align-items:center}
@@ -743,10 +750,10 @@ tr:hover .jdel,.jdel:focus-visible{opacity:1}.jdel:not(.jcp):hover{color:var(--b
 .pop .acct .psets .pslink:hover{background:var(--hov);color:var(--tx);text-decoration:none}
 
 /* details panel of the Datasets and Models pages, built like the job panel */
-#rpanel{position:absolute;top:0;right:0;bottom:0;width:440px;max-width:100%;background:var(--l1);display:flex;flex-direction:column;z-index:12;
+#rpanel{position:absolute;top:0;right:0;bottom:0;width:var(--panw,440px);max-width:100%;background:var(--l1);display:flex;flex-direction:column;z-index:12;
   transform:translateX(100%);visibility:hidden;transition:transform var(--mod) var(--out),box-shadow var(--mod) var(--std),visibility 0s var(--mod)}
 body.ropen #rpanel{transform:none;visibility:visible;box-shadow:-6px 0 16px rgba(0,0,0,.08),-3px 0 6px -4px rgba(0,0,0,.12),-9px 0 28px 8px rgba(0,0,0,.05);transition:transform var(--mod) var(--in),box-shadow var(--mod) var(--std),visibility 0s}
-@media (min-width:1584px){body.ropen .content{padding-right:440px;transition:padding var(--mod) var(--in)}}
+@media (min-width:1584px){body.ropen .content{padding-right:var(--panw,440px);transition:padding var(--mod) var(--in)}}
 #rpanel .pbody{padding:16px 24px 24px}
 #rpanel .dlcard{border:0;border-bottom:1px solid var(--bd);padding:0 0 16px;margin:0 0 16px;background:none}
 #rpanel .dlcard>b{font:600 15px/19px var(--sans);display:block;margin-bottom:8px}
@@ -759,10 +766,10 @@ body.ropen #rpanel{transform:none;visibility:visible;box-shadow:-6px 0 16px rgba
 #evsec{margin-bottom:24px}.evup{color:var(--okc)}.evdown{color:var(--badc)}
 .mtab tbody tr.on td,#datarows tr.on td,#runs tr.on td{background:var(--sel)}
 /* details panel */
-#panel{position:absolute;top:0;right:0;bottom:0;width:440px;max-width:100%;background:var(--l1);border-left:1px solid var(--bd);display:flex;flex-direction:column;z-index:12;
+#panel{position:absolute;top:0;right:0;bottom:0;width:var(--panw,440px);max-width:100%;background:var(--l1);border-left:1px solid var(--bd);display:flex;flex-direction:column;z-index:12;
   transform:translateX(100%);visibility:hidden;transition:transform var(--mod) var(--out),box-shadow var(--mod) var(--std),visibility 0s var(--mod)}
 body.open #panel{transform:none;visibility:visible;box-shadow:-2px 0 6px rgba(0,0,0,.18);transition:transform var(--mod) var(--in),box-shadow var(--mod) var(--std),visibility 0s}
-@media (min-width:1584px){body.open .content{padding-right:440px;transition:padding var(--mod) var(--in)}.content{transition:padding var(--mod) var(--out)}body.open #panel{box-shadow:none}}
+@media (min-width:1584px){body.open .content{padding-right:var(--panw,440px);transition:padding var(--mod) var(--in)}.content{transition:padding var(--mod) var(--out)}body.open #panel{box-shadow:none}}
 .phd{padding:16px 8px 0 24px;display:flex;gap:8px}
 .phd .w{flex:1;min-width:0;padding-top:8px}
 .phd small{font-size:13px;letter-spacing:.32px;color:var(--tx2);display:flex;gap:8px;align-items:center}
@@ -853,7 +860,7 @@ body:has(.byepage){display:block;overflow:auto}
 .card.stat .k{font-size:13px;letter-spacing:.32px;color:var(--tx2)}
 .card.stat .v{font:300 33px/41px var(--sans);color:var(--tx);margin:8px 0 auto}
 .card.stat .s{font-size:13px;letter-spacing:.32px;color:var(--tx2)}
-th.num{font-family:var(--sans);font-size:15px}
+th.num{font-family:var(--sans);font-size:13px}.dt th.num{font-size:15px}
 .c-name{max-width:340px}
 /* ===== Theme: Ant Design (system font, 14px text, white cards on a light gray page, rounded corners, #1677ff) ===== */
 :root{
@@ -955,7 +962,7 @@ header.shell{background:var(--hdr);color:var(--hdr-tx);border-bottom:1px solid v
 
 /* statistic cards */
 .overview{gap:16px;background:none;border:0;margin-bottom:24px}
-@media (min-width:1400px){.overview{grid-template-columns:repeat(4,minmax(110px,1fr)) minmax(430px,2.2fr)}#jobs .lg{flex-wrap:nowrap;white-space:nowrap}}
+@media (min-width:1400px){.overview{grid-template-columns:repeat(4,minmax(110px,1fr)) minmax(320px,2.2fr)}}
 .kpi,.cnodes{border-radius:var(--r);box-shadow:var(--sh);padding:20px 24px;min-height:0}
 .kpi>span{white-space:normal;line-height:20px}.kpi>b{white-space:normal;overflow-wrap:anywhere}.kpi>b small{white-space:nowrap}
 .ddb{white-space:nowrap;flex:none}
@@ -1069,7 +1076,7 @@ body *{letter-spacing:0!important}
 .chipb:hover{border-color:#4096ff;color:#4096ff}
 .chipb[aria-pressed=true]{background:#1677ff;border-color:#1677ff;color:#fff}
 label.lbl{font-size:15px;font-weight:400;color:var(--tx);margin-bottom:8px}
-th.num{font-size:inherit;font-weight:600}
+th.num{font-weight:600}
 .mi.acard .d,.mi.acard small,.mi.acard p{font-size:15px}
 .hstats{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))!important;gap:16px!important;background:none!important;border:0!important;margin:0 0 24px!important}
 .hstats .sumtile{display:flex;flex-direction:column;align-items:stretch;text-align:left;background:var(--l1);border:0;border-radius:var(--r);padding:20px 24px 16px;min-height:0;color:var(--tx);cursor:pointer;font:inherit;transition:box-shadow .2s}
@@ -1170,6 +1177,8 @@ th.num{font-size:inherit;font-weight:600}
 #uptray .m{color:var(--tx2)}
 #uptray .err{color:var(--bad)}
 #uptray .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+#uptray .r .tcheck{width:18px;height:18px;margin-right:4px;vertical-align:-4px}
+#uptray.done .bar i{background:#42be65}
 
 .pgz{display:flex;align-items:center;gap:8px;white-space:nowrap}
 .hcard .pg{padding:0 16px;height:56px}
@@ -1329,10 +1338,10 @@ odo-s{display:block;transition:transform .6s cubic-bezier(.2,0,.38,.9)}odo-s>i{d
 .bnote{position:relative;overflow:hidden;touch-action:pan-y;user-select:none}.bnote.swiping{cursor:grabbing}
 .bnote .bx{position:absolute;right:8px;top:8px;z-index:2;width:24px;height:24px;border:0;border-radius:4px;background:none;color:var(--tx3);font-size:19px;line-height:1;cursor:pointer;opacity:0;transition:opacity .1s}
 .bnote:hover .bx,.bnote .bx:focus-visible{opacity:1}.bnote .bx:hover{background:var(--hov);color:var(--tx)}.bnote .xmi{padding-right:40px}
-#toast .tcheck{flex:none;width:22px;height:22px;margin-right:10px;vertical-align:-6px;fill:none;stroke:#42be65;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#toast .tcheck circle{stroke-dasharray:63;stroke-dashoffset:63;animation:tdraw .4s cubic-bezier(.2,0,.38,.9) forwards}
-#toast .tcheck path{stroke-width:2.4;stroke-dasharray:16;stroke-dashoffset:16;animation:tdraw .3s cubic-bezier(.2,0,.38,.9) .35s forwards}
-@keyframes tdraw{to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){#toast .tcheck *{animation:none;stroke-dashoffset:0}}
+#toast .tcheck,#uptray .tcheck{flex:none;width:22px;height:22px;margin-right:10px;vertical-align:-6px;fill:none;stroke:#42be65;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#toast .tcheck circle,#uptray .tcheck circle{stroke-dasharray:63;stroke-dashoffset:63;animation:tdraw .4s cubic-bezier(.2,0,.38,.9) forwards}
+#toast .tcheck path,#uptray .tcheck path{stroke-width:2.4;stroke-dasharray:16;stroke-dashoffset:16;animation:tdraw .3s cubic-bezier(.2,0,.38,.9) .35s forwards}
+@keyframes tdraw{to{stroke-dashoffset:0}}@media (prefers-reduced-motion:reduce){#toast .tcheck *,#uptray .tcheck *{animation:none;stroke-dashoffset:0}}
 #theme.tsw{width:auto;padding:0 8px}
 .tst{position:relative;display:block;width:44px;height:24px;border-radius:12px;background:#e0e0e0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);transition:background .25s ease}
 .tsk{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;color:#f1c21b;transition:transform .25s cubic-bezier(.2,0,.38,.9),background .25s,color .25s}
@@ -1485,6 +1494,17 @@ table:not(.dt) th[aria-sort=descending] .sa{transform:rotate(180deg)}
 .mtab td.jidc,.mtab th.c-jid{white-space:nowrap;text-align:left}
 .srow .sub.nametaken{color:var(--warn)}
 .srow .sub.nametaken[hidden]{display:none}
+/* Drag the edge of the side menu or of a side panel to make it wider or narrower; double-click the edge for the usual width. */
+#sidenav::after,#panel::before,#rpanel::before{content:"";position:absolute;top:0;bottom:0;width:6px;cursor:col-resize;z-index:6;transition:background .15s}
+#sidenav::after{right:0}#panel::before,#rpanel::before{left:0}
+#sidenav:hover::after,#panel:hover::before,#rpanel:hover::before{background:linear-gradient(90deg,transparent 2px,var(--bd) 2px,var(--bd) 4px,transparent 4px)}
+body.rail #sidenav::after,body.open #sidenav::after,body.ropen #sidenav::after{display:none}
+body.edgedrag,body.edgedrag *{cursor:col-resize!important;user-select:none!important}
+body.edgedrag #sidenav,body.edgedrag #panel,body.edgedrag #rpanel,body.edgedrag .content{transition:none!important}
+body.edgedrag #sidenav::after,body.edgedrag #panel::before,body.edgedrag #rpanel::before{background:var(--ac)}
+/* A right-aligned number column next to a left-aligned one: keep them apart (Elapsed | Job ID, GPU energy | Benchmarks) */
+th.num+th:not(.num):not(.r):not(.c-jid),td.num+td:not(.num):not(.r):not(.jidc){padding-left:48px!important}
+table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!important}
 </style>
 </head>
 <body>
@@ -1560,7 +1580,7 @@ table:not(.dt) th[aria-sort=descending] .sa{transform:rotate(180deg)}
     if(first) g.style.transition="none"; g.style.transform="translateY("+b.offsetTop+"px)"; g.style.height=b.offsetHeight+"px"; if(first){ void g.offsetWidth; g.style.transition=""; } n.classList.add("glide"); });
   n.addEventListener("pointerleave",function(){ n.classList.remove("glide"); });
 })();</script>
-<script>(function(){ var b=document.querySelector('#sidenav .ni[data-nav="'+XROUTE(location.hash)+'"]'); if(b) b.classList.add("on"); })();</script>
+<script>(function(){ var b=document.querySelector('#sidenav .ni[data-nav="'+XROUTE()+'"]'); if(b) b.classList.add("on"); })();</script>
 <div class="scrim" id="scrim"></div>
 
 <main>
@@ -2201,7 +2221,7 @@ function pollTask(){
     var changed=false;
     list.forEach(function(x){
       if((before[x.id]==="running"||before[x.id]==="hashing")&&!live(x)){
-        changed=true; toast(x.state==="done"?doneLine(x):(x.state==="cancelled"?"Cancelled.":"Did not finish: "+x.message));
+        changed=true; if(!(x.state==="done"&&x.kind==="hash")) toast(x.state==="done"?doneLine(x):(x.state==="cancelled"?"Cancelled.":"Did not finish: "+x.message));   /* a dataset fingerprinted: the table shows it, no message on top */
       }
     });
     if(changed) loadModels();
@@ -2403,8 +2423,7 @@ function dataAct(e){
   if(a==="new"){ closeRowMenus(); newVersion(n,t.getAttribute("data-v"),t.getAttribute("data-p")); return; }
   if(a==="verify"){ closeRowMenus(); postLaunch({kind:"dataset",action:"verify",name:n,version:t.getAttribute("data-v")}).then(function(r){ var j=r.j||{};
     if(j.error){ toast(j.error); return; }
-    if(j.available&&t.isConnected) copiedTick(t,"Verified");
-    if(j.available){ toast(n+" v"+j.version+": available, "+j.files+" file"+(j.files===1?"":"s")+", "+formatBytes(j.bytes)+" in "+j.path,{check:true}); return; }
+    if(j.available){ var sm=t.closest(".rowmenu"), tb=(sm&&sm.querySelector("summary"))||t; if(tb.isConnected) copiedTick(tb,"Verified"); return; }   /* the tick on the row says it */
     toast(n+" v"+j.version+": not found in "+j.path+(j.problem?" ("+j.problem+")":(j.files===0?" (the folder is empty)":""))); }).catch(function(){ toast("The page could not reach the hub."); }); return; }
   if(a==="edit"){ closeRowMenus(); editData(n,t.getAttribute("data-v")); return; }
   if(a==="rows"){ closeRowMenus(); viewRows(n,t.getAttribute("data-v"),0); return; }
@@ -2703,7 +2722,7 @@ function pgFitNow(){
 }
 window.addEventListener("resize",function(){ pgFitNow.n=0; pgFit(); });
 if(window.ResizeObserver) window.addEventListener("DOMContentLoaded",function(){ var i=document.querySelector("#content .inner"); if(i) new ResizeObserver(function(){ pgFit(); }).observe(i); });   /* a banner sliding in changes the room left: count again */
-window.addEventListener("hashchange",function(){ pgFitNow.n=0; setTimeout(pgFit,60); });
+window.addEventListener("xroute",function(){ pgFitNow.n=0; setTimeout(pgFit,60); });
 function pgSel(k){ var z=pgSize(k); return '<label class="pgz">'+(PG_DEF[k]?'<span class="vh">Items per page</span>':'Items per page')+'<select data-pgs="'+k+'" aria-label="Items per page">'+(PG_SIZES.indexOf(z)<0?PG_SIZES.concat(z).sort(function(a,b){return a-b}):PG_SIZES).map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
 document.addEventListener("change",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-pgs"); if(!k) return; try{ localStorage.setItem("exa-pgs2-"+k,e.target.value); }catch(x){} if(k==="j"){ JS.page=0; drawJobs(true); } else { PG[k]=0; PG_DRAW[k](); } });
 var PG_DRAW={ej:function(){ renderEvJobs(); },dep:function(){ renderDeploy(); },ready:function(){ renderDeploy(); },hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
@@ -2965,7 +2984,8 @@ function upFinish(){
   postLaunch(Object.assign({kind:"upload",action:"finish",id:UP.id},UP.hold||{})).then(function(r){
     if(!(r.j&&r.j.ok)) return upFail((r.j&&r.j.error)||"The files arrived but could not be saved.");
     UP.over=true; UP.done=true; upTray();
-    toast(r.j.kind==="model"?"Uploaded "+UP.name+". It is on the Models page.":r.j.warning?"Uploaded "+UP.name+". "+r.j.warning:"Uploaded "+UP.name+(r.j.parts?" with "+partsText(r.j.parts):"")+". Fingerprinting it as a dataset version …");
+    if(r.j.kind==="model") toast("Uploaded "+UP.name+". It is on the Models page.",{check:true});
+    else { UP.note=r.j.warning||(r.j.parts?partsText(r.j.parts):"Done"); upTray(); }      /* a dataset: the tick in the upload box says it, no message on top */
     if(r.j.kind==="data") watchTask();
     loadModels(); setTimeout(function(){ if(UP&&UP.done){ UP=null; upTray(); } },8000);
   }).catch(function(){ upRetryFinish(); });
@@ -2982,7 +3002,8 @@ function upTray(){
   var done=UP.done?UP.total:upDoneBytes(), pct=UP.total?Math.min(100,Math.floor(100*done/UP.total)):100, secs=(Date.now()-UP.t0)/1000, rate=secs>2?done/secs:0;
   var left=rate>0&&!UP.done?Math.round((UP.total-done)/rate):null;
   var line=UP.done?"Done":UP.finishing&&!UP.err?"Saving …":formatBytes(done)+" of "+formatBytes(UP.total)+(rate?" · "+formatBytes(rate)+"/s":"")+(left!=null&&left>0?" · about "+(left>=3600?Math.round(left/3600)+" h":left>=60?Math.round(left/60)+" min":left+" s")+" left":"");
-  t.innerHTML='<div class="r"><b>'+ic("up")+' Uploading '+esc(UP.name)+'</b><span>'+pct+'%</span></div><div class="bar"><i style="width:'+pct+'%"></i></div>'+
+  t.classList.toggle("done",!!UP.done);
+  t.innerHTML='<div class="r"><b>'+(UP.done?'<svg class="tcheck" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.2 12.4l3.2 3.2 6.4-6.6"/></svg> Uploaded ':ic("up")+' Uploading ')+esc(UP.name)+'</b><span>'+pct+'%</span></div><div class="bar"><i style="width:'+pct+'%"></i></div>'+
     '<div class="'+(UP.err?"err":"m")+'">'+esc(UP.err||UP.note||line)+'</div>'+
     (UP.done?"":'<div class="acts">'+(UP.paused?'<button class="btn small" type="button" id="up-retry">Retry</button>':"")+(UP.over&&!UP.paused?'<button class="btn small" type="button" id="up-close">Close</button>':'<button class="btn small" type="button" id="up-cancel">Cancel</button>')+'</div>');
 }
@@ -3085,7 +3106,7 @@ function renderModels(){
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
 var PAGES={home:"Jobs",overview:"Home",train:"Training",datasets:"Datasets",evaluate:"Evaluation",serve:"Inference",registry:"Models",cluster:"Cluster",mlflow:"MLflow"}, pendingScroll=null;
-function routeName(){ return XROUTE(location.hash); }
+function routeName(){ return XROUTE(); }
 function setTitle(){ document.title="ExaAI"; }
 /* Magnetic page buttons: the buttons at the top right of a page lean a little toward the mouse when it comes near. */
 (function(){
@@ -3137,12 +3158,18 @@ function route(){
   var sc=pendingScroll, t; pendingScroll=null; t=sc&&document.querySelector(sc);
   if(t&&!t.hidden){ if(t.tagName==="DETAILS") t.open=true; t.scrollIntoView({block:"start"}); } else $("#content").scrollTop=0;
 }
-function go(page,scroll){ pendingScroll=scroll||null; var h="#/"+(XSLUG[page]||page); if(XROUTE(location.hash)===page&&location.hash===h) route(); else location.hash=h; }
-window.addEventListener("hashchange",route);
-window.addEventListener("hashchange",function(){ if(routeName()==="overview") setTimeout(drawHomeCharts,0); });   /* charts measure their card: draw when Home is shown */
+function go(page,scroll){ pendingScroll=scroll||null; var slug=XSLUG[page]||page; if(XCUR!==slug){ XCUR=slug; try{ history.pushState(null,"",XBASE+slug+location.search); }catch(e){} } route(); window.dispatchEvent(new Event("xroute")); }   /* xroute: the page changed */
+window.addEventListener("popstate",function(){ var p=location.pathname.split("/"); XCUR=p[p.length-1]; route(); window.dispatchEvent(new Event("xroute")); });
+window.addEventListener("hashchange",function(){ var h=/^#\/(\w*)/.exec(location.hash||""); if(!h) return; var pg=XFROM(h[1]); XCUR=""; try{ history.replaceState(null,"",XBASE+XSLUG[pg]+location.search); }catch(e){} go(pg); });   /* an old #/page typed into an open tab */
+/* Links written as #/page go through the same path, so the address never gets a # */
+document.addEventListener("click",function(e){ var a=e.target.closest&&e.target.closest('a[href^="#/"]'); if(!a||e.defaultPrevented||e.ctrlKey||e.metaKey||e.shiftKey) return; e.preventDefault(); go(XFROM(a.getAttribute("href").slice(2))); });
+window.addEventListener("xroute",function(){ if(routeName()==="overview") setTimeout(drawHomeCharts,0); });   /* charts measure their card: draw when Home is shown */
 
 /* ---- what the menus and the page cards offer: one definition for both ---- */
 var MENU_ICONS={
+ funnel:'<svg viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></svg>',
+ split:'<svg viewBox="0 0 24 24"><path d="M4 12h6M10 12l4-6h6M10 12l4 6h6M17 3l3 3-3 3M17 15l3 3-3 3"/></svg>',
+ tokens:'<svg viewBox="0 0 24 24"><rect x="3" y="8" width="5" height="8" rx="1"/><rect x="9.5" y="8" width="5" height="8" rx="1"/><rect x="16" y="8" width="5" height="8" rx="1"/></svg>',
  up:'<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>',
  text:'<svg viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></svg>',
  image:'<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l5-4 4 3 3-2 3 3"/></svg>',
@@ -3185,7 +3212,7 @@ function offer(){
   var refs=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ refs.push({m:m.name,v:v}); }); });
   offers.text={ic:"text",t:"Language model",d:"Fine-tune an LLM on text",attrs:'data-open="recipe" data-ckind="text"'};
   offers.image={ic:"image",t:"Vision-language model",d:"Fine-tune on images, video or audio with text",attrs:'data-open="recipe" data-ckind="multimodal"'};
-  offers.prep={ic:"data",t:"Tokenize data",d:"Turn raw files into training data once, for every recipe to reuse",attrs:'data-open="recipe" data-mode="raw"'};
+  offers.prep={ic:"tokens",t:"Tokenize data",d:"Turn raw files into training data once, for every recipe to reuse",attrs:'data-open="recipe" data-mode="raw"'};
   offers.train={ic:"play",t:"From a saved recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
   offers.sweep={ic:"list",t:"Hyperparameter sweep",d:"One run per learning rate or rank, compared side by side",attrs:'data-open="sweep"'};
   offers.resume={ic:"resume",t:"Resume from checkpoint",d:"Continue a stopped run where it left off",attrs:'data-open="resume"'};
@@ -3195,15 +3222,15 @@ function offer(){
     var base=(x.v.base_model||"").split("/").filter(Boolean).pop()||"", al=(x.v.aliases||[]).join(", ");
     return {ic:"box",t:x.m+":"+x.v.version,d:[base,al].filter(Boolean).join(" · ")||"saved model",attrs:'data-open="serve" data-run="'+esc(x.v.run_id)+'"'};
   });
-  offers.dataadd={ic:"save",t:"Register a folder",d:"Give files on the cluster a name and a version",attrs:'data-act="data-register"'};
+  offers.dataadd={ic:"folder",t:"Register a folder",d:"Give files on the cluster a name and a version",attrs:'data-act="data-register"'};
   offers.bench={ic:"bench",t:"Benchmark",d:"Standard tests or your own, on one or several models",attrs:'data-open="eval"'};
   offers.register={ic:"save",t:"Register model",d:"Keep a trained model under a name and version",attrs:'data-open="register"'};
   offers.owntest={ic:"list",t:"Add a test of your own",d:"Turn a file of questions and answers into a test",attrs:'data-open="eval" data-own="open"'};
   offers.recommend={ic:"wrench",t:"Estimate resources",d:"Method, GPUs and nodes for a model size",attrs:'data-open="tools" data-tool="recommend"'};
-  offers.modeladd={ic:"save",t:"Add a folder",d:"A model already on the cluster, or one you removed",attrs:'data-act="model-add"'};
+  offers.modeladd={ic:"folder",t:"Add a folder",d:"A model already on the cluster, or one you removed",attrs:'data-act="model-add"'};
   offers.export={ic:"box",t:"Save as full model",d:"Your trained adapter plus its base model, as one model that runs on its own",attrs:'data-open="tools" data-tool="export"'};
-  offers.clean={ic:"data",t:"Clean and filter data",d:"Drop broken rows and duplicates, mask personal data",attrs:'data-open="tools" data-tool="clean"'};
-  offers.split={ic:"data",t:"Split data",d:"Make training, validation and test parts",attrs:'data-open="tools" data-tool="split"'};
+  offers.clean={ic:"funnel",t:"Clean and filter data",d:"Drop broken rows and duplicates, mask personal data",attrs:'data-open="tools" data-tool="clean"'};
+  offers.split={ic:"split",t:"Split data",d:"Make training, validation and test parts",attrs:'data-open="tools" data-tool="split"'};
   offers.judge={ic:"compare",t:"LLM judge",d:"A stronger model scores the answers, or code tests check them",attrs:'data-open="tools" data-tool="judge"'};
   offers.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs, the model registry and the GPU charts",href:MLFLOW,off:PROXY&&!pl.mlflow,
     sub:PROXY?null:{t:run?"GPU charts (Grafana) of job #"+run.id:"GPU charts (Grafana): open while a training job runs",href:run?"http://grafana-"+run.id+".localhost:"+PORT+"/":""}};
@@ -5217,6 +5244,28 @@ function expandHosts(list){              // Slurm's short form, gpu[001-003,007]
   return out;
 }
 /* squares as large as the card allows: fill its width, at most about 150 px tall */
+
+/* ---- Resizable side menu and side panels: drag their inner edge; the width is kept for next time. ---- */
+(function(){
+  var KEY={navw:"exaai.navw",panw:"exaai.panw"}, LIM={navw:[160,360],panw:[320,960]}, root=document.documentElement;
+  function setW(k,w){ var l=LIM[k]; if(k==="panw") l=[l[0],Math.max(l[0],Math.min(l[1],window.innerWidth-420))]; w=Math.round(Math.max(l[0],Math.min(l[1],w))); root.style.setProperty("--"+k,w+"px"); return w; }
+  Object.keys(KEY).forEach(function(k){ var v=parseInt(localStorage.getItem(KEY[k])||"",10); if(v) setW(k,v); });
+  function edgeOf(e){
+    var sn=document.getElementById("sidenav"), b=document.body;
+    if(sn&&!b.classList.contains("rail")&&!b.classList.contains("open")&&!b.classList.contains("ropen")){ var r=sn.getBoundingClientRect(); if(e.clientX<=r.right&&e.clientX>=r.right-6&&e.clientY>=r.top) return {k:"navw",el:sn}; }
+    var ps=[document.getElementById("panel"),document.getElementById("rpanel")];
+    for(var i=0;i<ps.length;i++){ var p=ps[i]; if(!p||getComputedStyle(p).visibility==="hidden") continue; var q=p.getBoundingClientRect(); if(q.width&&e.clientX>=q.left&&e.clientX<=q.left+6&&e.clientY>=q.top&&e.clientY<=q.bottom) return {k:"panw",el:p}; }
+    return null;
+  }
+  var drag=null;
+  document.addEventListener("pointerdown",function(e){ if(e.button!==0) return; var d=edgeOf(e); if(!d) return;
+    e.preventDefault(); e.stopPropagation(); drag=d; document.body.classList.add("edgedrag"); try{ e.target.setPointerCapture(e.pointerId); }catch(x){} },true);
+  document.addEventListener("pointermove",function(e){ if(!drag) return;
+    drag.w=drag.k==="navw"?setW("navw",e.clientX-drag.el.getBoundingClientRect().left):setW("panw",window.innerWidth-e.clientX); });
+  document.addEventListener("pointerup",function(){ if(!drag) return; if(drag.w) localStorage.setItem(KEY[drag.k],drag.w); drag=null; document.body.classList.remove("edgedrag"); window.dispatchEvent(new Event("resize")); });
+  document.addEventListener("click",function(e){ if(document.body.classList.contains("edgedrag")){ e.stopPropagation(); e.preventDefault(); } },true);
+  document.addEventListener("dblclick",function(e){ var d=edgeOf(e); if(!d) return; root.style.removeProperty("--"+d.k); localStorage.removeItem(KEY[d.k]); window.dispatchEvent(new Event("resize")); },true);
+})();
 function fitNodes(n){
   var g=$("#ngrid"); if(!g||!n||!g.parentNode.clientWidth) return;
   var cs=getComputedStyle(g.parentNode), W=Math.max(60,g.parentNode.clientWidth-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0)), H=150, best=4, cols=Math.max(1,Math.floor((W+2)/6));
@@ -5226,6 +5275,8 @@ function fitNodes(n){
   g.classList.toggle("dense",best<8);
 }
 window.addEventListener("resize",function(){ var g=$("#ngrid"); if(g) fitNodes(g.children.length); });
+/* The card also narrows when the side panel opens or the menu folds, without a window resize: fit the squares again then. */
+if(window.ResizeObserver) window.addEventListener("DOMContentLoaded",function(){ var g=$("#ngrid"); if(g&&g.parentNode) new ResizeObserver(function(){ if(g.children.length) fitNodes(g.children.length); }).observe(g.parentNode); });
 document.addEventListener("change",function(e){ if(e.target&&e.target.id==="npart"){ try{ localStorage.setItem("exa-npart",e.target.value); }catch(x){} drawNodes(); } });
 /* the partition shown when none was picked: the one the largest jobs go to (from the cluster profile), else the one with the most GPUs */
 function defPart(ps){
@@ -5744,7 +5795,7 @@ document.addEventListener("click",function(e){ var t=e.target; if(!t||!t.closest
   var b=t.closest("[data-flow]"); if(b){ flOpen(Number(b.getAttribute("data-flow"))); return; }
   if(t.closest("#flback")) flClose(); });
 document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&FL.job!=null&&!document.querySelector("dialog[open]")&&!popFor){ e.stopImmediatePropagation(); flClose(); } },true);
-window.addEventListener("hashchange",function(){ if(FL.job!=null&&routeName()!=="home"){ FL.job=null; document.body.classList.remove("flowon"); } });
+window.addEventListener("xroute",function(){ if(FL.job!=null&&routeName()!=="home"){ FL.job=null; document.body.classList.remove("flowon"); } });
 
 /* The side menu as icons only: by the button at the top left (kept in this browser), and by itself while a details panel is open. */
 (function(){ var k="exaai.rail", on=false; try{ on=localStorage.getItem(k)==="1"; }catch(e){}

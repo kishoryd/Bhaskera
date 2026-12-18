@@ -98,6 +98,8 @@ def test_one_port_serves_jobs_charts_mlflow_and_the_list():
         status, page = _get(port, "/", host="localhost:8265")
         assert status == 200 and "job-1.localhost:8265" in page and "grafana-2.localhost:8265" in page
         assert "mlflow.localhost:8265" in page
+        for section in ("/jobs", "/datasets", "/training", "/models"):          # the page's sections have their own address, same page
+            assert _get(port, section, host="localhost:8265") == (200, page)
         assert _get(port, "/", host="job-99.localhost:8265")[0] == 404
     finally:
         for s in (srv, up_a, up_b, up_m):
@@ -124,3 +126,53 @@ def test_serve_fails_cleanly_when_a_port_is_taken():
             ray_hub.serve(hub, busy.server_port)
     finally:
         busy.shutdown()
+
+
+def test_one_connection_carries_many_requests():
+    # over an SSH tunnel each new connection is a new channel: the page must reuse a few, not open one per request
+    hub = ray_hub.Hub(lambda: [], lambda n: n, lambda h, r, g: [h], spawn=lambda cmd: _Proc(), pick_port=ray_hub.free_port)
+    srv = ray_hub.serve(hub, ray_hub.free_port())
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+        for path in ("/", "/jobs", "/datasets", "/"):
+            c.request("GET", path, headers={"Host": "localhost:8265"})
+            r = c.getresponse()
+            r.read()
+            assert r.status == 200 and r.getheader("Connection") != "close"
+        sock = c.sock
+        c.request("GET", "/training", headers={"Host": "localhost:8265"})
+        c.getresponse().read()
+        assert c.sock is sock                                                # still the same connection
+        # a body the server does not read must not be taken for the next request: that answer closes the connection
+        c.request("POST", "/x", body=b"y" * 100, headers={"Host": "job-9.localhost:8265", "Content-Type": "text/plain"})
+        r = c.getresponse()
+        r.read()
+        assert r.status >= 400 and r.getheader("Connection") == "close"
+    finally:
+        srv.shutdown()
+
+
+def test_a_burst_of_connections_waits_its_turn_instead_of_being_cut(monkeypatch):
+    # more connections than the server serves at once: the extra ones wait, none is dropped (a drop looks like a broken tunnel)
+    from bhaskera.launcher import hub_guard
+    monkeypatch.setattr(hub_guard, "MAX_CONNECTIONS", 4)
+    hub = ray_hub.Hub(lambda: [], lambda n: n, lambda h, r, g: [h], spawn=lambda cmd: _Proc(), pick_port=ray_hub.free_port)
+    srv = ray_hub.serve(hub, ray_hub.free_port())
+    results = []
+
+    def one():
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=20)
+            c.request("GET", "/jobs", headers={"Host": "localhost:8265", "Connection": "close"})
+            results.append(c.getresponse().status)
+        except OSError as e:
+            results.append(repr(e))
+    try:
+        ts = [threading.Thread(target=one) for _ in range(40)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(30)
+        assert results.count(200) == 40, results
+    finally:
+        srv.shutdown()
