@@ -1419,14 +1419,40 @@ svg.fl .fmk{fill:var(--fln)}svg.fl .fmk2{fill:#0f62fe}svg.fl .fln2{stroke:var(--
 svg.fl .fring0{fill:none;stroke:var(--facs);stroke-width:10}svg.fl .fring{fill:none;stroke:#0f62fe;stroke-width:10}svg.fl .fcurve{fill:none;stroke:#0f62fe;stroke-width:2}
 svg.fl .fhat{fill:url(#flhat)}svg.fl .fhb{fill:var(--fgr0)}svg.fl .fhl{stroke:var(--fln);stroke-width:2}
 /* side menu: icons only (button at the top left), and by itself while a details panel is open */
-#railbtn{display:grid}
-@media (max-width:1055px){#railbtn{display:none}}
+.nhome{display:flex;align-items:center}.nhome .ni{flex:1;min-width:0;width:auto}
+.nrail{flex:none;width:32px;height:32px;margin-right:8px;display:grid;place-items:center;border:0;background:none;color:var(--sider-dim,var(--tx2));cursor:pointer;position:relative;z-index:1}
+.nrail:hover{background:var(--hov);color:var(--tx)}.nrail .ic{width:16px;height:16px}
+@media (max-width:1055px){.nrail{display:none}}
 @media (min-width:1056px){
   #sidenav{transition:width .2s cubic-bezier(.2,0,.38,.9)}
   body.rail #sidenav,body.open #sidenav,body.ropen #sidenav{width:64px;overflow-x:hidden}
+  body.rail .nhome,body.open .nhome,body.ropen .nhome{flex-direction:column}
+  body.rail .nhome .ni,body.open .nhome .ni,body.ropen .nhome .ni{width:calc(100% - 8px);flex:none}
+  body.rail .nrail,body.open .nrail,body.ropen .nrail{margin:0 0 4px}
   body.rail #sidenav .nl,body.open #sidenav .nl,body.ropen #sidenav .nl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   body.rail #sidenav .tag,body.open #sidenav .tag,body.ropen #sidenav .tag,body.rail .nfoot,body.open .nfoot,body.ropen .nfoot{display:none}
 }
+
+/* Hugging Face access, opened from the account menu: a compact dialog */
+dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important;min-height:0!important;max-height:92vh}
+.hfpage{display:flex;flex-direction:column;gap:18px}
+.hfstat{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--l2,var(--surface-2));border-left:3px solid var(--bds,#8d8d8d)}
+.hfstat.on{border-left-color:var(--ok)}
+.hfstat .hfdot{width:10px;height:10px;border-radius:50%;background:var(--tx3,#8d8d8d);flex:none}.hfstat.on .hfdot{background:var(--ok)}
+.hfstat>div{flex:1;min-width:0}.hfstat b{display:block;font-weight:600;font-size:16px}.hfstat span:not(.hfdot){display:block;color:var(--tx2);font-size:14px;margin-top:2px}
+.hflab{display:block;font-size:14px;color:var(--tx2);margin:0 0 6px}
+.hfrow{display:flex;gap:8px}.hfrow input{flex:1;min-width:0}
+.hfpage .hflab{margin-bottom:-12px}
+.hferr{color:var(--bad);margin-top:-10px}.hfwarn{color:var(--warn)}
+.hfgrid{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--bd)}
+.hfgrid>div{padding:14px 16px}.hfgrid>div+div{border-left:1px solid var(--bd)}
+.hfpage h4{margin:0 0 8px;font-size:14px;font-weight:600}
+.hfgrid ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.hfgrid li{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:20px}
+.hfgrid .ic.hfok{width:16px;height:16px;flex:none;margin-top:2px;color:var(--ok)}.hfno{width:16px;flex:none;text-align:center;color:var(--tx3,#8d8d8d)}
+.hfhow ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.hfhow a{color:var(--link);display:inline-flex;align-items:center;gap:4px}.hfhow a .ic{width:14px;height:14px}
+.hffoot{margin:0;padding-top:12px;border-top:1px solid var(--bd);color:var(--tx2);font-size:13px}
 </style>
 </head>
 <body>
@@ -1469,7 +1495,6 @@ svg.fl .fhat{fill:url(#flhat)}svg.fl .fhb{fill:var(--fgr0)}svg.fl .fhl{stroke:va
 </svg>
 
 <header class="shell">
-  <button class="hbtn" id="railbtn" type="button" aria-label="Show icons only in the menu" aria-pressed="false" title="Icons only"><svg class="ic"><use href="#i-side"/></svg></button>
   <button class="hbtn" id="navbtn" type="button" aria-label="Open the menu" aria-expanded="false"><svg class="ic"><use href="#i-menu"/></svg></button>
   <a class="prod" href="#/" id="brand" aria-label="ExaAI, home"><svg class="xlogo" aria-hidden="true" focusable="false" viewBox="40 190 1463 375"><defs><linearGradient id="xlg1" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0050FF"/><stop offset="1" stop-color="#00C8FF"/></linearGradient>
 <linearGradient id="xlg2" x1="0" y1="1" x2="0.4" y2="0"><stop offset="0" stop-color="#0046F0"/><stop offset="1" stop-color="#1AA3FF"/></linearGradient>
@@ -1485,7 +1510,7 @@ svg.fl .fhat{fill:url(#flhat)}svg.fl .fhb{fill:var(--fgr0)}svg.fl .fhl{stroke:va
 </header>
 
 <nav id="sidenav" aria-label="Sections">
-  <button type="button" class="ni topi" data-go="overview" data-nav="overview"><svg class="ic"><use href="#i-home"/></svg><span class="nl">Home</span></button>
+  <div class="nhome"><button type="button" class="ni topi" data-go="overview" data-nav="overview"><svg class="ic"><use href="#i-home"/></svg><span class="nl">Home</span></button><button class="nrail" id="railbtn" type="button" aria-label="Show icons only in the menu" aria-pressed="false" title="Icons only"><svg class="ic"><use href="#i-side"/></svg></button></div>
   <button type="button" class="ni topi" data-go="home" data-nav="home"><svg class="ic"><use href="#i-jobs"/></svg><span class="nl">Jobs</span></button>
   <div class="nsep"></div>
   <button type="button" class="ni topi" data-go="datasets" data-nav="datasets"><svg class="ic"><use href="#i-data"/></svg><span class="nl">Datasets</span></button>
@@ -2166,6 +2191,21 @@ function hfAccessHtml(){
     '<div style="display:flex;gap:8px"><input id="hf-key" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…" style="flex:1"><button class="btn" id="hf-in" type="button">Sign in</button></div>'+
     (downloadState.hfmsg?'<div style="color:var(--bad);margin-top:6px">'+esc(downloadState.hfmsg)+'</div>':"")+'</div>';
 }
+/* The account menu's Hugging Face access: the key, what it opens, and how to get one. */
+function hfAccessPage(){
+  var h=downloadState.hf, on=!!(h&&h.signed_in), ok=ic("check","hfok"), no='<span class="hfno" aria-hidden="true">–</span>';
+  var head=h===null?'<div class="hfstat"><span class="hfdot"></span><div><b>Checking …</b></div></div>':
+    on?'<div class="hfstat on"><span class="hfdot"></span><div><b>Signed in'+(h.user?' as '+esc(h.user):'')+'</b><span>'+(h.source==="environment"?'Key from the environment':'Key saved in your folders'+(h.last_login?' · signed in '+esc(new Date(h.last_login*1000).toLocaleDateString([], {day:"numeric",month:"short",year:"numeric"})):''))+'</span></div>'+
+        (h.source==="environment"?'':'<button class="btn" id="hf-out" type="button">Sign out</button>')+'</div>':
+      '<div class="hfstat"><span class="hfdot"></span><div><b>Not signed in</b><span>Public models and datasets download without a key</span></div></div>';
+  var form=on||h===null?'':(h.problem?'<div class="hfwarn">'+esc(h.problem)+'</div>':'')+
+    '<label class="hflab" for="hf-key">Access key</label><div class="hfrow"><input id="hf-key" type="password" autocomplete="off" spellcheck="false" placeholder="hf_…"><button class="btn primary" id="hf-in" type="button">Sign in</button></div>'+
+    (downloadState.hfmsg?'<div class="hferr">'+esc(downloadState.hfmsg)+'</div>':'');
+  var what='<div class="hfgrid"><div><h4>Without a key</h4><ul><li>'+ok+'Public models</li><li>'+ok+'Public datasets</li></ul></div>'+
+    '<div><h4>With a key</h4><ul><li>'+(on?ok:no)+'Gated models, after you accept their licence (Llama, Gemma)</li><li>'+(on?ok:no)+'Private repositories of your account</li></ul></div></div>';
+  var how=on?'':'<div class="hfhow"><h4>Get a key</h4><ol><li>Open <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens'+ic("ext")+'</a></li><li>Create a token with <b>Read</b> access</li><li>Paste it above and sign in</li></ol></div>';
+  return '<div class="hfpage">'+head+form+what+how+'<p class="hffoot">The key is kept in a private file in your own folders and is never shown again.</p></div>';
+}
 function dlFolder(repo){
   var wd=(state&&state.workdir)||"", name=String(repo||"").trim().split("/").pop();
   if(!wd||!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return "";
@@ -2175,7 +2215,8 @@ function dlFolder(repo){
 function renderDl(){
   var pv=downloadState.preview, running=false;      // several downloads may run at once: the buttons stay available
   $("#dlbox .dlg-head b").textContent=downloadState.accessOnly?"Hugging Face access":downloadState.what==="dataset"?"Download a dataset from Hugging Face":"Download a model from Hugging Face";
-  if(downloadState.accessOnly){ $("#dlbody").innerHTML=hfAccessHtml(); return; }     /* opened from the user menu: only the key */
+  $("#dlbox").classList.toggle("hfonly",!!downloadState.accessOnly);
+  if(downloadState.accessOnly){ $("#dlbody").innerHTML=hfAccessPage(); return; }     /* opened from the user menu: only the key */
   var h=hfAccessHtml()+
 
    '<div class="dlrow"><label for="dl-repo">Repository</label><input id="dl-repo" type="text" value="'+esc(downloadState.repo)+'" placeholder="'+(downloadState.what==="model"?"Qwen/Qwen3-14B":"owner/dataset-name")+'" spellcheck="false" autocomplete="off"><div class="sub">The name as it appears on huggingface.co (owner/name).</div></div>'+
