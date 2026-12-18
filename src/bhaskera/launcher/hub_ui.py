@@ -1517,6 +1517,7 @@ table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!i
 .srow .flab{font-size:13px;color:var(--tx2);margin:8px 0 4px}.srow .flab:first-of-type{margin-top:0}
 .lbl.req:not(.tipped)::after,.flab.req::after,.reqs{content:" *";color:var(--bad);font-weight:600}.reqs{margin-left:2px}
 .steps{display:flex;align-items:center;list-style:none;margin:0;padding:12px 22px;gap:0;border-bottom:1px solid var(--border);background:var(--surface-2)}.steps li{display:flex;align-items:center;flex:1 1 0;min-width:0}.steps li:last-child{flex:0 1 auto}.steps li:not(:last-child):after{content:"";flex:1;height:2px;min-width:24px;margin:0 16px;background:var(--border);transition:background .3s}.steps li.done:not(:last-child):after{background:var(--accent)}.steps button{display:flex;align-items:center;gap:10px;background:none;border:0;padding:4px 6px;margin:-4px -6px;font:inherit;color:var(--tx2);cursor:pointer;text-align:left;white-space:nowrap}.steps button:hover .sl{color:var(--text)}.steps button:hover .sn{border-color:var(--accent)}.steps button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.steps .sn{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--tx3);font-size:13px;font-weight:600;color:var(--tx2);background:var(--surface);transition:all .25s}.steps .on .sn{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 18%,transparent)}.steps .done .sn{border-color:var(--accent);color:var(--accent)}.steps .done .sn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2}.steps .sl{display:block;font-size:14px;line-height:18px;transition:color .2s}.steps .on .sl{color:var(--text);font-weight:600}.steps .done .sl{color:var(--text)}.steps small{display:block;font-size:12px;line-height:16px;color:var(--tx3);max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.btn.okdone{background:#198038!important;border-color:#198038!important;transition:background .2s}.btn.okdone .tcheck{width:22px;height:22px;fill:none!important;stroke:#fff!important;stroke-width:2;margin:0;vertical-align:-6px}.btn.okdone .tcheck *{fill:none!important}
 </style>
 </head>
 <body>
@@ -4526,7 +4527,7 @@ function toolsForm(o){
   } else if(t.tool==="clean"||t.tool==="split"){
     var saved=((pathOpts&&pathOpts.datasets)||[]).map(function(d){ return {name:d.name,v:d.versions[0]}; }).filter(function(x){ return x.v&&x.v.kind!=="tokenized"&&x.v.status!=="missing"; });
     var key=function(x){ return x.name+" v"+x.v.version; };
-    var onSaved=saved.some(function(x){ return x.v.path===t.input&&key(x)===t.pick; }), custom=!onSaved;
+    var onSaved=saved.some(function(x){ return x.v.path===t.input&&key(x)===t.pick; }), custom=!onSaved&&(t.pick==="custom"||!!t.input);   /* nothing chosen until the user picks */
     h+='<div class="srow"><label class="lbl req">Data</label><div class="chips">'+saved.map(function(x){ return chip(key(x),t.input===x.v.path&&key(x)===t.pick,'data-tpick="'+esc(x.v.path)+'" data-tkey="'+esc(key(x))+'" data-tlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+'"'); }).join("")+chip("Custom path",custom,'data-tpick=""')+'</div>'+
        (saved.length?'':'<div class="sub">No saved datasets yet: download one under Datasets, or give a path.</div>')+'</div>'+
        '<div class="srow"'+(custom?'':' hidden')+'><label class="lbl req" for="f-tinput">Data file or folder</label><input id="f-tinput" data-path="data" type="text" value="'+esc(t.input||"")+'" placeholder="/scratch/<project>/<username>/data/train.parquet"><div class="sub">JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text, also .gz.</div></div>'+
@@ -4545,9 +4546,12 @@ function toolsForm(o){
   return h;
 }
 function splitFields(t){
+  if(t.test==null) t.test=2; var noTest=Number(t.test)===0;
   var pct=function(id,v,lbl,tip){ return '<label class="lbl" for="'+id+'">'+lbl+'</label><div class="chips"><input id="'+id+'" type="number" min="0" max="49" step="0.5" value="'+esc(v)+'" style="width:90px"><span class="muted">%</span></div><div class="sub">'+tip+'</div>'; };
   return '<div class="srow half">'+pct("f-tval",t.val!=null?t.val:2,"Validation","Checked during training: eval loss, the best checkpoint and early stopping.")+'</div>'+
-    '<div class="srow half">'+pct("f-ttest",t.test!=null?t.test:2,"Test","Held out: training never reads it. Score the finished model on it under Evaluation. 0 makes no test part.")+'</div>'+
+    '<div class="srow half"><label class="lbl" for="f-ttogg">Test</label><div class="chips" style="min-height:40px;align-items:center"><label class="tgl"><input type="checkbox" role="switch" id="f-ttogg"'+(noTest?"":" checked")+'><span class="tgl-t" aria-hidden="true"></span><span>'+(noTest?"No test part":"Keep a test part")+'</span></label>'+
+      (noTest?"":'<input id="f-ttest" type="number" min="0.5" max="49" step="0.5" value="'+esc(t.test)+'" style="width:90px;margin-left:8px" aria-label="Test share"><span class="muted">%</span>')+'</div>'+
+      '<div class="sub">'+(noTest?"Only training and validation files are written.":"Held out: training never reads it. Score the finished model on it under Evaluation.")+'</div></div>'+
     '<div class="srow"><label class="lbl" for="f-tname">Output name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="&lt;data&gt;-split" maxlength="64"><div class="sub">Written to <code>data/split/&lt;name&gt;/</code> as train.jsonl, validation.jsonl and test.jsonl, and registered under that name in Datasets. The same seed gives the same split every time.</div></div>'+
     '<div class="srow"><label class="lbl" for="f-tseed">Seed</label><input id="f-tseed" type="number" min="0" value="'+esc(t.seed!=null?t.seed:0)+'" style="width:110px"></div>';
 }
@@ -4645,7 +4649,7 @@ function formData(action){
     if(t.tool==="recommend"){ f.model=val("f-tmodel"); var tb=parseFloat(val("f-ttokens")); t.tokensB=val("f-ttokens"); if(tb>0) f.tokens=String(Math.max(1,Math.round(tb*1e9))); }
     else if(t.tool==="export"){ f.run=val("f-run"); if(val("f-tname")) f.name=val("f-tname"); }
     else if(t.tool==="clean"){ f.input=val("f-tinput"); f.format=t.format; f.mask_pii=$("#f-tpii").checked; if(val("f-tname")) f.name=val("f-tname"); }
-    else if(t.tool==="split"){ f.input=val("f-tinput"); t.val=val("f-tval"); t.test=val("f-ttest"); t.seed=val("f-tseed"); f.val=t.val; f.test=t.test; f.seed=t.seed; if(val("f-tname")) f.name=val("f-tname"); }
+    else if(t.tool==="split"){ f.input=val("f-tinput"); t.val=val("f-tval"); t.test=$("#f-ttest")?val("f-ttest"):0; t.seed=val("f-tseed"); f.val=t.val; f.test=t.test; f.seed=t.seed; if(val("f-tname")) f.name=val("f-tname"); }
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
   else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=!!($("#f-4bit")&&$("#f-4bit").checked); if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&launchForm.sv){ var sv=launchForm.sv; f.engine=sv.engine||"ray"; f.four_bit=!!sv.four; if(parseInt(sv.nodes,10)>1) f.nodes=sv.nodes; if(sv.replicas&&f.engine!=="transformers") f.replicas=sv.replicas; if(sv.tp) f.tensor_parallel=sv.tp; if(sv.dtype&&sv.dtype!=="bfloat16") f.dtype=sv.dtype; if(sv.ctx) f.context_len=sv.ctx; if(sv.cap) f.max_answer=sv.cap; if(sv.users) f.users=sv.users; if(sv.prefix) f.shared_prefix=true; if(sv.trust) f.trust_remote_code=true; }
@@ -4834,9 +4838,10 @@ function prepareData(){
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(x){
     if(x.j.error){ showResult("bad","Not started",x.j.error); return; }
     if(x.j.ok){ (launchForm.flow=launchForm.flow||{}).data=x.j.job; refresh();
-      if(!launchForm.flowOn){ $("#startbox").close(); toast("Tokenization job #"+x.j.job+" started. Follow it in Jobs; the data appears under Training data when it finishes.",{check:true}); return; }
-      toast("Tokenization job #"+x.j.job+" started. Next: the recipe. The data appears under Training data when the job finishes.",{check:true});
-      launchForm.rc.prepOnly=false; launchForm.kind="recipe"; renderStart(); var bd=$("#startbox .dlgbody"); if(bd) bd.scrollTop=0; }
+      $("#startout").hidden=true; doneTick($("#startgo"),"Tokenization job #"+x.j.job+" started");          /* a ticked circle on the button says it, no message */
+      setTimeout(function(){ if(!$("#startbox").open) return;
+        if(!launchForm.flowOn){ $("#startbox").close(); return; }
+        launchForm.rc.prepOnly=false; launchForm.kind="recipe"; renderStart(); var bd=$("#startbox .dlgbody"); if(bd) bd.scrollTop=0; },1300); }
     else showResult("bad","Not submitted",x.j.output);
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.prepBusy=false; });
 }
@@ -4864,6 +4869,9 @@ $("#startsteps").addEventListener("click",function(e){ var b=e.target.closest("[
   launchForm.step=0; launchForm.trail=[]; renderStart(); var body=$("#startbox .dlgbody"); if(body) body.scrollTop=0; });
 function startGo(kind,quiet){ if($("#startbox").open&&kind&&kind!==launchForm.kind){ (launchForm.trail=launchForm.trail||[]).push(launchForm.kind); }
   launchForm.kind=kind; $("#startback").hidden=!(launchForm.trail&&launchForm.trail.length); }
+$("#startfields").addEventListener("change",function(e){ if(e.target.id!=="f-ttogg") return;   /* Split data: the test part is a switch */
+  var tt=launchForm.tl; ["val","seed","name"].forEach(function(k){ var x=$("#f-t"+k); if(x) tt[k]=x.value; });
+  if(e.target.checked) tt.test=tt.testWas||2; else { tt.testWas=val("f-ttest")||2; tt.test=0; } renderStart(); var sw=$("#f-ttogg"); if(sw) sw.focus(); });
 $("#startback").addEventListener("click",function(){ var t=launchForm.trail||[]; if(!t.length) return; launchForm.kind=t.pop(); launchForm.step=0; this.hidden=!t.length; renderStart(); });
 $("#startbox").addEventListener("close",function(){ launchForm.trail=[]; launchForm.flow={}; $("#startback").hidden=true; });
 document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#f-newrecipe"); if(!b) return; startGo("recipe"); launchForm.step=0; renderStart(); });
@@ -4929,7 +4937,7 @@ $("#startfields").addEventListener("click", function(e){
   else if(b.hasAttribute("data-tool")){ launchForm.tl.tool=b.getAttribute("data-tool"); renderStart(); }
   else if(b.hasAttribute("data-tmode")){ launchForm.tl.mode=b.getAttribute("data-tmode"); renderStart(); }
   else if(b.hasAttribute("data-tfmt")){ if($("#f-tinput")) launchForm.tl.input=$("#f-tinput").value.trim(); launchForm.tl.format=b.getAttribute("data-tfmt"); renderStart(); }
-  else if(b.hasAttribute("data-tpick")){ var tp=b.getAttribute("data-tpick"); launchForm.tl.input=tp; launchForm.tl.pick=b.getAttribute("data-tkey")||""; if(b.getAttribute("data-tlay")) launchForm.tl.format=b.getAttribute("data-tlay"); renderStart(); if(!tp&&$("#f-tinput")) $("#f-tinput").focus(); }
+  else if(b.hasAttribute("data-tpick")){ var tp=b.getAttribute("data-tpick"); launchForm.tl.input=tp; launchForm.tl.pick=b.getAttribute("data-tkey")||"custom"; if(b.getAttribute("data-tlay")) launchForm.tl.format=b.getAttribute("data-tlay"); renderStart(); if(!tp&&$("#f-tinput")) $("#f-tinput").focus(); }
   else if(b.hasAttribute("data-swmode")){ launchForm.sw.mode=b.getAttribute("data-swmode"); renderStart(); }
   else if(b.id==="f-swadd"){ launchForm.sw.rows.push({k:"",v:""}); renderStart(); }
   else if(b.hasAttribute("data-swdel")){ launchForm.sw.rows.splice(parseInt(b.getAttribute("data-swdel"),10),1); if(!launchForm.sw.rows.length) launchForm.sw.rows.push({k:"",v:""}); renderStart(); }
@@ -6063,6 +6071,12 @@ function rowCopied(row){
   if(a._t) clearTimeout(a._t); else a._h=a.innerHTML;
   a.innerHTML='<span class="tkw">'+ic("check")+SPARK+'</span><span class="acl">Copied</span>'; a.classList.add("done"); row.setAttribute("aria-label","Path copied");
   a._t=setTimeout(function(){ a.innerHTML=a._h; a.classList.remove("done"); row.removeAttribute("aria-label"); a._t=0; },1600);
+}
+/* A finished action on a main button: the button turns green and draws a circle with a tick, no message. */
+function doneTick(btn,said){
+  var html=btn.innerHTML; btn.style.minWidth=btn.offsetWidth+"px"; btn.classList.add("okdone"); btn.setAttribute("aria-label",said||"Done");
+  btn.innerHTML='<svg class="tcheck" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.2 12.4l3.2 3.2 6.4-6.6"/></svg>';
+  setTimeout(function(){ btn.innerHTML=html; btn.classList.remove("okdone"); btn.removeAttribute("aria-label"); btn.style.minWidth=""; },1600);
 }
 function copiedTick(btn,said){
   if(btn._tick) clearTimeout(btn._tick); else { btn._html=btn.innerHTML; btn.style.minWidth=btn.offsetWidth+"px"; }
