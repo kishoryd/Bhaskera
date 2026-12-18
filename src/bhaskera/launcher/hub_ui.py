@@ -1424,6 +1424,7 @@ header.shell .search{margin-left:24px}
 .card.tablebox{padding:0}.card.tablebox th:first-child,.card.tablebox td:first-child{padding-left:20px}.card.tablebox th:last-child,.card.tablebox td:last-child{padding-right:20px}
 .nfoot{font-size:12px;letter-spacing:0}
 .nfoot .dot{border-radius:50%}
+.dt th.c-jid,.dt td.jidc{width:210px;padding-left:48px}.dt td.jidc .jcp{margin-left:20px}.dt th.c-prog{width:30%}.dt td.c-prog .sb{font-size:inherit;color:var(--tx2)}
 .card.tablebox .pg{padding-left:20px!important;padding-right:20px!important}
 .nrail{position:fixed;top:64px;left:196px;z-index:25;width:24px;height:24px;padding:0;display:grid;place-items:center;border:1px solid var(--bd);border-radius:50%;background:var(--l1);color:var(--tx2);cursor:pointer;
   box-shadow:0 1px 3px rgba(0,0,0,.12);transition:left .2s cubic-bezier(.2,0,.38,.9),color .15s,border-color .15s,box-shadow .15s}
@@ -5763,19 +5764,19 @@ var PLANNED={synth:planned("Synthetic data","Generate training examples with a l
 function pageMenu(name){
   var o=offer(), P=PLANNED;
   return ({"data-add":popGroup("",[DL.updata,DL.data,o.dataadd]),
-    "data-process":popGroup("",[o.clean,o.prep,P.synth]),
-    "train-new":popGroup("Fine-tune",[o.text,o.image])+"<hr>"+popGroup("",[o.train,o.sweep])+"<hr>"+popGroup("",[P.cpt,P.distil,P.pref]),
+    "data-process":popGroup("",[o.clean,o.prep]),
+    "train-new":popGroup("Fine-tune",[o.text,o.image])+"<hr>"+popGroup("",[o.train,o.sweep]),
     "train-more":popGroup("",[o.resume,o.recommend]),
-    "eval-new":popGroup("",[o.bench,o.judge,P.agent]),
+    "eval-new":popGroup("",[o.bench,o.judge]),
     "eval-more":popGroup("",[o.owntest]),
     "model-add":popGroup("",[DL.upmodel,DL.model,o.modeladd]),
     "model-more":popGroup("",[o.register,o.export])})[name]||"";
 }
 function newJobMenu(){
   var o=offer(), P=PLANNED;
-  return [popGroup("Data",[o.clean,o.prep,P.synth]),
-    popGroup("Training",[o.text,o.image,o.train,o.sweep,o.resume,P.cpt,P.distil,P.pref]),
-    popGroup("Evaluation",[o.bench,o.judge,P.agent]),
+  return [popGroup("Data",[o.clean,o.prep]),
+    popGroup("Training",[o.text,o.image,o.train,o.sweep,o.resume]),
+    popGroup("Evaluation",[o.bench,o.judge]),
     popGroup("Inference",[DEPLOY,o.export])].join("<hr>");
 }
 function rowPop(r){                                   /* MLflow and the log are in the side panel: the menu keeps the rest */
