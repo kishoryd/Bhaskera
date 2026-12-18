@@ -117,7 +117,12 @@ def is_class_folder(folder) -> bool:
     if not d.is_dir() or data_files(d):
         return False
     subs = [s for s in d.iterdir() if s.is_dir() and not s.name.startswith(".") and s.name != SPLITS]
+    if any(_words(Path(s.name)) & _PART_WORDS for s in subs):    # train/ val/ test/ folders: parts, not classes
+        return False
     return bool(subs) and any(next((f for f in s.rglob("*") if f.suffix.lower() in PICTURES), None) for s in subs)
+
+
+_PART_WORDS = TRAIN | TEST | set().union(*VAL_ORDER)
 
 
 def picture_rows(folder) -> list[dict]:
@@ -139,6 +144,21 @@ def _picture_parts(root: Path) -> Optional[dict]:
     if is_class_folder(root):
         return {"train": str(root), "val": None, "test": None}
     return None
+
+
+def picture_records(path):
+    """The pictures of a picture dataset as rows, for viewing: {"image", "label"}, with "part" when the folder holds
+    train / validation / test class folders. None when the path is not a picture dataset."""
+    p = Path(path)
+    if not p.is_dir() or data_files(p):
+        return None
+    if is_class_folder(p):
+        return picture_rows(p)
+    parts = _picture_parts(p)
+    if not parts:
+        return None
+    names = {"train": "train", "val": "validation", "test": "test"}
+    return [{"part": names[k], **r} for k in ("train", "val", "test") if parts.get(k) for r in picture_rows(parts[k])]
 
 
 def split_pictures(folder, train_out, val_out, test_out=None, val_share: float = 0.02, test_share: float = 0.0, seed: int = 0) -> dict:
@@ -184,21 +204,23 @@ def unpack_archives(root) -> list[str]:
     import zipfile
     root = Path(root).resolve()
     done = []
-    for a in sorted(p for p in root.iterdir() if p.is_file() and p.name.lower().endswith(ARCHIVES)):
+    found = [p for p in sorted(root.rglob("*")) if p.is_file() and p.name.lower().endswith(ARCHIVES) and len(p.relative_to(root).parts) <= 3
+             and SPLITS not in p.parts]
+    for a in found:                                       # at the top, or inside a part folder (train/x.zip)
+        where = a.parent
         if a.name.lower().endswith(".zip"):
             with zipfile.ZipFile(a) as z:
                 names = z.namelist()
-                _inside(root, names)
-                z.extractall(root)
+                _inside(where, names)
+                z.extractall(where)
         else:
             with tarfile.open(a) as t:
                 members = [m for m in t.getmembers() if m.isfile() or m.isdir()]   # no links or devices
-                _inside(root, [m.name for m in members])
-                t.extractall(root, members=members)
+                _inside(where, [m.name for m in members])
+                t.extractall(where, members=members)
         a.unlink()
-        done.append(a.name)
-    if done:
-        _lift(root)
+        done.append(str(a.relative_to(root)))
+        _lift(where)
     return done
 
 

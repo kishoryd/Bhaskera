@@ -122,13 +122,22 @@ def _short(x: Any) -> Any:
     return x if x is None or isinstance(x, (int, float, bool)) else str(x)
 
 
+def _records(path: str):
+    """(number, row, raw) of a data file or folder; a folder of pictures per class gives one row per picture."""
+    from bhaskera import dataparts
+    pics = dataparts.picture_records(path)
+    if pics is not None:
+        return ((n, r, json.dumps(r)) for n, r in enumerate(pics, 1))
+    from . import rows_io
+    return rows_io.iter_rows(path)
+
+
 def page(path: str, start: int, count: int) -> dict:
     """Records start+1 .. start+count of the folder or file, long values cut short."""
-    from . import rows_io
     rows: list[dict] = []
     columns: list[str] = []
     more = False
-    for number, row, raw in rows_io.iter_rows(path):
+    for number, row, raw in _records(path):
         if number <= start:
             continue
         if len(rows) == count:
@@ -150,7 +159,7 @@ def extract(path: str, number: int, column: str, out: str) -> dict:
     (absolute) or next to the data files; only files that really are media of a known type, and not too large, are written."""
     from . import rows_io
     cell = None
-    for n, row, _raw in rows_io.iter_rows(path):
+    for n, row, _raw in _records(path):
         if n == number:
             cell = row.get(column) if isinstance(row, dict) else None
             break

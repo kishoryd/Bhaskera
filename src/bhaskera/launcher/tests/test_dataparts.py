@@ -139,3 +139,23 @@ def test_the_split_tool_splits_pictures_too(tmp_path):
     assert data_tools.main(["split", str(eu), "--val-fraction", "0.1", "--test-fraction", "0.1", "--train-out", str(tmp_path / "o/t.jsonl"),
                             "--val-out", str(tmp_path / "o/v.jsonl"), "--test-out", str(tmp_path / "o/x.jsonl")]) == 0
     assert sum(1 for _ in open(tmp_path / "o/x.jsonl")) == 10
+
+
+def test_archives_inside_part_folders_are_unpacked_and_the_pictures_can_be_viewed(tmp_path):
+    import zipfile
+    from bhaskera.launcher import peek
+    d = tmp_path / "omniglot"
+    for part, name in (("train", "images_background"), ("validation", "images_evaluation")):
+        (d / part).mkdir(parents=True)
+        with zipfile.ZipFile(d / part / f"{name}.zip", "w") as z:
+            for a in ("Greek", "Latin"):
+                for i in range(3):
+                    z.writestr(f"{name}/{a}/character01/{i}.png", b"\\x89PNG")
+    assert sorted(dataparts.unpack_archives(d)) == ["train/images_background.zip", "validation/images_evaluation.zip"]
+    assert (d / "train" / "Greek" / "character01" / "0.png").is_file() and not dataparts.is_class_folder(d)
+    p = dataparts.find(d)
+    assert p == {"train": str(d / "train"), "val": str(d / "validation"), "test": None}
+    got = peek.page(str(d), 0, 20)
+    assert got["columns"][:4] == ["#", "part", "image", "label"] and got["rows"][0]["label"] == "Greek" and len(got["rows"]) == 12
+    assert {r["part"] for r in got["rows"]} == {"train", "validation"} and "_media" in got["rows"][0]
+    assert peek.page(str(d / "train"), 0, 50)["rows"][0]["label"] == "Greek"
