@@ -17,7 +17,7 @@ Media columns: ``image``, ``video`` or ``audio`` hold one path; ``images``, ``vi
 text). In ``llava`` a ``<image>``, ``<video>`` or ``<audio>`` marker in the first user turn says where the file goes; without a marker the files
 come first. Relative paths are resolved against ``data.media_root``. ``data.format_options`` can rename the columns
 (``image_field``, ``video_field``, ``audio_field``, ``question_field``, ``answer_field``, ``caption_field``, ``text_field``, ``conversations_field``,
-``messages_field``) and set ``prompt`` and ``system``. Every layout may be stored as JSONL, JSON, CSV, TSV, Parquet or Arrow.
+``messages_field``) and set ``prompt`` and ``system``; ``label_names`` turns a class number in ``caption`` into its name. Every layout may be stored as JSONL, JSON, CSV, TSV, Parquet or Arrow.
 """
 from __future__ import annotations
 
@@ -164,8 +164,11 @@ def row_to_messages(row: dict, fmt: Optional[str], opts: Optional[dict] = None) 
     if fmt == "caption":
         if not media:
             raise FormatError("row has no media file (image, video, audio, or their plural list columns)")
-        return _system(opts) + [_msg("user", *media, _prompt(opts, media)),
-                                _msg("assistant", _text(row, [opts.get("caption_field"), "caption", "text", "description", "answer"], "caption"))]
+        answer = _text(row, [opts.get("caption_field"), "caption", "text", "description", "answer"], "caption")
+        names = opts.get("label_names")             # a class number (Hugging Face ClassLabel) shown as its name
+        if names and re.fullmatch(r"\d+", answer) and int(answer) < len(names):
+            answer = str(names[int(answer)])
+        return _system(opts) + [_msg("user", *media, _prompt(opts, media)), _msg("assistant", answer)]
     if fmt == "vqa":
         if not media:
             raise FormatError("row has no media file (image, video, audio, or their plural list columns)")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import subprocess
 
 import pytest
@@ -456,3 +457,45 @@ def test_shared_data_grouped_into_text_and_multimodal_is_found(tmp_path, monkeyp
     monkeypatch.setattr(recipes, "cache_info", lambda p: {"path": str(p), "name": p.name})
     assert sorted(c["name"] for c in recipes.find_caches([data])) == ["multimodal-bench", "nemotron-chat_qwen3-14b_seq4096_train"]
     assert all("/text/" in c["path"] or "/multimodal/" in c["path"] for c in recipes.find_caches([data]))
+
+
+def _pics(root, classes, n=3):
+    for c in classes:
+        (root / c).mkdir(parents=True)
+        for i in range(n):
+            (root / c / f"{i}.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+
+
+def test_pictures_in_class_folders_are_tokenised_as_picture_and_class_name(world, tmp_path):
+    work, model, _ = world
+    ds = tmp_path / "omni"
+    _pics(ds / "train", ["Alpha", "Beta"])
+    _pics(ds / "validation", ["Alpha", "Beta"], 1)
+    form = {"name": "omni", "model": str(model), "model_kind": "multimodal", "modalities": ["image"], "format": "chatml"}
+    for given in ({"train_path": str(ds)}, {"train_path": str(ds / "train"), "val_path": str(ds / "validation")}):
+        d = yaml.safe_load(recipes.tokenize_recipe({**form, **given}, work)[1].split("\n", 1)[1])["data"]
+        assert d["format"] == "caption" and d["format_options"]["caption_field"] == "label" and "class name" in d["format_options"]["prompt"]
+        rows = [json.loads(l) for l in Path(d["train_path"]).read_text().splitlines()]
+        assert len(rows) == 6 and {r["label"] for r in rows} == {"Alpha", "Beta"} and all(Path(r["image"]).is_file() for r in rows)
+        assert len(Path(d["val_path"]).read_text().splitlines()) == 2              # validation keeps its own pictures
+    with pytest.raises(recipes.RecipeError, match="vision-language model"):
+        recipes.tokenize_recipe({**form, "model_kind": "text", "format": "chatml", "train_path": str(ds / "train")}, work)
+
+
+def test_a_hugging_face_classification_file_answers_with_the_class_name(world, tmp_path):
+    pa = pytest.importorskip("pyarrow")
+    import pyarrow.parquet as pq
+    work, model, _ = world
+    meta = {"info": {"features": {"image": {"_type": "Image"}, "label": {"_type": "ClassLabel", "names": ["AnnualCrop", "Forest"]}}}}
+    t = pa.table({"image": [{"bytes": b"x", "path": None}], "label": [1]}).replace_schema_metadata({"huggingface": json.dumps(meta)})
+    f = tmp_path / "train.parquet"
+    pq.write_table(t, f)
+    d = yaml.safe_load(recipes.tokenize_recipe({"name": "sat", "model": str(model), "model_kind": "multimodal", "train_path": str(f)}, work)[1].split("\n", 1)[1])["data"]
+    assert d["format"] == "caption" and d["format_options"]["label_names"] == ["AnnualCrop", "Forest"]
+    from bhaskera.data import mm_formats
+    msgs = mm_formats.row_to_messages({"image": "a.png", "label": 1}, "caption", d["format_options"])
+    assert msgs[-1]["content"][-1]["text"] == "Forest"
+    plain = tmp_path / "plain.parquet"                                         # no class names: left as it was
+    pq.write_table(pa.table({"image": ["a.png"], "caption": ["a field"]}), plain)
+    d = yaml.safe_load(recipes.tokenize_recipe({"name": "p", "model": str(model), "model_kind": "multimodal", "format": "chatml", "train_path": str(plain)}, work)[1].split("\n", 1)[1])["data"]
+    assert d["format"] == "chatml" and "label_names" not in d["format_options"]

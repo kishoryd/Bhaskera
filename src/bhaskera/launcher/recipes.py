@@ -714,6 +714,60 @@ def write(recipes_dir: Path, name: str, text: str) -> Path:
     return path
 
 
+PICTURE_PROMPT = "What is in this picture? Answer with its class name only."
+
+
+def _class_names(path) -> Optional[list]:
+    """The class names of a Hugging Face image-classification Parquet file (an image column and a ClassLabel "label"), or None."""
+    f = Path(path) if path else None
+    if not f or not f.is_file() or not f.name.endswith(".parquet"):
+        return None
+    try:
+        import pyarrow.parquet as pq
+        meta = pq.read_schema(f).metadata or {}
+        feats = json.loads(meta.get(b"huggingface", b"{}")).get("info", {}).get("features", {})
+    except Exception:
+        return None
+    lab, img = feats.get("label") or {}, feats.get("image") or {}
+    if img.get("_type") == "Image" and lab.get("_type") == "ClassLabel" and lab.get("names"):
+        return [str(n) for n in lab["names"]]
+    return None
+
+
+def _picture_lists(name, train, val, test, workdir: Path, multi: bool):
+    """Pictures sorted into one folder per class cannot be read as rows. Write each part as a JSONL list
+    ({"image": path, "label": class}) under data/_rows/<name>/ and tokenise that. A dataset folder holding
+    train / validation / test class folders gives each part its own list. Returns (train, val, test, pictures)."""
+    from bhaskera import dataparts
+    if train and Path(train).is_dir() and not dataparts.is_class_folder(train):
+        try:
+            found = dataparts.find(train)
+        except dataparts.PartsError:
+            found = {}
+        if found.get("train") and dataparts.is_class_folder(found["train"]):
+            train, val, test = found["train"], val or found.get("val"), test or found.get("test")
+    paths = {"train": train, "validation": val, "test": test}
+    if not any(p and Path(p).is_dir() and dataparts.is_class_folder(p) for p in paths.values()):
+        return train, val, test, False
+    if not multi:
+        raise RecipeError("these are pictures in class folders: choose a vision-language model to tokenise them")
+    out = Path(workdir) / "data" / "_rows" / name
+    out.mkdir(parents=True, exist_ok=True)
+    for key, p in paths.items():
+        if not p:
+            continue
+        if not (Path(p).is_dir() and dataparts.is_class_folder(p)):
+            raise RecipeError(f"{p} is not a folder of pictures in class folders like the training data: give the same kind for every part")
+        rows = dataparts.picture_rows(p)
+        if not rows:
+            raise RecipeError(f"{p} has no pictures")
+        f = out / f"{key}.jsonl"
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(r) + "\n" for r in rows)
+        paths[key] = str(f)
+    return paths["train"], paths["validation"], paths["test"], True
+
+
 def tokenize_recipe(form: dict, workdir: Path) -> tuple[str, str]:
     """(file name, text) of a recipe that tokenises raw JSONL data; raises RecipeError."""
     name = form.get("name")
@@ -741,6 +795,10 @@ def tokenize_recipe(form: dict, workdir: Path) -> tuple[str, str]:
 
     train, val = raw(form.get("train_path"), "the training data file", True), raw(form.get("val_path"), "the validation data file", False)
     test = raw(form.get("test_path"), "the test data file", False)
+    train, val, test, pictures = _picture_lists(name, train, val, test, workdir, multi)
+    label_names = _class_names(train) if multi and not pictures else None
+    if pictures or label_names:
+        fmt = "caption"                      # the class name is the answer the model learns to give
     seq_len = _num(form.get("seq_len"), "sequence length", 128, 262144, default=1280 if multi else 4096)
     data: dict[str, Any] = {"name": "local", "format": fmt, "train_path": train, **({"val_path": val} if val else {}), **({"test_path": test} if test else {}),
                             "seq_len": seq_len,
@@ -759,6 +817,10 @@ def tokenize_recipe(form: dict, workdir: Path) -> tuple[str, str]:
             data["media_root"] = root
         # Pictures, video or audio kept inside the data file (Hugging Face Parquet) are written out here once, for training to read.
         data["format_options"] = {"media_dir": str((workdir / "data" / "media" / name).resolve())}
+        if pictures or label_names:
+            data["format_options"].update({"caption_field": "label", "prompt": PICTURE_PROMPT})
+        if label_names:
+            data["format_options"]["label_names"] = label_names
         data["loss_on"] = "assistant"
     import yaml
     text = ("# Written by the ExaAI dashboard (Prepare data): tokenises your files once. The training recipe then uses the cache it makes.\n"

@@ -1514,6 +1514,9 @@ table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!i
   .hgrid.h3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
   .hgrid.h3>:last-child{grid-column:1/-1}
 }
+.srow .flab{font-size:13px;color:var(--tx2);margin:8px 0 4px}.srow .flab:first-of-type{margin-top:0}
+.lbl.req:not(.tipped)::after,.flab.req::after,.reqs{content:" *";color:var(--bad);font-weight:600}.reqs{margin-left:2px}
+.steps{display:flex;align-items:center;list-style:none;margin:0;padding:12px 22px;gap:0;border-bottom:1px solid var(--border);background:var(--surface-2)}.steps li{display:flex;align-items:center;flex:1 1 0;min-width:0}.steps li:last-child{flex:0 1 auto}.steps li:not(:last-child):after{content:"";flex:1;height:2px;min-width:24px;margin:0 16px;background:var(--border);transition:background .3s}.steps li.done:not(:last-child):after{background:var(--accent)}.steps button{display:flex;align-items:center;gap:10px;background:none;border:0;padding:4px 6px;margin:-4px -6px;font:inherit;color:var(--tx2);cursor:pointer;text-align:left;white-space:nowrap}.steps button:hover .sl{color:var(--text)}.steps button:hover .sn{border-color:var(--accent)}.steps button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.steps .sn{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--tx3);font-size:13px;font-weight:600;color:var(--tx2);background:var(--surface);transition:all .25s}.steps .on .sn{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 18%,transparent)}.steps .done .sn{border-color:var(--accent);color:var(--accent)}.steps .done .sn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2}.steps .sl{display:block;font-size:14px;line-height:18px;transition:color .2s}.steps .on .sl{color:var(--text);font-weight:600}.steps .done .sl{color:var(--text)}.steps small{display:block;font-size:12px;line-height:16px;color:var(--tx3);max-width:220px;overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -1795,6 +1798,7 @@ table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!i
 
 <dialog id="startbox">
   <div class="dlg-head"><button class="xbtn ghost" id="startback" style="margin-right:8px" type="button" hidden aria-label="Back"><svg class="ic" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Back</button><b id="starttitle">Start a job</b><span class="spacer" style="flex:1"></span><button class="btn" id="startclose" type="button">Close</button></div>
+  <ol class="steps" id="startsteps" aria-label="Training steps" hidden></ol>
   <div class="choices" id="startkind" role="tablist" aria-label="What to start">
     <button type="button" class="choice" data-k="recipe"><b>New training job</b><span>Describe a training run in a few choices, or write it yourself</span></button>
     <button type="button" class="choice" data-k="train"><b>Train from a saved recipe</b><span>Fine-tune with one of your recipes</span></button>
@@ -2408,7 +2412,7 @@ function newVersion(n,ver,path){
   var f=findData(n,ver); if(!f){ openData(n,path); return; }
   var next=Math.max.apply(null,f.d.versions.map(function(x){ return +x.version||0; }))+1;
   sideOpen({key:"data|"+n+"|"+ver,sub:"New version · v"+next,title:n,editing:true,
-    html:'<div class="pedit"><div class="srow"><label class="lbl" for="nv-path">Folder or file</label><input id="nv-path" type="text" data-path="data" value="'+esc(path||"")+'" spellcheck="false" autocomplete="off"><div class="sub">Every file is read once to fingerprint it, in the background. Unchanged files give no new version.</div></div>'+
+    html:'<div class="pedit"><div class="srow"><label class="lbl req" for="nv-path">Folder or file</label><input id="nv-path" type="text" data-path="data" value="'+esc(path||"")+'" spellcheck="false" autocomplete="off"><div class="sub">Every file is read once to fingerprint it, in the background. Unchanged files give no new version.</div></div>'+
       '<div class="srow"><label class="lbl" for="nv-note">Note (optional)</label><textarea id="nv-note" rows="4" maxlength="2000" style="width:100%" placeholder="What changed in this version"></textarea></div>'+
       '<div id="nv-msg" class="sub" style="color:var(--danger,#da1e28)"></div></div>',
     actions:[xb("",'id="nv-save" data-n="'+esc(n)+'" data-v="'+esc(ver)+'"',"Register v"+next),xb("x2",'id="nv-cancel" data-n="'+esc(n)+'" data-v="'+esc(ver)+'"',"Cancel")]});
@@ -2453,7 +2457,7 @@ $("#datarows").addEventListener("click",dataAct); $("#rpanel").addEventListener(
 function editData(n,ver){
   var f=findData(n,ver); if(!f) return;
   sideOpen({key:"data|"+n+"|"+ver,sub:"Edit dataset · v"+ver,title:n,editing:true,
-    html:'<div class="pedit"><div class="srow"><label class="lbl" for="de-name">Name</label><input id="de-name" type="text" maxlength="64" value="'+esc(n)+'"><div class="sub">Renames every version of this dataset. Letters, digits, _, - and . only. Runs already finished keep the old name in their records.</div></div>'+
+    html:'<div class="pedit"><div class="srow"><label class="lbl req" for="de-name">Name</label><input id="de-name" type="text" maxlength="64" value="'+esc(n)+'"><div class="sub">Renames every version of this dataset. Letters, digits, _, - and . only. Runs already finished keep the old name in their records.</div></div>'+
     '<div class="srow"><label class="lbl" for="de-label">Version name for v'+esc(ver)+'</label><input id="de-label" type="text" maxlength="40" value="'+esc(f.v.label||"")+'" placeholder="for example march-2026"><div class="sub">Optional. Shown beside the version number.</div></div>'+
     '<div class="srow"><label class="lbl" for="de-note">Note for v'+esc(ver)+'</label><textarea id="de-note" rows="5" maxlength="2000" style="width:100%">'+esc(f.v.note||"")+'</textarea></div>'+
     '<div id="de-msg" class="sub" style="color:var(--danger,#da1e28)"></div></div>',
@@ -2838,7 +2842,7 @@ function openUpload(kind){
   if(UP&&!UP.over){ toast("An upload is already running. Wait for it to finish or cancel it."); return; }
   var model=kind==="model";
   openAna(model?"Upload a model folder":"Upload a dataset",
-    (model?'<div class="srow"><label class="lbl" for="up-files">Model</label><div class="updrop" id="up-drop" role="button" tabindex="0">Drop the model folder here, <b>choose the folder</b> or <a href="#" id="up-pickfiles">choose the files</a></div>'+
+    (model?'<div class="srow"><label class="lbl req" for="up-files">Model</label><div class="updrop" id="up-drop" role="button" tabindex="0">Drop the model folder here, <b>choose the folder</b> or <a href="#" id="up-pickfiles">choose the files</a></div>'+
       '<input id="up-files" type="file" hidden webkitdirectory directory><input id="up-mfiles" type="file" hidden multiple accept=".json,.safetensors,.bin,.model,.txt,.jinja,.py,.tiktoken">'+
       '<div class="sub">A Hugging Face model folder: config.json, the .safetensors (or .bin) weight files, and the tokenizer files. A folder dialog shows folders only, so to see the .safetensors files use choose the files and select them all. Hidden files such as .cache stay behind.</div><div class="upsum" id="up-sum"></div><div id="up-check"></div></div>'
     :'<div class="srow"><label class="lbl">What you have</label><div class="chips" id="up-mode">'+chip("One set of files",true,'data-upmode="one"')+chip("Separate train, validation and test",false,'data-upmode="parts"')+'</div>'+
@@ -2848,7 +2852,7 @@ function openUpload(kind){
       '<div class="chips" id="up-holdpct" style="display:none;margin-top:8px"><input id="up-hval" type="number" min="0" max="49" step="0.5" value="2" style="width:80px"><span class="muted">% validation</span>'+
       '<input id="up-htest" type="number" min="0" max="49" step="0.5" value="2" style="width:80px;margin-left:12px"><span class="muted">% test</span></div>'+
       '<div class="sub">Only the parts the files do not have already are made, from the training rows, the same way every time. Works on row files and on pictures in class folders, split class by class; pictures are listed, not copied.</div></div>')+
-    '<div class="srow"><label class="lbl" for="up-name">Name</label><input id="up-name" type="text" maxlength="64" spellcheck="false" autocomplete="off"><div class="sub">'+(model?"The folder is saved as models/&lt;name&gt; in your run folder.":"Saved as data/&lt;name&gt; in your run folder and kept as version 1 of this dataset.")+' Letters, digits, _ - and .</div></div>'+
+    '<div class="srow"><label class="lbl req" for="up-name">Name</label><input id="up-name" type="text" maxlength="64" spellcheck="false" autocomplete="off"><div class="sub">'+(model?"The folder is saved as models/&lt;name&gt; in your run folder.":"Saved as data/&lt;name&gt; in your run folder and kept as version 1 of this dataset.")+' Letters, digits, _ - and .</div></div>'+
     '<div class="srow"><label class="lbl" for="up-note">Note (optional)</label><textarea id="up-note" rows="2" maxlength="2000" style="width:100%"></textarea></div>'+
     '<div id="up-big"></div><div id="up-msg" class="sub" style="color:var(--bad)"></div>'+
     '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn primary" type="button" id="up-go" disabled>Upload</button></div>');
@@ -2858,7 +2862,7 @@ var UPS={mode:"one",p:{}}, UP_ZONES={one:[["all","Files",true]],parts:[["train",
 function upZones(){
   $("#up-zones").innerHTML=UP_ZONES[UPS.mode].map(function(z){
     var p=UPS.p[z[0]];
-    return '<div class="srow"><label class="lbl">'+z[1]+(z[2]?'':' <span class="muted">(optional)</span>')+'</label><div class="updrop" data-upz="'+z[0]+'" role="button" tabindex="0">'+
+    return '<div class="srow"><label class="lbl'+(z[2]?' req':'')+'">'+z[1]+(z[2]?'':' <span class="muted">(optional)</span>')+'</label><div class="updrop" data-upz="'+z[0]+'" role="button" tabindex="0">'+
       (p?'<b>'+p.files.length+(p.files.length===1?" file":" files")+'</b> · '+formatBytes(p.total)+' · <a href="#" data-upclr="'+z[0]+'">clear</a>':'Drop files here, <b>choose files</b> or <a href="#" data-updir="'+z[0]+'">a folder</a>')+'</div>'+
       '<input type="file" hidden multiple data-upin="'+z[0]+'"><input type="file" hidden webkitdirectory directory data-upindir="'+z[0]+'"></div>';
   }).join("");
@@ -3025,7 +3029,7 @@ document.addEventListener("click",function(e){
 window.addEventListener("beforeunload",function(e){ if(UP&&!UP.over){ e.preventDefault(); e.returnValue=""; } });
 function addModelDir(){
   var rm=(pathOpts&&pathOpts.model_removed)||[];
-  openAna("Add a model folder",'<div class="srow"><label class="lbl" for="ma-path">Folder</label><input id="ma-path" type="text" data-path="dir" spellcheck="false" autocomplete="off" placeholder="/scratch/…/models/Qwen3-8B"><div class="sub">The folder that holds config.json and the weight files (.safetensors or .bin). The files stay where they are.</div></div>'+
+  openAna("Add a model folder",'<div class="srow"><label class="lbl req" for="ma-path">Folder</label><input id="ma-path" type="text" data-path="dir" spellcheck="false" autocomplete="off" placeholder="/scratch/…/models/Qwen3-8B"><div class="sub">The folder that holds config.json and the weight files (.safetensors or .bin). The files stay where they are.</div></div>'+
     '<div class="srow"><label class="lbl" for="ma-name">Name (optional)</label><input id="ma-name" type="text" maxlength="64"><div class="sub">Shown on the Models page. Leave empty to use the folder name.</div></div>'+
     '<div class="srow"><label class="lbl" for="ma-note">Note (optional)</label><textarea id="ma-note" rows="3" maxlength="2000" style="width:100%"></textarea></div>'+
     (rm.length?'<div class="srow"><label class="lbl">Removed earlier</label><div class="chips" style="display:flex;flex-wrap:wrap;gap:6px">'+rm.map(function(m){ return '<button class="btn small" type="button" data-ma-back="'+esc(m.path)+'" title="'+esc(m.path)+'">'+esc(m.name)+'</button>'; }).join("")+'</div><div class="sub">Click one to put it back on the list.</div></div>':'')+
@@ -3040,7 +3044,7 @@ function sendModelAdd(path,name,note){
 function editModelDir(path){
   var m=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===path; })[0]; if(!m) return;
   sideOpen({key:"mdir|"+path,sub:"Edit model folder",title:m.name,editing:true,
-    html:'<div class="pedit"><div class="srow"><label class="lbl" for="me-name">Name</label><input id="me-name" type="text" maxlength="64" value="'+esc(m.name)+'"><div class="sub">The name shown on this page. The folder on disk keeps its name ('+esc(m.folder||"")+').</div></div>'+
+    html:'<div class="pedit"><div class="srow"><label class="lbl req" for="me-name">Name</label><input id="me-name" type="text" maxlength="64" value="'+esc(m.name)+'"><div class="sub">The name shown on this page. The folder on disk keeps its name ('+esc(m.folder||"")+').</div></div>'+
     '<div class="srow"><label class="lbl" for="me-note">Note</label><textarea id="me-note" rows="5" maxlength="2000" style="width:100%">'+esc(m.note||"")+'</textarea></div>'+
     '<div id="me-msg" class="sub" style="color:var(--bad)"></div></div>',
     actions:[xb("",'id="me-save" data-p="'+esc(path)+'"',"Save"),xb("x2",'id="me-pcancel" data-p="'+esc(path)+'"',"Cancel")]});
@@ -3074,7 +3078,7 @@ document.addEventListener("click",function(e){
   if(md==="details"){ closeRowMenus(); modelDetails(p); return; }
   if(md==="delete"){ closeRowMenus(); var dm=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(x){ return x.path===p; })[0], fname=p.split("/").filter(Boolean).pop();
     openAna("Delete files of "+(dm?dm.name:fname),'<div style="margin-bottom:10px">This deletes <span class="mono">'+esc(p)+'</span>'+(dm?' ('+formatBytes(dm.bytes)+')':'')+' from disk. It cannot be undone. Jobs and recipes that use this folder will stop working.</div>'+
-      '<div class="srow"><label class="lbl" for="md-confirm">Type <b>'+esc(fname)+'</b> to confirm</label><input id="md-confirm" type="text" autocomplete="off" spellcheck="false"></div>'+
+      '<div class="srow"><label class="lbl req" for="md-confirm">Type <b>'+esc(fname)+'</b> to confirm</label><input id="md-confirm" type="text" autocomplete="off" spellcheck="false"></div>'+
       '<div id="md-msg" class="sub" style="color:var(--bad)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn danger" type="button" id="md-del">Delete files</button></div>');
     $("#anabody").setAttribute("data-mpath",p); return; }
   if(b.getAttribute("data-sure")!=="1"){ b.setAttribute("data-sure","1"); b.textContent="Sure? Remove"; setTimeout(function(){ b.removeAttribute("data-sure"); b.textContent="Remove"; },4000); return; }
@@ -3394,7 +3398,7 @@ document.addEventListener("click",function(e){
       var ck=it.getAttribute("data-ckind"), mode=it.getAttribute("data-mode"), meth=it.getAttribute("data-method");
       if(ck){ var cm=((launchForm.opts&&launchForm.opts.model_catalog)||[]).filter(function(m){return m.path===launchForm.rc.model})[0]; launchForm.rc.kind=ck; if(cm&&cm.kind!==ck){ launchForm.rc.model=""; launchForm.rc.modelOther=false; } }
       if(meth) launchForm.rc.method=meth;
-      else if(ck&&(launchForm.rc.method==="custom"||(ck==="multimodal"&&launchForm.rc.method==="qlora"))) launchForm.rc.method=ck==="multimodal"?"fsdp":"qlora";
+      else if(ck&&(launchForm.rc.method==="custom"||(ck==="multimodal"&&launchForm.rc.method==="qlora"))) launchForm.rc.method="";
       launchForm.rc.prepOnly=mode==="raw"; if(mode) launchForm.rc.dataMode=mode; else if(ck) launchForm.rc.dataMode="";
     }
     launchForm.own.open=it.getAttribute("data-own")==="open";
@@ -3955,9 +3959,9 @@ $("#chat-close").addEventListener("click", function(){ if(chat.job) doCancel(cha
 
 /* ---- start a job ---- */
 var launchForm = {opts:null, kind:"train", run:"", note:"", evalSel:[], own:{name:"",data:"",q:"question",a:"answer",kind:"qa"}, shots:"", skipBase:false, rinfo:null, step:0, regname:"", alias:"",
-  rc:{name:"my-run",save:"",ep:"",cp:"",kind:"text",mods:["image"],model:"",method:"qlora",train:"",val:"",steps:"300",lr:"1e-4",rank:"16",batch:"",accum:"",every:"",ckpt:"on",keep:"",ckdir:"",tuning:"lora",evals:"",hsdp:"",stages:"",micro:"",yaml:"",copy:false,base:"",settings:{},open:{},raw:{train:"",val:"",format:"chatml",seq:"",media:""},modelOther:false,dataMode:"",trainOther:false,valOther:false,trainPath:"",valPath:""}, nodes:2, hours:"", tasks:{arc_easy:1,hellaswag:1}, quick:true, confirm:false, busy:false,
-  sw:{name:"sweep-1",mode:"grid",trials:"6",rows:[{k:"training.lr",v:"5e-5, 1e-4, 2e-4"},{k:"lora.r",v:"8, 16"}]},
-  tl:{tool:"recommend",mode:"pairwise",format:"chatml",pii:true}, autoRestart:true};
+  rc:{name:"",save:"",ep:"",cp:"",kind:"",mods:[],model:"",method:"",train:"",val:"",steps:"300",lr:"1e-4",rank:"16",batch:"",accum:"",every:"",ckpt:"on",keep:"",ckdir:"",tuning:"lora",evals:"",hsdp:"",stages:"",micro:"",yaml:"",copy:false,base:"",settings:{},open:{},raw:{train:"",val:"",format:"",seq:"",media:""},modelOther:false,dataMode:"",trainOther:false,valOther:false,trainPath:"",valPath:""}, nodes:2, hours:"", tasks:{}, quick:true, confirm:false, busy:false,
+  sw:{name:"",mode:"grid",trials:"6",rows:[{k:"",v:""}]},
+  tl:{tool:"recommend",mode:"",format:"",pii:true}, autoRestart:true};
 var COMMON_TASKS=["arc_easy","hellaswag","winogrande","mmlu","gsm8k","truthfulqa_mc2"];
 function api(path,opts){ return fetch(path,opts).then(function(r){ return r.json().then(function(j){ return {ok:r.ok,j:j}; }); }); }
 function planFor(n){
@@ -4003,8 +4007,8 @@ function runList(){
   var ok={}; (launchForm.opts.runs||[]).forEach(function(r){ ok[r.run_id]=1; });
   var rs=(state&&state.runs||[]).filter(function(r){return ok[r.run_id]}), multi=launchForm.kind==="eval";
   if(!rs.length) return '<div class="sub">No finished run has a saved adapter yet.</div>';
-  if(!launchForm.run||!ok[launchForm.run]) launchForm.run=rs[0].run_id;
-  launchForm.evalSel=launchForm.evalSel.filter(function(id){return ok[id]}); if(multi&&!launchForm.evalSel.length) launchForm.evalSel=[launchForm.run];
+  if(launchForm.run&&!ok[launchForm.run]) launchForm.run="";
+  launchForm.evalSel=launchForm.evalSel.filter(function(id){return ok[id]});
   var on=function(id){ return multi?launchForm.evalSel.indexOf(id)>=0:id===launchForm.run; };
   var label=function(r){ return r.name+" · "+ago(r.started)+(r.eval_loss!=null?" · eval loss "+formatNumber(r.eval_loss,3):"")+(r.lm_eval&&Object.keys(r.lm_eval).length?" · benchmarked":""); };
   var refs=[]; (launchForm.opts.models||[]).forEach(function(m){ (m.refs||[]).forEach(function(x){ if(ok[x.run_id]) refs.push({ref:x.ref,run:x.run_id,aliases:x.aliases||[],name:m.name}); }); });
@@ -4012,7 +4016,7 @@ function runList(){
     return '<option value="'+esc(x.run)+'" data-reg="1">'+esc(x.ref+(x.aliases.length?" @"+x.aliases.join(" @"):""))+'</option>'; }).join("")+'</optgroup>':"";
   var h;
   if(!multi){
-    h='<select id="f-runsel" class="runsel" aria-label="Trained model">'+rs.map(function(r){
+    h='<select id="f-runsel" class="runsel" aria-label="Trained model">'+(launchForm.run?'':'<option value="" selected disabled>Choose a trained model …</option>')+rs.map(function(r){
       return '<option value="'+esc(r.run_id)+'"'+(r.run_id===launchForm.run?" selected":"")+'>'+esc(label(r))+'</option>'; }).join("")+regOpts+'</select>';
   } else {
     var name=function(id){ var r=rs.filter(function(x){return x.run_id===id})[0]; return r?r.name:id; };
@@ -4047,7 +4051,6 @@ function modelPicker(k,cat){
   if(k==="eval"){
     mo=pickOptions(k,cat,launchForm.evalSel);
     launchForm.evalSel=launchForm.evalSel.filter(function(id){ return id.indexOf("m:")===0||mo.ok[id]; });
-    if(!launchForm.evalSel.length&&mo.first) launchForm.evalSel=[mo.first];
     h='<div class="chips">'+launchForm.evalSel.map(function(id){ return chip(pickName(id)+(launchForm.evalSel.length>1?" ×":""),true,'data-run="'+esc(id)+'"'); }).join("")+'</div>'+
       '<select id="f-runadd" class="runsel" style="margin-top:6px" aria-label="Add a model to compare"><option value="">Add a model to compare …</option>'+mo.html+'</select>'+(launchForm.addCustom?customRow():"")+
       '<div class="sub" style="margin-top:8px">'+(launchForm.evalSel.length>1?launchForm.evalSel.length+" models chosen: one benchmark job each, side by side under Compare models when they finish.":"Add more models to compare them: each gets its own job.")+'</div>';
@@ -4057,11 +4060,11 @@ function modelPicker(k,cat){
   }
   mo=pickOptions(k,cat,[]);
   var pick=launchForm.pick;
-  if(!pick||(pick!=="custom"&&pick.indexOf("m:")<0&&!mo.ok[pick])) pick=launchForm.pick=(launchForm.run&&mo.ok[launchForm.run])?launchForm.run:mo.first;
+  if(!pick||(pick!=="custom"&&pick.indexOf("m:")<0&&!mo.ok[pick])) pick=launchForm.pick=(launchForm.run&&mo.ok[launchForm.run])?launchForm.run:"";
   if(pick&&pick!=="custom"&&pick.indexOf("m:")<0) launchForm.run=pick;
   var custom=pick==="custom"||(pick.indexOf("m:")===0&&!cat.some(function(m){return "m:"+m.path===pick}));
   if(custom&&pick!=="custom"){ launchForm.mpath=pick.slice(2); }
-  h='<select id="f-pick" class="runsel" aria-label="Model">'+mo.html.replace('value="'+esc(custom?"custom":pick)+'"','value="'+esc(custom?"custom":pick)+'" selected')+'</select>'+(custom?customRow():"")+
+  h='<select id="f-pick" class="runsel" aria-label="Model">'+(pick?'':'<option value="" selected disabled>Choose a model …</option>')+mo.html.replace('value="'+esc(custom?"custom":pick)+'"','value="'+esc(custom?"custom":pick)+'" selected')+'</select>'+(custom?customRow():"")+
     '<div class="sub">A run you trained serves with its adapter; a base model or your own folder is used as it is.</div>';
   var more=launchForm.serveMore=(launchForm.serveMore||[]).filter(function(id){ return id!==pick&&(id.indexOf("m:")===0||mo.ok[id]); });
   h+='<div class="chips" style="margin-top:8px">'+more.map(function(id){ return chip(pickName(id)+" ×",true,'data-smore="'+esc(id)+'"'); }).join("")+'</div>'+
@@ -4173,6 +4176,7 @@ function tipify(root){
     subs.forEach(function(x){ var p=document.createElement("span"); p.className="tp"; p.innerHTML=x.innerHTML; box.appendChild(p); x.remove(); });
     tip.innerHTML='<b aria-hidden="true">i</b>'; tip.appendChild(box);
     tip.addEventListener("click", function(e){ e.preventDefault(); e.stopPropagation(); });   /* a click on the i never ticks the label's control */
+    if(lbl.classList.contains("req")){ var st=document.createElement("span"); st.className="reqs"; st.setAttribute("aria-hidden","true"); st.textContent="*"; lbl.appendChild(st); lbl.classList.add("tipped"); }   /* the star sits by the name, before the i */
     lbl.appendChild(tip);
   });
 }
@@ -4251,6 +4255,7 @@ function renderStart(){
   if(k==="tools") $("#startdesc").textContent=({recommend:"Method, GPUs, nodes and time for a model",export:"Fold the adapter into the base model, as a Hugging Face folder",clean:"Drop broken rows and duplicates, mask personal data",judge:"A stronger model scores the answers, or code tests check them"})[launchForm.tl.tool]||"";
   if(k==="recipe"&&!launchForm.rc.prepOnly){ var vl=launchForm.rc.kind==="multimodal"; $("#starttitle").textContent=vl?"Fine-tune a vision-language model":"Fine-tune a language model"; $("#startdesc").textContent=vl?"A model that reads images, video or audio with text":"A model that reads and writes text"; }
   if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Tokenize data"; $("#startdesc").textContent="Turn raw files into training data"; }
+  renderSteps();
   $("#startcheck").hidden=(k==="recipe"&&!!launchForm.rc.prepOnly); $("#startgo").hidden=false;      /* Tokenization has no separate check */
   var note=$("#startnote"); note.hidden=o.enabled; note.textContent=o.reason||"";
   $("#startout").hidden=true; $("#startgo").classList.remove("confirm"); $("#startgo").textContent=goLabel(k);
@@ -4259,9 +4264,9 @@ function renderStart(){
   } else if(k==="train"){
     var rs=o.recipes||[], ready=rs.filter(function(r){return r.ready}), shared=rs.filter(function(r){return !r.ready&&r.shared}), blocked=rs.filter(function(r){return !r.ready&&!r.tokenize&&!r.shared});
     var mine=ready; ready=ready.concat(shared);
-    if(ready.length&&!ready.some(function(r){return r.file===launchForm.recipe})) launchForm.recipe=ready[0].file;
-    h+='<div class="srow"><label class="lbl" for="f-recipe">Recipe</label>'+(ready.length ?
-        '<select id="f-recipe">'+[["Your recipes",mine],["Ready-made, with the shared model and data",shared]].filter(function(g){return g[1].length}).map(function(g){ return '<optgroup label="'+esc(g[0])+'">'+g[1].map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===launchForm.recipe?" selected":"")+'>'+esc(recipeName(r.file)+(r.strategy?" · "+r.strategy:""))+'</option>'}).join("")+'</optgroup>'; }).join("")+'</select><div class="sub" id="f-recipe-info"></div><div class="sub">A recipe is the saved list of choices for one training run.</div><button type="button" class="btn small" id="f-newrecipe" style="margin-top:8px">New recipe</button>' :
+    if(!ready.some(function(r){return r.file===launchForm.recipe})) launchForm.recipe="";
+    h+='<div class="srow"><label class="lbl req" for="f-recipe">Recipe</label>'+(ready.length ?
+        '<select id="f-recipe">'+(launchForm.recipe?'':'<option value="" selected disabled>Choose a recipe …</option>')+[["Your recipes",mine],["Ready-made, with the shared model and data",shared]].filter(function(g){return g[1].length}).map(function(g){ return '<optgroup label="'+esc(g[0])+'">'+g[1].map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===launchForm.recipe?" selected":"")+'>'+esc(recipeName(r.file)+(r.strategy?" · "+r.strategy:""))+'</option>'}).join("")+'</optgroup>'; }).join("")+'</select><div class="sub" id="f-recipe-info"></div><div class="sub">A recipe is the saved list of choices for one training run.</div><button type="button" class="btn small" id="f-newrecipe" style="margin-top:8px">New recipe</button>' :
         '<div class="sub">No recipe is ready yet.</div><button type="button" class="btn small" id="f-newrecipe" style="margin-top:8px">New recipe</button>')+
       (blocked.length?'<div class="sub">'+blocked.length+' more '+(blocked.length>1?"need":"needs")+' editing first (they still have <code>&lt;project&gt;/&lt;username&gt;</code> placeholders): '+blocked.slice(0,3).map(function(r){return esc(recipeName(r.file))}).join(", ")+(blocked.length>3?", …":"")+'</div>':'')+'</div>'+
       '<div class="srow"><label class="lbl">Nodes</label><div class="chips">'+[1,2,4,8,16,32].filter(function(n){return n<=o.max_nodes}).map(function(n){return chip(n,launchForm.nodes===n,'data-n="'+n+'"')}).join("")+
@@ -4273,12 +4278,12 @@ function renderStart(){
   } else if(k==="tools"){
     h+=toolsForm(o);
   } else if(k==="resume"){
-    h+='<div class="srow"><label class="lbl">Stopped run</label>'+stoppedList()+'</div><div id="f-resume"></div>';
+    h+='<div class="srow"><label class="lbl req">Stopped run</label>'+stoppedList()+'</div><div id="f-resume"></div>';
   } else if(k==="register"){
-    h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>';
+    h+='<div class="srow"><label class="lbl req">Trained model</label>'+runList()+'</div>';
     if(!launchForm.regname||launchForm.regnameFor!==launchForm.run){ launchForm.regname=slug(runInfo(launchForm.run).name||"model"); launchForm.regnameFor=launchForm.run; }
     var known=(o.models||[]);
-    h+='<div class="srow"><label class="lbl" for="f-name">Registry name</label><input id="f-name" type="text" value="'+esc(launchForm.regname)+'" maxlength="64">'+
+    h+='<div class="srow"><label class="lbl req" for="f-name">Registry name</label><input id="f-name" type="text" value="'+esc(launchForm.regname)+'" maxlength="64">'+
        (known.length?'<div class="chips" style="margin-top:8px">'+known.map(function(m){return chip(m.name+" ("+m.versions+(m.versions===1?" version":" versions")+")",launchForm.regname===m.name,'data-name="'+esc(m.name)+'"')}).join("")+'</div><div class="sub">Pick one to add a new version to it.</div>':'<div class="sub">The first version creates the model.</div>')+'</div>'+
        '<div class="srow"><label class="lbl" for="f-alias">Alias (optional)</label><input id="f-alias" type="text" list="f-aliases" value="'+esc(launchForm.alias)+'" maxlength="32" placeholder="a name of your choice, for example the stage it is in">'+
        '<datalist id="f-aliases">'+aliasNames().map(function(a){return '<option value="'+esc(a)+'">'}).join("")+'</datalist>'+
@@ -4287,8 +4292,8 @@ function renderStart(){
        '<div class="sub">Kept with the version in the registry, together with the base model, settings and scores that are filled in for you, so whoever picks it up knows what it is and how to use it.</div></div>';
   } else {
     var cat=(o.model_catalog||[]).filter(function(m){ return k!=="eval"||m.kind!=="multimodal"; }), mp=modelPicker(k,cat), base=mp.base, hasRuns=!base;
-    h+='<div class="srow"><label class="lbl">'+(k==="eval"?"Models":"Model")+'</label>'+mp.html+'</div>';
-    if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+testChips(o)+'</div>'+
+    h+='<div class="srow"><label class="lbl req">'+(k==="eval"?"Models":"Model")+'</label>'+mp.html+'</div>';
+    if(k==="eval") h+='<div class="srow"><label class="lbl req">Tests</label><div class="chips">'+testChips(o)+'</div>'+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+evTd(o)+
         (launchForm.own.open?'<div data-own="1" style="margin-top:12px"><div class="subhead">Add a test of your own</div><div><div class="sub">It becomes a test you can tick above and use on any model.</div>'+
           '<div class="chips" style="margin-top:8px">'+chip("Questions and answers",launchForm.own.kind!=="text",'data-ownk="qa"')+chip("Held-out test data",launchForm.own.kind==="text",'data-ownk="text"')+'</div>'+
@@ -4327,20 +4332,21 @@ function cacheOptions(list,sel,none,other,model){
   if(model){                                   /* data made for this model's family first; the rest apart, since a different tokenizer is refused */
     var opt=function(c){ return '<option value="'+esc(c.path)+'"'+(!other&&c.path===sel?" selected":"")+'>'+esc(cacheLabel(c))+'</option>'; };
     var fit=list.filter(function(c){return sameFamily(c.model,model)}), rest=list.filter(function(c){return !sameFamily(c.model,model)});
-    return (none?'<option value="">none (no evaluation during training)</option>':'')+
+    return (none?'<option value="">none (no evaluation during training)</option>':(!sel&&!other?'<option value="" selected disabled>Choose the training data …</option>':''))+
       (fit.length?'<optgroup label="Prepared for this model\'s family">'+fit.map(opt).join("")+'</optgroup>':"")+
       (rest.length?'<optgroup label="Prepared for other models">'+rest.map(opt).join("")+'</optgroup>':"")+
       '<option value="__other"'+(other?" selected":"")+'>Another folder (type its path) …</option>';
   }
   var group=function(items,label){ return items.length?'<optgroup label="'+label+'">'+items.map(function(c){ return '<option value="'+esc(c.path)+'"'+(!other&&c.path===sel?" selected":"")+'>'+esc(cacheLabel(c))+'</option>'; }).join("")+'</optgroup>':""; };
   var sh=list.filter(function(c){return c.shared}), mine=list.filter(function(c){return !c.shared});
-  return (none?'<option value="">none (no evaluation during training)</option>':'')+(sh.length&&mine.length?group(sh,"Shared on this cluster")+group(mine,"Yours"):list.map(function(c){ return '<option value="'+esc(c.path)+'"'+(!other&&c.path===sel?" selected":"")+'>'+esc(cacheLabel(c))+'</option>'; }).join(""))+
+  return (none?'<option value="">none (no evaluation during training)</option>':(!sel&&!other?'<option value="" selected disabled>Choose the training data …</option>':''))+(sh.length&&mine.length?group(sh,"Shared on this cluster")+group(mine,"Yours"):list.map(function(c){ return '<option value="'+esc(c.path)+'"'+(!other&&c.path===sel?" selected":"")+'>'+esc(cacheLabel(c))+'</option>'; }).join(""))+
     '<option value="__other"'+(other?" selected":"")+'>Another folder (type its path) …</option>';
 }
 function modelOptions(cat,sel,other){
+  var none=(!sel&&!other)?'<option value="" selected disabled>Choose a model …</option>':'';
   var item=function(m){ return '<option value="'+esc(m.path)+'"'+(!other&&m.path===sel?" selected":"")+'>'+esc(m.name+" · "+(m.kind==="multimodal"?"multimodal":"text")+(m.size_gb?" · "+m.size_gb+" GB":"")+(m.custom_code?" · own code":""))+'</option>'; };
   var sh=cat.filter(function(m){return m.group==="shared"}), mine=cat.filter(function(m){return m.group!=="shared"});
-  return (sh.length?'<optgroup label="Shared on this cluster">'+sh.map(item).join("")+'</optgroup>':"")+(mine.length?'<optgroup label="Yours">'+mine.map(item).join("")+'</optgroup>':"")+
+  return none+(sh.length?'<optgroup label="Shared on this cluster">'+sh.map(item).join("")+'</optgroup>':"")+(mine.length?'<optgroup label="Yours">'+mine.map(item).join("")+'</optgroup>':"")+
     '<option value="__other"'+(other?" selected":"")+'>Another folder (type its path) …</option>';
 }
 function aliasNames(){ var out=[]; (launchForm.opts.models||[]).forEach(function(m){ (m.aliases||[]).forEach(function(a){ if(out.indexOf(a)<0) out.push(a); }); }); return out; }
@@ -4371,26 +4377,21 @@ function customForm(o,r){
 }
 function recipeForm(o){
   var r=launchForm.rc, caches=o.caches||[], tr=caches.filter(function(c){return c.side!=="val"}), va=caches.filter(function(c){return c.side!=="train"});
-  if(!r.trainOther&&(!r.train||!caches.some(function(c){return c.path===r.train}))) r.train=(tr[0]||{}).path||"";
-  if(!r.valOther&&r.val!==""&&!caches.some(function(c){return c.path===r.val})) r.val=(va.filter(function(c){return c.path!==r.train})[0]||{}).path||"";
-  if(!r.valOther&&r.val===""&&launchForm.rcValTouched!==true) r.val=(va.filter(function(c){return c.path!==r.train})[0]||{}).path||"";
-  var cat=o.model_catalog||[];
-  if(!r.model&&!r.modelOther&&cat.length){ var first=cat.filter(function(m){return m.kind===r.kind})[0]||cat[0]; r.model=first.path; r.kind=first.kind; }
+  if(!r.trainOther&&r.train&&!caches.some(function(c){return c.path===r.train})) r.train="";      /* nothing is chosen for the user */
+  if(!r.valOther&&r.val&&!caches.some(function(c){return c.path===r.val})) r.val="";
+  var cat=o.model_catalog||[], prep0=!!r.prepOnly;
+  var cm0=cat.filter(function(m){return m.path===r.model})[0]; if(cm0&&!prep0) r.kind=cm0.kind;
   var mode=r.dataMode||(caches.length?"ready":"raw");
-  if(!r.trainOther&&!r.trainPicked){                   /* data made for this model's family first, unless the user chose otherwise */
-    var fitTr=tr.filter(function(c){return sameFamily(c.model,r.model)}), cur=caches.filter(function(c){return c.path===r.train})[0];
-    if(fitTr.length&&(!cur||!sameFamily(cur.model,r.model))) r.train=fitTr[0].path;
-  }
-  if(!r.valOther&&launchForm.rcValTouched!==true) r.val=pairedVal(r,va,caches);   /* validation follows the training data, unless the user chose it */
-  var methods=Object.keys(o.methods||{}).filter(function(m){return methodOk(o,m,r.kind)});
-  if(methods.indexOf(r.method)<0) r.method=methods[0]||"fsdp";
+  if(!r.valOther&&launchForm.rcValTouched!==true) r.val=r.train?pairedVal(r,va,caches):"";   /* validation follows the training data the user picked */   /* validation follows the training data, unless the user chose it */
+  var methods=Object.keys(o.methods||{}).filter(function(m){return !r.kind?methodOk(o,m,"text")||methodOk(o,m,"multimodal"):methodOk(o,m,r.kind)});
+  if(r.method&&methods.indexOf(r.method)<0) r.method="";
   var multi=r.kind==="multimodal", custom=!r.prepOnly&&r.method==="custom", prep=!!r.prepOnly;
   if(prep) mode="raw"; else mode="ready";
-  var h=(prep?'<div class="srow"><label class="lbl" for="f-rpname">Name</label><input id="f-rpname" type="text" value="'+esc(r.pname||"")+'" maxlength="61" placeholder="my-data"><div class="sub keep nametaken" id="f-rpwarn"'+(pnameTaken(r.pname)?'':' hidden')+'>'+esc(pnameWarn(r.pname))+'</div></div><div class="sec">The model</div>':
-    '<div class="srow intro"><b>What is a recipe?</b> It is the saved list of choices for one training run: which model to teach, which examples to teach it with, and for how long. You make it once here, then <b>Train</b> runs it on the cluster. Unsure about a choice? Leave it as it is: the defaults suit a first run.</div><div class="sec">The model</div><div class="srow half"><label class="lbl" for="f-rname">Name of the recipe</label><input id="f-rname" type="text" value="'+esc(r.name)+'" maxlength="61"><div class="sub">A short name for this run. It is the file name: <code>recipes/'+esc(r.name||"name")+'.yaml</code>.</div></div>')+
-    (prep?'<div class="srow"><label class="lbl">Kind of model</label><div class="chips">'+chip("Language model",!multi,'data-kind="text"')+chip("Vision-language model (images, video, audio)",multi,'data-kind="multimodal"')+'</div><div class="sub">A language model reads and writes text. A vision-language model also looks at images, video or audio.</div></div>':"")+   /* training: language and vision-language models have forms of their own */
-    (multi?'<div class="srow"><label class="lbl">The data holds</label><div class="chips">'+["image","video","audio"].map(function(m){return chip(m,r.mods.indexOf(m)>=0,'data-mod="'+m+'"')}).join("")+'<span class="muted">besides text</span></div></div>':"")+
-    (prep?"":'<div class="srow"><label class="lbl">Method</label><div class="chips">'+methods.map(function(m){return chip(o.methods[m].label+(m===(multi?"fsdp":"qlora")?" · start here":""),r.method===m,'data-method="'+m+'"')}).join("")+'</div><div class="sub">'+esc((o.methods[r.method]||{}).about||"")+'</div><div class="sub">The method decides how the model is spread over the GPUs. If you are new, keep the one marked start here.</div></div>'+
+  var h=(prep?'<div class="srow"><label class="lbl req" for="f-rpname">Name</label><input id="f-rpname" type="text" value="'+esc(r.pname||"")+'" maxlength="61" placeholder="my-data"><div class="sub keep nametaken" id="f-rpwarn"'+(pnameTaken(r.pname)?'':' hidden')+'>'+esc(pnameWarn(r.pname))+'</div></div><div class="sec">The model</div>':
+    '<div class="srow intro"><b>What is a recipe?</b> It is the saved list of choices for one training run: which model to teach, which examples to teach it with, and for how long. You make it once here, then <b>Train</b> runs it on the cluster. Unsure about a choice? Leave it as it is: the defaults suit a first run.</div><div class="sec">The model</div><div class="srow half"><label class="lbl req" for="f-rname">Name of the recipe</label><input id="f-rname" type="text" value="'+esc(r.name)+'" maxlength="61" placeholder="my-run"><div class="sub">A short name for this run. It is the file name: <code>recipes/'+esc(r.name||"name")+'.yaml</code>.</div></div>')+
+    (prep?'<div class="srow"><label class="lbl req">Kind of model</label><div class="chips">'+chip("Language model",r.kind==="text",'data-kind="text"')+chip("Vision-language model (images, video, audio)",multi,'data-kind="multimodal"')+'</div><div class="sub">A language model reads and writes text. A vision-language model also looks at images, video or audio.</div></div>':"")+   /* training: language and vision-language models have forms of their own */
+    (multi?'<div class="srow"><label class="lbl req">The data holds</label><div class="chips">'+["image","video","audio"].map(function(m){return chip(m,r.mods.indexOf(m)>=0,'data-mod="'+m+'"')}).join("")+'<span class="muted">besides text</span></div></div>':"")+
+    (prep?"":'<div class="srow"><label class="lbl req">Method</label><div class="chips">'+methods.map(function(m){return chip(o.methods[m].label+(m===(multi?"fsdp":"qlora")?" · start here":""),r.method===m,'data-method="'+m+'"')}).join("")+'</div><div class="sub">'+esc((o.methods[r.method]||{}).about||"")+'</div><div class="sub">The method decides how the model is spread over the GPUs. If you are new, keep the one marked start here.</div></div>'+
     (r.method==="custom"?"":'<div class="srow"><label class="lbl">What to train</label><div class="chips">'+chip("A small add-on (LoRA)",r.tuning!=="full",'data-tuning="lora"')+chip("The whole model (full fine-tune)",r.tuning==="full",'data-tuning="full"')+'</div>'+
       '<div class="sub">'+(r.tuning==="full"?"Trains every weight of the model. It can learn more, but it needs far more GPU memory (every weight, its gradient and the optimizer state) and disk for the checkpoints, so use FSDP2 or HSDP on several nodes. The result stays in the checkpoints: Chat, Benchmark and Register on this page need an adapter, so they are not offered for a full fine-tune yet. Needs a smaller learning rate, which is set for you.":
         "LoRA keeps the model as it is and trains a small add-on on top: far less memory and disk, and the usual choice. QLoRA does the same on a model squeezed to 4 bits.")+'</div></div>')+
@@ -4400,7 +4401,7 @@ function recipeForm(o){
   if(custom){ h+='<div class="sec">The recipe</div>'+customForm(o,r); }
   else {
     var typed=r.modelOther||!cat.length||(r.model&&!cat.some(function(m){return m.path===r.model}));
-    h+='<div class="srow"><label class="lbl" for="f-rmodelsel">'+(prep?"Model whose tokenizer to use":"Base model")+'</label>'+(cat.length?'<select id="f-rmodelsel">'+modelOptions(cat,r.model,typed)+'</select>':"")+
+    h+='<div class="srow"><label class="lbl req" for="f-rmodelsel">'+(prep?"Model whose tokenizer to use":"Base model")+'</label>'+(cat.length?'<select id="f-rmodelsel">'+modelOptions(cat,r.model,typed)+'</select>':"")+
       (typed?'<input id="f-rmodel" data-path="dir" type="text" value="'+esc(r.model)+'" placeholder="/path/to/'+(multi?"Qwen3-VL-8B-Instruct":"Qwen3-14B")+'"'+(cat.length?' style="margin-top:8px"':"")+'>':"")+
       '<div class="sub">The model you want to teach. Pick one shared on this cluster, or type the path of your own Hugging Face model folder. It has to be on disk already: the machines that run training have no internet.</div>'+
       (prep?"":'<div style="margin-top:8px"><button class="btn small" type="button" data-reco="1"'+(r.reco&&r.reco.busy?" disabled":"")+'>'+(r.reco&&r.reco.busy?"Working it out …":"Suggest a setup for this model")+'</button></div>')+
@@ -4411,7 +4412,7 @@ function recipeForm(o){
     if(mode==="ready"){
       var trOther=r.trainOther||!tr.length, vaOther=r.valOther;
       var trSel=caches.filter(function(c){return c.path===r.train})[0];
-      h+='<div class="srow half"><label class="lbl" for="f-rtrain">Training data</label>'+(tr.length?'<select id="f-rtrain">'+cacheOptions(tr,r.train,false,trOther,r.model)+'</select>':"")+
+      h+='<div class="srow half"><label class="lbl req" for="f-rtrain">Training data</label>'+(tr.length?'<select id="f-rtrain">'+cacheOptions(tr,r.train,false,trOther,r.model)+'</select>':"")+
          (trOther?'<input id="f-rtrain-path" data-path="dir" type="text" value="'+esc(r.trainPath)+'" placeholder="/path/to/the/tokenised/training/folder"'+(tr.length?' style="margin-top:8px"':"")+'>':"")+
          (trSel&&!sameFamily(trSel.model,r.model)?'<div class="sub keep" style="color:var(--warn)">Made for '+esc(trSel.model)+'. It does not fit this model if the tokenizers differ.</div>':"")+
          '<div class="sub">The examples the model learns from, already turned into numbers.'+(tr.length?"":" None was found in the usual places: type the folder, or prepare your files first.")+'</div></div>'+
@@ -4421,20 +4422,22 @@ function recipeForm(o){
          '<div class="srow"><button class="btn small" type="button" data-prepnew="1">Prepare new data</button></div>';
     } else {
         var fl=multi?["chatml","llava","caption","vqa","transcription","openai"]:["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"];
-      if(fl.indexOf(r.raw.format)<0) r.raw.format="chatml";
+      if(r.raw.format&&fl.indexOf(r.raw.format)<0) r.raw.format="";
+      var pickedPics=((pathOpts&&pathOpts.datasets)||[]).some(function(d){ var v=d.versions[0]; return v&&v.layout==="image_folder"&&(d.name+" v"+v.version)===r.raw.pick; });
       var savedRaw=((pathOpts&&pathOpts.datasets)||[]).map(function(d){ return {name:d.name,v:d.versions[0]}; }).filter(function(x){ return x.v&&x.v.kind!=="tokenized"; });
       var rkey=function(x){ return x.name+" v"+x.v.version; };
       var rtrain=function(x){ return (x.v.parts&&x.v.parts.train)||x.v.path; };
       var rawCustom=!savedRaw.some(function(x){ return rtrain(x)===r.raw.train&&rkey(x)===r.raw.pick; });
-      if(savedRaw.length) h+='<div class="srow"><label class="lbl">Saved data</label><div class="chips">'+savedRaw.map(function(x){ return chip(rkey(x),!rawCustom&&rkey(x)===r.raw.pick,'data-rawpick="'+esc(rtrain(x))+'" data-rawval="'+esc((x.v.parts&&x.v.parts.val)||"")+'" data-rawkey="'+esc(rkey(x))+'" data-rawlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+(x.v.parts?" · "+partsText(x.v.parts):"")+'"'); }).join("")+chip("Custom path",rawCustom,'data-rawpick=""')+'</div></div>';
+      if(savedRaw.length) h+='<div class="srow"><label class="lbl">Saved data</label><div class="chips">'+savedRaw.map(function(x){ return chip(rkey(x),!rawCustom&&rkey(x)===r.raw.pick,'data-rawpick="'+esc(rtrain(x))+'" data-rawval="'+esc((x.v.parts&&x.v.parts.val)||"")+'" data-rawkey="'+esc(rkey(x))+'" data-rawlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+(x.v.parts?" · "+partsText(x.v.parts):"")+'"'); }).join("")+chip("Custom path",rawCustom&&(r.raw.pick==="custom"||!!r.raw.train),'data-rawpick=""')+'</div></div>';
       h+='<div class="srow"><label class="lbl" for="f-rawtrain">Files</label>'+
-         '<input id="f-rawtrain" data-path="data" type="text" value="'+esc(r.raw.train)+'" placeholder="training file: /path/to/train.jsonl"'+(rawCustom?'':' hidden')+'>'+
-         '<input id="f-rawval" data-path="data" type="text" value="'+esc(r.raw.val)+'" placeholder="validation file (optional)" style="margin-top:6px">'+
-         (multi?'<input id="f-rawmedia" data-path="dir" type="text" value="'+esc(r.raw.media)+'" placeholder="folder the media paths are relative to (optional)" style="margin-top:6px">':"")+
+         '<div class="flab req">Training</div><input id="f-rawtrain" data-path="data" type="text" value="'+esc(r.raw.train)+'" placeholder="/path/to/train.jsonl">'+
+         '<div class="flab">Validation <span class="muted">(optional)</span></div><input id="f-rawval" data-path="data" type="text" value="'+esc(r.raw.val)+'" placeholder="/path/to/validation.jsonl">'+
+         (multi?'<div class="flab">Media folder <span class="muted">(optional)</span></div><input id="f-rawmedia" data-path="dir" type="text" value="'+esc(r.raw.media)+'" placeholder="the folder the image, video or audio paths are relative to">':"")+
          '<div class="sub">JSONL, JSON, CSV, TSV, Parquet or Arrow; one example per row'+(multi?", with the paths of its images, video or audio":"")+'.</div></div>'+
-         '<div class="srow"><label class="lbl">Format</label><div class="chips">'+fl.map(function(f){return chip(f,r.raw.format===f,'data-fmt="'+f+'"')}).join("")+'</div>'+
+         (pickedPics?'<div class="srow"><label class="lbl req">Format</label><div class="note-card">Pictures in class folders. Each picture becomes one example: the picture, the question &ldquo;What is in this picture?&rdquo;, and its class name as the answer.</div></div>':
+         '<div class="srow"><label class="lbl req">Format</label><div class="chips">'+fl.map(function(f){return chip(f,r.raw.format===f,'data-fmt="'+f+'"')}).join("")+'</div>'+
          (multi?'<div class="sub">'+({chatml:"messages whose content is a list of parts (image, video, audio, text)",llava:"a media column and conversations from human / gpt, with &lt;image&gt; markers",caption:"a media column and a caption",vqa:"a media column, a question and an answer",transcription:"an audio column and its transcript",openai:"OpenAI-style messages with image_url, video_url or audio_url parts"}[r.raw.format]||"")+'.</div>':
-           '<div class="sub">How the columns of your file are laid out. chatml: a list of messages with roles.</div>')+'</div>'+
+           '<div class="sub">How the columns of your file are laid out. chatml: a list of messages with roles.</div>')+'</div>')+
          '<div class="srow half"><label class="lbl" for="f-rawseq">Sequence length</label><input id="f-rawseq" type="number" min="128" value="'+esc(r.raw.seq)+'" placeholder="'+(multi?"1280":"4096")+'"><div class="sub">The longest example kept, in tokens. Recipes that use this data train at the same length.</div></div>';
     }
     if(prep) return h;
@@ -4490,16 +4493,16 @@ function sweepCount(){
 }
 function sweepForm(o){
   var sw=launchForm.sw, rs=(o.recipes||[]).filter(function(r){return r.ready});
-  if(rs.length&&!rs.some(function(r){return r.file===launchForm.recipe})) launchForm.recipe=rs[0].file;
+  if(!rs.some(function(r){return r.file===launchForm.recipe})) launchForm.recipe="";
   var rows=sw.rows.map(function(r,i){
     return '<div class="chips" style="margin-bottom:6px"><input type="text" data-swk="'+i+'" list="f-swopts" value="'+esc(r.k)+'" placeholder="training.lr" style="width:190px">'+
       '<input type="text" data-swv="'+i+'" value="'+esc(r.v)+'" placeholder="5e-5, 1e-4, 2e-4" style="flex:1;min-width:180px"><button class="btn small" type="button" data-swdel="'+i+'">Remove</button></div>';
   }).join("");
-  return '<div class="srow"><label class="lbl" for="f-recipe">Base recipe</label>'+(rs.length?
-      '<select id="f-recipe">'+rs.map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===launchForm.recipe?" selected":"")+'>'+esc(recipeName(r.file))+'</option>'}).join("")+'</select><div class="sub">Every trial is this recipe with the values below changed.</div>':
+  return '<div class="srow"><label class="lbl req" for="f-recipe">Base recipe</label>'+(rs.length?
+      '<select id="f-recipe">'+(launchForm.recipe?'':'<option value="" selected disabled>Choose a recipe …</option>')+rs.map(function(r){return '<option value="'+esc(r.file)+'"'+(r.file===launchForm.recipe?" selected":"")+'>'+esc(recipeName(r.file))+'</option>'}).join("")+'</select><div class="sub">Every trial is this recipe with the values below changed.</div>':
       '<div class="sub">No recipe is ready yet. Use <b>Create recipe</b> in the Start menu first.</div>')+'</div>'+
-    '<div class="srow"><label class="lbl" for="f-swname">Sweep name</label><input id="f-swname" type="text" value="'+esc(sw.name)+'" maxlength="48"><div class="sub">The trials are called <code>'+esc(sw.name||"name")+'-01</code>, <code>-02</code> … and share the tag group = the name, so MLflow shows them side by side.</div></div>'+
-    '<div class="srow"><label class="lbl">Options to try</label>'+rows+'<datalist id="f-swopts">'+SWEEP_OPTIONS.map(function(x){return '<option value="'+x+'">'}).join("")+'</datalist>'+
+    '<div class="srow"><label class="lbl req" for="f-swname">Sweep name</label><input id="f-swname" type="text" value="'+esc(sw.name)+'" maxlength="48" placeholder="sweep-1"><div class="sub">The trials are called <code>'+esc(sw.name||"name")+'-01</code>, <code>-02</code> … and share the tag group = the name, so MLflow shows them side by side.</div></div>'+
+    '<div class="srow"><label class="lbl req">Options to try</label>'+rows+'<datalist id="f-swopts">'+SWEEP_OPTIONS.map(function(x){return '<option value="'+x+'">'}).join("")+'</datalist>'+
       '<button class="btn small" type="button" id="f-swadd"'+(sw.rows.length>=6?" disabled":"")+'>Add an option</button>'+
       '<div class="sub">The option as written in a recipe (for example <code>training.lr</code>, <code>lora.r</code>) and the values to try, separated by commas. A mistyped option is refused before anything is queued.</div></div>'+
     '<div class="srow"><label class="lbl">Which combinations</label><div class="chips">'+chip("Every combination (grid)",sw.mode==="grid",'data-swmode="grid"')+chip("A random sample",sw.mode==="random",'data-swmode="random"')+
@@ -4513,29 +4516,29 @@ function goLabel(k){ return k==="register"?"Register":k==="recipe"?(launchForm.r
 function toolsForm(o){
   var t=launchForm.tl, h='';
   if(t.tool==="recommend"){
-    h+='<div class="srow"><label class="lbl" for="f-tmodel">Model</label><input id="f-tmodel" type="text" list="f-tmodels" value="'+esc(t.model||"")+'" placeholder="a model folder, or a name such as Qwen3-14B">'+
+    h+='<div class="srow"><label class="lbl req" for="f-tmodel">Model</label><input id="f-tmodel" type="text" list="f-tmodels" value="'+esc(t.model||"")+'" placeholder="a model folder, or a name such as Qwen3-14B">'+
        '<datalist id="f-tmodels">'+(o.model_catalog||[]).map(function(m){ return '<option value="'+esc(m.path)+'">'+esc(m.name)+'</option>'; }).join("")+'</datalist>'+
        '<div class="sub">Answers here, in a few seconds: the training method, how to split the model over GPUs, the nodes and a starting recipe, from the model size, the GPU memory and the benchmarks.</div></div>'+
        '<div class="srow"><label class="lbl" for="f-ttokens">Training tokens, in billions (optional)</label><input id="f-ttokens" type="number" min="0.001" step="any" value="'+esc(t.tokensB||"")+'" placeholder="e.g. 1.2" style="width:140px"><div class="sub">1 means one billion tokens: the dataset size times the epochs. Adds an estimate of the training time.</div></div>';
   } else if(t.tool==="export"){
-    h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>'+
+    h+='<div class="srow"><label class="lbl req">Trained model</label>'+runList()+'</div>'+
        '<div class="srow"><label class="lbl" for="f-tname">Folder name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="my-model-full" maxlength="64"><div class="sub">Written to <code>exports/&lt;name&gt;</code> in your run folder: an ordinary Hugging Face model folder with the adapter added in, ready for vLLM or to share. Runs as a CPU job.</div></div>';
   } else if(t.tool==="clean"||t.tool==="split"){
     var saved=((pathOpts&&pathOpts.datasets)||[]).map(function(d){ return {name:d.name,v:d.versions[0]}; }).filter(function(x){ return x.v&&x.v.kind!=="tokenized"&&x.v.status!=="missing"; });
     var key=function(x){ return x.name+" v"+x.v.version; };
     var onSaved=saved.some(function(x){ return x.v.path===t.input&&key(x)===t.pick; }), custom=!onSaved;
-    h+='<div class="srow"><label class="lbl">Data</label><div class="chips">'+saved.map(function(x){ return chip(key(x),t.input===x.v.path&&key(x)===t.pick,'data-tpick="'+esc(x.v.path)+'" data-tkey="'+esc(key(x))+'" data-tlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+'"'); }).join("")+chip("Custom path",custom,'data-tpick=""')+'</div>'+
+    h+='<div class="srow"><label class="lbl req">Data</label><div class="chips">'+saved.map(function(x){ return chip(key(x),t.input===x.v.path&&key(x)===t.pick,'data-tpick="'+esc(x.v.path)+'" data-tkey="'+esc(key(x))+'" data-tlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+'"'); }).join("")+chip("Custom path",custom,'data-tpick=""')+'</div>'+
        (saved.length?'':'<div class="sub">No saved datasets yet: download one under Datasets, or give a path.</div>')+'</div>'+
-       '<div class="srow"'+(custom?'':' hidden')+'><label class="lbl" for="f-tinput">Data file or folder</label><input id="f-tinput" data-path="data" type="text" value="'+esc(t.input||"")+'" placeholder="/scratch/<project>/<username>/data/train.parquet"><div class="sub">JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text, also .gz.</div></div>'+
+       '<div class="srow"'+(custom?'':' hidden')+'><label class="lbl req" for="f-tinput">Data file or folder</label><input id="f-tinput" data-path="data" type="text" value="'+esc(t.input||"")+'" placeholder="/scratch/<project>/<username>/data/train.parquet"><div class="sub">JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text, also .gz.</div></div>'+
        (t.tool==="split"?splitFields(t):
-       '<div class="srow"><label class="lbl">Layout</label><div class="chips">'+["chatml","alpaca","sharegpt","prompt_completion","text"].concat(["dolly","qa","tool_calling","reasoning"].indexOf(t.format)>=0?[t.format]:[]).map(function(f){ return chip(f,t.format===f,'data-tfmt="'+f+'"'); }).join("")+'</div></div>'+
+       '<div class="srow"><label class="lbl req">Layout</label><div class="chips">'+["chatml","alpaca","sharegpt","prompt_completion","text"].concat(["dolly","qa","tool_calling","reasoning"].indexOf(t.format)>=0?[t.format]:[]).map(function(f){ return chip(f,t.format===f,'data-tfmt="'+f+'"'); }).join("")+'</div></div>'+
        '<div class="srow"><label class="lbl" for="f-tname">Output name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="&lt;data folder&gt;-cleaned" maxlength="64"><div class="sub">Written to <code>data/clean/&lt;name&gt;.jsonl</code> and registered under that name in Datasets. Unreadable rows, rows without an answer and duplicates are removed, and the text is repaired.</div></div>'+
        '<div class="srow"><label><input id="f-tpii" type="checkbox"'+(t.pii?" checked":"")+'> Hide personal data: e-mails, phone numbers, card, Aadhaar and social security numbers, IP addresses, passwords and keys</label></div>');
   } else {
-    h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>'+
-       '<div class="srow"><label class="lbl">What to do</label><div class="chips">'+chip("Compare with the base model",t.mode==="pairwise",'data-tmode="pairwise"')+chip("Score each answer 1-10",t.mode==="rubric",'data-tmode="rubric"')+chip("Run code tests",t.mode==="code",'data-tmode="code"')+'</div>'+
+    h+='<div class="srow"><label class="lbl req">Trained model</label>'+runList()+'</div>'+
+       '<div class="srow"><label class="lbl req">What to do</label><div class="chips">'+chip("Compare with the base model",t.mode==="pairwise",'data-tmode="pairwise"')+chip("Score each answer 1-10",t.mode==="rubric",'data-tmode="rubric"')+chip("Run code tests",t.mode==="code",'data-tmode="code"')+'</div>'+
        '<div class="sub">'+(t.mode==="code"?"Your model writes code for small tasks and the code is run against tests, in a locked-down sandbox.":"A stronger model reads the answers and decides. Both models run in one job on one node (two GPUs).")+'</div></div>'+
-       (t.mode!=="code"?'<div class="srow"><label class="lbl" for="f-tjudge">Judge model</label><select id="f-tjudge">'+(o.model_catalog||[]).filter(function(m){return m.kind!=="multimodal"}).map(function(m){ return '<option value="'+esc(m.path)+'"'+(m.path===t.judge?" selected":"")+'>'+esc(m.name+(m.size_gb?" · "+m.size_gb+" GB":""))+'</option>'; }).join("")+'</select><div class="sub">Pick a model clearly stronger than the one being tested.</div></div>':"")+
+       (t.mode!=="code"?'<div class="srow"><label class="lbl req" for="f-tjudge">Judge model</label><select id="f-tjudge">'+(t.judge?'':'<option value="" selected disabled>Choose a judge model …</option>')+(o.model_catalog||[]).filter(function(m){return m.kind!=="multimodal"}).map(function(m){ return '<option value="'+esc(m.path)+'"'+(m.path===t.judge?" selected":"")+'>'+esc(m.name+(m.size_gb?" · "+m.size_gb+" GB":""))+'</option>'; }).join("")+'</select><div class="sub">Pick a model clearly stronger than the one being tested.</div></div>':"")+
        '<div class="srow"><label class="lbl" for="f-tfile">Questions (optional)</label><input id="f-tfile" type="text" value="'+esc(t.file||"")+'" placeholder="a JSONL file; empty: the sample that comes with ExaAI"></div>'+
        '<div class="srow"><label class="lbl" for="f-tlimit">How many</label><input id="f-tlimit" type="number" min="1" value="'+esc(t.limit||"")+'" placeholder="all" style="width:110px"></div>';
   }
@@ -4552,8 +4555,8 @@ function slug(t){ return String(t).toLowerCase().replace(/[^a-z0-9_.-]+/g,"-").r
 function stoppedList(){
   var rs=launchForm.opts.stopped||[];
   if(!rs.length) return '<div class="sub">No run has stopped half way.</div>';
-  if(!rs.some(function(r){return r.run_id===launchForm.run})) launchForm.run=rs[0].run_id;
-  return '<select id="f-runsel" class="runsel" aria-label="Run to resume">'+rs.map(function(r){
+  if(!rs.some(function(r){return r.run_id===launchForm.run})) launchForm.run="";
+  return '<select id="f-runsel" class="runsel" aria-label="Run to resume">'+(launchForm.run?'':'<option value="" selected disabled>Choose a stopped run …</option>')+rs.map(function(r){
     var full=runInfo(r.run_id);
     return '<option value="'+esc(r.run_id)+'"'+(r.run_id===launchForm.run?" selected":"")+'>'+esc(r.name+(full.started?" · "+ago(full.started):"")+" · "+r.status.toLowerCase())+'</option>';
   }).join("")+'</select>';
@@ -4587,9 +4590,9 @@ function showSum(){
   el.hidden=false;
   if(launchForm.kind==="recipe"&&launchForm.rc.prepOnly){ el.textContent=""; el.hidden=true; return; }
   if(launchForm.kind==="recipe"){
-    var rc=launchForm.rc; el.className="ssum"; var lab=(o.methods&&o.methods[rc.method]?o.methods[rc.method].label:"")+(rc.kind==="multimodal"?" · multimodal":"");
+    var rc=launchForm.rc; el.className="ssum"; var lab=[(o.methods&&o.methods[rc.method]?o.methods[rc.method].label:""),(rc.kind==="multimodal"?"multimodal":""),(rc.tuning==="full"?"all weights":"")].filter(Boolean).join(", ");
     var tc=(o.caches||[]).filter(function(c){return c.path===rc.train})[0], mname=(rc.model||"").split("/").filter(Boolean).pop()||"the model";
-    el.textContent=rc.method==="custom"?"Saves the recipe exactly as you wrote it. Nothing runs until you start it with Train from a saved recipe.":"Saves a recipe that teaches "+mname+(tc&&tc.rows!=null?" with "+Number(tc.rows).toLocaleString()+" examples":"")+" for "+rc.steps+" steps ("+lab+(rc.tuning==="full"?", all weights":"")+"). Nothing runs yet: start it with Train from a saved recipe."; return;
+    el.textContent=rc.method==="custom"?"Saves the recipe exactly as you wrote it. Nothing runs until you start it with Train from a saved recipe.":"Saves a recipe that teaches "+mname+(tc&&tc.rows!=null?" with "+Number(tc.rows).toLocaleString()+" examples":"")+" for "+rc.steps+" steps"+(lab?" ("+lab+")":"")+". Nothing runs yet: start it with Train from a saved recipe."; return;
   }
   if(launchForm.kind==="sweep"){
     var nt=sweepCount(), sn=parseInt(val("f-nodes"),10)||launchForm.nodes, cap=o.starts_per_hour||12; el.className="ssum"+(nt>cap?" warn":"");
@@ -4661,8 +4664,48 @@ function toast(msg,o){ o=o||{}; var t=$("#toast"); t.textContent=msg;
 /* A message that stays, with a spinner and the seconds so far, until done() replaces it: the person always sees that something is happening. */
 function busyToast(text){ var t0=Date.now(), iv=null, show=function(){ var s=Math.round((Date.now()-t0)/1000); toast.tick=null; toast((typeof text==="function"?text(s):text)+(s>=1?" · "+s+" s":""),{sticky:true,busy:true}); toast.tick=iv; };   /* toast() stops the running timer: hide ours from it while redrawing */
   show(); iv=setInterval(show,1000); toast.tick=iv; return function(){ clearInterval(iv); }; }
+/* The first required field still empty in the open form, as [message, id of the box to focus]; null when all are filled. */
+function missingField(){
+  var k=launchForm.kind, r=launchForm.rc, t=launchForm.tl, v=function(id){ var e=$("#"+id); return e?e.value.trim():""; };
+  if(k==="recipe"&&r.prepOnly){
+    if(!(r.pname||"").trim()) return ["Give the prepared data a name.","f-rpname"];
+    if(!r.kind) return ["Choose the kind of model.",""];
+    if(!r.model) return ["Choose the model whose tokenizer to use.",r.modelOther?"f-rmodel":"f-rmodelsel"];
+    if(!r.raw.train) return ["Give the training file.","f-rawtrain"];
+    if(r.kind==="multimodal"&&!r.mods.length) return ["Choose what the data holds besides text: image, video or audio.",""];
+    if(!r.raw.format) return ["Choose the format of your file.",""];
+    return null;
+  }
+  if(k==="recipe"){
+    if(!r.name) return ["Give the recipe a name.","f-rname"];
+    if(r.method==="custom") return r.yaml.trim()||r.base?null:["Load a recipe or write its YAML.","f-ryaml"];
+    if(!r.model) return ["Choose the base model.",r.modelOther?"f-rmodel":"f-rmodelsel"];
+    if(r.kind==="multimodal"&&!r.mods.length) return ["Choose what the data holds besides text: image, video or audio.",""];
+    if(!r.method) return ["Choose a method.",""];
+    if(!(r.trainOther?r.trainPath:r.train)) return ["Choose the training data.",r.trainOther?"f-rtrain-path":"f-rtrain"];
+    return null;
+  }
+  if(k==="train"||k==="sweep"){ if(!v("f-recipe")) return ["Choose a recipe.","f-recipe"];
+    if(k==="sweep"){ if(!launchForm.sw.name.trim()) return ["Give the sweep a name.","f-swname"]; if(!launchForm.sw.rows.some(function(x){return x.k.trim()&&x.v.trim()})) return ["Add at least one option to try, with its values.",""]; }
+    return null; }
+  if(k==="register"){ if(!v("f-run")) return ["Choose a trained model.","f-runsel"]; if(!v("f-name")) return ["Give the registry name.","f-name"]; return null; }
+  if(k==="resume") return launchForm.run?null:["Choose a stopped run.","f-runsel"];
+  if(k==="eval"){ if(!launchForm.evalSel.length) return ["Choose a model to benchmark.","f-runadd"]; if(!tasksValue()) return ["Choose at least one test.",""]; return null; }
+  if(k==="serve"){ if(!launchForm.pick) return ["Choose a model.","f-pick"]; if(launchForm.pick==="custom"&&!v("f-mpath")) return ["Give the model folder.","f-mpath"]; return null; }
+  if(k==="tools"){
+    if(t.tool==="recommend") return v("f-tmodel")?null:["Give a model.","f-tmodel"];
+    if(t.tool==="export") return v("f-run")?null:["Choose a trained model.","f-runsel"];
+    if(t.tool==="clean"||t.tool==="split"){ if(!v("f-tinput")&&!t.input) return ["Choose the data.","f-tinput"]; if(t.tool==="clean"&&!t.format) return ["Choose the layout of the data.",""]; return null; }
+    if(!v("f-run")) return ["Choose a trained model.","f-runsel"];
+    if(!t.mode) return ["Choose what to do.",""];
+    if(t.mode!=="code"&&!v("f-tjudge")) return ["Choose a judge model.","f-tjudge"];
+  }
+  return null;
+}
+function blockMissing(){ var m=missingField(); if(!m) return false; showResult("bad","Not filled in yet",m[0]); var e=m[1]&&$("#"+m[1]); if(e&&!e.hidden) e.focus(); return true; }
 function send(action){
   if(launchForm.busy) return;
+  if(blockMissing()) return;
   if(launchForm.kind==="eval"&&launchForm.evalSel.length>1){ sendEvalMany(action); return; }
   if(launchForm.kind==="serve"&&(launchForm.serveMore||[]).length){ sendServeMany(action); return; }
   var f=formData(action);
@@ -4683,7 +4726,7 @@ function send(action){
     if(r.j.pending){ followStart(r.j.pending, launchForm.kind==="train"?"Training":launchForm.kind==="serve"?"Endpoint":launchForm.kind==="resume"?"Resumed run":launchForm.kind==="tools"?({export:"Export",clean:"Cleaning",split:"Splitting",judge:"Judging"}[launchForm.tl.tool]||"Tool"):"Benchmark"); $("#startbox").close(); return; }
     if(r.j.dry&&launchForm.kind==="recipe"){ showResult("ok","This is the recipe that would be written. Nothing was saved yet.",r.j.output); return; }
     if(r.j.ok&&launchForm.kind==="recipe"){
-      launchForm.recipe=r.j.recipe; toast("Saved the recipe "+r.j.recipe+". Next: choose how many nodes and press Start to train it.");
+      launchForm.recipe=r.j.recipe; (launchForm.flow=launchForm.flow||{}).recipe=r.j.recipe; toast("Saved the recipe "+r.j.recipe+". Next: choose how many nodes and press Start to train it.");
       startGo("train",true); launchForm.step=0; api("api/launch",{headers:{"X-Requested-With":"bhaskera"}}).then(function(o){ launchForm.opts=o.j; renderStart(); }); return;
     }
     if(launchForm.kind==="tools"&&launchForm.tl.tool==="recommend"){ showResult(r.j.ok?"ok":"bad", r.j.ok?"Recommended setup":"Could not recommend", r.j.output); return; }
@@ -4784,22 +4827,43 @@ function loadBase(){
 function pnameTaken(n){ return !!n&&(((launchForm.opts||{}).recipes)||[]).some(function(x){ return x.file==="tokenize-"+n+".yaml"; }); }
 function pnameWarn(n){ return pnameTaken(n)?n+" is already used. Pick another name.":""; }
 function prepareData(){
-  if(launchForm.prepBusy) return; if(launchForm.rc.prepOnly&&pnameTaken(launchForm.rc.pname)){ var pi=$("#f-rpname"); if(pi) pi.focus(); return; } launchForm.prepBusy=true;
+  if(launchForm.prepBusy) return; if(blockMissing()) return; if(launchForm.rc.prepOnly&&pnameTaken(launchForm.rc.pname)){ var pi=$("#f-rpname"); if(pi) pi.focus(); return; } launchForm.prepBusy=true;
   var r=launchForm.rc, f={action:"start",kind:"tokenize",name:(r.prepOnly&&r.pname)||r.name,model:r.model,train_path:r.raw.train,val_path:r.raw.val,format:r.raw.format,seq_len:r.raw.seq,model_kind:r.kind};
   if(r.kind==="multimodal"){ f.modalities=r.mods; f.media_root=r.raw.media; }
   showResult("","Submitting the tokenising job …","");
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(x){
     if(x.j.error){ showResult("bad","Not started",x.j.error); return; }
-    if(x.j.ok){ $("#startbox").close(); toast("Tokenization job #"+x.j.job+" started. Follow it in Jobs; the data appears under Training data when it finishes.",{check:true}); refresh(); }
+    if(x.j.ok){ (launchForm.flow=launchForm.flow||{}).data=x.j.job; toast("Tokenization job #"+x.j.job+" started. Next: the recipe. The data appears under Training data when the job finishes.",{check:true}); refresh();
+      launchForm.rc.prepOnly=false; launchForm.kind="recipe"; renderStart(); var bd=$("#startbox .dlgbody"); if(bd) bd.scrollTop=0; }
     else showResult("bad","Not submitted",x.j.output);
   }).catch(function(){ showResult("bad","Not started","The page could not reach the hub."); }).then(function(){ launchForm.prepBusy=false; });
 }
 /* Moving from one form to another inside the open dialog (New recipe -> Train, Train -> New recipe) keeps a trail, so Back
    returns to the form before with what was typed in it. */
+/* Training is three forms in a row: prepare the data, write the recipe, start it. The bar on top shows where you are and
+   moves between them both ways; every choice made on a step stays when you come back to it. */
+function flowStep(){ var k=launchForm.kind; return k==="train"?"train":k==="recipe"?(launchForm.rc.prepOnly?"data":"recipe"):""; }
+function renderSteps(){
+  var bar=$("#startsteps"), cur=flowStep(), r=launchForm.rc, fl=launchForm.flow||(launchForm.flow={});
+  bar.hidden=!cur; if(!cur){ return; } $("#startback").hidden=true;
+  var done={data:!!(fl.data||r.train||r.trainPath), recipe:!!(fl.recipe||(cur==="train"&&launchForm.recipe)), train:false};
+  var say={data:fl.data?"Job #"+fl.data+" submitted":r.train?"Data chosen":"Skip if your data is ready",
+           recipe:fl.recipe?fl.recipe:r.name?r.name:"Model, data and settings", train:launchForm.recipe&&cur==="train"?"Nodes and time":"Nodes and time"};
+  var names={data:"Tokenize data",recipe:"Create recipe",train:"Train"};
+  bar.innerHTML=["data","recipe","train"].map(function(st,i){
+    var on=st===cur, ok=done[st]&&!on;
+    var ic='<span class="sn" aria-hidden="true">'+(ok?'<svg viewBox="0 0 16 16"><path d="M3.8 8.4l2.8 2.8 5.6-6"/></svg>':(i+1))+'</span>';
+    return '<li class="'+(on?"on":ok?"done":"")+'"><button type="button" data-step="'+st+'"'+(on?' aria-current="step"':'')+' aria-label="Step '+(i+1)+': '+names[st]+(ok?", done":"")+'">'+ic+'<span style="min-width:0"><span class="sl">'+names[st]+'</span><small>'+esc(say[st])+'</small></span></button></li>';
+  }).join("");
+}
+$("#startsteps").addEventListener("click",function(e){ var b=e.target.closest("[data-step]"); if(!b) return; var st=b.getAttribute("data-step"); if(st===flowStep()) return;
+  if(st==="train"){ launchForm.kind="train"; }
+  else { launchForm.kind="recipe"; launchForm.rc.prepOnly=st==="data"; }
+  launchForm.step=0; launchForm.trail=[]; renderStart(); var body=$("#startbox .dlgbody"); if(body) body.scrollTop=0; });
 function startGo(kind,quiet){ if($("#startbox").open&&kind&&kind!==launchForm.kind){ (launchForm.trail=launchForm.trail||[]).push(launchForm.kind); }
   launchForm.kind=kind; $("#startback").hidden=!(launchForm.trail&&launchForm.trail.length); }
 $("#startback").addEventListener("click",function(){ var t=launchForm.trail||[]; if(!t.length) return; launchForm.kind=t.pop(); launchForm.step=0; this.hidden=!t.length; renderStart(); });
-$("#startbox").addEventListener("close",function(){ launchForm.trail=[]; $("#startback").hidden=true; });
+$("#startbox").addEventListener("close",function(){ launchForm.trail=[]; launchForm.flow={}; $("#startback").hidden=true; });
 document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#f-newrecipe"); if(!b) return; startGo("recipe"); launchForm.step=0; renderStart(); });
 function openStart(kind,run){
   if(!$("#startbox").open){ launchForm.part=""; launchForm.nodelist=""; NP.open=false; launchForm.trail=[]; }
@@ -4845,13 +4909,14 @@ $("#startfields").addEventListener("click", function(e){
   }
   else if(b.hasAttribute("data-dmode")){ launchForm.rc.dataMode=b.getAttribute("data-dmode"); renderStart(); }
   else if(b.hasAttribute("data-kind")){ launchForm.rc.kind=b.getAttribute("data-kind"); renderStart(); }
-  else if(b.hasAttribute("data-mod")){ var mm=b.getAttribute("data-mod"), ix=launchForm.rc.mods.indexOf(mm); if(ix>=0){ if(launchForm.rc.mods.length>1) launchForm.rc.mods.splice(ix,1); } else launchForm.rc.mods.push(mm); renderStart(); }
+  else if(b.hasAttribute("data-mod")){ var mm=b.getAttribute("data-mod"), ix=launchForm.rc.mods.indexOf(mm); if(ix>=0) launchForm.rc.mods.splice(ix,1); else launchForm.rc.mods.push(mm); renderStart(); }
   else if(b.id==="f-rload"){ loadBase(); }
   else if(b.hasAttribute("data-steps")){ launchForm.rc.steps=b.getAttribute("data-steps"); renderStart(); }
   else if(b.hasAttribute("data-lr")){ launchForm.rc.lr=b.getAttribute("data-lr"); renderStart(); }
   else if(b.hasAttribute("data-rank")){ launchForm.rc.rank=b.getAttribute("data-rank"); renderStart(); }
   else if(b.hasAttribute("data-ckpt")){ launchForm.rc.ckpt=b.getAttribute("data-ckpt"); renderStart(); }
-  else if(b.hasAttribute("data-rawpick")){ var rp=b.getAttribute("data-rawpick"), rl=b.getAttribute("data-rawlay"); launchForm.rc.raw.train=rp; launchForm.rc.raw.pick=b.getAttribute("data-rawkey")||""; if(b.getAttribute("data-rawval")) launchForm.rc.raw.val=b.getAttribute("data-rawval");
+  else if(b.hasAttribute("data-rawpick")){ var rp=b.getAttribute("data-rawpick"), rl=b.getAttribute("data-rawlay"); launchForm.rc.raw.train=rp; launchForm.rc.raw.pick=b.getAttribute("data-rawkey")||"custom"; launchForm.rc.raw.val=b.getAttribute("data-rawval")||"";   /* never keep the last dataset's validation file */
+    if(rl==="image_folder"){ launchForm.rc.kind="multimodal"; launchForm.rc.raw.format="caption"; if(launchForm.rc.mods.indexOf("image")<0) launchForm.rc.mods=["image"]; }
     if(rl&&["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"].indexOf(rl)>=0) launchForm.rc.raw.format=rl; renderStart(); if(!rp&&$("#f-rawtrain")) $("#f-rawtrain").focus(); }
   else if(b.hasAttribute("data-fmt")){ launchForm.rc.raw.format=b.getAttribute("data-fmt"); renderStart(); }
   else if(b.id==="f-rawgo"){ prepareData(); }
