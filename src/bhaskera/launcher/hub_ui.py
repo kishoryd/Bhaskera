@@ -11,7 +11,10 @@ INDEX_HTML = r"""<!doctype html>
 (function(){ var t=null; try{ t=localStorage.getItem("bhaskera-theme"); }catch(e){} var q=(location.search.match(/[?&]theme=(light|dark)/)||[])[1];
   document.documentElement.setAttribute("data-theme", q||t||(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")); })();</script>
 <script>/* show the page named in the address from the first paint (route() takes over once the page has loaded) */
-(function(){ var m=/^#\/(\w+)/.exec(location.hash||""), r=m?m[1]:"home";
+/* The address names the page as the menu does (#/training, #/models); the page code keeps its own short ids. Old addresses still work. */
+window.XSLUG={home:"jobs",overview:"home",train:"training",evaluate:"evaluation",serve:"inference",registry:"models",datasets:"datasets",cluster:"cluster",mlflow:"mlflow"};
+window.XROUTE=function(h){ var m=/^#\/(\w+)/.exec(h||""), s=m&&m[1]; if(!s) return "home"; for(var k in XSLUG) if(XSLUG[k]===s) return k; return XSLUG[s]?s:"home"; };
+(function(){ var r=XROUTE(location.hash);
   document.write('<style id="preroute">.view:not([data-view="'+r+'"]){display:none!important}.view[data-view="'+r+'"]{display:block!important}</style>'); })();</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='40 195 345 365'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%230050FF'/%3E%3Cstop offset='1' stop-color='%2300C8FF'/%3E%3C/linearGradient%3E%0A%3ClinearGradient id='g2' x1='0' y1='1' x2='0.4' y2='0'%3E%3Cstop offset='0' stop-color='%230046F0'/%3E%3Cstop offset='1' stop-color='%231AA3FF'/%3E%3C/linearGradient%3E%0A%3ClinearGradient id='g3' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%2300C8FF'/%3E%3Cstop offset='1' stop-color='%230A6CFF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpolygon fill='url%28%23g1%29' points='135,347 242,268 370,204 298,308'/%3E%3Cpolygon fill='url%28%23g2%29' points='298,308 370,204 370,438 298,501'/%3E%3Cpolygon fill='url%28%23g1%29' points='60,443 167,374 269,337 216,404'/%3E%3Cpolygon fill='url%28%23g2%29' points='216,404 269,337 269,482 216,531'/%3E%3Cpolygon fill='url%28%23g1%29' points='52,513 106,460 186,433 140,490'/%3E%3Cpolygon fill='url%28%23g2%29' points='140,490 186,433 186,508 140,551'/%3E%3C/svg%3E">
 <style>
@@ -1557,13 +1560,13 @@ table:not(.dt) th[aria-sort=descending] .sa{transform:rotate(180deg)}
     if(first) g.style.transition="none"; g.style.transform="translateY("+b.offsetTop+"px)"; g.style.height=b.offsetHeight+"px"; if(first){ void g.offsetWidth; g.style.transition=""; } n.classList.add("glide"); });
   n.addEventListener("pointerleave",function(){ n.classList.remove("glide"); });
 })();</script>
-<script>(function(){ var m=/^#\/(\w+)/.exec(location.hash||""), b=document.querySelector('#sidenav .ni[data-nav="'+(m?m[1]:"home")+'"]'); if(b) b.classList.add("on"); })();</script>
+<script>(function(){ var b=document.querySelector('#sidenav .ni[data-nav="'+XROUTE(location.hash)+'"]'); if(b) b.classList.add("on"); })();</script>
 <div class="scrim" id="scrim"></div>
 
 <main>
   <div class="content" id="content"><div class="inner">
   <div class="view" data-view="home" id="jobs">
-    <div class="crumb"><a href="#/overview">ExaAI</a><span>/</span><span>Jobs</span></div>
+    <div class="crumb"><a href="#/home">ExaAI</a><span>/</span><span>Jobs</span></div>
     <div class="ph">
       <div><h1>Jobs</h1></div>
     </div>
@@ -1985,7 +1988,7 @@ function serviceCard(j){
   var used=j.limit_s?Math.min(100,Math.round(100*j.elapsed_s/j.limit_s)):null;
   h+='<div class="progress"><div class="row"><span>'+(serve?(s.ready?'<b>Ready</b> · '+esc(s.model||"")+(s.adapter?' + adapter '+esc(s.adapter):''):'loading the model (a few minutes)'):'running the benchmarks')+'</span><span>'+dur(j.elapsed_s)+(j.limit_s?' of '+dur(j.limit_s):'')+'</span></div>'+
      (used!=null?'<div class="bar thin'+(used>=85?" hot":"")+'"><i style="width:'+used+'%"></i></div>':"")+'</div>'+(serve&&s.ready?serveMetrics(s):"")+'<div class="actions">'+
-     (serve&&s.ready?'<a class="btn primary" href="#/serve" data-chat="'+esc(j.id)+'">'+ICON.flask+'Open the chat</a>':"")+
+     (serve&&s.ready?'<a class="btn primary" href="#/inference" data-chat="'+esc(j.id)+'">'+ICON.flask+'Open the chat</a>':"")+
      '<button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(jobLabel(j))+'">'+ICON.log+'Logs</button>'+
      cancelBtn(j,serve?"Stop endpoint":"Cancel job")+'</div></article>';
   return h;
@@ -3082,7 +3085,7 @@ function renderModels(){
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
 var PAGES={home:"Jobs",overview:"Home",train:"Training",datasets:"Datasets",evaluate:"Evaluation",serve:"Inference",registry:"Models",cluster:"Cluster",mlflow:"MLflow"}, pendingScroll=null;
-function routeName(){ var m=/^#\/(\w+)/.exec(location.hash||""); return m&&PAGES[m[1]]?m[1]:"home"; }
+function routeName(){ return XROUTE(location.hash); }
 function setTitle(){ document.title="ExaAI"; }
 /* Magnetic page buttons: the buttons at the top right of a page lean a little toward the mouse when it comes near. */
 (function(){
@@ -3134,9 +3137,9 @@ function route(){
   var sc=pendingScroll, t; pendingScroll=null; t=sc&&document.querySelector(sc);
   if(t&&!t.hidden){ if(t.tagName==="DETAILS") t.open=true; t.scrollIntoView({block:"start"}); } else $("#content").scrollTop=0;
 }
-function go(page,scroll){ pendingScroll=scroll||null; var h=page==="home"?"#/":"#/"+page; if((location.hash||"#/")===h) route(); else location.hash=h; }
+function go(page,scroll){ pendingScroll=scroll||null; var h="#/"+(XSLUG[page]||page); if(XROUTE(location.hash)===page&&location.hash===h) route(); else location.hash=h; }
 window.addEventListener("hashchange",route);
-window.addEventListener("hashchange",function(){ if((location.hash||"")==="#/overview") setTimeout(drawHomeCharts,0); });   /* charts measure their card: draw when Home is shown */
+window.addEventListener("hashchange",function(){ if(routeName()==="overview") setTimeout(drawHomeCharts,0); });   /* charts measure their card: draw when Home is shown */
 
 /* ---- what the menus and the page cards offer: one definition for both ---- */
 var MENU_ICONS={
@@ -5383,7 +5386,7 @@ function jactions(r){
   var L=jlinks(r), a=[], logb='<button class="xbtn x2" type="button" data-log="'+r.id+'" data-name="'+esc(r.name)+'" title="Open the whole log">Full log'+ic("ext")+'</button>';
   var runAttr=r.run&&r.run.run_id?' data-run="'+esc(r.run.run_id)+'"':'';
   var rayb=L.ray?'<a class="xbtn x2" href="'+esc(L.ray)+'" target="_blank" rel="noopener" title="Open the Ray Dashboard of this job">Ray'+ic("ext")+'</a>':'';   /* the job's Ray Dashboard, while its Ray head is up */
-  if(r.st==="serving"){ if(r.j.serve&&r.j.serve.ready) a.push('<a class="xbtn" href="#/serve" data-chat="'+r.id+'">Open chat'+ic("chat")+'</a>'); else a.push(logb); a.push(cancelXbtn(r,"Stop endpoint")); }
+  if(r.st==="serving"){ if(r.j.serve&&r.j.serve.ready) a.push('<a class="xbtn" href="#/inference" data-chat="'+r.id+'">Open chat'+ic("chat")+'</a>'); else a.push(logb); a.push(cancelXbtn(r,"Stop endpoint")); }
   else if(r.st==="running"){ a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>':logb); if(L.ray) a.push(rayb); a.push(cancelXbtn(r,"Cancel job")); }
   else if(r.st==="queued"){ a.push(logb); a.push(cancelXbtn(r,"Cancel")); }
   else if((r.st==="failed"||r.st==="cancelled")&&r.k==="train"){ if(canResume(r)) a.push('<button class="xbtn" type="button" data-start="resume"'+runAttr+'>Resume'+ic("redo")+'</button>'); a.push(restartXbtn(r,!canResume(r))); a.push(logb); }
