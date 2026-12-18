@@ -1480,6 +1480,8 @@ table:not(.dt) th[aria-sort=descending] .sa{transform:rotate(180deg)}
 .mtab td.dact{text-align:right;white-space:nowrap;width:1%}
 .mtab td.dact .runact{display:inline-flex;align-items:center;gap:2px;justify-content:flex-end}
 .mtab td.jidc,.mtab th.c-jid{white-space:nowrap;text-align:left}
+.srow .sub.nametaken{color:var(--warn)}
+.srow .sub.nametaken[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -4345,7 +4347,7 @@ function recipeForm(o){
   if(methods.indexOf(r.method)<0) r.method=methods[0]||"fsdp";
   var multi=r.kind==="multimodal", custom=!r.prepOnly&&r.method==="custom", prep=!!r.prepOnly;
   if(prep) mode="raw"; else mode="ready";
-  var h=(prep?'<div class="srow"><label class="lbl" for="f-rpname">Name</label><input id="f-rpname" type="text" value="'+esc(r.pname||"")+'" maxlength="61" placeholder="my-data"></div><div class="sec">The model</div>':
+  var h=(prep?'<div class="srow"><label class="lbl" for="f-rpname">Name</label><input id="f-rpname" type="text" value="'+esc(r.pname||"")+'" maxlength="61" placeholder="my-data"><div class="sub keep nametaken" id="f-rpwarn"'+(pnameTaken(r.pname)?'':' hidden')+'>'+esc(pnameWarn(r.pname))+'</div></div><div class="sec">The model</div>':
     '<div class="srow intro"><b>What is a recipe?</b> It is the saved list of choices for one training run: which model to teach, which examples to teach it with, and for how long. You make it once here, then <b>Train</b> runs it on the cluster. Unsure about a choice? Leave it as it is: the defaults suit a first run.</div><div class="sec">The model</div><div class="srow half"><label class="lbl" for="f-rname">Name of the recipe</label><input id="f-rname" type="text" value="'+esc(r.name)+'" maxlength="61"><div class="sub">A short name for this run. It is the file name: <code>recipes/'+esc(r.name||"name")+'.yaml</code>.</div></div>')+
     (prep?'<div class="srow"><label class="lbl">Kind of model</label><div class="chips">'+chip("Language model",!multi,'data-kind="text"')+chip("Vision-language model (images, video, audio)",multi,'data-kind="multimodal"')+'</div><div class="sub">A language model reads and writes text. A vision-language model also looks at images, video or audio.</div></div>':"")+   /* training: language and vision-language models have forms of their own */
     (multi?'<div class="srow"><label class="lbl">The data holds</label><div class="chips">'+["image","video","audio"].map(function(m){return chip(m,r.mods.indexOf(m)>=0,'data-mod="'+m+'"')}).join("")+'<span class="muted">besides text</span></div></div>':"")+
@@ -4739,8 +4741,11 @@ function loadBase(){
     launchForm.rc.yaml=x.j.output; launchForm.rc.base=base; launchForm.rc.copy=true; $("#startout").hidden=true; renderStart();
   });
 }
+/* Prepare data writes recipes/tokenize-<name>.yaml and never over an existing one: say so beside the name, only when it is taken. */
+function pnameTaken(n){ return !!n&&(((launchForm.opts||{}).recipes)||[]).some(function(x){ return x.file==="tokenize-"+n+".yaml"; }); }
+function pnameWarn(n){ return pnameTaken(n)?n+" is already used. Pick another name.":""; }
 function prepareData(){
-  if(launchForm.prepBusy) return; launchForm.prepBusy=true;
+  if(launchForm.prepBusy) return; if(launchForm.rc.prepOnly&&pnameTaken(launchForm.rc.pname)){ var pi=$("#f-rpname"); if(pi) pi.focus(); return; } launchForm.prepBusy=true;
   var r=launchForm.rc, f={action:"start",kind:"tokenize",name:(r.prepOnly&&r.pname)||r.name,model:r.model,train_path:r.raw.train,val_path:r.raw.val,format:r.raw.format,seq_len:r.raw.seq,model_kind:r.kind};
   if(r.kind==="multimodal"){ f.modalities=r.mods; f.media_root=r.raw.media; }
   showResult("","Submitting the tokenising job …","");
@@ -4856,7 +4861,7 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.hasAttribute("data-swv")){ launchForm.sw.rows[parseInt(e.target.getAttribute("data-swv"),10)].v=e.target.value; showSum(); }
   else if(e.target.id==="f-rname"){ launchForm.rc.name=e.target.value.trim(); }
   else if(e.target.id==="f-rsave"){ launchForm.rc.save=e.target.value.trim(); }
-  else if(e.target.id==="f-rpname"){ launchForm.rc.pname=e.target.value.trim(); }
+  else if(e.target.id==="f-rpname"){ launchForm.rc.pname=e.target.value.trim(); var pw=$("#f-rpwarn"); if(pw){ pw.hidden=!pnameTaken(launchForm.rc.pname); pw.textContent=pnameWarn(launchForm.rc.pname); } }
   else if(e.target.id==="f-rmodel"){ launchForm.rc.model=e.target.value.trim(); }
   else if(e.target.id==="f-rmodelsel"){
     var mv=e.target.value, mm=(launchForm.opts.model_catalog||[]).filter(function(x){return x.path===mv})[0];
