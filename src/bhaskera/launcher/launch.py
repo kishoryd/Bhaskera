@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from .. import dataversions, diskguard, downloads, paths
+from .. import dataparts, dataversions, diskguard, downloads, paths
 
 RUN_ID = re.compile(r"^[0-9a-f]{32}$")
 TASKS = re.compile(r"^[A-Za-z0-9_,\-]{1,200}$")
@@ -37,7 +37,7 @@ PLACEHOLDER = re.compile(r"<project>|<username>|REPLACE_")
 RESTARTABLE = ("serve", "eval")       # jobs whose start settings are kept so Restart can send them again
 HIDDEN_TAG = "exaai.hidden"           # set on a model version taken off the page; MLflow keeps the version
 KINDS = ("train", "restart", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask", "sweep", "tool")
-TOOLS = ("recommend", "export", "clean", "judge")
+TOOLS = ("recommend", "export", "clean", "split", "judge")
 DATA_FORMATS = ("chatml", "alpaca", "sharegpt", "prompt_completion", "dolly", "qa", "scored_response", "tool_calling", "reasoning", "text")
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
 MAX_NODES, MAX_HOURS, MAX_LIMIT = 1024, 720, 100000
@@ -497,7 +497,11 @@ class Launcher:
             if action == "list":
                 return {"ok": True, "datasets": dataversions.listing()}
             if action == "add":
-                return {"ok": True, "task": self.downloads.hash_dataset(form.get("name"), form.get("path"), form.get("note") or "")}
+                dataversions._check_name(form.get("name"))
+                root = str(dataversions._folder(form.get("path")))
+                parts, warn = self._data_parts(root, form)
+                return {"ok": True, "task": self.downloads.hash_dataset(form.get("name"), root, form.get("note") or "", parts=parts),
+                        "parts": parts, "warning": warn}
             if action == "verify":
                 return {"ok": True, **dataversions.available(dataversions._check_name(form.get("name")), form.get("version"))}
             if action == "remove":
@@ -544,11 +548,40 @@ class Launcher:
                         marks[man["path"]]["uploaded"] = True
                         self._save_marks(marks)
                     return {"ok": True, "kind": "model", "path": man["path"], "name": man["name"]}
-                task = self.downloads.hash_dataset(man["name"], man["path"], man.get("note") or "", source={"type": "upload"})
-                return {"ok": True, "kind": "data", "path": man["path"], "name": man["name"], "task": task}
+                parts, warn = self._data_parts(man["path"], form)
+                task = self.downloads.hash_dataset(man["name"], man["path"], man.get("note") or "", source={"type": "upload"}, parts=parts)
+                return {"ok": True, "kind": "data", "path": man["path"], "name": man["name"], "task": task, "parts": parts, "warning": warn}
         except (UploadError, dataversions.DataError, downloads.DownloadError) as e:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for uploads")
+
+    def _data_parts(self, root: str, form: dict) -> tuple[Optional[dict], str]:
+        """The training, validation and test parts of a dataset being added: named by the user (val_path, test_path), found by
+        their file names, and the missing ones split off the training rows when asked (hold_val, hold_test, in %).
+        Returns (parts or None, a warning when a split could not be made)."""
+        try:
+            parts = dataparts.find(root)
+        except dataparts.PartsError:
+            return None, ""
+        for key, what in (("val", "validation"), ("test", "test")):
+            given = form.get(key + "_path")
+            if given:
+                p = Path(str(given)).expanduser()
+                if not p.is_absolute() or not p.exists():
+                    raise LaunchError(f"the {what} data {given} must be a full path that exists")
+                parts[key] = str(p.resolve())
+                if Path(parts["train"]) == Path(root) and p.resolve().is_relative_to(Path(root)):
+                    raise LaunchError(f"the {what} data is inside {root}, which is all training data here: give the training file or folder "
+                                      f"as the data, or name the parts train, validation and test")
+        warn = ""
+        if form.get("hold_val") or form.get("hold_test"):
+            try:
+                parts = dataparts.hold_out(parts, root, form.get("hold_val"), form.get("hold_test"))
+            except dataparts.PartsError as e:
+                warn = f"Not split: {e}"
+            except OSError as e:
+                warn = f"Not split: {e}"
+        return parts, warn
 
     def data_media(self, name: str, version: str, row: str, column: str) -> dict:
         """One picture, sound or video of a registered data version, for the row viewer. It is read in a child process and written
@@ -813,10 +846,10 @@ class Launcher:
             raise LaunchError("give the full path of the folder, starting with / or ~")
         if not d.is_dir():
             raise LaunchError(f"{d} is not a folder you can read")
-        if not (d / "config.json").is_file():
-            raise LaunchError(f"{d} has no config.json: give the folder that holds the model's config and weight files")
-        if not any(d.glob("*.safetensors")) and not any(d.glob("*.bin")):
-            raise LaunchError(f"{d} has no weight files (.safetensors or .bin)")
+        from .uploads import model_files_problem
+        why = model_files_problem([p.name for p in d.iterdir() if p.is_file()])
+        if why:
+            raise LaunchError(f"{d}: {why}")
         name, note = form.get("name") or "", form.get("note") or ""
         if not isinstance(name, str) or len(name) > 64 or any(ord(c) < 32 for c in name):
             raise LaunchError("the name is at most 64 characters on one line")
@@ -1003,8 +1036,9 @@ class Launcher:
         if not isinstance(name, str) or not TEST_NAME.match(name):
             raise LaunchError("a test name is letters, digits and _, starting with a letter")
         data = Path(str(form.get("data") or "")).expanduser()
-        if not data.is_absolute() or not data.is_file():
-            raise LaunchError("the data must be the full path of a JSONL file that exists")
+        text = form.get("test_kind") == "text"
+        if not data.is_absolute() or not (data.is_file() or (text and data.is_dir())):
+            raise LaunchError("the data must be the full path of a " + ("test file or folder" if text else "JSONL file") + " that exists")
         q, a = form.get("question_field") or "question", form.get("answer_field") or "answer"
         if not (isinstance(q, str) and FIELD_NAME.match(q) and isinstance(a, str) and FIELD_NAME.match(a)):
             raise LaunchError("a field name is letters, digits and _")
@@ -1014,7 +1048,7 @@ class Launcher:
         if dry:
             return {"ok": True, "job": None, "dry": True, "output": f"Looks fine: {name} would be written to {folder}"}
         cmd = [sys.executable, "-m", "bhaskera.launcher.evaluate", "init-task", "--name", name, "--data", str(data.resolve()),
-               "--question-field", q, "--answer-field", a, "--out", str(folder)]
+               "--question-field", q, "--answer-field", a, "--out", str(folder)] + (["--kind", "text"] if text else [])
         try:
             done = self._run(cmd, cwd=str(self.kit), env={k: v for k, v in self._env.items()}, capture_output=True, text=True, timeout=60,
                              stdin=subprocess.DEVNULL)
@@ -1497,6 +1531,8 @@ class Launcher:
             args = self._export_args(form)
         elif tool == "clean":
             args = self._clean_args(form)
+        elif tool == "split":
+            args = self._split_args(form)
         else:
             args = self._judge_args(form)
         extra = {"JUDGE_HOURS": str(_int(form.get("hours"), "hours", 1, MAX_HOURS, required=False) or 2)} if tool == "judge" else {}
@@ -1557,6 +1593,36 @@ class Launcher:
         args = ["tool", "data_tools", "clean", src, str(out), "--format", fmt, "--register", out.stem[:64]]
         if form.get("mask_pii") is True:
             args.append("--mask-pii")
+        return args
+
+    def _split_args(self, form: dict) -> list[str]:
+        """Split a data file or folder into training, validation and test files (a repeatable random split), registered as a dataset."""
+        src = self._path_arg(form.get("input"), "data file or folder")
+        if Path(src).is_dir() and (Path(src) / "submit.sh").is_file():
+            raise LaunchError(f"{src} is a run folder, not one dataset: give the data folder inside it, for example {src}/data/<name>")
+        name = form.get("name") or (re.sub(r"[^A-Za-z0-9._-]+", "-", Path(src).stem).strip("-.")[:50] or "data") + "-split"
+        if not isinstance(name, str) or not SAFE_NAME.match(name) or len(name) > 64:
+            raise LaunchError("the output name is letters, digits, _ . and - (at most 64)")
+        shares = []
+        for key, what, default in (("val", "validation", 2.0), ("test", "test", 2.0)):
+            raw = form.get(key, default)
+            try:
+                x = float(raw)
+            except (TypeError, ValueError):
+                raise LaunchError(f"the {what} share is a number of percent")
+            if not 0 <= x < 50 or (key == "val" and x <= 0):
+                raise LaunchError(f"the {what} share is " + ("more than 0 and " if key == "val" else "") + "less than 50%")
+            shares.append(x / 100)
+        if sum(shares) >= 0.5:
+            raise LaunchError("the validation and test shares together are less than 50%")
+        seed = _int(form.get("seed"), "seed", 0, 2**31 - 1, required=False) or 0
+        out = self.kit / "data" / "split" / name
+        if out.exists():
+            raise LaunchError(f"{out} already exists: choose another name")
+        args = ["tool", "data_tools", "split", src, "--val-fraction", str(shares[0]), "--test-fraction", str(shares[1]), "--seed", str(seed),
+                "--train-out", str(out / "train.jsonl"), "--val-out", str(out / "validation.jsonl"), "--register", name]
+        if shares[1] > 0:
+            args += ["--test-out", str(out / "test.jsonl")]
         return args
 
     def _judge_args(self, form: dict) -> list[str]:

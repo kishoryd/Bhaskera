@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import dataversions, diskguard, paths
+from . import dataparts, dataversions, diskguard, paths
 
 REPO = re.compile(r"^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,95}/)?[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
 REVISION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
@@ -506,7 +506,8 @@ class Manager:
             return dict(self._tasks.get(tid) or {"state": "idle"})
 
     # -- datasets: fingerprint in the background
-    def hash_dataset(self, name, path, note: str = "", source: Optional[dict] = None, verify_only: bool = False, version=None) -> dict:
+    def hash_dataset(self, name, path, note: str = "", source: Optional[dict] = None, verify_only: bool = False, version=None,
+                     parts: Optional[dict] = None) -> dict:
         dataversions._check_name(name)
         tid, stop = self._begin({"kind": "hash", "state": "hashing", "name": name, "total": 0, "done": 0, "message": "reading the files to fingerprint them"})
 
@@ -520,7 +521,7 @@ class Manager:
                     root = dataversions._folder(path)
                     total = sum(f.stat().st_size for f in dataversions._files(root))
                     self._set(tid, total=total)
-                    v = dataversions.add(name, str(root), note, source, progress=lambda n: self._set(tid, done=n), stop=stop)
+                    v = dataversions.add(name, str(root), note, source, progress=lambda n: self._set(tid, done=n), stop=stop, parts=parts)
                     self._set(tid, state="done", result={"name": name, "version": v["version"], "new": v["new"]}, finished=time.time(),
                               message=f"{name} v{v['version']} " + ("registered" if v["new"] else "was already registered (same content)"))
             except dataversions.DataError as e:
@@ -621,9 +622,13 @@ class Manager:
             if info["kind"] == "dataset":
                 ds = re.sub(r"[^A-Za-z0-9._-]+", "-", name or info["repo"].split("/")[-1]).strip("-.")[:64] or "dataset"
                 self._set(tid, state="hashing", message="downloaded; fingerprinting the files", total=rec["bytes"], done=0)
+                try:
+                    parts = dataparts.find(dest)                       # train / validation / test files, by their names
+                except dataparts.PartsError:
+                    parts = None
                 v = dataversions.add(ds, str(dest), f"Downloaded from Hugging Face: {info['repo']} ({info['revision']})",
                                      {"type": "huggingface", "repo": info["repo"], "revision": info["revision"], "sha": info.get("sha", "")},
-                                     progress=lambda n: self._set(tid, done=n), stop=stop, label=label)
+                                     progress=lambda n: self._set(tid, done=n), stop=stop, label=label, parts=parts)
                 self._set(tid, state="done", finished=time.time(), result={"path": str(dest), "dataset": ds, "version": v["version"]},
                           message=f"downloaded to {dest} and registered as {ds} v{v['version']}" + (f" ({label})" if label else "") + ("" if v.get("new", True) else ": the same files as before, so no new version"))
             else:

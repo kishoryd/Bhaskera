@@ -54,6 +54,36 @@ def _rel(path) -> str:
     return "/".join(parts)
 
 
+_SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.(safetensors|bin)$")
+
+
+def model_files_problem(names) -> str:
+    """Why a set of file names is not a model folder ExaAI can use, or "" when it is. Names are paths inside the folder."""
+    top = {n.split("/")[-1] for n in names if "/" not in n.strip("/")} or {n.split("/")[-1] for n in names}
+    low = {n.lower() for n in top}
+    weights = sorted(n for n in top if n.lower().endswith((".safetensors", ".bin")) and n.lower() != "training_args.bin")
+    if "adapter_config.json" in low and "config.json" not in low:
+        return ("this is a LoRA adapter (adapter_config.json), not a full model: merge it into its base model first "
+                "(Models, More, Save as full model), or upload the base model folder")
+    if "config.json" not in low:
+        if any(n.endswith(".gguf") for n in low):
+            return "GGUF files are for llama.cpp; ExaAI needs the Hugging Face folder with config.json and .safetensors files"
+        return "a model folder needs its config.json; choose the folder that holds it, or select config.json together with the weight files"
+    if not weights:
+        return "a model folder needs its weight files (.safetensors or .bin) next to config.json"
+    shards: dict = {}
+    for n in weights:
+        m = _SHARD.match(n)
+        if m:
+            shards.setdefault((m.group(1), m.group(3), m.group(4)), set()).add(int(m.group(2)))
+    for (stem, total, ext), got in shards.items():
+        missing = [i for i in range(1, int(total) + 1) if i not in got]
+        if missing:
+            return (f"{len(missing)} of {int(total)} weight files are missing, for example {stem}-{missing[0]:05d}-of-{total}.{ext}: "
+                    "select every part")
+    return ""
+
+
 class Uploads:
     def __init__(self, root: Path):
         self.root = Path(root)                  # the run folder
@@ -111,10 +141,9 @@ class Uploads:
             raise UploadError(f"this is {diskguard.human(total)}; copy files this large with rsync instead")
         names = [c["path"].split("/")[-1].lower() for c in clean]
         if kind == "model":
-            if "config.json" not in names:
-                raise UploadError("a model folder needs its config.json; choose the folder that holds it")
-            if not any(n.endswith((".safetensors", ".bin")) for n in names):
-                raise UploadError("a model folder needs its weight files (.safetensors or .bin)")
+            why = model_files_problem([c["path"] for c in clean])
+            if why:
+                raise UploadError(why)
         elif not any(n.endswith(DATA_SUFFIXES) for n in names):
             raise UploadError("no data files found: upload .jsonl, .json, .csv, .parquet or .txt files (images, audio and video can go with them)")
         dest = self.target(kind, name)

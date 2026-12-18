@@ -668,10 +668,10 @@ def test_a_model_folder_on_disk_can_be_added_and_a_removed_one_brought_back(laun
     monkeypatch.setattr(dl, "records", lambda: [])
     own = tmp_path / "shared" / "Qwen3-8B"
     own.mkdir(parents=True)
-    with pytest.raises(launch.LaunchError, match="no config.json"):
+    with pytest.raises(launch.LaunchError, match="needs its config.json"):
         L.launch({"kind": "modeldir", "action": "add", "path": str(own)})
     (own / "config.json").write_text("{}")
-    with pytest.raises(launch.LaunchError, match="no weight files"):
+    with pytest.raises(launch.LaunchError, match="needs its weight files"):
         L.launch({"kind": "modeldir", "action": "add", "path": str(own)})
     (own / "model.safetensors").write_bytes(b"0" * 100)
     with pytest.raises(launch.LaunchError, match="full path"):

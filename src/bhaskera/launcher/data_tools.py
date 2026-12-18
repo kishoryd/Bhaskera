@@ -4,7 +4,7 @@
     python -m bhaskera.launcher.data_tools clean   raw.parquet clean.jsonl --format chatml --mask-pii --max-tokens 4096
     python -m bhaskera.launcher.data_tools dedupe  train.jsonl clean.jsonl --format chatml
     python -m bhaskera.launcher.data_tools filter  train.jsonl kept.jsonl --format chatml --tokenizer <folder> --min-tokens 8 --max-tokens 4096
-    python -m bhaskera.launcher.data_tools split   clean.jsonl --val-fraction 0.02 --seed 0
+    python -m bhaskera.launcher.data_tools split   clean.jsonl --val-fraction 0.02 --test-fraction 0.02 --seed 0
     python -m bhaskera.launcher.data_tools convert data.csv.gz data.jsonl
 
 Every tool reads every file type the trainer reads: JSONL, JSON, CSV, TSV, Parquet, Arrow, plain text (``--format text``),
@@ -21,6 +21,7 @@ node and needs nothing but this package.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import random
@@ -213,23 +214,39 @@ def filter_rows(src: str, dst: str, fmt: str, tokenizer: Any = None, min_tokens:
     return {"kept": kept, "too_short": short, "too_long": long, "no_answer": no_answer}
 
 
-def split(src: str, train_out: str, val_out: str, val_fraction: float = 0.02, seed: int = 0) -> dict:
-    """A repeatable random split into a training and a validation file."""
+def split(src: str, train_out: str, val_out: str, val_fraction: float = 0.02, seed: int = 0,
+          test_out: Optional[str] = None, test_fraction: float = 0.0) -> dict:
+    """A repeatable random split into a training, a validation and (with test_out) a test file.
+
+    The test file is held out: nothing in training reads it, so a score on it is a fair check of the finished model."""
     if not 0 < val_fraction < 1:
         raise ValueError("--val-fraction must be between 0 and 1")
+    if test_fraction < 0 or test_fraction >= 1 or (test_fraction > 0 and not test_out):
+        raise ValueError("--test-fraction must be 0 (no test file) or between 0 and 1")
+    if val_fraction + test_fraction >= 1:
+        raise ValueError("the validation and test shares together must leave rows for training")
     rng = random.Random(seed)
-    train = val = 0
-    with open(train_out, "w", encoding="utf-8") as t, open(val_out, "w", encoding="utf-8") as v:
+    counts = {"train": 0, "validation": 0, "test": 0}
+    with contextlib.ExitStack() as stack:
+        t = stack.enter_context(open(train_out, "w", encoding="utf-8"))
+        v = stack.enter_context(open(val_out, "w", encoding="utf-8"))
+        x = stack.enter_context(open(test_out, "w", encoding="utf-8")) if test_fraction > 0 else None
         for _n, row, raw in read_rows(src):
             if row is None:
                 continue
-            if rng.random() < val_fraction:
+            r = rng.random()
+            if r < val_fraction:
                 v.write(raw + "\n")
-                val += 1
+                counts["validation"] += 1
+            elif x is not None and r < val_fraction + test_fraction:
+                x.write(raw + "\n")
+                counts["test"] += 1
             else:
                 t.write(raw + "\n")
-                train += 1
-    return {"train": train, "validation": val}
+                counts["train"] += 1
+    if test_fraction <= 0:
+        counts.pop("test")
+    return counts
 
 
 # ---- cleaning ---------------------------------------------------------------------------------------------------------
@@ -472,10 +489,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("--seed", type=int, default=0, help="random seed for the split")
     s.add_argument("--train-out", help="training file (default <input>.train.jsonl)")
     s.add_argument("--val-out", help="validation file (default <input>.val.jsonl)")
+    s.add_argument("--test-fraction", type=float, default=0.02, help="share of rows held out for the test file (default 0.02; 0: no test file)")
+    s.add_argument("--test-out", help="test file (default <input>.test.jsonl)")
+    s.add_argument("--register", metavar="NAME", help="register the three files as a dataset under this name (its next version if the name exists)")
     args = p.parse_args(argv)
 
     try:
-        for attr in ("output", "train_out", "val_out"):          # the folder of an output file is made when it is missing
+        for attr in ("output", "train_out", "val_out", "test_out"):          # the folder of an output file is made when it is missing
             if getattr(args, attr, None):
                 Path(getattr(args, attr)).expanduser().parent.mkdir(parents=True, exist_ok=True)
         return _run(args)
@@ -532,12 +552,28 @@ def _run(args) -> int:
         stem = Path(args.input)
         train_out = args.train_out or str(stem.with_name(stem.stem + ".train.jsonl"))
         val_out = args.val_out or str(stem.with_name(stem.stem + ".val.jsonl"))
+        test_out = (args.test_out or str(stem.with_name(stem.stem + ".test.jsonl"))) if args.test_fraction > 0 else None
         try:
-            r = split(args.input, train_out, val_out, args.val_fraction, args.seed)
+            r = split(args.input, train_out, val_out, args.val_fraction, args.seed, test_out, args.test_fraction)
         except ValueError as e:
             print(f"error: {e}")
             return 1
-        print(f"{r['train']:,} training rows -> {train_out}\n{r['validation']:,} validation rows -> {val_out}")
+        print(f"{r['train']:,} training rows -> {train_out}\n{r['validation']:,} validation rows -> {val_out}"
+              + (f"\n{r['test']:,} test rows -> {test_out} (held out: training never reads it)" if test_out else ""))
+        if getattr(args, "register", None):
+            from bhaskera import dataversions
+            full = lambda p: str(Path(p).expanduser().resolve()) if p else None
+            src = {"type": "split", "from": str(args.input), "seed": args.seed}
+            parts = {"train": full(train_out), "val": full(val_out), "test": full(test_out), "rows": r}
+            folder = Path(full(train_out)).parent
+            if any(Path(p).parent != folder for p in (full(val_out), full(test_out)) if p):
+                folder = Path(full(train_out))                  # the parts are in different folders: the version is the training file
+            try:
+                v = dataversions.add(args.register, str(folder), f"Split of {args.input}: " + ", ".join(f"{n:,} {k}" for k, n in r.items()), src,
+                                     parts=parts)
+                print(f"registered as {args.register} v{v['version']}" + ("" if v.get("new", True) else " (the same rows as before)"))
+            except dataversions.DataError as e:
+                print(f"warning: the files were written but not registered: {e}")
     return 0
 
 

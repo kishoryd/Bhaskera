@@ -1149,6 +1149,10 @@ th.num{font-size:inherit;font-weight:600}
 .chat-controls .csep{width:1px;height:20px;background:var(--bdi);margin:0 4px}
 #chat-close{color:#da1e28;border-color:#da1e28}#chat-close:hover{background:#da1e28;color:#fff}.evres label{display:inline-flex;align-items:center;gap:6px;margin-right:16px}.evres label .tip{margin:0}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
 /* uploads from this computer */
+.upchk{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px;font-size:14px}.upchk li{display:flex;gap:8px;align-items:center}
+.upchk .ic{width:14px;height:14px;flex:none}.upchk .ok .ic{color:var(--ok)}.upchk .no .ic{color:var(--bad)}.upchk .warn .ic{color:var(--tx3)}
+.upwhy{margin-top:8px;color:var(--bad);font-size:14px}
+.updrop a,.updrop b{color:var(--link,#0f62fe);font-weight:400;text-decoration:none}.updrop a:hover,.updrop b:hover{text-decoration:underline}
 .updrop{display:block;width:100%;box-sizing:border-box;border:1px dashed var(--bdi);border-radius:var(--rs);padding:20px;text-align:center;color:var(--tx2);background:var(--l2);cursor:pointer}
 .updrop.over{border-color:#4096ff;background:rgba(5,145,255,.06)}
 .updrop b{color:var(--link);font-weight:400}
@@ -1424,7 +1428,7 @@ header.shell .search{margin-left:24px}
 .card.tablebox{padding:0}.card.tablebox th:first-child,.card.tablebox td:first-child{padding-left:20px}.card.tablebox th:last-child,.card.tablebox td:last-child{padding-right:20px}
 .nfoot{font-size:12px;letter-spacing:0}
 .nfoot .dot{border-radius:50%}
-.dt th.c-jid,.dt td.jidc{width:210px;padding-left:48px}.dt td.jidc .jcp{margin-left:20px}.dt th.c-prog{width:30%}.dt td.c-prog .sb{font-size:inherit;color:var(--tx2)}
+.dt th.c-jid,.dt td.jidc{width:230px;padding-left:72px!important}.dt th.c-el,.dt td.c-el{width:120px}.dt td.jidc .jcp{margin-left:20px}.dt th.c-prog{width:30%}.dt td.c-prog .sb{font-size:inherit;color:var(--tx2)}
 .card.tablebox .pg{padding-left:20px!important;padding-right:20px!important}
 .nrail{position:fixed;top:64px;left:196px;z-index:25;width:24px;height:24px;padding:0;display:grid;place-items:center;border:1px solid var(--bd);border-radius:50%;background:var(--l1);color:var(--tx2);cursor:pointer;
   box-shadow:0 1px 3px rgba(0,0,0,.12);transition:left .2s cubic-bezier(.2,0,.38,.9),color .15s,border-color .15s,box-shadow .15s}
@@ -2322,7 +2326,7 @@ function dataRows(){
     var src=v.source&&v.source.type==="huggingface"?"Hugging Face "+esc(v.source.repo)+(v.source.revision&&v.source.revision!=="main"?" @ "+esc(v.source.revision):""):'<span class="mono" title="'+esc(v.path)+'">'+esc((v.path||"").split("/").slice(-2).join("/"))+'</span>';
     var cleaned=(v.source&&v.source.type==="cleaned")||/^Cleaned from /.test(v.note||"");
     if(cleaned) src='Cleaned from <span class="mono" title="'+esc((v.source&&v.source.from)||v.note)+'">'+esc((((v.source&&v.source.from)||(v.note||"").replace(/^Cleaned from (\S+).*/,"$1"))||"").split("/").filter(Boolean).slice(-1)[0]||"")+'</span>';
-    var content=[v.kind==="tokenized"?"tokenised":cleaned?"cleaned":"raw",v.layout||"",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes)].filter(Boolean).join(" · ");
+    var content=[v.kind==="tokenized"?"tokenised":cleaned?"cleaned":"raw",v.layout||"",v.rows!=null?Number(v.rows).toLocaleString()+" rows":"",v.seq_len?"seq "+v.seq_len:"",v.tokenizer||"",formatBytes(v.bytes),partsLine(v.parts)].filter(Boolean).join(" · ");
     rows.push('<tr data-side="data|'+esc(d.name)+'|'+v.version+'"><td>'+(first?'<b>'+esc(d.name)+'</b>':'')+'</td><td>v'+v.version+(v.label?' <b>'+esc(v.label)+'</b>':'')+(i===0?' <span class="chip">latest</span>':'')+'<div class="muted" style="font-size:13px">'+ago(v.created)+'</div></td><td class="muted">'+esc(content)+(v.note?'<div title="'+esc(v.note)+'" style="font-size:13px">'+esc(v.note.length>70?v.note.slice(0,70)+"…":v.note)+'</div>':"")+'</td><td class="muted">'+src+'</td>'+
       '<td class="dact"><div class="runact">'+(function(){ var a=' data-n="'+esc(d.name)+'" data-v="'+v.version+'"';
         return '<button type="button" class="ria" data-dv="rows"'+a+' aria-label="View rows" title="View rows">'+ic("eye")+'</button>'+
@@ -2338,7 +2342,12 @@ function dataRows(){
 function renderData(){ $("#datarows").innerHTML=dataRows(); renderRegSum(); showTask(); sideMark(); }
 function renderDataDlg(){
   var names=((pathOpts&&pathOpts.datasets)||[]).map(function(d){return d.name});
-  $("#databody").innerHTML='<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" data-path="data" value="'+esc(datasetDraft.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background.</div></div>'+
+  $("#databody").innerHTML='<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" data-path="data" value="'+esc(datasetDraft.path)+'" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background. Files or folders named train, validation (val, dev) and test inside it are kept apart as those parts.</div></div>'+
+    '<div class="dlrow"><label for="dv-val">Validation (optional)</label><input id="dv-val" type="text" data-path="data" value="'+esc(datasetDraft.val||"")+'" placeholder="when it is not inside the folder above" spellcheck="false" autocomplete="off"></div>'+
+    '<div class="dlrow"><label for="dv-test">Test (optional)</label><input id="dv-test" type="text" data-path="data" value="'+esc(datasetDraft.test||"")+'" placeholder="when it is not inside the folder above" spellcheck="false" autocomplete="off"><div class="sub">Held out: training never reads it. Score the finished model on it under Evaluation.</div></div>'+
+    '<div class="dlrow"><label><input id="dv-holdon" type="checkbox"'+(datasetDraft.hold?" checked":"")+'> Hold out the missing parts from the training rows</label>'+
+      '<div class="chips" style="'+(datasetDraft.hold?"":"display:none;")+'margin-top:8px" id="dv-holdpct"><input id="dv-hval" type="number" min="0" max="49" step="0.5" value="'+esc(datasetDraft.hval!=null?datasetDraft.hval:2)+'" style="width:80px"><span class="muted">% validation</span><input id="dv-htest" type="number" min="0" max="49" step="0.5" value="'+esc(datasetDraft.htest!=null?datasetDraft.htest:2)+'" style="width:80px;margin-left:12px"><span class="muted">% test</span></div>'+
+      '<div class="sub">Only the parts the data does not have yet are made, the same way every time, into _splits/held next to it. Works on row files up to 4 GB; for bigger data use More, Split data.</div></div>'+
     '<div class="dlrow"><label for="dv-name">Name</label><input id="dv-name" type="text" list="dv-names" value="'+esc(datasetDraft.name)+'" placeholder="Filled in from the folder" spellcheck="false" autocomplete="off"><datalist id="dv-names">'+names.map(function(n){return '<option value="'+esc(n)+'">'}).join("")+'</datalist><div class="sub">Letters, digits, . _ - . Pick an existing name from the list to add a new version of it.</div></div>'+
     '<div class="dlrow"><label for="dv-note">Note (optional)</label><textarea id="dv-note" rows="2" maxlength="2000" placeholder="What changed in this version">'+esc(datasetDraft.note)+'</textarea></div>'+
     (datasetDraft.msg?'<div style="color:var(--bad)">'+esc(datasetDraft.msg)+'</div>':"");
@@ -2348,11 +2357,16 @@ function renderDataDlg(){
 function openData(name,path){ datasetDraft={name:name||"",path:path||"",note:"",msg:"",named:!!name}; renderDataDlg(); $("#databox").showModal(); }
 $("#dataclose").addEventListener("click",function(){ $("#databox").close(); });
 $("#databody").addEventListener("input",function(e){ var id=e.target.id; if(id==="dv-name"){ datasetDraft.name=e.target.value; datasetDraft.named=!!e.target.value; } else if(id==="dv-path"){ datasetDraft.path=e.target.value;
-    if(!datasetDraft.named){ var base=e.target.value.replace(/\/+$/,"").split("/").pop().replace(/\.(jsonl?|parquet|csv|arrow|txt)$/i,"").replace(/[^A-Za-z0-9._-]+/g,"-").replace(/^[-.]+/,"").slice(0,64); datasetDraft.name=base; var ni=$("#dv-name"); if(ni) ni.value=base; } } else if(id==="dv-note") datasetDraft.note=e.target.value; });
+    if(!datasetDraft.named){ var base=e.target.value.replace(/\/+$/,"").split("/").pop().replace(/\.(jsonl?|parquet|csv|arrow|txt)$/i,"").replace(/[^A-Za-z0-9._-]+/g,"-").replace(/^[-.]+/,"").slice(0,64); datasetDraft.name=base; var ni=$("#dv-name"); if(ni) ni.value=base; } } else if(id==="dv-note") datasetDraft.note=e.target.value;
+    else if(id==="dv-val") datasetDraft.val=e.target.value; else if(id==="dv-test") datasetDraft.test=e.target.value; else if(id==="dv-hval") datasetDraft.hval=e.target.value; else if(id==="dv-htest") datasetDraft.htest=e.target.value; });
+$("#databody").addEventListener("change",function(e){ if(e.target.id==="dv-holdon"){ datasetDraft.hold=e.target.checked; $("#dv-holdpct").style.display=e.target.checked?"":"none"; } });
 $("#datago").addEventListener("click",function(){
   $("#datago").disabled=true; datasetDraft.msg="";
-  postLaunch({kind:"dataset",action:"add",name:datasetDraft.name.trim(),path:datasetDraft.path.trim(),note:datasetDraft.note}).then(function(r){
-    if(r.j&&r.j.task){ TASK=r.j.task; $("#databox").close(); showTask(); watchTask(); } else { datasetDraft.msg=(r.j&&r.j.error)||"Could not register that."; renderDataDlg(); }
+  var D=datasetDraft, f={kind:"dataset",action:"add",name:D.name.trim(),path:D.path.trim(),note:D.note};
+  if((D.val||"").trim()) f.val_path=D.val.trim(); if((D.test||"").trim()) f.test_path=D.test.trim();
+  if(D.hold){ f.hold_val=D.hval!=null?D.hval:2; f.hold_test=D.htest!=null?D.htest:2; }
+  postLaunch(f).then(function(r){
+    if(r.j&&r.j.task){ TASK=r.j.task; $("#databox").close(); showTask(); watchTask(); if(r.j.warning) toast(r.j.warning); else if(r.j.parts) toast("Registering with "+partsText(r.j.parts)+"."); } else { datasetDraft.msg=(r.j&&r.j.error)||"Could not register that."; renderDataDlg(); }
   }).catch(function(){ datasetDraft.msg="The page could not reach the hub."; renderDataDlg(); });
 });
 /* New version opens in the side panel too: register the current files of a folder as the next version */
@@ -2540,10 +2554,7 @@ function analyseData(name,ver,keep){
   h+=analysisCard("All versions of "+name,'<table><thead><tr><th style="text-align:left">Version</th><th class="num">Rows</th><th class="num">Size</th><th style="text-align:left">Registered</th><th></th></tr></thead><tbody>'+d.versions.map(function(x){
       return '<tr><td>v'+esc(x.version)+(x===d.versions[0]?' <span class="chip">latest</span>':'')+'</td><td class="num">'+(x.rows!=null?Number(x.rows).toLocaleString():"–")+'</td><td class="num">'+formatBytes(x.bytes)+'</td><td class="muted">'+ago(x.created)+'</td><td>'+(x===v?'<span class="muted">shown</span>':'<button class="btn small" data-ana="data" data-n="'+esc(name)+'" data-v="'+esc(x.version)+'" type="button">Details</button>')+'</td></tr>';
     }).join("")+'</tbody></table>');
-  var nv=esc(name), vv=esc(v.version), acts=[xb("",'data-dv="edit" data-n="'+nv+'" data-v="'+vv+'"',"Edit"),xb("x2",'data-dv="verify" data-n="'+nv+'" data-v="'+vv+'"',"Verify")];
-  if(d.versions[0]===v) acts.push(xb("x2",'data-dv="new" data-n="'+nv+'" data-v="'+vv+'" data-p="'+esc(v.path)+'"',"New version"));
-  acts.push(xb("danger",'data-dv="remove" data-n="'+nv+'" data-v="'+vv+'"',"Remove"));
-  sideOpen({key:"data|"+name+"|"+v.version,sub:"Dataset · v"+v.version+(d.versions[0]===v?" · latest":""),title:name+(v.label?" · "+v.label:""),note:v.note,html:h,actions:acts,keep:keep});
+  sideOpen({key:"data|"+name+"|"+v.version,sub:"Dataset · v"+v.version+(d.versions[0]===v?" · latest":""),title:name+(v.label?" · "+v.label:""),note:v.note,html:h,keep:keep});
 }
 /* ---- right-side panel for one dataset version, trained model version or model folder ---- */
 var RS=null;
@@ -2775,57 +2786,142 @@ function upName(t){ return String(t||"").replace(/\.[A-Za-z0-9]+$/,"").replace(/
 function upPick(kind,list){
   var files=[], skipped=[], bad=[];
   Array.prototype.forEach.call(list||[],function(f){
-    var rel=kind==="model"&&f.webkitRelativePath?f.webkitRelativePath.split("/").slice(1).join("/"):f.name;
+    var rel=f._rel||(f.webkitRelativePath&&f.webkitRelativePath.indexOf("/")>0?f.webkitRelativePath.split("/").slice(1).join("/"):f.name);
     var parts=rel.split("/");
     if(parts.some(function(p){ return p.charAt(0)==="."; })){ skipped.push(rel); return; }          // .cache, .gitattributes and other hidden files stay behind
     if(parts.some(function(p){ return !UP_PART.test(p); })){ bad.push(rel); return; }
     files.push({f:f,path:rel,size:f.size});
   });
-  var root=kind==="model"&&list&&list[0]&&list[0].webkitRelativePath?list[0].webkitRelativePath.split("/")[0]:(files[0]?files[0].path.split("/").pop():"");
+  var root=list&&list.root?list.root:list&&list[0]&&list[0].webkitRelativePath?list[0].webkitRelativePath.split("/")[0]:(files[0]?files[0].path.split("/").pop().replace(/\.[^.]*$/,""):"");
   return {files:files,skipped:skipped,bad:bad,root:root,total:files.reduce(function(a,x){return a+x.size},0)};
 }
 function openUpload(kind){
   if(UP&&!UP.over){ toast("An upload is already running. Wait for it to finish or cancel it."); return; }
   var model=kind==="model";
   openAna(model?"Upload a model folder":"Upload a dataset",
-    '<div class="srow"><label class="lbl" for="up-files">'+(model?"Model folder":"Files")+'</label><div class="updrop" id="up-drop" role="button" tabindex="0">'+(model?'<b>Choose a folder</b> with config.json and the weight files':'Drop files here or <b>choose files</b>')+'</div>'+
-    '<input id="up-files" type="file" hidden'+(model?' webkitdirectory directory':' multiple')+'><div class="sub">'+(model?"Pick the folder that holds config.json and the .safetensors or .bin files. Hidden files such as .cache stay behind.":"JSONL, JSON, CSV, Parquet or text files. Images, audio and video files can go with them.")+'</div><div class="upsum" id="up-sum"></div></div>'+
+    (model?'<div class="srow"><label class="lbl" for="up-files">Model</label><div class="updrop" id="up-drop" role="button" tabindex="0">Drop the model folder here, <b>choose the folder</b> or <a href="#" id="up-pickfiles">choose the files</a></div>'+
+      '<input id="up-files" type="file" hidden webkitdirectory directory><input id="up-mfiles" type="file" hidden multiple accept=".json,.safetensors,.bin,.model,.txt,.jinja,.py,.tiktoken">'+
+      '<div class="sub">A Hugging Face model folder: config.json, the .safetensors (or .bin) weight files, and the tokenizer files. A folder dialog shows folders only, so to see the .safetensors files use choose the files and select them all. Hidden files such as .cache stay behind.</div><div class="upsum" id="up-sum"></div><div id="up-check"></div></div>'
+    :'<div class="srow"><label class="lbl">What you have</label><div class="chips" id="up-mode">'+chip("One set of files",true,'data-upmode="one"')+chip("Separate train, validation and test",false,'data-upmode="parts"')+'</div>'+
+      '<div class="sub">One set: files named train, validation (or val, dev) and test are kept apart as they are, and the rest can be split for you. Separate: put each part in its own box.</div></div>'+
+      '<div id="up-zones"></div>'+
+      '<div class="srow" id="up-hold"><label><input id="up-holdon" type="checkbox"> Hold out a validation and a test part</label>'+
+      '<div class="chips" id="up-holdpct" style="display:none;margin-top:8px"><input id="up-hval" type="number" min="0" max="49" step="0.5" value="2" style="width:80px"><span class="muted">% validation</span>'+
+      '<input id="up-htest" type="number" min="0" max="49" step="0.5" value="2" style="width:80px;margin-left:12px"><span class="muted">% test</span></div>'+
+      '<div class="sub">Only the parts the files do not have already are made, from the training rows, the same way every time. Works on row files (JSONL, JSON, CSV, Parquet); pictures stay where they are.</div></div>')+
     '<div class="srow"><label class="lbl" for="up-name">Name</label><input id="up-name" type="text" maxlength="64" spellcheck="false" autocomplete="off"><div class="sub">'+(model?"The folder is saved as models/&lt;name&gt; in your run folder.":"Saved as data/&lt;name&gt; in your run folder and kept as version 1 of this dataset.")+' Letters, digits, _ - and .</div></div>'+
     '<div class="srow"><label class="lbl" for="up-note">Note (optional)</label><textarea id="up-note" rows="2" maxlength="2000" style="width:100%"></textarea></div>'+
     '<div id="up-big"></div><div id="up-msg" class="sub" style="color:var(--bad)"></div>'+
     '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn primary" type="button" id="up-go" disabled>Upload</button></div>');
-  $("#anabody").setAttribute("data-up",kind); upShowPick(null); tipify($("#anabody"));
+  $("#anabody").setAttribute("data-up",kind); UPS={mode:"one",p:{}}; if(!model) upZones(); upShowPick(null); tipify($("#anabody"));
+}
+var UPS={mode:"one",p:{}}, UP_ZONES={one:[["all","Files",true]],parts:[["train","Training",true],["val","Validation",false],["test","Test",false]]};
+function upZones(){
+  $("#up-zones").innerHTML=UP_ZONES[UPS.mode].map(function(z){
+    var p=UPS.p[z[0]];
+    return '<div class="srow"><label class="lbl">'+z[1]+(z[2]?'':' <span class="muted">(optional)</span>')+'</label><div class="updrop" data-upz="'+z[0]+'" role="button" tabindex="0">'+
+      (p?'<b>'+p.files.length+(p.files.length===1?" file":" files")+'</b> · '+formatBytes(p.total)+' · <a href="#" data-upclr="'+z[0]+'">clear</a>':'Drop files here, <b>choose files</b> or <a href="#" data-updir="'+z[0]+'">a folder</a>')+'</div>'+
+      '<input type="file" hidden multiple data-upin="'+z[0]+'"><input type="file" hidden webkitdirectory directory data-upindir="'+z[0]+'"></div>';
+  }).join("");
+  $("#up-hold").style.display=UPS.mode==="parts"&&UPS.p.val&&UPS.p.test?"none":"";
+}
+function upMerged(){
+  if(UPS.mode==="one") return UPS.p.all||null;
+  if(!UPS.p.train) return null;
+  var out={files:[],skipped:[],bad:[],root:UPS.p.train.root,total:0}, dir={train:"train/",val:"validation/",test:"test/"};
+  ["train","val","test"].forEach(function(k){ var p=UPS.p[k]; if(!p) return;
+    p.files.forEach(function(x){ out.files.push({f:x.f,path:dir[k]+x.path,size:x.size}); }); out.skipped=out.skipped.concat(p.skipped); out.bad=out.bad.concat(p.bad); out.total+=p.total; });
+  return out;
+}
+function modelProblem(names){               /* the same checks as the cluster's (uploads.model_files_problem) */
+  var top=names.filter(function(n){ return n.indexOf("/")<0; }), low=top.map(function(n){ return n.toLowerCase(); });
+  var w=top.filter(function(n){ var l=n.toLowerCase(); return /\.(safetensors|bin)$/.test(l)&&l!=="training_args.bin"; });
+  if(low.indexOf("adapter_config.json")>=0&&low.indexOf("config.json")<0) return "This is a LoRA adapter (adapter_config.json), not a full model. Merge it into its base model first (Models, More, Save as full model), or upload the base model folder.";
+  if(low.indexOf("config.json")<0) return low.some(function(n){ return /\.gguf$/.test(n); })?"GGUF files are for llama.cpp. ExaAI needs the Hugging Face folder with config.json and .safetensors files.":"config.json is missing. Choose the folder that holds it, or select config.json together with the weight files.";
+  if(!w.length) return "No weight files. Select the .safetensors (or .bin) files together with config.json.";
+  var sh={};
+  w.forEach(function(n){ var m=n.match(/^(.*)-(\d{5})-of-(\d{5})\.(safetensors|bin)$/); if(m){ var k=m[1]+"|"+m[3]+"|"+m[4]; (sh[k]=sh[k]||{})[+m[2]]=1; } });
+  for(var k in sh){ var p=k.split("|"), t=+p[1], miss=[]; for(var i=1;i<=t;i++) if(!sh[k][i]) miss.push(i);
+    if(miss.length) return miss.length+" of "+t+" weight files are missing, for example "+p[0]+"-"+String(miss[0]).padStart(5,"0")+"-of-"+p[1]+"."+p[2]+". Select every part."; }
+  return "";
+}
+function modelCheck(pick){
+  var names=pick.files.map(function(x){ return x.path; }), top=names.filter(function(n){ return n.indexOf("/")<0; }).map(function(n){ return n.toLowerCase(); });
+  var w=pick.files.filter(function(x){ return x.path.indexOf("/")<0&&/\.(safetensors|bin)$/i.test(x.path)&&x.path.toLowerCase()!=="training_args.bin"; });
+  var tok=top.some(function(n){ return /^(tokenizer\.json|tokenizer\.model|vocab\.json|tokenizer_config\.json)$/.test(n); });
+  var row=function(ok,t){ return '<li class="'+(ok===true?"ok":ok===false?"no":"warn")+'">'+(ok===true?ic("check"):ok===false?ic("close"):ic("help"))+'<span>'+t+'</span></li>'; };
+  return {why:modelProblem(names),html:'<ul class="upchk">'+row(top.indexOf("config.json")>=0,"config.json")+
+    row(w.length>0,w.length?w.length+" weight file"+(w.length===1?"":"s")+" · "+formatBytes(w.reduce(function(a,x){ return a+x.size; },0))+" · "+esc(w.slice(0,2).map(function(x){ return x.path; }).join(", "))+(w.length>2?" …":""):"weight files (.safetensors or .bin)")+
+    row(tok?true:"warn",tok?"tokenizer files":"no tokenizer files: chat and training need them, add tokenizer.json and tokenizer_config.json")+'</ul>'};
 }
 function upShowPick(pick){
   var kind=$("#anabody").getAttribute("data-up"); upShowPick.p=pick;
-  $("#up-sum").textContent=pick?pick.files.length+(pick.files.length===1?" file":" files")+" · "+formatBytes(pick.total)+(pick.skipped.length?" · "+pick.skipped.length+" hidden left out":""):"";
+  var mc=kind==="model"&&pick&&pick.files.length?modelCheck(pick):null;
+  if($("#up-check")) $("#up-check").innerHTML=mc?mc.html+(mc.why?'<div class="upwhy">'+esc(mc.why)+'</div>':''):"";
+  if($("#up-sum")) $("#up-sum").textContent=pick?pick.files.length+(pick.files.length===1?" file":" files")+" · "+formatBytes(pick.total)+(pick.skipped.length?" · "+pick.skipped.length+" hidden left out":""):"";
   $("#up-msg").textContent=pick&&pick.bad.length?pick.bad.length+" file(s) have names that cannot be used, for example "+pick.bad[0]+". Rename them with letters, digits, spaces and _ . - + ( ) = , @":"";
   if(pick&&!$("#up-name").value) $("#up-name").value=upName(pick.root);
   var wd=(state&&state.workdir)||"<run folder>", big=pick&&pick.total>UP_BIG;
   $("#up-big").innerHTML=big?'<div class="upbig">This is '+formatBytes(pick.total)+'. Through the browser that can take hours. rsync from a terminal on this computer is faster and goes on after a break:<code>rsync -avP --partial '+esc(pick.root||"FOLDER")+'/ '+esc((state&&state.user)||"you")+'@&lt;login node&gt;:'+esc(wd.replace(/\/+$/,"")+(kind==="model"?"/models/":"/data/")+($("#up-name").value||upName(pick.root)))+'/</code>Then use <b>Add a folder</b> to put it on this page. You can still upload here if you prefer.</div>':"";
-  $("#up-go").disabled=!(pick&&pick.files.length&&!pick.bad.length);
+  $("#up-go").disabled=!(pick&&pick.files.length&&!pick.bad.length&&!(mc&&mc.why));
 }
-document.addEventListener("click",function(e){ if(e.target&&e.target.closest&&e.target.closest("#up-drop")) $("#up-files").click(); });
+document.addEventListener("click",function(e){
+  if(e.target&&e.target.id==="up-pickfiles"){ e.preventDefault(); e.stopPropagation(); $("#up-mfiles").click(); return; }
+  if(e.target&&e.target.closest&&e.target.closest("#up-drop")) $("#up-files").click(); });
+document.addEventListener("change",function(e){ if(e.target&&e.target.id==="up-mfiles") upShowPick(upPick("model",e.target.files)); });
+function upDropped(dt){                                 /* the files of a drop, with the paths inside a dropped folder */
+  var items=dt&&dt.items?Array.prototype.slice.call(dt.items):[], entries=items.map(function(i){ return i.webkitGetAsEntry&&i.webkitGetAsEntry(); }).filter(Boolean);
+  if(!entries.length) return Promise.resolve(Array.prototype.slice.call((dt&&dt.files)||[]));
+  var one=entries.length===1&&entries[0].isDirectory, out=[];
+  function walk(en){
+    if(en.isFile) return new Promise(function(ok){ en.file(function(f){ var p=en.fullPath.replace(/^\//,""); f._rel=one?p.split("/").slice(1).join("/"):p; out.push(f); ok(); },function(){ ok(); }); });
+    var rd=en.createReader(), all=[];
+    return new Promise(function(ok){ (function more(){ rd.readEntries(function(es){ if(!es.length) return Promise.all(all.map(walk)).then(function(){ ok(); }); all=all.concat(Array.prototype.slice.call(es)); more(); },function(){ ok(); }); })(); });
+  }
+  return Promise.all(entries.map(walk)).then(function(){ if(one) out.root=entries[0].name; return out; });
+}
+document.addEventListener("click",function(e){
+  var t=e.target; if(!t||!t.closest||!$("#up-zones")||!t.closest("#anabody")) return;
+  var m=t.closest("[data-upmode]"); if(m){ UPS.mode=m.getAttribute("data-upmode"); UPS.p={}; $("#up-mode").querySelectorAll("[data-upmode]").forEach(function(c){ c.classList.toggle("on",c===m); c.setAttribute("aria-pressed",c===m?"true":"false"); }); upZones(); upShowPick(null); return; }
+  var c=t.closest("[data-upclr]"); if(c){ e.preventDefault(); e.stopPropagation(); delete UPS.p[c.getAttribute("data-upclr")]; upZones(); upShowPick(upMerged()); return; }
+  var d=t.closest("[data-updir]"); if(d){ e.preventDefault(); e.stopPropagation(); $('[data-upindir="'+d.getAttribute("data-updir")+'"]').click(); return; }
+  var z=t.closest("[data-upz]"); if(z) $('[data-upin="'+z.getAttribute("data-upz")+'"]').click();
+  if(t.id==="up-holdon") $("#up-holdpct").style.display=t.checked?"":"none";
+});
+document.addEventListener("change",function(e){
+  var t=e.target, k=t&&t.getAttribute&&(t.getAttribute("data-upin")||t.getAttribute("data-upindir")); if(!k) return;
+  if(t.files&&t.files.length){ UPS.p[k]=upPick("data",t.files); } upZones(); upShowPick(upMerged());
+});
 document.addEventListener("keydown",function(e){ if(e.target&&e.target.id==="up-drop"&&(e.key==="Enter"||e.key===" ")){ e.preventDefault(); $("#up-files").click(); } });
 document.addEventListener("change",function(e){ if(e.target&&e.target.id==="up-files") upShowPick(upPick($("#anabody").getAttribute("data-up"),e.target.files)); });
 document.addEventListener("input",function(e){ if(e.target&&e.target.id==="up-name"&&upShowPick.p) upShowPick(upShowPick.p); });
 ["dragover","dragleave","drop"].forEach(function(ev){ document.addEventListener(ev,function(e){
-  var z=e.target&&e.target.closest&&e.target.closest("#up-drop"); if(!z) return; e.preventDefault();
+  var z=e.target&&e.target.closest&&e.target.closest("#up-drop,[data-upz]"); if(!z) return; e.preventDefault();
+  if(z.hasAttribute("data-upz")){ z.classList.toggle("over",ev==="dragover"); if(ev==="drop"&&e.dataTransfer){ var zk=z.getAttribute("data-upz"); upDropped(e.dataTransfer).then(function(fs){ UPS.p[zk]=upPick("data",fs); upZones(); upShowPick(upMerged()); }); } return; }
   z.classList.toggle("over",ev==="dragover");
-  if(ev==="drop"&&$("#anabody").getAttribute("data-up")==="data"&&e.dataTransfer) upShowPick(upPick("data",e.dataTransfer.files));
+  if(ev==="drop"&&e.dataTransfer){ var kd=$("#anabody").getAttribute("data-up"); upDropped(e.dataTransfer).then(function(fs){ upShowPick(upPick(kd,fs)); }); }
 }); });
 document.addEventListener("click",function(e){
   if(!e.target||e.target.id!=="up-go") return;
   var kind=$("#anabody").getAttribute("data-up"), pick=upShowPick.p, name=$("#up-name").value.trim(), note=$("#up-note").value;
+  var hold=kind==="data"&&$("#up-holdon")&&$("#up-holdon").checked&&$("#up-hold").style.display!=="none"?{hold_val:$("#up-hval").value,hold_test:$("#up-htest").value}:null;
   if(!pick||!pick.files.length) return;
   e.target.disabled=true; $("#up-msg").textContent="";
   postLaunch({kind:"upload",action:"begin",what:kind,name:name,note:note,files:pick.files.map(function(x){ return {path:x.path,size:x.size}; })}).then(function(r){
     if(!(r.j&&r.j.ok)){ $("#up-msg").textContent=(r.j&&r.j.error)||"The upload could not start."; e.target.disabled=false; return; }
     $("#anabox").close();
-    UP={id:r.j.id,kind:kind,name:name,files:pick.files,i:0,off:0,total:pick.total,sent:0,chunk:Math.min(8*2**20,r.j.chunk||8*2**20),tries:0,t0:Date.now(),over:false,err:"",ctl:null};
+    UP={id:r.j.id,kind:kind,name:name,hold:hold,files:pick.files,i:0,off:0,total:pick.total,sent:0,chunk:Math.min(8*2**20,r.j.chunk||8*2**20),tries:0,t0:Date.now(),over:false,err:"",ctl:null};
     upTray(); upNext();
   }).catch(function(){ $("#up-msg").textContent="The page could not reach the hub."; e.target.disabled=false; });
 });
+function ownTestPicks(){                       /* datasets with a test part: one click fills in the test data */
+  var ds=((pathOpts&&pathOpts.datasets)||[]).map(function(d){ return {name:d.name,v:d.versions[0]}; }).filter(function(x){ return x.v&&x.v.parts&&x.v.parts.test; });
+  if(!ds.length) return '<div class="sub" style="margin-top:6px">No dataset has a test part yet: split one under Datasets, More, Split data, or give a test file below.</div>';
+  return '<div class="chips" style="margin-top:8px">'+ds.map(function(x){ var p=x.v.parts.test; return chip(x.name+" v"+x.v.version+" · test",launchForm.own.data===p,'data-owntest="'+esc(p)+'" data-ownname="'+esc((x.name+"_test").replace(/[^A-Za-z0-9_]+/g,"_").replace(/^[^A-Za-z]+/,"t_").slice(0,60))+'"'); }).join("")+'</div>';
+}
+function partsLine(p){ if(!p) return ""; var n={train:"train",val:"validation",test:"test"}, R=p.rows||{}, rk={train:"train",val:"validation",test:"test"};
+  return ["train","val","test"].filter(function(k){ return p[k]; }).map(function(k){ return n[k]+(R[rk[k]]!=null?" "+Number(R[rk[k]]).toLocaleString():""); }).join(" / "); }
+function partsText(p){ var n={train:"training",val:"validation",test:"test"}, k=["train","val","test"].filter(function(x){ return p&&p[x]; }); return k.map(function(x){ return n[x]; }).join(", ")+" parts"; }
 function upDoneBytes(){ var n=0; for(var k=0;k<UP.i;k++) n+=UP.files[k].size; return n+UP.off; }
 function upNext(){
   if(!UP||UP.over) return;
@@ -2855,10 +2951,10 @@ function upRetry(why){
 function upFail(msg,canRetry){ UP.err=msg; UP.paused=!!canRetry; if(!canRetry) UP.over=true; upTray(); }
 function upFinish(){
   UP.err=""; UP.finishing=true; upTray();
-  postLaunch({kind:"upload",action:"finish",id:UP.id}).then(function(r){
+  postLaunch(Object.assign({kind:"upload",action:"finish",id:UP.id},UP.hold||{})).then(function(r){
     if(!(r.j&&r.j.ok)) return upFail((r.j&&r.j.error)||"The files arrived but could not be saved.");
     UP.over=true; UP.done=true; upTray();
-    toast(r.j.kind==="model"?"Uploaded "+UP.name+". It is on the Models page.":"Uploaded "+UP.name+". Fingerprinting it as a dataset version …");
+    toast(r.j.kind==="model"?"Uploaded "+UP.name+". It is on the Models page.":r.j.warning?"Uploaded "+UP.name+". "+r.j.warning:"Uploaded "+UP.name+(r.j.parts?" with "+partsText(r.j.parts):"")+". Fingerprinting it as a dataset version …");
     if(r.j.kind==="data") watchTask();
     loadModels(); setTimeout(function(){ if(UP&&UP.done){ UP=null; upTray(); } },8000);
   }).catch(function(){ upRetryFinish(); });
@@ -3096,6 +3192,7 @@ function offer(){
   offers.modeladd={ic:"save",t:"Add a folder",d:"A model already on the cluster, or one you removed",attrs:'data-act="model-add"'};
   offers.export={ic:"box",t:"Save as full model",d:"Your trained adapter plus its base model, as one model that runs on its own",attrs:'data-open="tools" data-tool="export"'};
   offers.clean={ic:"data",t:"Clean and filter data",d:"Drop broken rows and duplicates, mask personal data",attrs:'data-open="tools" data-tool="clean"'};
+  offers.split={ic:"data",t:"Split data",d:"Make training, validation and test parts",attrs:'data-open="tools" data-tool="split"'};
   offers.judge={ic:"compare",t:"LLM judge",d:"A stronger model scores the answers, or code tests check them",attrs:'data-open="tools" data-tool="judge"'};
   offers.mlflow={ic:"chart",t:"MLflow",d:"Experiments, runs, the model registry and the GPU charts",href:MLFLOW,off:PROXY&&!pl.mlflow,
     sub:PROXY?null:{t:run?"GPU charts (Grafana) of job #"+run.id:"GPU charts (Grafana): open while a training job runs",href:run?"http://grafana-"+run.id+".localhost:"+PORT+"/":""}};
@@ -3810,7 +3907,7 @@ document.addEventListener("click", function(e){ var b=e.target.closest("[data-ca
 $("#chat-close").addEventListener("click", function(){ if(chat.job) doCancel(chat.job,"Stop endpoint",$("#chat-close")); });
 
 /* ---- start a job ---- */
-var launchForm = {opts:null, kind:"train", run:"", note:"", evalSel:[], own:{name:"",data:"",q:"question",a:"answer"}, shots:"", skipBase:false, rinfo:null, step:0, regname:"", alias:"",
+var launchForm = {opts:null, kind:"train", run:"", note:"", evalSel:[], own:{name:"",data:"",q:"question",a:"answer",kind:"qa"}, shots:"", skipBase:false, rinfo:null, step:0, regname:"", alias:"",
   rc:{name:"my-run",save:"",ep:"",cp:"",kind:"text",mods:["image"],model:"",method:"qlora",train:"",val:"",steps:"300",lr:"1e-4",rank:"16",batch:"",accum:"",every:"",ckpt:"on",keep:"",ckdir:"",tuning:"lora",evals:"",hsdp:"",stages:"",micro:"",yaml:"",copy:false,base:"",settings:{},open:{},raw:{train:"",val:"",format:"chatml",seq:"",media:""},modelOther:false,dataMode:"",trainOther:false,valOther:false,trainPath:"",valPath:""}, nodes:2, hours:"", tasks:{arc_easy:1,hellaswag:1}, quick:true, confirm:false, busy:false,
   sw:{name:"sweep-1",mode:"grid",trials:"6",rows:[{k:"training.lr",v:"5e-5, 1e-4, 2e-4"},{k:"lora.r",v:"8, 16"}]},
   tl:{tool:"recommend",mode:"pairwise",format:"chatml",pii:true}, autoRestart:true};
@@ -4103,7 +4200,7 @@ function renderStart(){
   Array.prototype.forEach.call($("#startkind").querySelectorAll(".choice"), function(b){ b.setAttribute("aria-pressed", b.getAttribute("data-k")===k?"true":"false"); });
   var ds=$("#startkind .choice[data-k="+k+"] span"); $("#startdesc").textContent=ds?ds.textContent:"";
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
-  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Estimate resources",export:"Save as full model",clean:"Clean and filter data",judge:"LLM judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
+  var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Estimate resources",export:"Save as full model",clean:"Clean and filter data",split:"Split data",judge:"LLM judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
   if(k==="tools") $("#startdesc").textContent=({recommend:"Method, GPUs, nodes and time for a model",export:"Fold the adapter into the base model, as a Hugging Face folder",clean:"Drop broken rows and duplicates, mask personal data",judge:"A stronger model scores the answers, or code tests check them"})[launchForm.tl.tool]||"";
   if(k==="recipe"&&!launchForm.rc.prepOnly){ var vl=launchForm.rc.kind==="multimodal"; $("#starttitle").textContent=vl?"Fine-tune a vision-language model":"Fine-tune a language model"; $("#startdesc").textContent=vl?"A model that reads images, video or audio with text":"A model that reads and writes text"; }
   if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Tokenize data"; $("#startdesc").textContent="Turn raw files into training data"; }
@@ -4146,10 +4243,12 @@ function renderStart(){
     h+='<div class="srow"><label class="lbl">'+(k==="eval"?"Models":"Model")+'</label>'+mp.html+'</div>';
     if(k==="eval") h+='<div class="srow"><label class="lbl">Tests</label><div class="chips">'+testChips(o)+'</div>'+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+evTd(o)+
-        (launchForm.own.open?'<div data-own="1" style="margin-top:12px"><div class="subhead">Add a test of your own</div><div><div class="sub">A JSONL file with one question and its right answer per line. It becomes a test you can tick above and use on any model.</div>'+
+        (launchForm.own.open?'<div data-own="1" style="margin-top:12px"><div class="subhead">Add a test of your own</div><div><div class="sub">It becomes a test you can tick above and use on any model.</div>'+
+          '<div class="chips" style="margin-top:8px">'+chip("Questions and answers",launchForm.own.kind!=="text",'data-ownk="qa"')+chip("Held-out test data",launchForm.own.kind==="text",'data-ownk="text"')+'</div>'+
+          (launchForm.own.kind==="text"?ownTestPicks():'')+
           '<input id="f-tname" type="text" value="'+esc(launchForm.own.name)+'" placeholder="name of the test, for example my_support_questions" style="margin-top:8px">'+
           '<input id="f-tdata" data-path="data" type="text" value="'+esc(launchForm.own.data)+'" placeholder="/scratch/<project>/<username>/data/my_test.jsonl" style="margin-top:6px">'+
-          '<div class="chips" style="margin-top:8px"><label class="muted">Question field <input id="f-tq" type="text" value="'+esc(launchForm.own.q)+'" style="width:110px"></label><label class="muted">Answer field <input id="f-ta" type="text" value="'+esc(launchForm.own.a)+'" style="width:110px"></label>'+
+          '<div class="chips" style="margin-top:8px">'+(launchForm.own.kind==="text"?'<span class="muted">Scored on how well the model predicts the held-out text: perplexity and bits per byte, lower is better.</span>':'<label class="muted">Question field <input id="f-tq" type="text" value="'+esc(launchForm.own.q)+'" style="width:110px"></label><label class="muted">Answer field <input id="f-ta" type="text" value="'+esc(launchForm.own.a)+'" style="width:110px"></label>')+
           '<button class="btn small" id="f-tgo" type="button">Add the test</button></div></div></div>':'')+
         '<div class="sub">The test data must be downloaded once: <code>python -m bhaskera.launcher.evaluate prepare --tasks &lt;names&gt;</code></div></div>'+
       '<div class="srow"><label class="lbl" for="f-limit">Examples per test</label><div class="chips">'+chip("200 · quick check",launchForm.quick&&!launchForm.limitOwn,'data-q="1"')+chip("All · full test",!launchForm.quick&&!launchForm.limitOwn,'data-q="0"')+
@@ -4278,8 +4377,9 @@ function recipeForm(o){
       if(fl.indexOf(r.raw.format)<0) r.raw.format="chatml";
       var savedRaw=((pathOpts&&pathOpts.datasets)||[]).map(function(d){ return {name:d.name,v:d.versions[0]}; }).filter(function(x){ return x.v&&x.v.kind!=="tokenized"; });
       var rkey=function(x){ return x.name+" v"+x.v.version; };
-      var rawCustom=!savedRaw.some(function(x){ return x.v.path===r.raw.train&&rkey(x)===r.raw.pick; });
-      if(savedRaw.length) h+='<div class="srow"><label class="lbl">Saved data</label><div class="chips">'+savedRaw.map(function(x){ return chip(rkey(x),!rawCustom&&rkey(x)===r.raw.pick,'data-rawpick="'+esc(x.v.path)+'" data-rawkey="'+esc(rkey(x))+'" data-rawlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+'"'); }).join("")+chip("Custom path",rawCustom,'data-rawpick=""')+'</div></div>';
+      var rtrain=function(x){ return (x.v.parts&&x.v.parts.train)||x.v.path; };
+      var rawCustom=!savedRaw.some(function(x){ return rtrain(x)===r.raw.train&&rkey(x)===r.raw.pick; });
+      if(savedRaw.length) h+='<div class="srow"><label class="lbl">Saved data</label><div class="chips">'+savedRaw.map(function(x){ return chip(rkey(x),!rawCustom&&rkey(x)===r.raw.pick,'data-rawpick="'+esc(rtrain(x))+'" data-rawval="'+esc((x.v.parts&&x.v.parts.val)||"")+'" data-rawkey="'+esc(rkey(x))+'" data-rawlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+(x.v.parts?" · "+partsText(x.v.parts):"")+'"'); }).join("")+chip("Custom path",rawCustom,'data-rawpick=""')+'</div></div>';
       h+='<div class="srow"><label class="lbl" for="f-rawtrain">Files</label>'+
          '<input id="f-rawtrain" data-path="data" type="text" value="'+esc(r.raw.train)+'" placeholder="training file: /path/to/train.jsonl"'+(rawCustom?'':' hidden')+'>'+
          '<input id="f-rawval" data-path="data" type="text" value="'+esc(r.raw.val)+'" placeholder="validation file (optional)" style="margin-top:6px">'+
@@ -4373,16 +4473,17 @@ function toolsForm(o){
   } else if(t.tool==="export"){
     h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>'+
        '<div class="srow"><label class="lbl" for="f-tname">Folder name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="my-model-full" maxlength="64"><div class="sub">Written to <code>exports/&lt;name&gt;</code> in your run folder: an ordinary Hugging Face model folder with the adapter added in, ready for vLLM or to share. Runs as a CPU job.</div></div>';
-  } else if(t.tool==="clean"){
+  } else if(t.tool==="clean"||t.tool==="split"){
     var saved=((pathOpts&&pathOpts.datasets)||[]).map(function(d){ return {name:d.name,v:d.versions[0]}; }).filter(function(x){ return x.v&&x.v.kind!=="tokenized"&&x.v.status!=="missing"; });
     var key=function(x){ return x.name+" v"+x.v.version; };
     var onSaved=saved.some(function(x){ return x.v.path===t.input&&key(x)===t.pick; }), custom=!onSaved;
     h+='<div class="srow"><label class="lbl">Data</label><div class="chips">'+saved.map(function(x){ return chip(key(x),t.input===x.v.path&&key(x)===t.pick,'data-tpick="'+esc(x.v.path)+'" data-tkey="'+esc(key(x))+'" data-tlay="'+esc(x.v.layout||"")+'" title="'+esc(x.v.path)+'"'); }).join("")+chip("Custom path",custom,'data-tpick=""')+'</div>'+
        (saved.length?'':'<div class="sub">No saved datasets yet: download one under Datasets, or give a path.</div>')+'</div>'+
        '<div class="srow"'+(custom?'':' hidden')+'><label class="lbl" for="f-tinput">Data file or folder</label><input id="f-tinput" data-path="data" type="text" value="'+esc(t.input||"")+'" placeholder="/scratch/<project>/<username>/data/train.parquet"><div class="sub">JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text, also .gz.</div></div>'+
+       (t.tool==="split"?splitFields(t):
        '<div class="srow"><label class="lbl">Layout</label><div class="chips">'+["chatml","alpaca","sharegpt","prompt_completion","text"].concat(["dolly","qa","tool_calling","reasoning"].indexOf(t.format)>=0?[t.format]:[]).map(function(f){ return chip(f,t.format===f,'data-tfmt="'+f+'"'); }).join("")+'</div></div>'+
        '<div class="srow"><label class="lbl" for="f-tname">Output name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="&lt;data folder&gt;-cleaned" maxlength="64"><div class="sub">Written to <code>data/clean/&lt;name&gt;.jsonl</code> and registered under that name in Datasets. Unreadable rows, rows without an answer and duplicates are removed, and the text is repaired.</div></div>'+
-       '<div class="srow"><label><input id="f-tpii" type="checkbox"'+(t.pii?" checked":"")+'> Hide personal data: e-mails, phone numbers, card, Aadhaar and social security numbers, IP addresses, passwords and keys</label></div>';
+       '<div class="srow"><label><input id="f-tpii" type="checkbox"'+(t.pii?" checked":"")+'> Hide personal data: e-mails, phone numbers, card, Aadhaar and social security numbers, IP addresses, passwords and keys</label></div>');
   } else {
     h+='<div class="srow"><label class="lbl">Trained model</label>'+runList()+'</div>'+
        '<div class="srow"><label class="lbl">What to do</label><div class="chips">'+chip("Compare with the base model",t.mode==="pairwise",'data-tmode="pairwise"')+chip("Score each answer 1-10",t.mode==="rubric",'data-tmode="rubric"')+chip("Run code tests",t.mode==="code",'data-tmode="code"')+'</div>'+
@@ -4392,6 +4493,13 @@ function toolsForm(o){
        '<div class="srow"><label class="lbl" for="f-tlimit">How many</label><input id="f-tlimit" type="number" min="1" value="'+esc(t.limit||"")+'" placeholder="all" style="width:110px"></div>';
   }
   return h;
+}
+function splitFields(t){
+  var pct=function(id,v,lbl,tip){ return '<label class="lbl" for="'+id+'">'+lbl+'</label><div class="chips"><input id="'+id+'" type="number" min="0" max="49" step="0.5" value="'+esc(v)+'" style="width:90px"><span class="muted">%</span></div><div class="sub">'+tip+'</div>'; };
+  return '<div class="srow half">'+pct("f-tval",t.val!=null?t.val:2,"Validation","Checked during training: eval loss, the best checkpoint and early stopping.")+'</div>'+
+    '<div class="srow half">'+pct("f-ttest",t.test!=null?t.test:2,"Test","Held out: training never reads it. Score the finished model on it under Evaluation. 0 makes no test part.")+'</div>'+
+    '<div class="srow"><label class="lbl" for="f-tname">Output name</label><input id="f-tname" type="text" value="'+esc(t.name||"")+'" placeholder="&lt;data&gt;-split" maxlength="64"><div class="sub">Written to <code>data/split/&lt;name&gt;/</code> as train.jsonl, validation.jsonl and test.jsonl, and registered under that name in Datasets. The same seed gives the same split every time.</div></div>'+
+    '<div class="srow"><label class="lbl" for="f-tseed">Seed</label><input id="f-tseed" type="number" min="0" value="'+esc(t.seed!=null?t.seed:0)+'" style="width:110px"></div>';
 }
 function slug(t){ return String(t).toLowerCase().replace(/[^a-z0-9_.-]+/g,"-").replace(/^[^a-z0-9]+/,"").slice(0,64)||"model"; }
 function stoppedList(){
@@ -4487,6 +4595,7 @@ function formData(action){
     if(t.tool==="recommend"){ f.model=val("f-tmodel"); var tb=parseFloat(val("f-ttokens")); t.tokensB=val("f-ttokens"); if(tb>0) f.tokens=String(Math.max(1,Math.round(tb*1e9))); }
     else if(t.tool==="export"){ f.run=val("f-run"); if(val("f-tname")) f.name=val("f-tname"); }
     else if(t.tool==="clean"){ f.input=val("f-tinput"); f.format=t.format; f.mask_pii=$("#f-tpii").checked; if(val("f-tname")) f.name=val("f-tname"); }
+    else if(t.tool==="split"){ f.input=val("f-tinput"); t.val=val("f-tval"); t.test=val("f-ttest"); t.seed=val("f-tseed"); f.val=t.val; f.test=t.test; f.seed=t.seed; if(val("f-tname")) f.name=val("f-tname"); }
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
   else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=!!($("#f-4bit")&&$("#f-4bit").checked); if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&launchForm.sv){ var sv=launchForm.sv; f.engine=sv.engine||"ray"; f.four_bit=!!sv.four; if(parseInt(sv.nodes,10)>1) f.nodes=sv.nodes; if(sv.replicas&&f.engine!=="transformers") f.replicas=sv.replicas; if(sv.tp) f.tensor_parallel=sv.tp; if(sv.dtype&&sv.dtype!=="bfloat16") f.dtype=sv.dtype; if(sv.ctx) f.context_len=sv.ctx; if(sv.cap) f.max_answer=sv.cap; if(sv.users) f.users=sv.users; if(sv.prefix) f.shared_prefix=true; if(sv.trust) f.trust_remote_code=true; }
@@ -4524,7 +4633,7 @@ function send(action){
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(r){
     clearInterval(tickTimer);
     if(r.j.error){ showResult("bad","Not started",r.j.error); return; }
-    if(r.j.pending){ followStart(r.j.pending, launchForm.kind==="train"?"Training":launchForm.kind==="serve"?"Endpoint":launchForm.kind==="resume"?"Resumed run":launchForm.kind==="tools"?({export:"Export",clean:"Cleaning",judge:"Judging"}[launchForm.tl.tool]||"Tool"):"Benchmark"); $("#startbox").close(); return; }
+    if(r.j.pending){ followStart(r.j.pending, launchForm.kind==="train"?"Training":launchForm.kind==="serve"?"Endpoint":launchForm.kind==="resume"?"Resumed run":launchForm.kind==="tools"?({export:"Export",clean:"Cleaning",split:"Splitting",judge:"Judging"}[launchForm.tl.tool]||"Tool"):"Benchmark"); $("#startbox").close(); return; }
     if(r.j.dry&&launchForm.kind==="recipe"){ showResult("ok","This is the recipe that would be written. Nothing was saved yet.",r.j.output); return; }
     if(r.j.ok&&launchForm.kind==="recipe"){
       launchForm.recipe=r.j.recipe; toast("Saved the recipe "+r.j.recipe+". Next: choose how many nodes and press Start to train it.");
@@ -4541,7 +4650,7 @@ function send(action){
       toast(r.j.output.split("\n")[0]+". It is listed under Models."); $("#startbox").close(); loadModels(); return;
     }
     if(r.j.ok){
-      var what=launchForm.kind==="train"?"Training":launchForm.kind==="serve"?"Endpoint":launchForm.kind==="resume"?"Resumed run":launchForm.kind==="tools"?({export:"Export",clean:"Cleaning",judge:"Judging"}[launchForm.tl.tool]||"Tool"):"Benchmark";
+      var what=launchForm.kind==="train"?"Training":launchForm.kind==="serve"?"Endpoint":launchForm.kind==="resume"?"Resumed run":launchForm.kind==="tools"?({export:"Export",clean:"Cleaning",split:"Splitting",judge:"Judging"}[launchForm.tl.tool]||"Tool"):"Benchmark";
       toast(what+" submitted as job #"+r.j.job+(launchForm.kind==="serve"?". The chat opens on this page when the model is loaded.":"."));
       $("#startbox").close(); refresh();
       setTimeout(function(){ var c=document.querySelector('[data-job-card="'+r.j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500);
@@ -4565,7 +4674,7 @@ function followStart(token, what){
   setTimeout(look, 600);
 }
 function addOwnTest(){
-  var o=launchForm.own, f={kind:"evaltask",action:"start",name:o.name,data:o.data,question_field:o.q||"question",answer_field:o.a||"answer"};
+  var o=launchForm.own, f={kind:"evaltask",action:"start",name:o.name,data:o.data,question_field:o.q||"question",answer_field:o.a||"answer",test_kind:o.kind||"qa"};
   showResult("","Writing the test …","");
   api("api/launch",{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(f)}).then(function(x){
     if(x.j.error){ showResult("bad","Not added",x.j.error); return; }
@@ -4663,6 +4772,8 @@ $("#startfields").addEventListener("click", function(e){
   else if(b.hasAttribute("data-alltests")){ launchForm.allTests=b.getAttribute("data-alltests")==="1"; renderStart(); }
   else if(b.hasAttribute("data-t")){ var t=b.getAttribute("data-t"); launchForm.tasks[t]=!launchForm.tasks[t]; renderStart(); }
   else if(b.hasAttribute("data-q")){ launchForm.quick=b.getAttribute("data-q")==="1"; launchForm.limitOwn=""; renderStart(); }
+  else if(b.hasAttribute("data-ownk")){ launchForm.own.kind=b.getAttribute("data-ownk"); renderStart(); }
+  else if(b.hasAttribute("data-owntest")){ launchForm.own.data=b.getAttribute("data-owntest"); if(!launchForm.own.name) launchForm.own.name=b.getAttribute("data-ownname"); renderStart(); }
   else if(b.hasAttribute("data-method")){ launchForm.rc.method=b.getAttribute("data-method"); if(launchForm.rc.tuning==="full"&&(launchForm.rc.method==="qlora"||launchForm.rc.method==="pipeline")){ launchForm.rc.tuning="lora"; setTuningLr("lora"); } renderStart(); }
   else if(b.hasAttribute("data-tuning")){
     var tn=b.getAttribute("data-tuning"); launchForm.rc.tuning=tn; setTuningLr(tn);
@@ -4690,7 +4801,7 @@ $("#startfields").addEventListener("click", function(e){
   else if(b.hasAttribute("data-lr")){ launchForm.rc.lr=b.getAttribute("data-lr"); renderStart(); }
   else if(b.hasAttribute("data-rank")){ launchForm.rc.rank=b.getAttribute("data-rank"); renderStart(); }
   else if(b.hasAttribute("data-ckpt")){ launchForm.rc.ckpt=b.getAttribute("data-ckpt"); renderStart(); }
-  else if(b.hasAttribute("data-rawpick")){ var rp=b.getAttribute("data-rawpick"), rl=b.getAttribute("data-rawlay"); launchForm.rc.raw.train=rp; launchForm.rc.raw.pick=b.getAttribute("data-rawkey")||"";
+  else if(b.hasAttribute("data-rawpick")){ var rp=b.getAttribute("data-rawpick"), rl=b.getAttribute("data-rawlay"); launchForm.rc.raw.train=rp; launchForm.rc.raw.pick=b.getAttribute("data-rawkey")||""; if(b.getAttribute("data-rawval")) launchForm.rc.raw.val=b.getAttribute("data-rawval");
     if(rl&&["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"].indexOf(rl)>=0) launchForm.rc.raw.format=rl; renderStart(); if(!rp&&$("#f-rawtrain")) $("#f-rawtrain").focus(); }
   else if(b.hasAttribute("data-fmt")){ launchForm.rc.raw.format=b.getAttribute("data-fmt"); renderStart(); }
   else if(b.id==="f-rawgo"){ prepareData(); }
@@ -4764,6 +4875,7 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.id==="f-rawseq"){ launchForm.rc.raw.seq=e.target.value.trim(); }
   else if(e.target.id==="f-tname"){ launchForm.own.name=e.target.value.trim(); }
   else if(e.target.id==="f-tdata"){ launchForm.own.data=e.target.value.trim(); }
+  else if(e.target.id==="f-tname"&&launchForm.own){ launchForm.own.name=e.target.value.trim(); }
   else if(e.target.id==="f-tq"){ launchForm.own.q=e.target.value.trim(); }
   else if(e.target.id==="f-ta"){ launchForm.own.a=e.target.value.trim(); }
   else if(e.target.id==="f-skipbase"){ launchForm.skipBase=e.target.checked; }
@@ -5764,7 +5876,7 @@ var PLANNED={synth:planned("Synthetic data","Generate training examples with a l
 function pageMenu(name){
   var o=offer(), P=PLANNED;
   return ({"data-add":popGroup("",[DL.updata,DL.data,o.dataadd]),
-    "data-process":popGroup("",[o.clean,o.prep]),
+    "data-process":popGroup("",[o.clean,o.split,o.prep]),
     "train-new":popGroup("Fine-tune",[o.text,o.image])+"<hr>"+popGroup("",[o.train,o.sweep]),
     "train-more":popGroup("",[o.resume,o.recommend]),
     "eval-new":popGroup("",[o.bench,o.judge]),
@@ -5774,7 +5886,7 @@ function pageMenu(name){
 }
 function newJobMenu(){
   var o=offer(), P=PLANNED;
-  return [popGroup("Data",[o.clean,o.prep]),
+  return [popGroup("Data",[o.clean,o.split,o.prep]),
     popGroup("Training",[o.text,o.image,o.train,o.sweep,o.resume]),
     popGroup("Evaluation",[o.bench,o.judge]),
     popGroup("Inference",[DEPLOY,o.export])].join("<hr>");

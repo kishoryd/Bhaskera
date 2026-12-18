@@ -147,6 +147,7 @@ class DataConfig:
     path: Optional[str] = None        # single-source shorthand (used as train)
     train_path: Optional[str] = None    # training data: a file, a folder or a glob (hf://owner/dataset downloads one)
     val_path: Optional[str] = None    # validation data, same forms as train_path; used for eval loss
+    test_path: Optional[str] = None   # held-out test data, same forms: training never reads it; for a final score (Evaluation)
     # Image classifiers (model.kind: image_classifier): the class names, in label-id order. Read from the training file by the
     # launcher when not given; listing them fixes the order (and so the label ids) across runs.
     class_names: list[str] = field(default_factory=list)
@@ -511,6 +512,7 @@ def _data_config(data_raw) -> DataConfig:
         path=data_raw.get("path"),
         train_path=data_raw.get("train_path"),
         val_path=data_raw.get("val_path"),
+        test_path=data_raw.get("test_path"),
         class_names=_as_str_list(data_raw.get("class_names", [])),
         val_tokenized_path=data_raw.get("val_tokenized_path"),
         column_map=dict(data_raw.get("column_map", {}) or {}),

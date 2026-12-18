@@ -432,18 +432,63 @@ def process_results(doc, results):
 """
 
 
+_TEXT_TASK_TEMPLATE = """# Held-out test of your own, written by: python -m bhaskera.launcher.evaluate init-task --kind text
+# The model reads every row of the test data (never used in training) and the score is how well it predicts the text:
+# word and byte perplexity and bits per byte, lower is better. Run it with:
+#   ./submit.sh eval --run <run id> --tasks {name}
+task: {name}
+dataset_path: {loader}
+dataset_kwargs:
+  data_files:
+    test: {data}
+test_split: test
+output_type: loglikelihood_rolling
+doc_to_text: ""
+doc_to_target: !function {name}_utils.doc_to_target
+metric_list:
+  - metric: word_perplexity
+  - metric: byte_perplexity
+  - metric: bits_per_byte
+metadata:
+  version: 1.0
+"""
+
+_TEXT_UTILS_TEMPLATE = '"""Turns one row of the test data into the text the model is scored on, whatever its layout."""\n\n\ndef _turns(turns):\n    out = []\n    for t in turns or []:\n        if isinstance(t, dict):\n            who = t.get("role") or t.get("from") or ""\n            said = t.get("content") if "content" in t else t.get("value", "")\n            out.append(f"{who}: {said}" if who else str(said))\n    return out\n\n\ndef doc_to_target(doc):\n    for key in ("messages", "conversations", "conversation"):\n        if isinstance(doc.get(key), list):\n            return "\\n".join(_turns(doc[key]))\n    if doc.get("text"):\n        return str(doc["text"])\n    parts = [doc.get(k) for k in ("system", "instruction", "input", "prompt", "question", "context",\n                                   "output", "response", "completion", "answer", "chosen")]\n    return "\\n".join(str(p) for p in parts if p)\n'
+
+
+def _text_source(path: Path) -> tuple[str, str]:
+    """(loader, data_files) for a test file or a folder of them (a downloaded dataset's _splits/test)."""
+    kinds = {".jsonl": "json", ".json": "json", ".ndjson": "json", ".parquet": "parquet", ".csv": "csv", ".arrow": "arrow"}
+    files = [f for f in sorted(path.iterdir()) if f.is_file()] if path.is_dir() else [path]
+    ext = lambda f: f.name.lower().removesuffix(".gz").rsplit(".", 1)[-1]
+    loaders = {kinds.get("." + ext(f)) for f in files}
+    if not files or None in loaders or len(loaders) != 1:
+        raise EvalError(f"{path}: the test data must be JSONL, JSON, Parquet, CSV or Arrow files of one type")
+    return loaders.pop(), (str(path) + "/*" if path.is_dir() else str(path))
+
+
 def cmd_init_task(args) -> int:
     import re
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,60}", args.name):
         raise EvalError("the test name is letters, digits and _, starting with a letter")
     data = Path(args.data).resolve()
+    out = Path(args.out)
+    if getattr(args, "kind", "qa") == "text":
+        if not data.exists():
+            raise EvalError(f"the test data {args.data} does not exist")
+        loader, files = _text_source(data)
+        out.mkdir(parents=True, exist_ok=True)
+        path = out / f"{args.name}.yaml"
+        path.write_text(_TEXT_TASK_TEMPLATE.format(name=args.name, data=files, loader=loader))
+        (out / f"{args.name}_utils.py").write_text(_TEXT_UTILS_TEMPLATE)
+        print(f"wrote {path}\nrun it with:  ./submit.sh eval --run <run id> --tasks {args.name}")
+        return 0
     if not data.is_file():
         raise EvalError(f"the data file {args.data} does not exist")
     first = json.loads(next(l for l in data.read_text().splitlines() if l.strip()))
     for field in (args.question_field, args.answer_field):
         if field not in first:
             raise EvalError(f"the first line of {args.data} has no '{field}' (it has: {', '.join(first)}); use --question-field / --answer-field")
-    out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{args.name}.yaml"
     path.write_text(_TASK_TEMPLATE.format(name=args.name, data=data, question=args.question_field, answer=args.answer_field))
@@ -663,7 +708,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     ca.add_argument("--tasks-dir", dest="tasks_dir", help="folder of your own tests (default ./tasks)")
     it = sub.add_parser("init-task", help="write a test definition for your own question/answer JSONL file")
     it.add_argument("--name", required=True, help="name of the new test")
-    it.add_argument("--data", required=True, help="JSONL file, one example per line")
+    it.add_argument("--data", required=True, help="JSONL file, one example per line (with --kind text: a test file or folder)")
+    it.add_argument("--kind", choices=("qa", "text"), default="qa",
+                    help="qa: questions and answers, scored on the answer (default); text: held-out test data, scored on perplexity")
     it.add_argument("--question-field", default="question", dest="question_field", help="field that holds the question (default question)")
     it.add_argument("--answer-field", default="answer", dest="answer_field", help="field that holds the answer (default answer)")
     it.add_argument("--out", default="tasks", help="folder for the task definition (default ./tasks)")

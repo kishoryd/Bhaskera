@@ -91,3 +91,14 @@ def test_command_line(tmp_path, capsys):
     assert dt.main(["split", src, "--val-fraction", "0.2"]) == 0
     assert (tmp_path / "d.train.jsonl").exists() and (tmp_path / "d.val.jsonl").exists()
     assert dt.main(["split", src, "--val-fraction", "2"]) == 1
+    assert (tmp_path / "d.test.jsonl").exists()                                       # a test file by default
+    assert dt.main(["split", src, "--val-fraction", "0.5", "--test-fraction", "0.5"]) == 1
+
+
+def test_three_way_split_keeps_every_row_once(tmp_path):
+    src = _write(tmp_path / "d.jsonl", [_chat(f"q{i}") for i in range(1000)])
+    r = dt.split(src, str(tmp_path / "t"), str(tmp_path / "v"), 0.05, 1, str(tmp_path / "x"), 0.1)
+    assert sum(r.values()) == 1000 and 20 <= r["validation"] <= 90 and 60 <= r["test"] <= 150
+    parts = [set((tmp_path / n).read_text().splitlines()) for n in "tvx"]
+    assert not (parts[0] & parts[1] or parts[0] & parts[2] or parts[1] & parts[2])
+    assert "test" not in dt.split(src, str(tmp_path / "t2"), str(tmp_path / "v2"), 0.05, 1)

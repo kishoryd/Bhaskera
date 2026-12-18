@@ -51,25 +51,35 @@ def make_files(dest, names):
 def test_downloaded_files_are_sorted_into_train_and_validation_by_their_names(tmp_path):
     make_files(tmp_path, ["data/train-00000.parquet", "data/train-00001.parquet", "data/validation-00000.parquet", "data/test-00000.parquet",
                           "README.md", ".gitattributes"])
-    train, val = fetch.make_splits(tmp_path)
+    train, val, test = fetch.make_splits(tmp_path)
     assert sorted(f.name[5:] for f in train.iterdir()) == ["train-00000.parquet", "train-00001.parquet"]
-    assert [f.name[5:] for f in val.iterdir()] == ["validation-00000.parquet"]                    # validation is preferred to test
+    assert [f.name[5:] for f in val.iterdir()] == ["validation-00000.parquet"]
+    assert [f.name[5:] for f in test.iterdir()] == ["test-00000.parquet"]                            # the test part is kept apart
     assert all(f.is_symlink() for f in train.iterdir())
 
 
-def test_test_is_used_when_there_is_no_validation_part_and_a_single_file_is_all_training(tmp_path):
-    make_files(tmp_path, ["train.jsonl", "test.jsonl"])
-    train, val = fetch.make_splits(tmp_path)
-    assert [f.name[5:] for f in val.iterdir()] == ["test.jsonl"]
+def test_the_test_part_stays_held_out_and_validation_is_carved_from_train(tmp_path):
+    rows = "\n".join(json.dumps({"messages": [{"role": "user", "content": f"q{i}"}, {"role": "assistant", "content": "a"}]}) for i in range(400))
+    (tmp_path / "train.jsonl").write_text(rows + "\n")
+    (tmp_path / "test.jsonl").write_text(rows.splitlines()[0] + "\n")
+    train, val, test = fetch.make_splits(tmp_path)
+    assert [f.name[5:] for f in test.iterdir()] == ["test.jsonl"]
+    t, v = (sum(1 for _ in open(next(d.iterdir()))) for d in (train, val))
+    assert t + v == 400 and 1 <= v <= 30
+    assert fetch.make_splits(tmp_path)[1] is not None                                 # again: the carved files are reused
+    junk = tmp_path / "junk"
+    make_files(junk, ["train.jsonl", "test.jsonl"])                                   # rows that cannot be read: no validation, test still apart
+    train, val, test = fetch.make_splits(junk)
+    assert val is None and [f.name[5:] for f in test.iterdir()] == ["test.jsonl"]
     only = tmp_path / "only"
     make_files(only, ["alpaca_data.json"])
-    train, val = fetch.make_splits(only)
-    assert [f.name[5:] for f in train.iterdir()] == ["alpaca_data.json"] and val is None
+    train, val, test = fetch.make_splits(only)
+    assert [f.name[5:] for f in train.iterdir()] == ["alpaca_data.json"] and val is None and test is None
 
 
 def test_folders_named_after_the_split_count_and_every_supported_format_is_found(tmp_path):
     make_files(tmp_path, ["train/a.csv", "train/b.csv.gz", "val/a.csv", "x/paper.pdf"])
-    train, val = fetch.make_splits(tmp_path)
+    train, val, _ = fetch.make_splits(tmp_path)
     assert len(list(train.iterdir())) == 2 and len(list(val.iterdir())) == 1
     with pytest.raises(dl.DownloadError, match="no data files"):
         fetch.make_splits(tmp_path / "x")
@@ -77,10 +87,10 @@ def test_folders_named_after_the_split_count_and_every_supported_format_is_found
 
 def test_plain_text_is_data_only_when_there_is_nothing_else(tmp_path):
     make_files(tmp_path / "t", ["train.txt", "val.txt", "LICENSE.txt"])
-    train, val = fetch.make_splits(tmp_path / "t")
+    train, val, _ = fetch.make_splits(tmp_path / "t")
     assert sorted(f.name[5:] for f in train.iterdir()) == ["train.txt"] and [f.name[5:] for f in val.iterdir()] == ["val.txt"]
     make_files(tmp_path / "m", ["train.csv", "notes.txt"])
-    train, _ = fetch.make_splits(tmp_path / "m")
+    train, _, _ = fetch.make_splits(tmp_path / "m")
     assert [f.name[5:] for f in train.iterdir()] == ["train.csv"]
 
 
@@ -89,7 +99,7 @@ def test_splitting_again_replaces_the_links(tmp_path):
     fetch.make_splits(tmp_path)
     (tmp_path / "train.csv").unlink()
     make_files(tmp_path, ["train2.csv"])
-    train, _ = fetch.make_splits(tmp_path)
+    train, _, _ = fetch.make_splits(tmp_path)
     assert [f.name[5:] for f in train.iterdir()] == ["train2.csv"]
 
 

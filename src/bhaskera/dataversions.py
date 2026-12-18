@@ -222,10 +222,11 @@ def _folder(path) -> Path:
 
 
 def add(name, path, note: str = "", source: Optional[dict] = None, progress: Optional[Callable[[int], None]] = None,
-        stop: Optional[threading.Event] = None, label: str = "") -> dict:
+        stop: Optional[threading.Event] = None, label: str = "", parts: Optional[dict] = None) -> dict:
     """Register the data at ``path`` under ``name``. The same content again returns its version (``new`` False); changed content is the next number.
 
-    ``label`` is an optional version name shown beside the number, such as march-2026."""
+    ``label`` is an optional version name shown beside the number, such as march-2026. ``parts`` names the training, validation
+    and test files or folders inside it ({"train", "val", "test", "rows"}); training reads parts["train"], never the test part."""
     name = _check_name(name)
     label = check_label(label)
     root = _folder(path)
@@ -234,8 +235,9 @@ def add(name, path, note: str = "", source: Optional[dict] = None, progress: Opt
                         f"for example {root}/data/<name>")
     if not isinstance(note, str) or len(note) > 2000:
         raise DataError("the note is text of at most 2000 characters")
+    parts = _clean_parts(parts)
     digest, nfiles, nbytes = fingerprint(root, progress, stop)
-    meta = describe(root)
+    meta = describe(Path(parts["train"]) if parts else root)
     with _lock:
         reg = _load()
         versions = reg.setdefault(name, {"versions": []})["versions"]
@@ -247,13 +249,29 @@ def add(name, path, note: str = "", source: Optional[dict] = None, progress: Opt
                 if str(root) != v["path"]:
                     v["path"], v["quick"] = str(root), quick_signature(root)      # the same content, kept in another place now
                     _save(reg)
+                if parts and v.get("parts") != parts:
+                    v["parts"] = parts
+                    _save(reg)
                 return {**v, "name": name, "new": False}
         v = {"version": max((x["version"] for x in versions), default=0) + 1, "hash": digest, "path": str(root), "quick": quick_signature(root),
              "files": nfiles, "bytes": nbytes, "created": int(time.time()), "note": note.strip(), "source": source or {"type": "path", "path": str(root)},
-             "user": os.environ.get("USER", ""), "label": label, **meta}
+             "user": os.environ.get("USER", ""), "label": label, **meta, **({"parts": parts} if parts else {})}
         versions.append(v)
         _save(reg)
     return {**v, "name": name, "new": True}
+
+
+def _clean_parts(parts: Optional[dict]) -> Optional[dict]:
+    """Parts worth keeping: a validation or test part beside the training part (one part alone is just the dataset)."""
+    if not parts or not parts.get("train") or not (parts.get("val") or parts.get("test")):
+        return None
+    out = {k: str(Path(parts[k]).expanduser().resolve()) for k in ("train", "val", "test") if parts.get(k)}
+    for k, p in out.items():
+        if not Path(p).exists():
+            raise DataError(f"the {k} part {p} does not exist")
+    if parts.get("rows"):
+        out["rows"] = {k: int(n) for k, n in parts["rows"].items()}
+    return out
 
 
 BIG_FILES = 2000                  # a version with more files than this is checked at most this often, so listing a huge raw dataset stays quick

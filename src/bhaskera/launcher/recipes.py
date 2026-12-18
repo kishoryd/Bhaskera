@@ -740,8 +740,10 @@ def tokenize_recipe(form: dict, workdir: Path) -> tuple[str, str]:
         return str(p.resolve())
 
     train, val = raw(form.get("train_path"), "the training data file", True), raw(form.get("val_path"), "the validation data file", False)
+    test = raw(form.get("test_path"), "the test data file", False)
     seq_len = _num(form.get("seq_len"), "sequence length", 128, 262144, default=1280 if multi else 4096)
-    data: dict[str, Any] = {"name": "local", "format": fmt, "train_path": train, **({"val_path": val} if val else {}), "seq_len": seq_len,
+    data: dict[str, Any] = {"name": "local", "format": fmt, "train_path": train, **({"val_path": val} if val else {}), **({"test_path": test} if test else {}),
+                            "seq_len": seq_len,
                             "cache_dir": str((workdir / "cache").resolve()), "num_workers": 8, "tokenize_batch_size": 32,
                             "tokenize_compression": "snappy"}
     if multi:

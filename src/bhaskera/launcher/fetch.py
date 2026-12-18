@@ -14,7 +14,7 @@ or ``data: {name: owner/dataset}`` (the same as ``name: local`` with that ``trai
 A download that finished before is not repeated. The download runs on a machine that has internet (this one, else a node named in the cluster
 profile, ``download_hosts``).
 
-For a dataset that has a train and a validation (or test) part, the files are sorted into ``_splits/train`` and ``_splits/val`` next to it, and ``val_path`` is
+For a dataset that has a train and a validation (or dev) part, the files are sorted into ``_splits/train`` and ``_splits/val`` next to it (a test part goes to ``_splits/test`` and fills in ``test_path``), and ``val_path`` is
 filled in when the recipe did not name one.
 
     python -m bhaskera.launcher.fetch recipes/my.yaml        # prints the path of the recipe to use
@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -31,13 +30,10 @@ from typing import Optional
 
 import yaml
 
-from .. import diskguard, downloads
+from .. import dataparts, diskguard, downloads
 
 PLAN_ONLY = 10                      # exit code when only a plan was asked for (BHASKERA_NO_FETCH=1) and there is something to download
-_TRAIN = {"train", "training"}
-_VAL_ORDER = ({"validation", "valid", "val"}, {"dev"}, {"test"})
-_EXTS = (".jsonl", ".json", ".ndjson", ".parquet", ".csv", ".tsv", ".arrow", ".feather")
-_TEXT = (".txt", ".text")            # plain text counts only when the dataset has nothing else (a stray readme.txt is not data)
+CARVE_MAX_BYTES = 4 << 30         # a dataset with only train and test gets 2% of train as validation, when train is at most this big
 MARKER = ".bhaskera_fetched.json"
 
 
@@ -99,28 +95,18 @@ def fetch_repo(kind: str, repo: str, rev: str, say=print) -> Path:
     return dest
 
 
-def _words(path: Path) -> set[str]:
-    return {w for w in re.split(r"[_\-.\s/]+", str(path).lower()) if w}
+def make_splits(dest: Path) -> tuple[Path, Optional[Path], Optional[Path]]:
+    """Sort a downloaded dataset's files into <dest>/_splits/train, val and test (links, nothing is copied).
+    Returns (train folder, validation folder or None, test folder or None). Without any train-named file, every file is training data.
 
-
-def make_splits(dest: Path) -> tuple[Path, Optional[Path]]:
-    """Sort a downloaded dataset's files into <dest>/_splits/train and _splits/val (links, nothing is copied).
-    Returns (train folder, validation folder or None). Without any train-named file, every file is training data."""
-    every = [f for f in sorted(dest.rglob("*")) if f.is_file() and "_splits" not in f.parts and not f.name.startswith(".")]
-    ends = lambda f, exts: f.name.lower().removesuffix(".gz").endswith(exts)
-    files = [f for f in every if ends(f, _EXTS)] or [f for f in every if ends(f, _TEXT)]
-    if not files:
-        raise downloads.DownloadError(f"{dest} has no data files of a supported format ({', '.join(_EXTS + _TEXT)}, optionally .gz)")
-    rel = {f: _words(f.relative_to(dest)) for f in files}
-    is_val = lambda f: any(rel[f] & group for group in _VAL_ORDER)
-    train = [f for f in files if rel[f] & _TRAIN] or [f for f in files if not is_val(f)] or files        # train-named files, else all that are not validation, else all
-    val: list[Path] = []
-    for group in _VAL_ORDER:                                  # validation, then dev, then test: the first part that exists
-        val = [f for f in files if rel[f] & group and f not in train]
-        if val:
-            break
+    The test part stays a test part: training never reads it, so a later score on it is fair. A dataset with train and test but
+    no validation (or dev) part gets 2% of its training rows as validation, written once into _splits."""
+    try:
+        train, val, test = dataparts.groups(dest)
+    except dataparts.PartsError as e:
+        raise downloads.DownloadError(str(e))
     out = dest / "_splits"
-    for name, group in (("train", train), ("val", val)):
+    for name, group in (("train", train), ("val", val), ("test", test)):
         folder = out / name
         if folder.exists():
             for old in folder.iterdir():
@@ -129,7 +115,40 @@ def make_splits(dest: Path) -> tuple[Path, Optional[Path]]:
             folder.mkdir(parents=True, exist_ok=True)
             for i, f in enumerate(group):
                 (folder / f"{i:04d}_{f.name}").symlink_to(f.resolve())
-    return out / "train", (out / "val") if val else None
+    if not val and test and _carve_val(out, train):
+        val = [out / "val"]
+    return out / "train", (out / "val") if val else None, (out / "test") if test else None
+
+
+def _carve_val(out: Path, train: list[Path]) -> bool:
+    """2% of the training rows become the validation part (a dataset that ships only train and test). False when it cannot be done:
+    the training files are too big to copy, or not rows the data tools can read."""
+    if sum(f.stat().st_size for f in train) > CARVE_MAX_BYTES:
+        return False
+    from . import data_tools
+    carved = out / "carved"
+    carved.mkdir(parents=True, exist_ok=True)
+    done = [carved / "train.jsonl", carved / "val.jsonl"]
+    newest = max(f.resolve().stat().st_mtime for f in train)
+    if all(f.is_file() and f.stat().st_size and f.stat().st_mtime >= newest for f in done):
+        r = {"train": 1, "validation": 1}                      # carved before from these same files: reuse
+    else:
+        try:
+            r = data_tools.split(str(out / "train"), str(carved / "train.jsonl"), str(carved / "val.jsonl"), 0.02, seed=0)
+        except (OSError, ValueError):
+            r = {"train": 0, "validation": 0}
+    if not r["train"] or not r["validation"]:
+        for f in carved.iterdir():
+            f.unlink()
+        carved.rmdir()
+        return False
+    for name, file in (("train", "train.jsonl"), ("val", "val.jsonl")):
+        folder = out / name
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.iterdir():
+            old.unlink()
+        (folder / f"0000_{file}").symlink_to((carved / file).resolve())
+    return True
 
 
 _DATASET_PATH_KEYS = ("train_path", "val_path", "path")
@@ -177,32 +196,38 @@ def _replace_model_name(model: dict, fetch, say, changes: list) -> None:
 
 
 def _replace_dataset_paths(data: dict, fetch, say, changes: list) -> None:
-    """Swap each hf:// path for the downloaded folder; a found validation folder fills in val_path."""
+    """Swap each hf:// path for the downloaded folder; found validation and test folders fill in val_path and test_path."""
     explicit_val = bool(data.get("val_path"))
     for key in _DATASET_PATH_KEYS:
         if not _is_hf_path(data.get(key)):
             continue
         repo, rev = parse_ref(data[key])
-        train, val = make_splits(Path(fetch("dataset", repo, rev, say)))
+        train, val, test = make_splits(Path(fetch("dataset", repo, rev, say)))
         if key == "val_path":
-            data[key] = str(val or train)
+            data[key] = str(val or test or train)
         else:
             data[key] = str(train)
-            if val and not explicit_val and key == "train_path":
-                data["val_path"] = str(val)
-                changes.append(f"data.val_path -> {val}")
+            if key == "train_path":
+                _fill_held_out(data, val if not explicit_val else None, test, changes)
         changes.append(f"data.{key} -> {data[key]}")
+
+
+def _fill_held_out(data: dict, val, test, changes: list) -> None:
+    if val and not data.get("val_path"):
+        data["val_path"] = str(val)
+        changes.append(f"data.val_path -> {val}")
+    if test and not data.get("test_path"):
+        data["test_path"] = str(test)
+        changes.append(f"data.test_path -> {test} (held out: training does not read it)")
 
 
 def _replace_dataset_name(data: dict, fetch, say, changes: list) -> None:
     """data.name was an "owner/repo": download it and turn the recipe into a local dataset."""
     repo, rev = parse_ref(data["name"])
-    train, val = make_splits(Path(fetch("dataset", repo, rev, say)))
+    train, val, test = make_splits(Path(fetch("dataset", repo, rev, say)))
     data["name"], data["train_path"] = "local", str(train)
     changes.append(f"data.name {repo} -> local, data.train_path -> {train}")
-    if val and not data.get("val_path"):
-        data["val_path"] = str(val)
-        changes.append(f"data.val_path -> {val}")
+    _fill_held_out(data, val, test, changes)
 
 
 def _write_resolved_recipe(config: str, raw: dict) -> Path:

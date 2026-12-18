@@ -24,7 +24,8 @@ def candidates(path: str, roots: Iterable[str]) -> list[str]:
         if len(parts) >= 3:
             out += [os.path.join(os.path.dirname(r.rstrip("/")), *parts[-3:]) for r in roots]
         return list(dict.fromkeys(out))
-    return list(dict.fromkeys(os.path.join(r, path) for r in roots))
+    up = [os.path.dirname(r.rstrip("/")) for r in roots]          # a split part in _splits/held or train/: its pictures sit beside the parts
+    return list(dict.fromkeys([os.path.join(r, path) for r in roots] + [os.path.join(u, path) for u in up + [os.path.dirname(u) for u in up] if u]))
 
 
 def find(path: str, roots: Iterable[str] = ()) -> str:
