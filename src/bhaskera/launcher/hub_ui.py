@@ -691,7 +691,7 @@ tr:hover .ovb,tr.on .ovb,.ovb:focus-visible,.ovb[aria-expanded=true]{opacity:1}
 .ria{width:32px;height:32px;border:0;border-radius:var(--rs,4px);background:none;color:var(--muted);display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity var(--fast) var(--std)}
 .ria .ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4}.ria:hover{background:var(--bdi);color:var(--tx)}.rdel:hover,.ria[data-sure]{color:var(--bad)}.ria[data-sure]{width:auto;padding:0 8px;opacity:1;font-size:13px;white-space:nowrap}
 #datarows tr:hover .ria,.ria:focus-visible{opacity:1}#datarows .rowmenu>summary.ovb{margin-left:0}
-.rowmenu-list .btn.danger{color:var(--bad);background:transparent}.rowmenu-list .btn.danger:hover{background:var(--bdi)}.dt th.c-jid,.dt td.jidc{width:150px}.jdel,.jdel0{display:inline-grid;place-items:center;width:24px;height:24px;margin:-4px -4px -4px 6px;vertical-align:middle}
+.rowmenu-list .btn.danger{color:var(--bad);background:transparent}.rowmenu-list .btn.danger:hover{background:var(--bdi)}.dt th.c-jid,.dt td.jidc{width:150px}.dt th.r .sa{margin-left:0;margin-right:8px}.jdel,.jdel0{display:inline-grid;place-items:center;width:24px;height:24px;margin:-4px -4px -4px 6px;vertical-align:middle}
 .jdel{border:0;border-radius:4px;background:none;color:var(--muted);cursor:pointer;opacity:0;transition:opacity var(--fast) var(--std)}
 .jdel .ic{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4}
 #rows tr:hover .jdel,.jdel:focus-visible{opacity:1}.jdel:not(.jcp):hover{color:var(--bad);background:var(--bdi)}.jcp:hover{color:var(--tx);background:var(--bdi)}.jcp.copied{color:var(--ok)}.jcp+.jdel,.jcp+.jdel0{margin-left:2px}
@@ -1433,7 +1433,7 @@ svg.fl .fhat{fill:url(#flhat)}svg.fl .fhb{fill:var(--fgr0)}svg.fl .fhl{stroke:va
   body.rail #sidenav,body.open #sidenav,body.ropen #sidenav{width:64px;overflow-x:hidden}
   body.rail .nhome,body.open .nhome,body.ropen .nhome{flex-direction:column}
   body.rail .nhome .ni,body.open .nhome .ni,body.ropen .nhome .ni{width:calc(100% - 8px);flex:none}
-  body.rail .nrail,body.open .nrail,body.ropen .nrail{margin:0 0 4px}
+  body.rail .nrail,body.open .nrail,body.ropen .nrail{position:absolute;left:50%;bottom:16px;margin:0;transform:translateX(-50%)}
   body.rail #sidenav .nl,body.open #sidenav .nl,body.ropen #sidenav .nl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   body.rail #sidenav .tag,body.open #sidenav .tag,body.ropen #sidenav .tag,body.rail .nfoot,body.open .nfoot,body.ropen .nfoot{display:none}
 }
@@ -1577,7 +1577,7 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
           <th class="sortable c-name" data-k="name">Name<svg class="ic sa"><use href="#i-sort"/></svg></th>
           <th class="sortable c-kind" data-k="kind">Kind<svg class="ic sa"><use href="#i-sort"/></svg></th>
           <th class="c-prog">Progress</th>
-          <th class="r sortable" data-k="secs">Elapsed<svg class="ic sa"><use href="#i-sort"/></svg></th>
+          <th class="r sortable" data-k="secs"><svg class="ic sa"><use href="#i-sort"/></svg>Elapsed</th>
           <th class="sortable c-jid" data-k="id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th>
         </tr></thead>
         <tbody id="rows"></tbody>
@@ -4941,7 +4941,7 @@ function drawJobs(anim){
       '<td class="c-kind">'+esc(x.kind)+'</td>'+
       '<td class="c-prog">'+prog+'</td>'+
       '<td class="r mono">'+(x.secs==null?"–":hms(x.secs))+'</td>'+
-      '<td class="mono jidc">'+x.id+'<button type="button" class="jdel jcp" data-jcp="'+x.id+'" aria-label="Copy job ID '+x.id+'" title="Copy job ID">'+ic("copy")+'</button>'+(/running|serving|queued/.test(x.st)?'<span class="jdel0"></span>':'<button type="button" class="jdel" data-jdel="'+x.id+'" aria-label="Remove job '+x.id+' from the list" title="Remove from the list. Its log, files and MLflow run stay.">'+ic("trash")+'</button>')+'</td>'+
+      '<td class="jidc">'+x.id+'<button type="button" class="jdel jcp" data-jcp="'+x.id+'" aria-label="Copy job ID '+x.id+'" title="Copy job ID">'+ic("copy")+'</button>'+(/running|serving|queued/.test(x.st)?'<span class="jdel0"></span>':'<button type="button" class="jdel" data-jdel="'+x.id+'" aria-label="Remove job '+x.id+' from the list" title="Remove from the list. Its log, files and MLflow run stay.">'+ic("trash")+'</button>')+'</td>'+
       '</tr>';
   }).join(""):'<tr><td colspan="7" class="xempty">'+(all.length?'<b>No jobs match</b>Clear the filter or pick another tab.':
       '<b>No jobs yet</b>Start one from Training, Datasets or Evaluation. Jobs from the last 24 hours are listed here.')+'</td></tr>';
