@@ -463,6 +463,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._api_diagnose(query)
         if path == "/api/timeline":
             return self._api_timeline(query)
+        if path == "/api/flow":
+            return self._api_flow(query)
         if path == "/api/media" and hub.launcher is not None:
             return self._api_media(query)
         self._send(404, "Open the list of jobs at http://localhost first.")
@@ -520,6 +522,42 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._json({"job": job, "events": []})
         from bhaskera.utils import timeline
         self._json({"job": job, "events": timeline.read(path.parent / f"timeline_{job}.tsv")})
+
+    def _api_flow(self, query: str) -> None:
+        """/api/flow?job=ID&kind=K: the settings the "How it runs" view draws, read from the job's recipe or the arguments
+        the page started it with. Only the user's own jobs: one started from this page, or one whose log is theirs."""
+        from . import flow
+        args = _query_args(query)
+        job, kind = args.get("job", ""), args.get("kind", "")
+        if not re.fullmatch(r"\d{1,12}", job or "") or kind not in ("train", "tokenize", "serve", "eval"):
+            return self._json({"kind": kind, "unknown": "no drawing for this job"})
+        launcher = self.hub.launcher
+        started = []
+        try:
+            started = launcher.args_for(job) if launcher is not None else []
+        except Exception:
+            started = []
+        log = self._own_log(job)
+        if not started and log is None:
+            return self._json({"kind": kind, "unknown": "the job's settings are not known yet"})
+        kit = getattr(launcher, "kit", None)
+        try:
+            if kind in ("train", "tokenize"):
+                recipe = None
+                if started and started[0] == "tokenize" and len(started) > 1:
+                    recipe = started[1]
+                elif started and str(started[0]).endswith((".yaml", ".yml")):
+                    recipe = started[0]
+                elif log is not None:
+                    from .hub_state import config_path_from_log, read_head_tail
+                    recipe = config_path_from_log(read_head_tail(log)[0])
+                out = flow.describe(kind, recipe=recipe, kit=kit)
+            else:
+                out = flow.describe(kind, args=started if started and started[0] == kind else None)
+        except Exception as e:                                  # a broken recipe must not break the page
+            out = {"kind": kind, "unknown": f"could not read the job's settings: {e}"}
+        out["job"] = job
+        self._json(out)
 
     def _api_diagnose(self, query: str) -> None:
         """/api/diagnose?job=ID: how the job ended and why, each finding with its log line (bhaskera-diagnose --json),

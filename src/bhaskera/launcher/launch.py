@@ -1120,6 +1120,7 @@ class Launcher:
             found = SUBMITTED.search(out)
             if done.returncode == 0 and found:
                 self._starts.append(now)
+                self._remember(found.group(1), ["tokenize", str(path)], {})
             return {"ok": done.returncode == 0 and bool(found), "job": found.group(1) if found else None, "dry": False, "output": out[-3000:]}
         finally:
             self._lock.release()
@@ -1256,6 +1257,14 @@ class Launcher:
         except (OSError, ValueError, AttributeError):
             return ""
         return rec.get("cmd", "") if isinstance(rec, dict) else ""
+
+    def args_for(self, job: str) -> list:
+        """The submit.sh arguments a job was started with from this page, or []."""
+        try:
+            rec = json.loads(self._launched_file().read_text()).get(str(job))
+        except (OSError, ValueError, AttributeError):
+            return []
+        return list(rec.get("args") or []) if isinstance(rec, dict) else []
 
     def _remember(self, job: str, args: list, extra: dict, cmd: str = "") -> None:
         """What a job was started with: Restart sends a chat server or a benchmark again with it, and the job's panel shows the

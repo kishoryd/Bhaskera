@@ -19,5 +19,6 @@ export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 source "$BHASKERA_DIR/bhaskera-activate.sh"
 export RAY_TMPDIR="/tmp/ray_${SLURM_JOB_ID}"
 
+echo "=== bhaskera: job $SLURM_JOB_ID, tokenize, config $CONFIG ==="
 python -m bhaskera.launcher.tokenize --config "$CONFIG" --split both
 echo "=== tokenize exit code: $? ==="
