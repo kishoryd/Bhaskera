@@ -187,3 +187,35 @@ def test_bad_pieces_get_an_answer_and_the_server_keeps_going(server):
     st, f = _form(srv, {"kind": "upload", "action": "finish", "id": b["id"]})
     assert st == 200 and f["kind"] == "data" and (run / "data" / "d" / "a.jsonl").read_bytes() == b"abcd"
     assert _form(srv, {"kind": "upload", "action": "status", "id": b["id"]})[0] == 400   # finished: gone from staging
+
+
+def test_a_zip_of_picture_folders_is_unpacked_split_and_registered(server, monkeypatch):
+    import io
+    import time as _t
+    import zipfile
+    srv, hub, run = server
+    monkeypatch.setattr(launch.paths, "state_dir", lambda *a, **k: run / ".state")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for c in ("Forest", "River"):
+            for i in range(50):
+                z.writestr(f"EuroSAT/{c}/{c}_{i}.jpg", b"\xff\xd8\xff" + bytes([i]))
+    data = buf.getvalue()
+    st, b = _form(srv, {"kind": "upload", "action": "begin", "what": "data", "name": "eurosat", "files": [{"path": "EuroSAT.zip", "size": len(data)}]})
+    assert st == 200 and b["ok"], b
+    off = 0
+    while off < len(data):
+        st, r = _req(srv, f"/api/upload?id={b['id']}&file=0&offset={off}", data[off:off + 4096], ctype="application/octet-stream")
+        assert st == 200, r
+        off = r["have"]
+    st, f = _form(srv, {"kind": "upload", "action": "finish", "id": b["id"], "hold_val": 10, "hold_test": 10})
+    d = run / "data" / "eurosat"
+    assert st == 200 and f["kind"] == "data", f
+    assert (d / "Forest" / "Forest_0.jpg").is_file() and not (d / "EuroSAT.zip").exists() and "Unpacked EuroSAT.zip" in f["warning"]
+    assert f["parts"]["rows"] == {"train": 80, "validation": 10, "test": 10}
+    for _ in range(100):                                       # the fingerprint runs in the background
+        got = [v for x in hub.launcher._datasets() if x["name"] == "eurosat" for v in x["versions"]]
+        if got:
+            break
+        _t.sleep(.05)
+    assert got and got[0]["parts"]["test"].endswith("test.jsonl") and got[0]["layout"] == "image_folder"

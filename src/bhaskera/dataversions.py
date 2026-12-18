@@ -117,6 +117,9 @@ def describe(root: Path) -> dict:
     info = recipes.cache_info(root) if root.is_dir() else None
     if info:
         return {"kind": "tokenized", "rows": info.get("rows"), "seq_len": info.get("seq_len"), "tokenizer": info.get("model") or None}
+    from . import dataparts
+    if dataparts.is_class_folder(root):                 # pictures in one folder per class
+        return {"kind": "raw", "rows": len(dataparts.picture_rows(root)), "seq_len": None, "tokenizer": None, "layout": "image_folder"}
     from .launcher import peek
     got = peek.describe(str(root))                      # Parquet is read in a child process: never in the dashboard's threads
     return {"kind": "raw", "rows": got.get("rows"), "seq_len": None, "tokenizer": None, "layout": got.get("layout")}
@@ -163,6 +166,8 @@ def guess_layout(row) -> Optional[str]:
         return "chatml"
     if isinstance(row.get("conversations"), list):
         return "sharegpt"
+    if "image" in keys and ({"label", "class"} & keys) and len(keys) <= 3:
+        return "image_folder"                            # labelled pictures for an image classifier
     media = [k for k in ("image", "images", "audio", "video") if k in keys]
     if media:
         return "+".join(m.rstrip("s") for m in media) + " + text"

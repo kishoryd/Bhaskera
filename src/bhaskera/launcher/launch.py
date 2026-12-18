@@ -486,9 +486,57 @@ class Launcher:
 
     def _datasets(self) -> list[dict]:
         try:
-            return dataversions.listing()
+            out = dataversions.listing()
         except Exception:
             return []
+        for d in out:
+            for v in d["versions"]:
+                v["deletable"] = self._data_may_delete(v, out)
+        return out
+
+    def _data_may_delete(self, v: dict, listing: list) -> bool:
+        """Files of a dataset version that Delete may remove: inside your run folder (below data/, never a top folder), yours,
+        and not the files of another registered version."""
+        try:
+            r = Path(v["path"]).resolve()
+            kit = self.kit.resolve() if self.kit else None
+            if not kit or kit not in r.parents or r.parent == kit or not r.exists() or r.stat().st_uid != os.getuid():
+                return False
+            if (r / "submit.sh").exists():
+                return False
+            for d in listing:
+                for x in d["versions"]:
+                    if x is v or (x.get("version") == v.get("version") and x.get("hash") == v.get("hash") and x.get("path") == v.get("path")):
+                        continue
+                    o = Path(x["path"]).resolve()
+                    if o == r or r in o.parents or o in r.parents:
+                        return False
+            return True
+        except (OSError, KeyError):
+            return False
+
+    def _data_delete(self, name, version) -> dict:
+        """Delete a dataset version: its files when they are yours inside the run folder, else only its entry (the files stay)."""
+        import shutil
+        v = dataversions.get(dataversions._check_name(name), version)
+        listing = dataversions.listing()
+        mine = next((x for d in listing if d["name"] == name for x in d["versions"] if x["version"] == v["version"]), v)
+        if not self._data_may_delete(mine, listing):
+            dataversions.remove(name, v["version"])
+            return {"ok": True, "name": name, "version": v["version"], "removed": True, "deleted": False, "path": v["path"],
+                    "why": "the files are outside your run folder or shared, so only the entry was removed"}
+        busy = self._jobs_using(v["path"])
+        if busy:
+            raise LaunchError(f"job {busy[0]} is using these files: stop it first")
+        p = Path(v["path"])
+        if p.is_dir() and not p.is_symlink():
+            shutil.rmtree(p)
+        else:
+            p.unlink()
+        dataversions.remove(name, v["version"])
+        downloads.forget_record(str(p))
+        self.forget_options()
+        return {"ok": True, "name": name, "version": v["version"], "removed": True, "deleted": True, "path": str(p)}
 
     def _data(self, form: dict) -> dict:
         """Dataset versions: list, register (fingerprints in the background), verify, forget one version."""
@@ -506,6 +554,8 @@ class Launcher:
                 return {"ok": True, **dataversions.available(dataversions._check_name(form.get("name")), form.get("version"))}
             if action == "remove":
                 return {"ok": True, **dataversions.remove(form.get("name"), form.get("version"))}
+            if action == "delete":
+                return self._data_delete(form.get("name"), form.get("version"))
             if action == "edit":
                 return {"ok": True, **dataversions.edit(form.get("name"), form.get("version"), form.get("new_name"), form.get("note"), form.get("label"))}
             if action == "rows":
@@ -548,7 +598,15 @@ class Launcher:
                         marks[man["path"]]["uploaded"] = True
                         self._save_marks(marks)
                     return {"ok": True, "kind": "model", "path": man["path"], "name": man["name"]}
+                try:
+                    unpacked = dataparts.unpack_archives(man["path"])
+                except (dataparts.PartsError, OSError, EOFError) as e:
+                    raise LaunchError(f"the files are in {man['path']}, but an archive could not be unpacked: {e}")
+                except Exception as e:                        # zipfile.BadZipFile, tarfile.TarError
+                    raise LaunchError(f"the files are in {man['path']}, but an archive could not be unpacked: {e}")
                 parts, warn = self._data_parts(man["path"], form)
+                if unpacked:
+                    warn = (warn + " " if warn else "") + "Unpacked " + ", ".join(unpacked) + "."
                 task = self.downloads.hash_dataset(man["name"], man["path"], man.get("note") or "", source={"type": "upload"}, parts=parts)
                 return {"ok": True, "kind": "data", "path": man["path"], "name": man["name"], "task": task, "parts": parts, "warning": warn}
         except (UploadError, dataversions.DataError, downloads.DownloadError) as e:

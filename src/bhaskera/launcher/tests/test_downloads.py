@@ -737,3 +737,25 @@ def test_a_lookup_on_another_node_gets_the_key_file_and_the_cli_reads_it(world, 
     dl.main(["preview", "--kind", "model", "--repo", "a/b", "--token-file", str(dl.token_file())])
     assert dl.os.environ.get("HF_TOKEN") == KEY
     monkeypatch.delenv("HF_TOKEN", raising=False)
+
+
+def test_delete_removes_files_only_inside_the_run_folder(launcher, tmp_path, monkeypatch):
+    kit, L = launcher
+    monkeypatch.setattr(dv, "describe", lambda root: {"kind": "raw", "rows": 1, "seq_len": None, "tokenizer": None, "layout": "chatml"})
+    monkeypatch.setattr(L, "_jobs_using", lambda p: [])
+    mine = kit / "data" / "mine"
+    mine.mkdir(parents=True)
+    (mine / "a.jsonl").write_text("{}\n")
+    elsewhere = tmp_path / "shared" / "theirs"
+    elsewhere.mkdir(parents=True)
+    (elsewhere / "a.jsonl").write_text("{}\n")
+    dv.add("mine", str(mine)), dv.add("theirs", str(elsewhere))
+    flags = {d["name"]: d["versions"][0]["deletable"] for d in L._datasets()}
+    assert flags == {"mine": True, "theirs": False}
+    r = L.launch({"kind": "dataset", "action": "delete", "name": "mine", "version": 1})
+    assert r["deleted"] and not mine.exists()
+    r = L.launch({"kind": "dataset", "action": "delete", "name": "theirs", "version": 1})
+    assert r["removed"] and not r["deleted"] and (elsewhere / "a.jsonl").is_file()
+    assert L.launch({"kind": "dataset", "action": "list"})["datasets"] == []
+    with pytest.raises(launch.LaunchError):
+        L.launch({"kind": "dataset", "action": "delete", "name": "mine", "version": 1})

@@ -22,11 +22,11 @@ from .. import diskguard
 
 CHUNK_MAX = 16 * 2**20                     # largest piece the page may send in one request
 READ = 2**20                               # bytes read from the request at a time
-MAX_FILES = 2000
+MAX_FILES = 50000                          # a folder of pictures (EuroSAT has 27,000); one archive is quicker still
 MAX_TOTAL = 200 * 2**30                    # far more than a browser upload is sensible for; the disk check comes first
 STALE_S = 2 * 86400
 DATA_SUFFIXES = (".jsonl", ".ndjson", ".json", ".csv", ".tsv", ".parquet", ".txt", ".md", ".arrow", ".gz", ".zst",
-                 ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".wav", ".mp3", ".flac", ".mp4", ".webm")
+                 ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".zip", ".tar", ".tgz", ".bz2", ".xz", ".wav", ".mp3", ".flac", ".mp4", ".webm")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.+()=,@-]{0,199}$")
 ID = re.compile(r"^[a-f0-9]{24}$")

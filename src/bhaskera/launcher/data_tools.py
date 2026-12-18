@@ -554,7 +554,13 @@ def _run(args) -> int:
         val_out = args.val_out or str(stem.with_name(stem.stem + ".val.jsonl"))
         test_out = (args.test_out or str(stem.with_name(stem.stem + ".test.jsonl"))) if args.test_fraction > 0 else None
         try:
-            r = split(args.input, train_out, val_out, args.val_fraction, args.seed, test_out, args.test_fraction)
+            from bhaskera import dataparts
+            if dataparts.is_class_folder(args.input):            # pictures in one folder per class: lists of paths and labels
+                if not 0 < args.val_fraction < 1 or not 0 <= args.test_fraction < 1 or args.val_fraction + args.test_fraction >= 1:
+                    raise ValueError("the validation and test shares are between 0 and 1 and leave pictures for training")
+                r = dataparts.split_pictures(args.input, train_out, val_out, test_out, args.val_fraction, args.test_fraction, args.seed)
+            else:
+                r = split(args.input, train_out, val_out, args.val_fraction, args.seed, test_out, args.test_fraction)
         except ValueError as e:
             print(f"error: {e}")
             return 1

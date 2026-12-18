@@ -1428,7 +1428,7 @@ header.shell .search{margin-left:24px}
 .card.tablebox{padding:0}.card.tablebox th:first-child,.card.tablebox td:first-child{padding-left:20px}.card.tablebox th:last-child,.card.tablebox td:last-child{padding-right:20px}
 .nfoot{font-size:12px;letter-spacing:0}
 .nfoot .dot{border-radius:50%}
-.dt th.c-jid,.dt td.jidc{width:230px;padding-left:72px!important}.dt th.c-el,.dt td.c-el{width:120px}.dt td.jidc .jcp{margin-left:20px}.dt th.c-prog{width:30%}.dt td.c-prog .sb{font-size:inherit;color:var(--tx2)}
+.dt th.c-jid,.dt td.jidc{width:300px;padding-left:72px!important}.dt th.c-el,.dt td.c-el{width:120px}.dt td.jidc .jcp{margin-left:88px}.dt th.c-prog{width:30%}.dt td.c-prog .sb{font-size:inherit;color:var(--tx2)}
 .card.tablebox .pg{padding-left:20px!important;padding-right:20px!important}
 .nrail{position:fixed;top:64px;left:196px;z-index:25;width:24px;height:24px;padding:0;display:grid;place-items:center;border:1px solid var(--bd);border-radius:50%;background:var(--l1);color:var(--tx2);cursor:pointer;
   box-shadow:0 1px 3px rgba(0,0,0,.12);transition:left .2s cubic-bezier(.2,0,.38,.9),color .15s,border-color .15s,box-shadow .15s}
@@ -1578,7 +1578,7 @@ table:not(.dt) th[aria-sort=descending] .sa{transform:rotate(180deg)}
       <div class="kpi"><span>Failed, last 24 h</span><b id="k-f">–</b><div class="sub" id="k-f-s"></div></div>
       <div class="kpi"><span id="k-a-l">Allocation</span><b id="k-a">–</b><div class="meter" id="k-a-m" role="meter" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div><div class="sub" id="k-a-s"></div></div>
       <div class="cnodes">
-        <div class="hd"><span>Cluster now</span><b id="nhd">Asking the cluster…</b></div>
+        <div class="hd"><span>Cluster now</span><b id="nhd">Updating…</b></div>
         <div class="ngrid" id="ngrid" role="img"></div>
         <div class="lg"><span><i style="background:var(--ac)"></i>Your jobs <b id="n-me">–</b></span><span title="Nodes running other users' jobs"><i style="background:var(--bds)"></i>Other <b id="n-ot">–</b></span><span><i style="box-shadow:inset 0 0 0 1px var(--bdi)"></i>Idle <b id="n-fr">–</b></span><span title="Held by a reservation for other users: you cannot start a job on them"><i style="box-shadow:inset 0 0 0 2px var(--bds)"></i>Reserved <b id="n-rs">–</b></span><span><i style="background:repeating-linear-gradient(135deg,var(--badc) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--badc)"></i>Down <b id="n-dn">–</b></span><span class="muted" id="n-per" style="margin-left:auto"></span></div>
       </div>
@@ -1926,7 +1926,7 @@ function closeRowMenus(){ document.querySelectorAll(".rowmenu[open]").forEach(fu
 document.addEventListener("click",function(e){
   var inside=e.target.closest&&e.target.closest(".rowmenu");
   if(!inside){ closeRowMenus(); return; }
-  var b=e.target.closest("button"); if(b&&!b.hasAttribute("data-rm")&&b.getAttribute("data-dv")!=="remove"&&b.getAttribute("data-md")!=="remove") setTimeout(closeRowMenus,0);    // "Remove" asks "Sure?" first, so its menu stays open
+  var b=e.target.closest("button"); if(b&&!b.hasAttribute("data-rm")&&b.getAttribute("data-dv")!=="remove"&&b.getAttribute("data-dv")!=="delete"&&b.getAttribute("data-md")!=="remove") setTimeout(closeRowMenus,0);    // "Remove" asks "Sure?" first, so its menu stays open
 });
 window.addEventListener("resize",closeRowMenus); window.addEventListener("scroll",closeRowMenus,true);
 function link(href,label,icon,primary,why){
@@ -2331,7 +2331,7 @@ function dataRows(){
       '<td class="dact"><div class="runact">'+(function(){ var a=' data-n="'+esc(d.name)+'" data-v="'+v.version+'"';
         return '<button type="button" class="ria" data-dv="rows"'+a+' aria-label="View rows" title="View rows">'+ic("eye")+'</button>'+
           '<button type="button" class="ria" data-dv="edit"'+a+' aria-label="Edit" title="Edit">'+ic("pen")+'</button>'+
-          '<button type="button" class="ria rdel" data-dv="remove"'+a+' aria-label="Remove from the list" title="Remove from the list. The files stay.">'+ic("trash")+'</button>'+
+          '<button type="button" class="ria rdel" data-dv="delete"'+a+' aria-label="Delete" title="'+(v.deletable?"Delete this version and its files":"Delete this version from the list. Its files are outside your run folder or shared, so they stay")+'">'+ic("trash")+'</button>'+
           rowMenu("d|"+d.name+"|"+v.version,['<button type="button" class="btn small" data-dv="verify"'+a+'>Verify</button>']
             .concat(i===0?['<button type="button" class="btn small" data-dv="new"'+a+' data-p="'+esc(v.path)+'">New version</button>']:[])); })()+'</div></td></tr>');
   });
@@ -2347,7 +2347,7 @@ function renderDataDlg(){
     '<div class="dlrow"><label for="dv-test">Test (optional)</label><input id="dv-test" type="text" data-path="data" value="'+esc(datasetDraft.test||"")+'" placeholder="when it is not inside the folder above" spellcheck="false" autocomplete="off"><div class="sub">Held out: training never reads it. Score the finished model on it under Evaluation.</div></div>'+
     '<div class="dlrow"><label><input id="dv-holdon" type="checkbox"'+(datasetDraft.hold?" checked":"")+'> Hold out the missing parts from the training rows</label>'+
       '<div class="chips" style="'+(datasetDraft.hold?"":"display:none;")+'margin-top:8px" id="dv-holdpct"><input id="dv-hval" type="number" min="0" max="49" step="0.5" value="'+esc(datasetDraft.hval!=null?datasetDraft.hval:2)+'" style="width:80px"><span class="muted">% validation</span><input id="dv-htest" type="number" min="0" max="49" step="0.5" value="'+esc(datasetDraft.htest!=null?datasetDraft.htest:2)+'" style="width:80px;margin-left:12px"><span class="muted">% test</span></div>'+
-      '<div class="sub">Only the parts the data does not have yet are made, the same way every time, into _splits/held next to it. Works on row files up to 4 GB; for bigger data use More, Split data.</div></div>'+
+      '<div class="sub">Only the parts the data does not have yet are made, the same way every time, into _splits/held next to it. Works on row files up to 4 GB and on pictures in class folders; for bigger data use More, Split data.</div></div>'+
     '<div class="dlrow"><label for="dv-name">Name</label><input id="dv-name" type="text" list="dv-names" value="'+esc(datasetDraft.name)+'" placeholder="Filled in from the folder" spellcheck="false" autocomplete="off"><datalist id="dv-names">'+names.map(function(n){return '<option value="'+esc(n)+'">'}).join("")+'</datalist><div class="sub">Letters, digits, . _ - . Pick an existing name from the list to add a new version of it.</div></div>'+
     '<div class="dlrow"><label for="dv-note">Note (optional)</label><textarea id="dv-note" rows="2" maxlength="2000" placeholder="What changed in this version">'+esc(datasetDraft.note)+'</textarea></div>'+
     (datasetDraft.msg?'<div style="color:var(--bad)">'+esc(datasetDraft.msg)+'</div>':"");
@@ -2403,6 +2403,12 @@ function dataAct(e){
     toast(n+" v"+j.version+": not found in "+j.path+(j.problem?" ("+j.problem+")":(j.files===0?" (the folder is empty)":""))); }).catch(function(){ toast("The page could not reach the hub."); }); return; }
   if(a==="edit"){ closeRowMenus(); editData(n,t.getAttribute("data-v")); return; }
   if(a==="rows"){ closeRowMenus(); viewRows(n,t.getAttribute("data-v"),0); return; }
+  if(a==="delete"){
+    postLaunch({kind:"dataset",action:"delete",name:n,version:t.getAttribute("data-v")}).then(function(r){ var j=r.j||{};
+      toast(j.deleted?"Deleted "+n+" v"+j.version+" and its files.":j.removed?"Deleted "+n+" v"+j.version+" from the list. Its files stay: "+j.why+".":(j.error||"Could not delete that."),j.deleted?{check:true}:undefined);
+      if(j.removed&&RS&&RS.key==="data|"+n+"|"+j.version) sideClose(); loadModels(); });
+    return;
+  }
   if(a==="remove"){
     if(t.getAttribute("data-sure")!=="1"){ var keep=t.innerHTML; t.setAttribute("data-sure","1"); t.innerHTML='Sure? Remove'; setTimeout(function(){ t.removeAttribute("data-sure"); t.innerHTML=keep; },4000); return; }
     postLaunch({kind:"dataset",action:"remove",name:n,version:t.getAttribute("data-v")}).then(function(r){ toast(r.j&&r.j.removed?"Removed "+n+" v"+r.j.version+" from the list. The files were not touched.":((r.j&&r.j.error)||"Could not remove that.")); loadModels(); });
@@ -2803,12 +2809,12 @@ function openUpload(kind){
       '<input id="up-files" type="file" hidden webkitdirectory directory><input id="up-mfiles" type="file" hidden multiple accept=".json,.safetensors,.bin,.model,.txt,.jinja,.py,.tiktoken">'+
       '<div class="sub">A Hugging Face model folder: config.json, the .safetensors (or .bin) weight files, and the tokenizer files. A folder dialog shows folders only, so to see the .safetensors files use choose the files and select them all. Hidden files such as .cache stay behind.</div><div class="upsum" id="up-sum"></div><div id="up-check"></div></div>'
     :'<div class="srow"><label class="lbl">What you have</label><div class="chips" id="up-mode">'+chip("One set of files",true,'data-upmode="one"')+chip("Separate train, validation and test",false,'data-upmode="parts"')+'</div>'+
-      '<div class="sub">One set: files named train, validation (or val, dev) and test are kept apart as they are, and the rest can be split for you. Separate: put each part in its own box.</div></div>'+
+      '<div class="sub">Row files (JSONL, JSON, CSV, Parquet) or pictures in one folder per class, such as EuroSAT/AnnualCrop/*.jpg. Thousands of pictures go quickest as one .zip or .tar file, unpacked on the cluster. One set: files or folders named train, validation (or val, dev) and test are kept apart as they are, and the rest can be split for you. Separate: put each part in its own box.</div></div>'+
       '<div id="up-zones"></div>'+
       '<div class="srow" id="up-hold"><label><input id="up-holdon" type="checkbox"> Hold out a validation and a test part</label>'+
       '<div class="chips" id="up-holdpct" style="display:none;margin-top:8px"><input id="up-hval" type="number" min="0" max="49" step="0.5" value="2" style="width:80px"><span class="muted">% validation</span>'+
       '<input id="up-htest" type="number" min="0" max="49" step="0.5" value="2" style="width:80px;margin-left:12px"><span class="muted">% test</span></div>'+
-      '<div class="sub">Only the parts the files do not have already are made, from the training rows, the same way every time. Works on row files (JSONL, JSON, CSV, Parquet); pictures stay where they are.</div></div>')+
+      '<div class="sub">Only the parts the files do not have already are made, from the training rows, the same way every time. Works on row files and on pictures in class folders, split class by class; pictures are listed, not copied.</div></div>')+
     '<div class="srow"><label class="lbl" for="up-name">Name</label><input id="up-name" type="text" maxlength="64" spellcheck="false" autocomplete="off"><div class="sub">'+(model?"The folder is saved as models/&lt;name&gt; in your run folder.":"Saved as data/&lt;name&gt; in your run folder and kept as version 1 of this dataset.")+' Letters, digits, _ - and .</div></div>'+
     '<div class="srow"><label class="lbl" for="up-note">Note (optional)</label><textarea id="up-note" rows="2" maxlength="2000" style="width:100%"></textarea></div>'+
     '<div id="up-big"></div><div id="up-msg" class="sub" style="color:var(--bad)"></div>'+
@@ -3458,7 +3464,7 @@ function renderSide(){
     (d.partitions?tile("Free nodes",fnodes.toLocaleString(),"Idle now"):"")+
     tile("GPUs your jobs use",String(mine),mine?"Running jobs and endpoints":"Nothing of yours is running")+
     tile("Faulty nodes",String(bad.length),bad.length?"Skipped by new jobs":"Every node passed its check");
-  if(!names.length){ $("#cluster").innerHTML='<div class="hempty">'+(d.partitions?"No GPU partition found.":"Asking the cluster …")+'</div>'; }
+  if(!names.length){ $("#cluster").innerHTML='<div class="hempty">'+(d.partitions?"No GPU partition found.":"Updating…")+'</div>'; }
   else $("#cluster").innerHTML='<table class="htable"><thead><tr><th>Partition</th><th class="num">Job size</th><th class="num">Time limit</th><th>Free nodes</th><th>Your jobs</th><th>Start now</th></tr></thead><tbody>'+names.map(function(n){
     var g=gp[n], l=slots[n]||{}, tot=g?g.free_nodes+(g.reserved_nodes||0)+g.busy_nodes+g.down_nodes:0;
     var bar=g?'<div class="clbar" title="'+g.free_nodes+' idle · '+(g.reserved_nodes||0)+' reserved · '+g.busy_nodes+' busy · '+g.down_nodes+' down"><i class="f" style="width:'+(100*g.free_nodes/Math.max(1,tot))+'%"></i><i class="b" style="width:'+(100*g.busy_nodes/Math.max(1,tot))+'%"></i><i class="d" style="width:'+(100*g.down_nodes/Math.max(1,tot))+'%"></i></div>':"";
@@ -5220,7 +5226,7 @@ function defPart(ps){
 }
 function drawNodes(){
   var d=JS.gpus, ps=((d&&d.partitions)||[]).filter(function(p){return p.up&&p.gpus});
-  if(!ps.length){ $("#nhd").removeAttribute("data-k"); $("#nhd").textContent=d?"No GPU partition found":"Asking the cluster…"; $("#ngrid").innerHTML=""; $("#cfree").textContent=d?"GPUs: not known":"GPUs: asking…"; return; }
+  if(!ps.length){ $("#nhd").removeAttribute("data-k"); $("#nhd").textContent=d?"No GPU partition found":"Updating…"; $("#ngrid").innerHTML=""; $("#cfree").textContent=d?"GPUs: not known":"GPUs: asking…"; return; }
   var want=""; try{ want=localStorage.getItem("exa-npart")||""; }catch(e){}
   var p=ps.filter(function(x){return x.partition===want})[0]||defPart(ps);
   var held=p.reserved_nodes||0, total=p.free_nodes+held+p.busy_nodes+p.down_nodes;
@@ -5801,7 +5807,7 @@ document.addEventListener("change",function(e){
     v=MX.cat.map(function(c){return c.key}).filter(function(x){return v.indexOf(x)>=0}); mxSave(v); switchPanelTab("Metrics"); var m=$("#panel .mxmenu"); if(m) m.open=true; }
 });
 /* Delete and Remove act only after the button is held down for a second: a stray click does nothing but say so. */
-var HOLD_SEL='button[data-rm]:not(#chat-files *),[data-rv=remove],[data-dv=remove],[data-md=remove],[data-md=delete],#md-del,button[data-jhide],button[data-restart],button[data-start=resume],button[data-cancel]', HOLD_GO='[data-restart],[data-start=resume]', HOLD_MS=1000;
+var HOLD_SEL='button[data-rm]:not(#chat-files *),[data-rv=remove],[data-dv=remove],[data-dv=delete],[data-md=remove],[data-md=delete],#md-del,button[data-jhide],button[data-restart],button[data-start=resume],button[data-cancel]', HOLD_GO='[data-restart],[data-start=resume]', HOLD_MS=1000;
 (function(){
   var cur=null;
   function stop(){ if(!cur) return; clearTimeout(cur.t); cur.b.classList.remove("holding"); cur=null; }
@@ -6101,7 +6107,7 @@ function renderGpus(d){
   btn.addEventListener("click",function(e){
     e.stopPropagation();
     if(!pop.hidden){ if(e.isTrusted&&btn._hov&&Date.now()-btn._hov<1500) return; return close(); }
-    pop.hidden=false; btn.setAttribute("aria-expanded","true"); pop.innerHTML='<span class="muted">Asking the cluster…</span>';
+    pop.hidden=false; btn.setAttribute("aria-expanded","true"); pop.innerHTML='<span class="muted">Updating…</span>';
     fetch("api/gpus",{headers:{"X-Requested-With":"bhaskera"}}).then(function(r){return r.json()}).then(function(d){ if(!pop.hidden) pop.innerHTML=renderGpus(d); })
       .catch(function(){ pop.innerHTML='<span class="muted">Could not ask the cluster.</span>'; });
   });

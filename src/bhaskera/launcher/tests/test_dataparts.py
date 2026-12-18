@@ -91,3 +91,51 @@ def test_held_out_test_data_becomes_a_perplexity_task(tmp_path):
     rows(folder / "0000_a.jsonl", 1), rows(folder / "0001_b.jsonl", 1)
     assert evaluate.main(["init-task", "--kind", "text", "--name", "t2", "--data", str(folder), "--out", str(tmp_path / "tasks")]) == 0
     assert str(folder) + "/*" in (tmp_path / "tasks" / "t2.yaml").read_text()
+
+
+def pictures(root, classes, n):
+    for c in classes:
+        (root / c).mkdir(parents=True, exist_ok=True)
+        for i in range(n):
+            (root / c / f"{i}.jpg").write_bytes(b"\xff\xd8\xff")
+
+
+def test_a_folder_of_pictures_per_class_is_a_dataset_and_splits_class_by_class(tmp_path):
+    eu = tmp_path / "EuroSAT"
+    pictures(eu, ["AnnualCrop", "Forest", "River"], 100)
+    assert dataparts.is_class_folder(eu) and dataparts.find(eu) == {"train": str(eu), "val": None, "test": None}
+    p = dataparts.hold_out(dataparts.find(eu), eu, 10, 10)
+    assert p["rows"] == {"train": 240, "validation": 30, "test": 30}
+    test = [json.loads(l) for l in open(p["test"])]
+    assert sorted({r["label"] for r in test}) == ["AnnualCrop", "Forest", "River"] and all(r["image"].startswith(str(eu)) for r in test)
+    tr = {json.loads(l)["image"] for l in open(p["train"])}
+    assert not tr & {r["image"] for r in test}
+    split = tmp_path / "split"                            # train/ and test/ class folders: kept as they are
+    pictures(split / "train", ["a", "b"], 3), pictures(split / "test", ["a", "b"], 1)
+    assert dataparts.find(split) == {"train": str(split / "train"), "val": None, "test": str(split / "test")}
+
+
+def test_an_archive_is_unpacked_in_place_and_its_one_folder_lifted(tmp_path):
+    import zipfile
+    d = tmp_path / "up"
+    d.mkdir()
+    with zipfile.ZipFile(d / "EuroSAT.zip", "w") as z:
+        z.writestr("EuroSAT/Forest/1.jpg", b"x"), z.writestr("EuroSAT/River/1.jpg", b"x")
+    assert dataparts.unpack_archives(d) == ["EuroSAT.zip"]
+    assert (d / "Forest" / "1.jpg").is_file() and not (d / "EuroSAT.zip").exists() and dataparts.is_class_folder(d)
+    bad = tmp_path / "bad"
+    bad.mkdir()
+    with zipfile.ZipFile(bad / "x.zip", "w") as z:
+        z.writestr("../evil.txt", b"x")
+    with pytest.raises(dataparts.PartsError, match="outside"):
+        dataparts.unpack_archives(bad)
+    assert not (tmp_path / "evil.txt").exists()
+
+
+def test_the_split_tool_splits_pictures_too(tmp_path):
+    from bhaskera.launcher import data_tools
+    eu = tmp_path / "eu"
+    pictures(eu, ["x", "y"], 50)
+    assert data_tools.main(["split", str(eu), "--val-fraction", "0.1", "--test-fraction", "0.1", "--train-out", str(tmp_path / "o/t.jsonl"),
+                            "--val-out", str(tmp_path / "o/v.jsonl"), "--test-out", str(tmp_path / "o/x.jsonl")]) == 0
+    assert sum(1 for _ in open(tmp_path / "o/x.jsonl")) == 10

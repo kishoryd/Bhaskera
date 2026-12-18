@@ -20,6 +20,8 @@ EXTS = (".jsonl", ".json", ".ndjson", ".parquet", ".csv", ".tsv", ".arrow", ".fe
 TEXT = (".txt", ".text")                  # plain text counts only when the dataset has nothing else (a stray readme.txt is not data)
 HOLD_MAX_BYTES = 4 << 30                  # rows are split here only up to this size; bigger data is split with the Split tool (a job)
 SPLITS = "_splits"
+PICTURES = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff")
+ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz")
 
 
 class PartsError(ValueError):
@@ -89,6 +91,10 @@ def find(root) -> dict:
         return {"train": str(root), "val": None, "test": None}
     if not root.is_dir():
         raise PartsError(f"{root} does not exist")
+    if not data_files(root):
+        pics = _picture_parts(root)
+        if pics:
+            return pics
     train, val, test = groups(root)
     if not val and not test:                                  # one set: the folder itself, as it always was
         return {"train": str(root), "val": None, "test": None}
@@ -97,6 +103,121 @@ def find(root) -> dict:
         p = _place(root, name, part, rest)
         out[name] = str(p) if p else None
     return out
+
+
+# ---- pictures sorted into one folder per class (ImageFolder) --------------------------------------------------------
+
+def _pictures(folder: Path) -> list[Path]:
+    return [f for f in sorted(folder.rglob("*")) if f.is_file() and f.suffix.lower() in PICTURES and not any(p.startswith(".") for p in f.parts)]
+
+
+def is_class_folder(folder) -> bool:
+    """A folder of sub-folders, one per class, that hold pictures (train/cat/1.jpg), with no row files beside them."""
+    d = Path(folder)
+    if not d.is_dir() or data_files(d):
+        return False
+    subs = [s for s in d.iterdir() if s.is_dir() and not s.name.startswith(".") and s.name != SPLITS]
+    return bool(subs) and any(next((f for f in s.rglob("*") if f.suffix.lower() in PICTURES), None) for s in subs)
+
+
+def picture_rows(folder) -> list[dict]:
+    d = Path(folder)
+    return [{"image": str(f.resolve()), "label": cls.name} for cls in sorted(s for s in d.iterdir() if s.is_dir() and not s.name.startswith(".")
+                                                                           and s.name != SPLITS) for f in _pictures(cls)]
+
+
+def _picture_parts(root: Path) -> Optional[dict]:
+    """Parts of a folder of pictures: train/ val/ test/ class folders, or the whole folder as one set."""
+    named = {}
+    for s in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".") and p.name != SPLITS):
+        w = _words(Path(s.name))
+        key = "train" if w & TRAIN else "val" if any(w & g for g in VAL_ORDER) else "test" if w & TEST else None
+        if key and key not in named and is_class_folder(s):
+            named[key] = str(s)
+    if "train" in named:
+        return {"train": named["train"], "val": named.get("val"), "test": named.get("test")}
+    if is_class_folder(root):
+        return {"train": str(root), "val": None, "test": None}
+    return None
+
+
+def split_pictures(folder, train_out, val_out, test_out=None, val_share: float = 0.02, test_share: float = 0.0, seed: int = 0) -> dict:
+    """A repeatable split of a class-per-folder set of pictures into JSONL lists ({"image": path, "label": class}).
+    Each class is split on its own, so every part has every class in the same proportion. The pictures are not copied."""
+    import json
+    import random
+    by_class: dict = {}
+    for r in picture_rows(folder):
+        by_class.setdefault(r["label"], []).append(r)
+    if not by_class:
+        raise PartsError(f"{folder} has no pictures in class sub-folders ({folder}/<class>/<picture>.jpg)")
+    rng = random.Random(seed)
+    parts = {"train": [], "validation": [], "test": []}
+    for cls in sorted(by_class):
+        rows = by_class[cls]
+        rng.shuffle(rows)
+        nv = round(len(rows) * val_share) if val_share else 0
+        nt = round(len(rows) * test_share) if test_share and test_out else 0
+        if len(rows) - nv - nt < 1:
+            nv, nt = 0, 0                                 # a class this small stays in training
+        parts["validation"] += rows[:nv]
+        parts["test"] += rows[nv:nv + nt]
+        parts["train"] += rows[nv + nt:]
+    outs = {"train": train_out, "validation": val_out, "test": test_out}
+    for k, rows in parts.items():
+        if outs[k] and (rows or k != "test"):
+            Path(outs[k]).parent.mkdir(parents=True, exist_ok=True)
+            with open(outs[k], "w", encoding="utf-8") as fh:
+                fh.writelines(json.dumps(r) + "\n" for r in rows)
+    counts = {k: len(v) for k, v in parts.items()}
+    if not test_out:
+        counts.pop("test")
+    return counts
+
+
+# ---- archives sent as one file ------------------------------------------------------------------------------------
+
+def unpack_archives(root) -> list[str]:
+    """Unpack the .zip and .tar files at the top of an uploaded dataset in place (a folder of many pictures travels best
+    as one archive), then remove each archive that was unpacked. Members that would land outside the folder are refused."""
+    import tarfile
+    import zipfile
+    root = Path(root).resolve()
+    done = []
+    for a in sorted(p for p in root.iterdir() if p.is_file() and p.name.lower().endswith(ARCHIVES)):
+        if a.name.lower().endswith(".zip"):
+            with zipfile.ZipFile(a) as z:
+                names = z.namelist()
+                _inside(root, names)
+                z.extractall(root)
+        else:
+            with tarfile.open(a) as t:
+                members = [m for m in t.getmembers() if m.isfile() or m.isdir()]   # no links or devices
+                _inside(root, [m.name for m in members])
+                t.extractall(root, members=members)
+        a.unlink()
+        done.append(a.name)
+    if done:
+        _lift(root)
+    return done
+
+
+def _inside(root: Path, names) -> None:
+    for n in names:
+        if n.startswith("/") or ".." in Path(n).parts or not (root / n).resolve().is_relative_to(root):
+            raise PartsError(f"the archive has a file outside its own folder ({n[:120]}); it was not unpacked")
+
+
+def _lift(root: Path) -> None:
+    """An archive that held one folder (EuroSAT.zip -> EuroSAT/...): its contents become the dataset folder's contents."""
+    kids = [p for p in root.iterdir() if not p.name.startswith(".") and p.name != "__MACOSX"]
+    if len(kids) == 1 and kids[0].is_dir():
+        inner = kids[0]
+        for p in list(inner.iterdir()):
+            if not (root / p.name).exists():
+                p.rename(root / p.name)
+        if not any(inner.iterdir()):
+            inner.rmdir()
 
 
 def _check_share(value, what: str) -> float:
@@ -123,11 +244,22 @@ def hold_out(parts: dict, root, val_share=0.0, test_share=0.0, seed: int = 0) ->
     if vs + ts >= 0.5:
         raise PartsError("the validation and test shares together are less than 50%")
     train = Path(parts["train"])
+    root = Path(root).expanduser().resolve()
+    out = (root if root.is_dir() else root.parent) / SPLITS / "held"
+    if is_class_folder(train):                            # pictures: lists of paths and labels, per class
+        t, v, x = out / "train.jsonl", out / "validation.jsonl", out / "test.jsonl"
+        r = split_pictures(train, t, v if vs else None, x if ts else None, vs, ts, seed)
+        if not vs:
+            r.pop("validation", None)
+        new = dict(parts, train=str(t), rows=r)
+        if vs:
+            new["val"] = str(v)
+        if ts:
+            new["test"] = str(x)
+        return new
     files = [train] if train.is_file() else data_files(train)
     if sum(f.stat().st_size for f in files) > HOLD_MAX_BYTES:
         raise PartsError(f"{train} is too big to split here; use More > Split data, which runs as a job")
-    root = Path(root).expanduser().resolve()
-    out = (root if root.is_dir() else root.parent) / SPLITS / "held"
     out.mkdir(parents=True, exist_ok=True)
     t, v, x = out / "train.jsonl", out / "validation.jsonl", out / "test.jsonl"
     if vs:
