@@ -3115,7 +3115,7 @@ document.addEventListener("click",function(e){
 /* ---- log out ---- */
 function askLogout(){
   $("#bye-text").textContent=PROXY?"This signs you out of the portal. Jobs you started keep running, and you can open ExaAI again from the portal.":
-    "This stops the page on the login node and closes its links to your jobs. Jobs you started keep running. To open the page again, run the same command you used to start it.";
+    "This stops the page on the login node and closes its links to your jobs. Jobs you started keep running.";
   $("#bye-ok").disabled=false; $("#bye").showModal();
 }
 $("#bye-cancel").addEventListener("click",function(){ $("#bye").close(); });
