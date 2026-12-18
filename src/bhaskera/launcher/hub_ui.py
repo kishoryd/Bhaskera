@@ -308,7 +308,7 @@ dialog.small{width:min(640px,94vw);height:auto;max-height:86vh}
 .gcta:hover{background:var(--accent);color:#fff}.gcta svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .gb.ub{padding:5px 10px 5px 6px;gap:8px;color:var(--text);font-weight:600}.gp.acct{min-width:260px}.mu{padding:10px 12px 8px;border-bottom:1px solid var(--border);margin:-2px -2px 6px}.mu b{display:block;font-size:15px}.mu span{font-size:13.5px;color:var(--muted)}
 .byepage{max-width:560px;margin:16vh auto 0;padding:32px;background:var(--surface);border:1px solid var(--border);border-radius:4px;text-align:left}
-.byebrand{display:flex;align-items:center;gap:10px;font:600 15px/1 var(--sans);color:var(--text)}.byebrand .logo{width:28px;height:28px}
+.byebrand{display:flex;align-items:center;font:600 15px/1 var(--sans);color:var(--text)}.byebrand svg.xlogo{height:34px;width:auto;display:block}
 .byepage h1{margin:24px 0 8px;font:600 24px/1.25 var(--sans);color:var(--text)}.byepage p{margin:0;color:var(--muted);font-size:15px;line-height:1.6}
 .byestep{margin:20px 0 24px;padding:16px;background:var(--bg);border:1px solid var(--border);border-radius:4px;display:grid;gap:8px;color:var(--muted);font-size:14px;line-height:1.5}
 .byestep code{justify-self:start;padding:6px 10px;background:var(--surface);border:1px solid var(--border);border-radius:4px;font:14px/1.4 var(--mono);color:var(--text)}
@@ -3129,7 +3129,7 @@ $("#bye-ok").addEventListener("click",function(){
     $("#bye").close();
     if(!r.j||!r.j.ok){ toast("Could not log out: "+((r.j&&r.j.error)||"the hub did not answer")); return; }
     if(r.j.mode==="portal"){ var pl=(state&&state.portal)||{}; location.href=pl.logout||"/logout"; return; }
-    document.body.innerHTML='<main class="byepage"><div class="byebrand"><svg class="logo" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="8" fill="var(--accent)"/><path d="M9.5 19.5a8.5 8.5 0 0 1 17 0z" fill="#fff"/><rect x="8" y="22" width="20" height="2.4" rx="1.2" fill="#fff"/><rect x="11.5" y="26" width="13" height="2.4" rx="1.2" fill="#fff" opacity=".85"/><rect x="15" y="30" width="6" height="2.4" rx="1.2" fill="#fff" opacity=".7"/></svg><b>ExaAI</b></div>'+
+    var lg=$("#brand svg.xlogo"); document.body.innerHTML='<main class="byepage"><div class="byebrand">'+(lg?lg.outerHTML:'<b>ExaAI</b>')+'</div>'+
       '<h1>You are logged out</h1><p>Your jobs keep running on the cluster.</p>'+
       '<div class="byestep"><span>Run your ssh command again, then reload.</span></div>'+
       '<button type="button" class="btn primary" onclick="location.reload()">Reload</button></main>';
