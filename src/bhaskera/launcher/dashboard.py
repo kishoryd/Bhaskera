@@ -697,8 +697,44 @@ def mlflow_ui_command(exe: str, store: Path, net: list, cached: bool = True) -> 
         env["PYTHONPATH"] = os.pathsep.join(p for p in (str(mlflow_cache.APP_DIR), env.get("PYTHONPATH", "")) if p)
         env.update(BHASKERA_MLFLOW_CACHE_APP="1", BHASKERA_MLFLOW_STORE=str(store.resolve()),
                    BHASKERA_MLFLOW_CACHE_FILE=str(mlflow_cache.cache_file(store)))
-        cmd += ["--app-name", mlflow_cache.APP_NAME, "--workers", "1"]   # one process, so one cache; requests still run in threads
+        cmd += ["--app-name", mlflow_cache.APP_NAME]       # one process, so one cache; requests still run in threads
+    cmd += ["--workers", "1"]                              # one user's page: one process is plenty (MLflow's default is 4)
     return cmd, env
+
+
+def sweep_orphan_mlflow(node: Optional[str] = None, proc_dir: str = "/proc") -> int:
+    """Stop the MLflow servers that earlier pages of this user on this node left running: each one's socket is named after the
+    page's process id (<node>-mlflow-<pid>.sock), so a server whose page is gone is known for sure. Returns how many were stopped."""
+    from . import childwatch
+    node = node or _this_node()
+    mark = f"/sockets/{node}-mlflow-"
+    me, groups = os.getuid(), set()
+    try:
+        pids = [int(d) for d in os.listdir(proc_dir) if d.isdigit()]
+    except OSError:
+        return 0
+    for pid in pids:
+        try:
+            if os.stat(f"{proc_dir}/{pid}").st_uid != me:
+                continue
+            args = open(f"{proc_dir}/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            continue
+        i = args.find(mark)
+        if i < 0:
+            continue
+        num = "".join(ch for ch in args[i + len(mark):].split(".sock")[0] if ch.isdigit())
+        if not num or childwatch.alive(int(num)):
+            continue
+        try:
+            g = os.getpgid(pid)
+        except OSError:
+            continue
+        if g != os.getpgrp() and g > 1:
+            groups.add(g)
+    for g in groups:
+        childwatch.stop_group(g, grace=5.0)
+    return len(groups)
 
 
 def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240, cached: bool = True) -> Optional[tuple]:
@@ -712,6 +748,12 @@ def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240, cached: bool
         close_orphan_runs(cfg)
     except Exception:
         pass
+    try:
+        n = sweep_orphan_mlflow()
+        if n:
+            print(f"Stopped {n} MLflow server{'s' if n > 1 else ''} left running by earlier pages on this node.", flush=True)
+    except Exception:
+        pass
     sock = os.path.join(ray_hub.private_socket_dir(), f"{_this_node()}-mlflow-{os.getpid()}.sock")
     try:
         os.unlink(sock)
@@ -720,6 +762,8 @@ def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240, cached: bool
     _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     log = open(_LOG_FILE.parent / "mlflow-page.log", "a")
     cmd, env = mlflow_ui_command(exe, store, ["--uvicorn-opts", f"--uds {sock}"], cached)
+    # Through the watcher: MLflow and its workers stop when this page does, however it ends (closed, killed, SSH dropped).
+    cmd = [sys.executable, "-m", "bhaskera.launcher.childwatch", str(os.getpid()), "--", *cmd]
     proc = subprocess.Popen(cmd, stdout=log, stderr=log, env=env, start_new_session=True)
     deadline = time.time() + wait_s
     while time.time() < deadline:
