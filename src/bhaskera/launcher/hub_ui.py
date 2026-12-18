@@ -691,7 +691,7 @@ tr:hover .ovb,tr.on .ovb,.ovb:focus-visible,.ovb[aria-expanded=true]{opacity:1}
 .ria{width:32px;height:32px;border:0;border-radius:var(--rs,4px);background:none;color:var(--muted);display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity var(--fast) var(--std)}
 .ria .ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.4}.ria:hover{background:var(--bdi);color:var(--tx)}.rdel:hover,.ria[data-sure]{color:var(--bad)}.ria[data-sure]{width:auto;padding:0 8px;opacity:1;font-size:13px;white-space:nowrap}
 #datarows tr:hover .ria,.ria:focus-visible{opacity:1}#datarows .rowmenu>summary.ovb{margin-left:0}
-.rowmenu-list .btn.danger{color:var(--bad);background:transparent}.rowmenu-list .btn.danger:hover{background:var(--bdi)}.dt th[data-k=id]{padding-right:64px}.jdel,.jdel0{display:inline-grid;place-items:center;width:24px;height:24px;margin:-4px -4px -4px 6px;vertical-align:middle}
+.rowmenu-list .btn.danger{color:var(--bad);background:transparent}.rowmenu-list .btn.danger:hover{background:var(--bdi)}.dt th.c-jid,.dt td.jidc{width:150px}.jdel,.jdel0{display:inline-grid;place-items:center;width:24px;height:24px;margin:-4px -4px -4px 6px;vertical-align:middle}
 .jdel{border:0;border-radius:4px;background:none;color:var(--muted);cursor:pointer;opacity:0;transition:opacity var(--fast) var(--std)}
 .jdel .ic{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4}
 #rows tr:hover .jdel,.jdel:focus-visible{opacity:1}.jdel:not(.jcp):hover{color:var(--bad);background:var(--bdi)}.jcp:hover{color:var(--tx);background:var(--bdi)}.jcp.copied{color:var(--ok)}.jcp+.jdel,.jcp+.jdel0{margin-left:2px}
@@ -1421,7 +1421,12 @@ svg.fl .fhat{fill:url(#flhat)}svg.fl .fhb{fill:var(--fgr0)}svg.fl .fhl{stroke:va
 /* side menu: icons only (button at the top left), and by itself while a details panel is open */
 .nhome{display:flex;align-items:center}.nhome .ni{flex:1;min-width:0;width:auto}
 .nrail{flex:none;width:32px;height:32px;margin-right:8px;display:grid;place-items:center;border:0;background:none;color:var(--sider-dim,var(--tx2));cursor:pointer;position:relative;z-index:1}
-.nrail:hover{background:var(--hov);color:var(--tx)}.nrail .ic{width:16px;height:16px}
+.nrail:hover{background:var(--hov);color:var(--tx)}
+.nrail .rico{width:18px;height:18px;overflow:visible}
+.nrail .rfr{fill:none;stroke:currentColor;stroke-width:1.2}
+.nrail .rpn{fill:var(--accent,#0f62fe);opacity:.85;transform-box:fill-box;transform-origin:left center;transition:transform .25s cubic-bezier(.2,0,.38,.9),fill .25s}
+.nrail:hover .rpn{opacity:1}
+@media (min-width:1056px){body.rail .nrail .rpn,body.open .nrail .rpn,body.ropen .nrail .rpn{transform:scaleX(.3)}}
 @media (max-width:1055px){.nrail{display:none}}
 @media (min-width:1056px){
   #sidenav{transition:width .2s cubic-bezier(.2,0,.38,.9)}
@@ -1510,7 +1515,7 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
 </header>
 
 <nav id="sidenav" aria-label="Sections">
-  <div class="nhome"><button type="button" class="ni topi" data-go="overview" data-nav="overview"><svg class="ic"><use href="#i-home"/></svg><span class="nl">Home</span></button><button class="nrail" id="railbtn" type="button" aria-label="Show icons only in the menu" aria-pressed="false" title="Icons only"><svg class="ic"><use href="#i-side"/></svg></button></div>
+  <div class="nhome"><button type="button" class="ni topi" data-go="overview" data-nav="overview"><svg class="ic"><use href="#i-home"/></svg><span class="nl">Home</span></button><button class="nrail" id="railbtn" type="button" aria-label="Show icons only in the menu" aria-pressed="false" title="Icons only"><svg class="rico" viewBox="0 0 16 16" aria-hidden="true"><rect class="rfr" x="1.5" y="2.5" width="13" height="11"/><rect class="rpn" x="2.5" y="3.5" width="4" height="9"/></svg></button></div>
   <button type="button" class="ni topi" data-go="home" data-nav="home"><svg class="ic"><use href="#i-jobs"/></svg><span class="nl">Jobs</span></button>
   <div class="nsep"></div>
   <button type="button" class="ni topi" data-go="datasets" data-nav="datasets"><svg class="ic"><use href="#i-data"/></svg><span class="nl">Datasets</span></button>
@@ -1573,7 +1578,7 @@ dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important
           <th class="sortable c-kind" data-k="kind">Kind<svg class="ic sa"><use href="#i-sort"/></svg></th>
           <th class="c-prog">Progress</th>
           <th class="r sortable" data-k="secs">Elapsed<svg class="ic sa"><use href="#i-sort"/></svg></th>
-          <th class="r sortable" data-k="id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th>
+          <th class="sortable c-jid" data-k="id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table></div>
@@ -4936,7 +4941,7 @@ function drawJobs(anim){
       '<td class="c-kind">'+esc(x.kind)+'</td>'+
       '<td class="c-prog">'+prog+'</td>'+
       '<td class="r mono">'+(x.secs==null?"–":hms(x.secs))+'</td>'+
-      '<td class="r mono jidc">'+x.id+'<button type="button" class="jdel jcp" data-jcp="'+x.id+'" aria-label="Copy job ID '+x.id+'" title="Copy job ID">'+ic("copy")+'</button>'+(/running|serving|queued/.test(x.st)?'<span class="jdel0"></span>':'<button type="button" class="jdel" data-jdel="'+x.id+'" aria-label="Remove job '+x.id+' from the list" title="Remove from the list. Its log, files and MLflow run stay.">'+ic("trash")+'</button>')+'</td>'+
+      '<td class="mono jidc">'+x.id+'<button type="button" class="jdel jcp" data-jcp="'+x.id+'" aria-label="Copy job ID '+x.id+'" title="Copy job ID">'+ic("copy")+'</button>'+(/running|serving|queued/.test(x.st)?'<span class="jdel0"></span>':'<button type="button" class="jdel" data-jdel="'+x.id+'" aria-label="Remove job '+x.id+' from the list" title="Remove from the list. Its log, files and MLflow run stay.">'+ic("trash")+'</button>')+'</td>'+
       '</tr>';
   }).join(""):'<tr><td colspan="7" class="xempty">'+(all.length?'<b>No jobs match</b>Clear the filter or pick another tab.':
       '<b>No jobs yet</b>Start one from Training, Datasets or Evaluation. Jobs from the last 24 hours are listed here.')+'</td></tr>';
