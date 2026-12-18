@@ -660,16 +660,28 @@ class StateBuilder:
         }
 
     def _ended(self) -> list[dict]:
-        """Jobs that ended recently (see _history_hours), with the reason for those that did not complete (read from their logs)."""
+        """Every ended job (see _history_hours), with the reason for those that did not complete (read once from their logs)."""
         out = []
         hidden = hidden_jobs()
-        for job in [j for j in self._list_ended() if j["id"] not in hidden][:ENDED_MAX]:
+        for job in [j for j in self._list_ended() if j["id"] not in hidden]:
             item = dict(job)
             log = ended_log(job)
             item["log"] = str(log) if log else ""
             if job["state"] != "COMPLETED" and log:
-                _head, tail = read_head_tail(log)
-                item["reason"] = failure_reason(tail)
+                try:
+                    st = log.stat()
+                    key = (str(log), st.st_size, st.st_mtime)
+                except OSError:
+                    key = None
+                if key is None or key not in _REASONS:
+                    _head, tail = read_head_tail(log)
+                    reason = failure_reason(tail)
+                    if key is None:
+                        item["reason"] = reason
+                        out.append(item)
+                        continue
+                    _REASONS[key] = reason
+                item["reason"] = _REASONS[key]
             out.append(item)
         return out
 
@@ -759,21 +771,25 @@ def parse_sacct(text: str, run_folder: str = "") -> list[dict]:
     return sorted(out, key=lambda j: int(j["id"]), reverse=True)
 
 
-def _history_hours() -> int:
-    """How far back the page lists ended jobs: $BHASKERA_JOB_HISTORY_DAYS (default 30 days)."""
+def _history_hours() -> Optional[int]:
+    """How far back the page lists ended jobs: every job Slurm still knows (None), or $BHASKERA_JOB_HISTORY_DAYS days when set."""
+    v = os.environ.get("BHASKERA_JOB_HISTORY_DAYS", "").strip().lower()
+    if not v or v == "all":
+        return None
     try:
-        return max(1, int(float(os.environ.get("BHASKERA_JOB_HISTORY_DAYS", "30")) * 24))
+        return max(1, int(float(v) * 24))
     except ValueError:
-        return 30 * 24
+        return None
 
 
-ENDED_MAX = 200          # ended jobs on the page, newest first
+_REASONS: dict = {}      # (log path, size, mtime) -> failure reason: an ended job's log does not change, so it is read once
 
 
 def sacct_ended(hours: Optional[int] = None) -> list[dict]:
     hours = _history_hours() if hours is None else hours
+    since = f"now-{hours}hours" if hours else "2000-01-01"          # no limit: everything Slurm's accounting still holds
     try:
-        text = subprocess.run(["sacct", "-X", "-n", "-P", "-u", os.environ.get("USER", ""), "-S", f"now-{hours}hours",
+        text = subprocess.run(["sacct", "-X", "-n", "-P", "-u", os.environ.get("USER", ""), "-S", since,
                                "-o", "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes,Elapsed,Submit,Start"],
                               capture_output=True, text=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError):

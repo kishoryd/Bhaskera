@@ -1394,7 +1394,7 @@ Set these before `./submit.sh`, `bhaskera-dashboard` or a job script (`export NA
 | `SKIP_PREFLIGHT=1` | `submit.sh` skips the recipe check (`bhaskera-preflight`) |
 | `BHASKERA_SHM_CLEAN=0` | jobs do not free the `/dev/shm` files they leave on their nodes |
 | `BHASKERA_BAD_NODE_HOURS` | how long a faulty node is kept away from (default 24) |
-| `BHASKERA_JOB_HISTORY_DAYS` | how many days of ended jobs the dashboard lists (default 30) |
+| `BHASKERA_JOB_HISTORY_DAYS` | how many days of ended jobs the dashboard lists (default: all that Slurm keeps) |
 | `SKIP_QOS_CHECK=1` | `submit.sh` skips the check of your partition limits |
 | `SERVE_HOURS` | Hours a chat server runs (default 2) |
 | `EVAL_HOURS` | Hours a benchmark job may take (default 2) |
