@@ -1505,6 +1505,15 @@ body.edgedrag #sidenav::after,body.edgedrag #panel::before,body.edgedrag #rpanel
 /* A right-aligned number column next to a left-aligned one: keep them apart (Elapsed | Job ID, GPU energy | Benchmarks) */
 th.num+th:not(.num):not(.r):not(.c-jid),td.num+td:not(.num):not(.r):not(.jidc){padding-left:48px!important}
 table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!important}
+/* Smaller screens: the layout follows the width the page actually has (its container), not the screen, and tightens a little */
+@container content (max-width:1260px){
+  .inner{padding:20px 20px 48px!important}
+  .kpi,.cnodes{padding:16px 18px!important}
+  .kpi b{font-size:26px!important;line-height:34px!important}
+  .kpi .sub{font-size:13.5px!important}
+  .hgrid.h3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
+  .hgrid.h3>:last-child{grid-column:1/-1}
+}
 </style>
 </head>
 <body>
@@ -5798,10 +5807,13 @@ document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&FL.job!=nu
 window.addEventListener("xroute",function(){ if(FL.job!=null&&routeName()!=="home"){ FL.job=null; document.body.classList.remove("flowon"); } });
 
 /* The side menu as icons only: by the button at the top left (kept in this browser), and by itself while a details panel is open. */
-(function(){ var k="exaai.rail", on=false; try{ on=localStorage.getItem(k)==="1"; }catch(e){}
-  function set(v){ on=v; document.body.classList.toggle("rail",v); var b=$("#railbtn"); if(b){ b.setAttribute("aria-pressed",v); b.setAttribute("aria-label",v?"Show the full menu":"Show icons only in the menu"); b.title=v?"Full menu":"Icons only"; } try{ localStorage.setItem(k,v?"1":"0"); }catch(e){} }
+(function(){ var k="exaai.rail", on=false, saved=null; try{ saved=localStorage.getItem(k); }catch(e){}
+  var SMALL=1440;     /* below this width the menu starts as icons only, unless the person chose with the button */
+  on=saved===null?window.innerWidth<SMALL:saved==="1";
+  function set(v){ on=v; document.body.classList.toggle("rail",v); var b=$("#railbtn"); if(b){ b.setAttribute("aria-pressed",v); b.setAttribute("aria-label",v?"Show the full menu":"Show icons only in the menu"); b.title=v?"Full menu":"Icons only"; } if(saved===null&&!set.byHand) return; try{ localStorage.setItem(k,v?"1":"0"); }catch(e){} }
   set(on);
-  document.addEventListener("click",function(e){ if(e.target.closest&&e.target.closest("#railbtn")) set(!on); });
+  document.addEventListener("click",function(e){ if(e.target.closest&&e.target.closest("#railbtn")){ set.byHand=true; saved=on?"0":"1"; set(!on); } });
+  window.addEventListener("resize",function(){ if(saved===null&&(window.innerWidth<SMALL)!==on) set(window.innerWidth<SMALL); });
   $("#sidenav").addEventListener("pointerover",function(e){ var b=e.target.closest(".ni"), l=b&&b.querySelector(".nl"); if(!l) return;
     if($("#sidenav").offsetWidth<100) b.title=l.textContent; else if(b.title===l.textContent) b.removeAttribute("title"); });
 })();
