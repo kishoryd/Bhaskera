@@ -1442,7 +1442,7 @@ header.shell .search{margin-left:24px}
 .nfoot .dot{border-radius:50%}
 .dt th.c-jid,.dt td.jidc{width:300px;padding-left:72px!important}.dt th.c-el,.dt td.c-el{width:120px}.dt td.jidc .jcp{margin-left:88px}.dt th.c-prog{width:30%}.dt td.c-prog .sb{font-size:inherit;color:var(--tx2)}
 .card.tablebox .pg{padding-left:20px!important;padding-right:20px!important}
-.nrail{position:fixed;top:64px;left:196px;z-index:25;width:24px;height:24px;padding:0;display:grid;place-items:center;border:1px solid var(--bd);border-radius:50%;background:var(--l1);color:var(--tx2);cursor:pointer;
+.nrail{position:fixed;top:64px;left:calc(var(--navw,208px) - 12px);z-index:25;width:24px;height:24px;padding:0;display:grid;place-items:center;border:1px solid var(--bd);border-radius:50%;background:var(--l1);color:var(--tx2);cursor:pointer;
   box-shadow:0 1px 3px rgba(0,0,0,.12);transition:left .2s cubic-bezier(.2,0,.38,.9),color .15s,border-color .15s,box-shadow .15s}
 .nrail:hover{color:var(--accent,#0f62fe);border-color:var(--accent,#0f62fe);box-shadow:0 2px 6px rgba(0,0,0,.18)}
 .nrail:focus-visible{outline:2px solid var(--accent,#0f62fe);outline-offset:2px}
@@ -1500,7 +1500,7 @@ table:not(.dt) th[aria-sort=descending] .sa{transform:rotate(180deg)}
 #sidenav:hover::after,#panel:hover::before,#rpanel:hover::before{background:linear-gradient(90deg,transparent 2px,var(--bd) 2px,var(--bd) 4px,transparent 4px)}
 body.rail #sidenav::after,body.open #sidenav::after,body.ropen #sidenav::after{display:none}
 body.edgedrag,body.edgedrag *{cursor:col-resize!important;user-select:none!important}
-body.edgedrag #sidenav,body.edgedrag #panel,body.edgedrag #rpanel,body.edgedrag .content{transition:none!important}
+body.edgedrag #sidenav,body.edgedrag #panel,body.edgedrag #rpanel,body.edgedrag .content,body.edgedrag .nrail{transition:none!important}
 body.edgedrag #sidenav::after,body.edgedrag #panel::before,body.edgedrag #rpanel::before{background:var(--ac)}
 /* A right-aligned number column next to a left-aligned one: keep them apart (Elapsed | Job ID, GPU energy | Benchmarks) */
 th.num+th:not(.num):not(.r):not(.c-jid),td.num+td:not(.num):not(.r):not(.jidc){padding-left:48px!important}
@@ -5276,7 +5276,7 @@ function fitNodes(n){
 }
 window.addEventListener("resize",function(){ var g=$("#ngrid"); if(g) fitNodes(g.children.length); });
 /* The card also narrows when the side panel opens or the menu folds, without a window resize: fit the squares again then. */
-if(window.ResizeObserver) window.addEventListener("DOMContentLoaded",function(){ var g=$("#ngrid"); if(g&&g.parentNode) new ResizeObserver(function(){ if(g.children.length) fitNodes(g.children.length); }).observe(g.parentNode); });
+if(window.ResizeObserver) window.addEventListener("DOMContentLoaded",function(){ var g=$("#ngrid"); if(g&&g.parentNode) var t=0; new ResizeObserver(function(){ clearTimeout(t); t=setTimeout(function(){ if(g.children.length) fitNodes(g.children.length); },260); }).observe(g.parentNode); });   /* once the panel has finished sliding, not on every frame of it */
 document.addEventListener("change",function(e){ if(e.target&&e.target.id==="npart"){ try{ localStorage.setItem("exa-npart",e.target.value); }catch(x){} drawNodes(); } });
 /* the partition shown when none was picked: the one the largest jobs go to (from the cluster profile), else the one with the most GPUs */
 function defPart(ps){
