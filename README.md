@@ -191,7 +191,6 @@ records) stays in your run folder, the folder holding `submit.sh`.
 
 ## Known limits
 
-- MoE models are slow under FSDP and HSDP. QLoRA saves little on them, because the stacked experts stay in bf16.
 - DDP needs the whole model on each GPU: Qwen3-235B does not fit even with QLoRA.
 - SGLang serves text only; serve multimodal models with Ray Serve or vLLM 0.11+.
 - The code-test sandbox needs Linux user namespaces.
