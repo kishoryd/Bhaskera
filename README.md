@@ -137,7 +137,7 @@ before the job starts.
 ### Data versions
 
 Register a data folder or file under a name, and ExaAI records a version number and a fingerprint of its content. Every
-training run is tagged with the version it used, so you can always tell which data made a model.
+training run on registered data is tagged with that version, so you can always tell which data made a model.
 
 ```bash
 python -m bhaskera.dataversions add --name support --path data/train.jsonl --note "first cut"
@@ -146,7 +146,7 @@ python -m bhaskera.dataversions verify support:1
 ```
 
 Registering changed files gives the next version; old versions are kept. A run on registered data that has changed since
-is refused until you register it again. The dashboard's Datasets page does the same with **Register data**.
+is refused until you register it again. In the dashboard, **Register data** does the same.
 
 ## Commands
 
