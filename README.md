@@ -105,15 +105,20 @@ experimental (`BHASKERA_EXPERIMENTAL=1`).
 
 ## Data
 
-Point the recipe at your files and say how each row is laid out:
+Data is tokenised once, then any number of training runs use it. Describe your files in a tokenise recipe
+(`recipes/tokenize-chatml.yaml` is a ready one):
 
 ```yaml
 model:
   name: Qwen/Qwen3-14B                 # a Hugging Face name or a local folder
 data:
   train_path: data/train.jsonl         # or hf://owner/dataset
+  val_path: data/val.jsonl             # optional
   format: chatml
 ```
+
+`./submit.sh tokenize <recipe>` prints two folders; put them in `data.tokenized_path` and `data.val_tokenized_path` of
+the training recipe. Models of the same family share tokenised data; a different model family is refused.
 
 | `data.format` | Columns in each row |
 |---|---|
@@ -127,11 +132,10 @@ data:
 | `reasoning` | `prompt`, `reasoning`, `answer` (or `messages` with a `reasoning_content` field) |
 | `scored_response` | `prompt`, `response`, `score`; only rows at or above `min_score` are trained on |
 
-Other column names can be mapped in the recipe; see the [Data Format](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/data/) guide.
+Other column names are mapped with `data.format_options` (for example `messages_field: conversation`); see the [Data Format](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/data/) guide.
 
 Files can be JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text. Hugging Face names are downloaded by `submit.sh`
-before the job starts. Tokenise once per model family with `./submit.sh tokenize`; the job refuses data tokenised for a
-different model.
+before the job starts.
 
 ## Commands
 
