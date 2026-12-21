@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use ExaAI in your work, please cite it as below, together with Bhaskera, the framework it builds on."
+title: "ExaAI: LLM fine-tuning on Slurm GPU clusters, built on Bhaskera"
+type: software
+authors:
+  - name: "Centre for Development of Advanced Computing (C-DAC)"
+version: 1.0.0
+repository-code: "https://github.com/kishoryd/Bhaskera"
+keywords: [large language models, fine-tuning, mixture of experts, FSDP, Slurm, HPC]
+references:
+  - type: software
+    title: "Bhaskera: Distributed Fine-Tuning for Dense and Mixture-of-Experts LLMs"
+    authors:
+      - name: "Bhaskera contributors"
+    repository-code: "https://github.com/dcll-iiitd/Bhaskera"

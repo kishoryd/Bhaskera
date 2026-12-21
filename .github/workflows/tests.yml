@@ -1,0 +1,25 @@
+# CPU tests on every push and pull request: the launcher, recipes, dashboard and data tools.
+# Training, parallelism and GPU tests need the cluster; run those there before merging (see CONTRIBUTING.md).
+name: tests
+on:
+  push:
+  pull_request:
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install numpy pyyaml requests pytest
+      - name: launcher tests
+        env:
+          PYTHONPATH: src
+        run: |
+          T=src/bhaskera/launcher/tests
+          python -m pytest -q $T \
+            --ignore=$T/test_mm_eval.py --ignore=$T/test_serve.py \
+            --ignore=$T/test_train_quiet.py --ignore=$T/test_mlflow_cache.py \
+            --deselect $T/test_vision_loop.py
