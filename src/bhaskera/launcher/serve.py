@@ -1,0 +1,756 @@
+"""Try a fine-tuned model: a small chat server for one model and its adapter, run on a GPU node.
+
+    ./submit.sh serve --run <mlflow run id>                     # on the cluster: the base model and adapter come from the run
+    ./submit.sh serve --model <base folder> --adapter <adapter folder>
+    python -m bhaskera.launcher.serve --model <base> --adapter <adapter> --port 8000      # directly, on a node with a GPU
+
+The dashboard (``bhaskera-dashboard ray``) links the running server and shows a chat window for it. The same question can
+be sent to the tuned model, to the base model, or to both side by side: the base answer comes from the same weights with the
+adapter switched off, so no second copy is loaded.
+
+The server speaks a small part of the OpenAI chat API:
+
+    GET  /health                  {"status": "ready", "model": ..., "adapter": ...}
+    GET  /v1/models
+    POST /v1/chat/completions     {"messages": [...], "max_tokens": 256, "temperature": 0.7, "top_p": 0.9,
+                                   "stream": true, "use_adapter": true}
+
+A message's ``content`` is text, or for a model that reads images, video or audio a list of parts:
+``[{"type": "text", "text": "What is in this?"}, {"type": "image", "data": "<base64 or data: URL>"}]`` (also ``video`` and ``audio``).
+/health lists what the model accepts under ``modalities``. Each file is checked against its own type and size before it is decoded.
+
+It listens on 127.0.0.1 only and serves only connections from the user who started it (see hub_guard.py); the dashboard
+reaches it through an SSH link. One answer is generated at a time; others wait their turn.
+"""
+from __future__ import annotations
+
+from bhaskera import paths
+
+from bhaskera.models.compat import hub_kernels_off_by_default
+
+hub_kernels_off_by_default()
+
+import argparse
+import http.server
+import json
+import os
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Iterator, Optional
+
+from . import hub_guard
+
+MAX_BODY = 96 * 1024 * 1024                  # room for the media of a conversation, as base64
+MAX_MESSAGES = 50
+MAX_MEDIA_ITEMS = 8
+MAX_MEDIA_BYTES = {"image": 12 << 20, "audio": 25 << 20, "video": 48 << 20}      # decoded size of one file
+MAX_MEDIA_TOTAL = 56 << 20
+MAX_CONTENT_CHARS = 20000
+MAX_NEW_TOKENS_CAP = 1024
+
+
+def adapter_label(path: Optional[str]) -> Optional[str]:
+    """A short name for the adapter: its folder name, or the training run's folder when it is the stored 'adapter'."""
+    if not path:
+        return None
+    path = path.rstrip("/")
+    name = os.path.basename(path)
+    if name != "adapter":
+        return name
+    run = os.path.basename(os.path.dirname(os.path.dirname(path))) or name
+    return run[:8] if len(run) == 32 and all(c in "0123456789abcdef" for c in run) else run          # an MLflow run id: its first 8 characters
+
+
+def port_for_job(job_id: str | int, base: int = 8000) -> int:
+    """The port a serve job listens on, so the dashboard can find it from the job id alone."""
+    try:
+        return base + int(job_id) % 1000
+    except (TypeError, ValueError):
+        return base
+
+
+class RequestError(Exception):
+    """A bad request: the message is returned to the caller with status 400."""
+
+
+def _sniff(kind: str, raw: bytes) -> Optional[str]:
+    """The file extension for media of this kind when its first bytes say what it claims to be, else None."""
+    h = raw[:16]
+    if kind == "image":
+        if h.startswith(b"\x89PNG\r\n\x1a\n"):
+            return ".png"
+        if h.startswith(b"\xff\xd8\xff"):
+            return ".jpg"
+        if h[:4] == b"RIFF" and h[8:12] == b"WEBP":
+            return ".webp"
+        return {b"GIF8": ".gif", b"BM": ".bmp"}.get(h[:4]) or (".bmp" if h[:2] == b"BM" else None)
+    if kind == "audio":
+        if h[:4] == b"RIFF" and h[8:12] == b"WAVE":
+            return ".wav"
+        if h[:4] == b"fLaC":
+            return ".flac"
+        if h[:4] == b"OggS":
+            return ".ogg"
+        if h[:3] == b"ID3" or h[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+            return ".mp3"
+        return None
+    if kind == "video":
+        if h[4:8] == b"ftyp":
+            return ".mp4"
+        if h[:4] == b"\x1aE\xdf\xa3":
+            return ".webm"
+        if h[:4] == b"RIFF" and h[8:12] == b"AVI ":
+            return ".avi"
+    return None
+
+
+def decode_media(kind: str, data) -> tuple[bytes, str]:
+    """(bytes, extension) of one attached file given as base64 or a data: URL, or a RequestError."""
+    import base64
+    import binascii
+    if not isinstance(data, str) or not data:
+        raise RequestError(f"a {kind} part needs its file as base64 in 'data'")
+    if data.startswith("data:"):
+        data = data.split(",", 1)[-1]
+    if len(data) > MAX_MEDIA_BYTES[kind] * 4 // 3 + 16:
+        raise RequestError(f"a {kind} file is larger than {MAX_MEDIA_BYTES[kind] >> 20} MB")
+    try:
+        raw = base64.b64decode(data, validate=True)
+    except (binascii.Error, ValueError):
+        raise RequestError(f"the {kind} file is not valid base64")
+    ext = _sniff(kind, raw)
+    if ext is None:
+        raise RequestError(f"the attached file does not look like a supported {kind} file")
+    return raw, ext
+
+
+def parse_request(body: dict, cap: int = MAX_NEW_TOKENS_CAP) -> dict:
+    """Check a chat request and fill in defaults."""
+    messages = body.get("messages")
+    if not isinstance(messages, list) or not messages:
+        raise RequestError("messages must be a non-empty list")
+    if len(messages) > MAX_MESSAGES:
+        raise RequestError(f"at most {MAX_MESSAGES} messages")
+    clean, kinds, total = [], set(), 0
+    for m in messages:
+        if not isinstance(m, dict) or m.get("role") not in ("system", "user", "assistant"):
+            raise RequestError("each message needs a role (system, user or assistant) and a content")
+        content = m.get("content")
+        if isinstance(content, str):
+            if len(content) > MAX_CONTENT_CHARS:
+                raise RequestError(f"a message is longer than {MAX_CONTENT_CHARS} characters")
+            clean.append({"role": m["role"], "content": content})
+            continue
+        if not isinstance(content, list) or not content:
+            raise RequestError("each message needs a role (system, user or assistant) and a text content")
+        parts = []
+        for part in content:
+            kind = part.get("type") if isinstance(part, dict) else None
+            if kind == "text":
+                text = part.get("text")
+                if not isinstance(text, str) or len(text) > MAX_CONTENT_CHARS:
+                    raise RequestError(f"text parts are text of at most {MAX_CONTENT_CHARS} characters")
+                parts.append({"type": "text", "text": text})
+            elif kind in MAX_MEDIA_BYTES:
+                if m["role"] != "user":
+                    raise RequestError("only the user's messages can carry files")
+                raw, ext = decode_media(kind, part.get("data"))
+                total += len(raw)
+                if total > MAX_MEDIA_TOTAL:
+                    raise RequestError(f"the attached files add up to more than {MAX_MEDIA_TOTAL >> 20} MB")
+                kinds.add(kind)
+                parts.append({"type": kind, "bytes": raw, "ext": ext})
+            else:
+                raise RequestError("a content part is text, image, video or audio")
+        clean.append({"role": m["role"], "content": parts})
+    if sum(1 for m in clean if isinstance(m["content"], list) for p in m["content"] if p["type"] != "text") > MAX_MEDIA_ITEMS:
+        raise RequestError(f"at most {MAX_MEDIA_ITEMS} files per conversation")
+
+    def number(name, default, lo, hi):
+        v = body.get(name, default)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise RequestError(f"{name} must be a number")
+        return min(max(v, lo), hi)
+
+    return {"messages": clean, "media": sorted(kinds), "max_tokens": int(number("max_tokens", 256, 1, cap)),
+            "temperature": float(number("temperature", 0.7, 0.0, 2.0)), "top_p": float(number("top_p", 0.9, 0.05, 1.0)),
+            "stream": bool(body.get("stream", False)), "use_adapter": bool(body.get("use_adapter", True)),
+            "thinking": bool(body.get("thinking", False))}
+
+
+END_OF_TURN = ("<|im_end|>", "<|eot_id|>", "<|end_of_turn|>", "<end_of_turn>", "<|end|>", "<|endoftext|>", "</s>", "<|eom_id|>")
+
+
+def stop_token_ids(tokenizer, generation_config=None) -> list[int]:
+    """Every token id that ends the assistant's turn: the generation config's and the tokenizer's end of text, plus the end-of-turn markers of
+    the common chat templates that this tokenizer has as single tokens. Some models (Qwen2.5-Omni's thinker) list only <|endoftext|>, so
+    generation ran on past <|im_end|> into a made-up next turn."""
+    ids: list[int] = []
+
+    def add(v):
+        for x in (v if isinstance(v, (list, tuple)) else [v]):
+            if isinstance(x, int) and x >= 0 and x not in ids:
+                ids.append(x)
+
+    add(getattr(generation_config, "eos_token_id", None))
+    add(getattr(tokenizer, "eos_token_id", None))
+    vocab = tokenizer.get_vocab() if hasattr(tokenizer, "get_vocab") else {}
+    unk = getattr(tokenizer, "unk_token_id", None)
+    for t in END_OF_TURN:
+        i = vocab.get(t)
+        if isinstance(i, int) and i != unk:
+            add(i)
+    return ids
+
+
+def fit_context(prompt_tokens: int, max_new: int, max_len: int) -> tuple[int, int]:
+    """(prompt tokens to keep, answer tokens) so that both fit in ``max_len``; the newest part of the prompt is kept. 0: no limit."""
+    if not max_len:
+        return prompt_tokens, max_new
+    new = max(1, min(max_new, max_len - min(prompt_tokens, max_len // 2)))     # the prompt keeps at least half when the answer asked for is long
+    keep = min(prompt_tokens, max_len - new)
+    return keep, min(max_new, max_len - keep)
+
+
+class ModelHost:
+    """The base model with its adapter, loaded once, and the generation lock."""
+
+    def __init__(self, model: str, adapter: Optional[str] = None, dtype: str = "bfloat16", four_bit: bool = False,
+                 trust_remote_code: bool = False, device_map: str = "auto", max_len: int = 0):
+        import torch
+        self.max_len = int(max_len or 0)            # longest prompt plus answer, in tokens; 0: the model's own limit
+        from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
+        self.model_path, self.adapter_path = model, adapter
+        self.processor, self.media = None, []
+        config = AutoConfig.from_pretrained(model, trust_remote_code=trust_remote_code)
+        from bhaskera.models.multimodal import config_modalities, is_multimodal_config, model_class_and_config
+        self.multimodal = is_multimodal_config(config)
+        if self.multimodal:                     # a model that reads images, video or audio: its own class and processor
+            from bhaskera.data.multimodal import load_processor
+            cls, build_config = model_class_and_config("multimodal", config)
+            self.processor = load_processor(model, {}, trust_remote_code)
+            self.tokenizer = self.processor.tokenizer
+            have = config_modalities(config)
+            self.media = (["image", "video"] if "vision" in have else []) + (["audio"] if "audio" in have else [])
+        else:
+            self.tokenizer = AutoTokenizer.from_pretrained(model, trust_remote_code=trust_remote_code)
+        kwargs: dict = {"torch_dtype": getattr(torch, dtype), "trust_remote_code": trust_remote_code}
+        if torch.cuda.is_available():
+            kwargs["device_map"] = device_map
+        if four_bit:
+            from transformers import BitsAndBytesConfig
+            kwargs["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=getattr(torch, dtype),
+                                                               bnb_4bit_quant_type="nf4")
+        if self.multimodal:
+            self.model = cls.from_pretrained(model, config=build_config, **{k: v for k, v in kwargs.items() if k != "trust_remote_code"})
+        else:
+            self.model = AutoModelForCausalLM.from_pretrained(model, **kwargs)
+        self.has_adapter = bool(adapter)
+        if adapter:
+            from peft import PeftModel
+            self.model = PeftModel.from_pretrained(self.model, adapter)
+        self.model.eval()
+        self.lock = threading.Lock()
+        self.device = next(self.model.parameters()).device
+        self.stop_ids = stop_token_ids(self.tokenizer, getattr(self.model, "generation_config", None))
+
+    def _prompt_ids(self, messages: list[dict], thinking: bool):
+        messages = [{"role": m["role"], "content": m["content"] if isinstance(m["content"], str) else
+                     " ".join(p["text"] for p in m["content"] if p["type"] == "text")} for m in messages]
+        try:
+            text = self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=thinking)
+        except Exception:
+            text = "\n".join(f"{m['role']}: {m['content']}" for m in messages) + "\nassistant:"
+        return self.tokenizer(text, return_tensors="pt", add_special_tokens=False).input_ids.to(self.device)
+
+    def _media_inputs(self, req: dict, folder: str):
+        """The model inputs for a conversation that may carry files: the files are written to ``folder`` (the processor
+        and the video decoder read paths), turned into the chat template's parts, and run through the model's processor."""
+        import torch
+        from bhaskera.data.multimodal import load_media, run_processor
+        items, messages = [], []
+        for m in req["messages"]:
+            if isinstance(m["content"], str):
+                messages.append({"role": m["role"], "content": [{"type": "text", "text": m["content"]}]})
+                continue
+            parts = []
+            for p in m["content"]:
+                if p["type"] == "text":
+                    parts.append(p)
+                else:
+                    path = os.path.join(folder, f"{len(items)}{p['ext']}")
+                    with open(path, "wb") as f:
+                        f.write(p["bytes"])
+                    items.append({"type": p["type"], "path": path})
+                    parts.append({"type": p["type"], p["type"]: path})
+            messages.append({"role": m["role"], "content": parts})
+        try:
+            text = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=req["thinking"])
+        except TypeError:
+            text = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        try:
+            media = load_media(items, self.processor, {})
+            inputs = run_processor(self.processor, [text], media)
+        except Exception as e:
+            raise RuntimeError(f"could not read the attached files: {str(e)[:200]}")
+        dtype = next(self.model.parameters()).dtype
+        return {k: (v.to(self.device, dtype) if torch.is_tensor(v) and v.is_floating_point() else v.to(self.device) if torch.is_tensor(v) else v)
+                for k, v in inputs.items()}
+
+    def generate(self, req: dict) -> Iterator[str]:
+        """Pieces of the answer as they are produced. One caller at a time."""
+        import contextlib
+        import tempfile
+        import torch
+        from transformers import TextIteratorStreamer
+        keep = tempfile.TemporaryDirectory(prefix="bhaskera-chat-") if self.multimodal else None
+        try:
+            yield from self._generate(req, keep.name if keep else None, contextlib, torch, TextIteratorStreamer)
+        finally:
+            if keep:
+                keep.cleanup()
+
+    def _generate(self, req, folder, contextlib, torch, TextIteratorStreamer) -> Iterator[str]:
+        streamer = TextIteratorStreamer(self.tokenizer, skip_prompt=True, skip_special_tokens=True)
+        sampling = req["temperature"] > 0
+        if folder is not None:
+            gen = dict(self._media_inputs(req, folder))
+        else:
+            ids = self._prompt_ids(req["messages"], req["thinking"])
+            keep, req = fit_context(ids.shape[1], req["max_tokens"], getattr(self, "max_len", 0)), dict(req)
+            ids, req["max_tokens"] = ids[:, ids.shape[1] - keep[0]:], keep[1]   # over the limit: the oldest part of the conversation is left out
+            gen = {"input_ids": ids, "attention_mask": torch.ones_like(ids)}
+        gen.update({"max_new_tokens": req["max_tokens"], "streamer": streamer,
+                    "do_sample": sampling, "pad_token_id": self.tokenizer.pad_token_id or self.tokenizer.eos_token_id})
+        if getattr(self, "stop_ids", None):
+            gen["eos_token_id"] = self.stop_ids                  # end of the turn, not only end of text (Qwen2.5-Omni ran on past <|im_end|>)
+        if sampling:
+            gen.update(temperature=req["temperature"], top_p=req["top_p"])
+        use_adapter = req["use_adapter"] or not self.has_adapter
+        errors: list[BaseException] = []
+
+        def run():
+            ctx = contextlib.nullcontext() if use_adapter else self.model.disable_adapter()
+            try:
+                with ctx, torch.inference_mode():
+                    self.model.generate(**gen)
+            except BaseException as e:           # reported to the caller; the streamer must still end
+                errors.append(e)
+                streamer.end()
+
+        with self.lock:
+            worker = threading.Thread(target=run, daemon=True)
+            worker.start()
+            for piece in streamer:
+                yield piece
+            worker.join()
+        if errors:
+            raise RuntimeError(str(errors[0])[:300])
+
+
+def _chunk(content: str, finish: Optional[str] = None) -> bytes:
+    delta = {"content": content} if content else {}
+    return ("data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n").encode()
+
+
+class Stats:
+    """What the job card shows about a running server: requests, how long answers take, tokens per second, errors."""
+
+    def __init__(self, clock=time.monotonic):
+        self._clock, self._lock = clock, threading.Lock()
+        self.started = clock()
+        self.requests = self.in_flight = self.errors = self.tokens = 0
+        self.busy_s = self.first_s = 0.0
+        self.firsts = 0
+
+    def begin(self) -> float:
+        with self._lock:
+            self.in_flight += 1
+        return self._clock()
+
+    def first_token(self, t0: float) -> None:
+        with self._lock:
+            self.first_s += self._clock() - t0
+            self.firsts += 1
+
+    def end(self, t0: float, tokens: int, ok: bool) -> None:
+        with self._lock:
+            self.in_flight -= 1
+            self.requests += 1
+            self.errors += 0 if ok else 1
+            self.tokens += tokens
+            self.busy_s += self._clock() - t0
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            done = self.requests or 0
+            return {"requests": done, "in_flight": self.in_flight, "errors": self.errors, "tokens": self.tokens,
+                    "uptime_s": round(self._clock() - self.started, 1),
+                    "avg_latency_s": round(self.busy_s / done, 2) if done else None,
+                    "avg_first_token_s": round(self.first_s / self.firsts, 2) if self.firsts else None,
+                    "tokens_per_s": round(self.tokens / self.busy_s, 1) if self.busy_s > 0 else None}
+
+
+class _Progress:
+    """How far one request got, so the statistics are right even when the answer stops half way."""
+
+    def __init__(self) -> None:
+        self.tokens = 0
+        self.ok = False
+
+
+class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
+    """One chat request. make_handler gives it the model host, the info for /health, the token cap and the statistics."""
+
+    host = None
+    info: dict = {}
+    cap = MAX_NEW_TOKENS_CAP
+    stats: Optional[Stats] = None
+    peer_check = None
+    server_version = "bhaskera-serve"
+
+    def log_message(self, *args):
+        pass
+
+    def _json(self, code: int, payload: dict) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _allowed(self) -> bool:
+        if not self.peer_check(self.client_address, self.server.server_address):
+            self._json(403, {"error": "private to the user who started this server"})
+            return False
+        if (self.headers.get("Host") or "").split(":")[0] not in ("localhost", "127.0.0.1"):
+            self._json(421, {"error": "use localhost"})
+            return False
+        return True
+
+    def do_GET(self):
+        if not self._allowed():
+            return
+        if self.path == "/health":
+            out = {"status": "ready", **self.info, "metrics": self.stats.snapshot()}
+            if hasattr(self.host, "replicas"):
+                try:
+                    out["replicas_state"] = self.host.replicas()
+                except Exception:
+                    pass
+            return self._json(200, out)
+        if self.path == "/v1/models":
+            return self._json(200, {"object": "list", "data": [{"id": self.info.get("model", "model"), "object": "model"}]})
+        self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self._allowed():
+            return
+        if self.path != "/v1/chat/completions":
+            return self._json(404, {"error": "not found"})
+        req = self._read_chat_request()
+        if req is None or self._refuse_unreadable_media(req):
+            return
+        started = self.stats.begin()
+        progress = _Progress()
+        try:
+            if req["stream"]:
+                self._answer_streaming(req, started, progress)
+            else:
+                self._answer_whole(req, started, progress)
+        finally:
+            self.stats.end(started, progress.tokens, progress.ok)
+
+    def _read_chat_request(self) -> Optional[dict]:
+        """The checked request, or None after an error answer has been sent."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                self._json(413, {"error": "request too large"})
+                return None
+            return parse_request(json.loads(self.rfile.read(length) or b"{}"), self.cap)
+        except (ValueError, RequestError) as e:
+            self._json(400, {"error": str(e)})
+            return None
+
+    def _refuse_unreadable_media(self, req: dict) -> bool:
+        """Answer 400 and return True when the request has files this model cannot read."""
+        accepted = set(self.info.get("modalities", ["text"]))
+        missing = [k for k in req["media"] if k not in accepted]
+        if not missing:
+            return False
+        if len(accepted) > 1:
+            reads = f" (it reads: {', '.join(sorted(accepted - {'text'}))})"
+        else:
+            reads = " (it reads text only)"
+        self._json(400, {"error": f"this model cannot read {', '.join(missing)} files" + reads})
+        return True
+
+    def _answer_streaming(self, req: dict, started: float, progress: "_Progress") -> None:
+        """Send the answer piece by piece as server-sent events."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            for piece in self.host.generate(req):
+                if not progress.tokens:
+                    self.stats.first_token(started)
+                progress.tokens += 1
+                self.wfile.write(_chunk(piece))
+                self.wfile.flush()
+            self.wfile.write(_chunk("", "stop") + b"data: [DONE]\n\n")
+            progress.ok = True
+        except (BrokenPipeError, ConnectionResetError):
+            progress.ok = True  # the caller closed the page
+        except Exception as e:
+            self.wfile.write(("data: " + json.dumps({"error": str(e)}) + "\n\n").encode())
+
+    def _answer_whole(self, req: dict, started: float, progress: "_Progress") -> None:
+        """Collect the whole answer, then send it in one piece."""
+        pieces = []
+        try:
+            for piece in self.host.generate(req):
+                if not progress.tokens:
+                    self.stats.first_token(started)
+                progress.tokens += 1
+                pieces.append(piece)
+        except Exception as e:
+            return self._json(500, {"error": str(e)})
+        progress.ok = True
+        self._json(200, {"object": "chat.completion", "model": self.info.get("model"),
+                         "choices": [{"index": 0, "message": {"role": "assistant", "content": "".join(pieces)}, "finish_reason": "stop"}],
+                         "bhaskera": {"adapter": req["use_adapter"] and bool(self.info.get("adapter")),
+                                      "seconds": round(time.monotonic() - started, 2)}})
+
+
+
+def make_handler(host, info: dict, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub_guard.same_user_peer, stats: Optional[Stats] = None):
+    """Request handler. ``host`` needs ``generate(req)`` yielding text pieces (see ModelHost); ``info`` is shown by /health.
+    /health also carries ``metrics`` (see Stats) and, when ``host`` has ``replicas()``, the state of each model copy."""
+    return type("Handler", (ChatRequestHandler,), {"host": host, "info": info, "cap": cap, "peer_check": staticmethod(peer_check),
+                                                   "stats": stats or Stats()})
+
+
+def serve(host, info: dict, port: int, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub_guard.same_user_peer) -> http.server.ThreadingHTTPServer:
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), make_handler(host, info, cap, peer_check))
+    srv.daemon_threads = True
+    return srv
+
+
+def checkpoint_adapter(store: str, run_id: str, step: int, cache: Optional[str] = None) -> str:
+    """The LoRA adapter of one saved step of a run, exported once into ~/.cache/bhaskera/adapters/<run>/<name>-step<N> and reused.
+    The folder name is what the chat window shows next to the model, so two checkpoints of one run can be told apart."""
+    import tempfile
+    import yaml
+    from . import export, resume
+    rec = resume.run_record(store, run_id)
+    params = Path(rec["run_dir"]) / "params"
+    read = lambda k, d="": (params / k).read_text().strip() if (params / k).exists() else d
+    if read("lora.enabled", "True").lower() in ("false", "0"):
+        raise export.ExportError("this run trained the whole model, so a checkpoint is not an adapter; export it with "
+                                 "python -m bhaskera.launcher.export full and serve the folder with --model")
+    if step not in resume.checkpoint_steps(rec["save_dir"]):
+        raise export.ExportError(f"run {rec['name'] or run_id} has no complete checkpoint at step {step} in {rec['save_dir']}")
+    root = Path(cache or os.path.expanduser("~/.cache/bhaskera/adapters")) / run_id
+    out = root / f"{rec['name'] or 'run'}-step{step}"
+    if (out / "adapter_config.json").exists():
+        return str(out)
+    cfg = {"model": {"name": read("model.name")}, "lora": {"r": int(read("lora.r", "16")), "alpha": int(read("lora.alpha", "32")),
+                                                          "dropout": float(read("lora.dropout", "0.0"))}}
+    root.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", dir=root, delete=False) as f:
+        yaml.safe_dump(cfg, f)
+    try:
+        tmp = root / (out.name + ".part")
+        export.export_adapter(os.path.join(rec["save_dir"], f"step_{step:07d}"), f.name, str(tmp), progress=lambda m: print(m, flush=True))
+        os.replace(tmp, out)
+    finally:
+        os.unlink(f.name)
+    return str(out)
+
+
+class _UsageError(Exception):
+    """A wrong or impossible option: main prints it as one "error:" line and exits with 1."""
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="bhaskera-serve", description="Chat with a fine-tuned model.")
+    p.add_argument("--run", help="MLflow run id of the training run (finds the base model and the adapter)")
+    p.add_argument("--model", help="base model folder")
+    p.add_argument("--adapter", help="adapter folder")
+    p.add_argument("--checkpoint", type=int, default=0, help="with --run: serve the LoRA adapter of this saved step (step_N) instead of the run's final one")
+    p.add_argument("--store", default=paths.mlflow_store(), help="MLflow store that holds the run (default: yours)")
+    p.add_argument("--port", type=int, help="default: 8000 + (Slurm job id mod 1000)")
+    p.add_argument("--dtype", default="bfloat16", help="model precision (default bfloat16)")
+    p.add_argument("--4bit", action="store_true", dest="four_bit", help="load the base model in 4 bits (less memory, a little less accurate)")
+    p.add_argument("--max-new-tokens-cap", type=int, default=MAX_NEW_TOKENS_CAP, dest="cap", help="longest answer the server allows, in tokens")
+    p.add_argument("--trust-remote-code", action="store_true", dest="trust", help="allow the model's own Python code")
+    p.add_argument("--engine", choices=("ray", "vllm", "sglang", "auto", "transformers"), default="ray",
+                   help="ray (default): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm or sglang: batching and paged attention, "
+                        "text only, and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); "
+                        "transformers: one plain copy, one answer at a time")
+    p.add_argument("--replicas", type=int, default=0, help="copies of the model: ray (default one per GPU of the Ray cluster), vllm and sglang (data parallel on one node)")
+    p.add_argument("--tensor-parallel", type=int, default=0, dest="tp", help="GPUs one copy of the model uses, for every engine (default: all GPUs of a node for sglang, 1 otherwise)")
+    p.add_argument("--nodes", type=int, default=1, help="nodes of the job (the model is split over them with vllm or sglang; ray spreads copies over them)")
+    p.add_argument("--max-model-len", type=int, default=0, dest="max_len", help="longest prompt plus answer in tokens, for every engine (default: the model's); older turns are left out to fit")
+    p.add_argument("--context-len", type=int, default=4096, dest="context_len", help="auto: the longest conversation you need, in tokens")
+    p.add_argument("--users", type=int, default=1, help="auto: questions at the same time")
+    p.add_argument("--shared-prefix", action="store_true", dest="shared_prefix", help="auto: many requests start with the same long text")
+    return p
+
+
+def _gpus_on_node() -> int:
+    return int(os.environ.get("SLURM_GPUS_ON_NODE", "1") or 1)
+
+
+def _model_and_adapter(args) -> tuple:
+    """The base model folder and the adapter folder, from --model/--adapter or from the MLflow run."""
+    model, adapter = args.model, args.adapter
+    if args.run:
+        from .evaluate import EvalError, from_run
+        try:
+            run_model, run_adapter = from_run(args.store, args.run)
+        except EvalError as e:
+            raise _UsageError(e)
+        model, adapter = model or run_model, adapter or run_adapter
+        if args.checkpoint:
+            try:
+                adapter = checkpoint_adapter(args.store, args.run, args.checkpoint)
+            except Exception as e:                        # ExportError, ResumeError, a missing file: one line for the job log
+                raise _UsageError(e)
+    elif args.checkpoint:
+        raise _UsageError("--checkpoint needs --run (the run whose checkpoints to use)")
+    if not model:
+        raise _UsageError("give --model <base model folder>, or --run <mlflow run id>")
+    from . import serve_vllm
+    problem = serve_vllm.adapter_mismatch(model, adapter)
+    if problem:
+        raise _UsageError(problem)
+    return model, adapter
+
+
+def _model_takes_media(model: str) -> bool:
+    """True when the model reads images, video or audio. A folder without a readable config counts as no."""
+    try:
+        from . import recommend
+        return bool(Path(model).is_dir() and recommend.read_model(model).get("multimodal"))
+    except Exception:
+        return False                                      # the engine will say what is wrong with the folder
+
+
+def _attention_heads(model: str) -> int:
+    try:
+        from . import recommend
+        return recommend.read_model(model).get("heads", 0) if Path(model).is_dir() else 0
+    except Exception:
+        return 0
+
+
+def _check_gpu_split(engine: str, model: str, tp: int, nodes: int) -> None:
+    """vLLM and SGLang split the attention heads over GPUs: refuse a GPU count that does not divide them."""
+    from . import serve_pick
+    per_node = tp or _gpus_on_node()
+    if engine == "vllm":
+        total = per_node
+    else:
+        total = per_node * nodes if nodes > 1 else (tp or 1)
+    heads = _attention_heads(model)
+    problem = serve_pick.split_problem(heads, total if (engine == "sglang" or nodes > 1 or tp) else 1, engine)
+    if problem:
+        raise _UsageError(problem)
+
+
+def _run_ray(args, model, adapter, port, tp) -> int:
+    from . import serve_ray
+    return serve_ray.run(model, adapter, port, replicas=args.replicas, gpus_per_replica=float(tp or 1), dtype=args.dtype,
+                         four_bit=args.four_bit, trust_remote_code=args.trust, cap=args.cap, max_len=args.max_len)
+
+
+def _run_vllm(args, model, adapter, port, tp, nodes) -> int:
+    from . import serve_vllm
+    gpus_per_copy = (tp or _gpus_on_node()) if nodes > 1 else (tp or 1)
+    _check_replicas(args.replicas, gpus_per_copy, nodes)
+    return serve_vllm.run(model, adapter, port, tensor_parallel=gpus_per_copy, pipeline_parallel=nodes,
+                          max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
+                          four_bit=args.four_bit, replicas=args.replicas)
+
+
+def _run_sglang(args, model, adapter, port, tp, nodes) -> int:
+    from . import serve_sglang
+    per_node = tp or _gpus_on_node()
+    _check_replicas(args.replicas, tp or 1, nodes)
+    return serve_sglang.run(model, adapter, port, tensor_parallel=per_node * nodes if nodes > 1 else (tp or 1), nodes=nodes,
+                            max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
+                            four_bit=args.four_bit, replicas=args.replicas)
+
+
+def _check_replicas(replicas: int, gpus_per_copy: int, nodes: int) -> None:
+    """vLLM and SGLang run replicas as data parallel copies on one node: they must fit on its GPUs."""
+    if replicas and replicas > 1:
+        if nodes > 1:
+            raise _UsageError("replicas with vLLM or SGLang run on one node; use --nodes 1, or Ray Serve to spread replicas over nodes")
+        have = _gpus_on_node()
+        if have and replicas * gpus_per_copy > have:
+            raise _UsageError(f"{replicas} replicas of {gpus_per_copy} GPU each need {replicas * gpus_per_copy} GPUs; this node has {have}")
+
+
+def _run_plain_server(args, model, adapter, port) -> int:
+    """The transformers engine: one plain copy of the model in this process, one answer at a time."""
+    if args.replicas and args.replicas > 1:
+        raise _UsageError("the transformers engine runs one replica; Ray Serve runs the same model as several replicas (--engine ray)")
+    if args.tp and args.tp > 0:                      # GPUs for the one copy: the first N this job was given
+        have = [d for d in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if d.strip()] or [str(i) for i in range(_gpus_on_node() or args.tp)]
+        os.environ["CUDA_VISIBLE_DEVICES"] = ",".join(have[:args.tp])
+    print(f"loading {model}" + (f" with adapter {adapter}" if adapter else "") + " ...", flush=True)
+    host = ModelHost(model, adapter, args.dtype, args.four_bit, args.trust, max_len=args.max_len)
+    info = {"model": os.path.basename(model.rstrip("/")), "adapter": adapter_label(adapter),
+            "host": socket.gethostname(), "modalities": ["text"] + list(getattr(host, "media", []))}
+    srv = serve(host, info, port, args.cap)
+    print(f"=== serving on {socket.gethostname()}:{port} ===", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def _serve(args) -> int:
+    model, adapter = _model_and_adapter(args)
+    port = args.port or port_for_job(os.environ.get("SLURM_JOB_ID", 0))
+    engine, tp, nodes = args.engine, args.tp, args.nodes
+    if engine == "sglang" and _model_takes_media(model):  # vLLM reads pictures, video and audio; SGLang is text only here
+        raise _UsageError(f"this model takes images, video or audio, and {engine} serves text only here; use --engine ray (the default) or --engine auto")
+    if engine == "auto":
+        from . import serve_pick
+        choice = serve_pick.pick_for(model, adapter, args.context_len, args.users, args.shared_prefix)
+        print(serve_pick.render(choice, os.path.basename(model.rstrip("/"))), flush=True)
+        engine, tp, nodes = choice["engine"], choice["tensor_parallel"], max(nodes, choice["nodes"])
+        args.max_len = args.max_len or args.context_len
+    if engine in ("vllm", "sglang"):
+        _check_gpu_split(engine, model, tp, nodes)
+    if engine == "ray":
+        return _run_ray(args, model, adapter, port, tp)
+    if engine == "vllm":
+        return _run_vllm(args, model, adapter, port, tp, nodes)
+    if engine == "sglang":
+        return _run_sglang(args, model, adapter, port, tp, nodes)
+    return _run_plain_server(args, model, adapter, port)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    args = _build_parser().parse_args(argv)
+    try:
+        return _serve(args)
+    except _UsageError as e:
+        print(f"error: {e}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
