@@ -312,7 +312,7 @@ if ! command -v uv &>/dev/null; then
 fi
 
 # ── create venv pinned to Python 3.11 ───────────────────────────────────────
-uv venv "$VENV" --python 3.11
+uv venv "$VENV" --python 3.11 --allow-existing   # a rerun keeps the environment and updates its packages
 
 source "$VENV/bin/activate"
 
