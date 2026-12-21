@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="ExaAI">
+  <defs>
+    <linearGradient id="g" x1="4" y1="60" x2="56" y2="6" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#002d9c"/><stop offset=".55" stop-color="#0f62fe"/><stop offset="1" stop-color="#33b1ff"/>
+    </linearGradient>
+    <path id="c" d="M5 57C25 57 39.5 46 47.6 20.6"/>
+  </defs>
+  <use href="#c" fill="none" stroke="url(#g)" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="44 200" stroke-dashoffset="-34" transform="translate(10 4)" opacity=".5"/>
+  <use href="#c" fill="none" stroke="url(#g)" stroke-width="3.5" stroke-linecap="round" pathLength="100" stroke-dasharray="64 200" stroke-dashoffset="-18" transform="translate(5.5 2)" opacity=".75"/>
+  <use href="#c" fill="none" stroke="url(#g)" stroke-width="7" stroke-linecap="round"/>
+  <path d="M52.2 6.4L55.6 25.1 48 19.8 39.6 20.2z" fill="url(#g)"/>
+</svg>

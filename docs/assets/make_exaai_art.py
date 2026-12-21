@@ -1,0 +1,107 @@
+"""
+Render the ExaAI README artwork (number cards, pipeline, performance chart) in a light and a dark variant.
+    python docs/assets/make_exaai_art.py
+Uses the Bhaskera look from _theme.py. Numbers come from the benchmarks page (PARAM Rudra, A100 80 GB).
+"""
+from __future__ import annotations
+from html import escape
+from pathlib import Path
+from _theme import PAL, FONT, card_frame, dot_bg, css
+
+HERE = Path(__file__).parent
+
+
+def _t(x, y, s, size=12, fill="#000", weight="400", anchor="start", extra=""):
+    return (f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" font-weight="{weight}" '
+            f'text-anchor="{anchor}" {extra}>{escape(s)}</text>')
+
+
+def _svg(p, w, h, title, body, uid):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
+            f'font-family="{FONT}" role="img" aria-label="{escape(title)}"><title>{escape(title)}</title>'
+            + css(p) + f'<defs><linearGradient id="g{uid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{p["skyd"]}"/>'
+            f'<stop offset="1" stop-color="{p["gold"]}"/></linearGradient></defs>' + body + "</svg>")
+
+
+STATS = [("39%", "MFU at 128 nodes", "Mistral-Large-123B QLoRA", "256 × A100 80 GB"),
+         ("128", "nodes in one job", "under 2.5 points of MFU lost", "from 8 to 128 nodes"),
+         ("3.6×", "faster MoE training", "Qwen3-30B-A3B under DDP", "with transformers 5"),
+         ("24", "tested recipes", "Qwen3-14B to Qwen3-235B-A22B", "each with its throughput")]
+
+
+def stats(mode):
+    p = PAL[mode]
+    w, h, cw, gap = 1200, 188, 286, 18
+    parts = []
+    for i, (big, what, l1, l2) in enumerate(STATS):
+        x = 4 + i * (cw + gap)
+        parts.append(f'<rect x="{x}" y="2" width="{cw}" height="184" rx="18" fill="{p["card"]}" stroke="{p["sky"]}" stroke-opacity=".6" stroke-width="1.6"/>'
+                     f'<rect x="{x}" y="2" width="5" height="184" rx="2.5" fill="url(#gs)"/>')
+        parts.append(_t(x + 26, 78, big, 46, "url(#gs)", "700"))
+        parts.append(_t(x + 26, 108, what, 16, p["ink"], "600"))
+        parts.append(_t(x + 26, 136, l1, 13, p["muted"]))
+        parts.append(_t(x + 26, 156, l2, 13, p["muted"]))
+    return _svg(p, w, h, "ExaAI in four numbers: " + "; ".join(f"{a} {b}" for a, b, _, _ in STATS), "".join(parts), "s")
+
+
+def hero(mode):
+    p = PAL[mode]
+    w, h, uid = 900, 250, "h"
+    stages = [("Recipe", "YAML · recommend"), ("Check", "login-node preflight"), ("Train", "DDP · FSDP2 · Pipeline"),
+              ("Serve", "vLLM · SGLang · Ray")]
+    bw, bh, y = 160, 62, 120
+    xs = [60 + i * 205 for i in range(4)]
+    parts = [card_frame(w, h, p, uid), dot_bg(w, h, p, "dt" + uid, opacity=".14" if mode == "light" else ".22"),
+             _t(w / 2, 62, "ExaAI", 40, f"url(#g{uid})", "700", "middle", 'letter-spacing="6"'),
+             _t(w / 2, 90, "Fine-tuning on Slurm GPU clusters · built on Bhaskera", 13, p["muted"], "400", "middle")]
+    for a, b in zip(xs, xs[1:]):
+        parts.append(f'<line class="flow" x1="{a + bw}" y1="{y + bh / 2}" x2="{b}" y2="{y + bh / 2}" stroke="{p["line"]}" stroke-width="2"/>')
+    ry = y + bh + 26
+    back = f"M{xs[2] + bw / 2},{y + bh} V{ry} H{xs[1] + bw / 2} V{y + bh}"
+    parts.append(f'<path d="{back}" fill="none" stroke="{p["skyd"]}" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="4 4"/>')
+    parts.append(_t((xs[1] + xs[2] + bw) / 2, ry + 16, "a node fault requeues the job without that node and resumes", 11, p["muted"], "400", "middle"))
+    for (name, sub), x in zip(stages, xs):
+        accent, label = (p["gold"], p["goldd"]) if name != "Serve" else (p["sky"], p["skyd"])
+        parts.append(f'<rect x="{x}" y="{y}" width="{bw}" height="{bh}" rx="10" fill="{p["card"]}" stroke="{accent}" stroke-width="1.6"/>')
+        parts.append(_t(x + bw / 2, y + 27, name, 16, label, "600", "middle"))
+        parts.append(_t(x + bw / 2, y + 47, sub, 11, p["muted"], "400", "middle"))
+    return _svg(p, w, h, "Recipe → Check → Train → Serve; faulty nodes are excluded and the job resumes", "".join(parts), uid)
+
+
+PERF = [("Qwen3-14B", "QLoRA + DDP", 36.0, 35.6), ("Qwen3-30B-A3B", "DDP", 16.5, 15.9),
+        ("Llama-3.3-70B", "QLoRA + DDP", 38.4, 36.0), ("Mistral-Large-123B", "QLoRA + DDP", 39.3, 39.0),
+        ("Qwen3-235B-A22B", "Pipeline", 9.3, 10.1)]
+
+
+def perf(mode):
+    p = PAL[mode]
+    w, uid = 900, "c"
+    x0, bw, rh = 250, 560, 22
+    h = 110 + len(PERF) * 62
+    sc = bw / 45
+    parts = [card_frame(w, h, p, uid), dot_bg(w, h, p, "dt" + uid, opacity=".10"),
+             _t(32, 42, "MFU per GPU, best strategy per model", 16, p["ink"], "600"),
+             _t(32, 64, "LoRA at 4,096 tokens · PARAM Rudra, 2 × A100 80 GB per node · first bar 8 nodes (32 for 235B), second 128", 12, p["muted"])]
+    for t in range(0, 50, 10):
+        gx = x0 + t * sc
+        parts.append(f'<line x1="{gx}" y1="84" x2="{gx}" y2="{h - 30}" stroke="{p["grid"]}" stroke-width="1"/>')
+        parts.append(_t(gx, h - 12, f"{t}%", 11, p["muted"], "400", "middle"))
+    for i, (m, s, a, b) in enumerate(PERF):
+        y = 92 + i * 62
+        parts.append(_t(32, y + 18, m, 14, p["ink"], "600"))
+        parts.append(_t(32, y + 36, s, 12, p["muted"]))
+        for j, (v, c) in enumerate(((a, p["sky"]), (b, p["gold"]))):
+            yy = y + j * (rh + 4)
+            parts.append(f'<rect x="{x0}" y="{yy}" width="{v * sc:.1f}" height="{rh}" rx="4" fill="{c}"/>')
+            parts.append(_t(x0 + v * sc + 8, yy + 16, f"{v:.1f}%", 12, p["ink2"]))
+    return _svg(p, w, h, "MFU per GPU at 8 and 128 nodes for the best strategy of each model", "".join(parts), uid)
+
+
+def main():
+    for mode in ("light", "dark"):
+        for name, fn in (("stats-exaai", stats), ("hero-exaai", hero), ("chart-mfu", perf)):
+            (HERE / f"{name}-{mode}.svg").write_text(fn(mode))
+
+
+if __name__ == "__main__":
+    main()
