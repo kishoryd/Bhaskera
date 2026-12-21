@@ -80,8 +80,10 @@ def perf(mode):
     h = 110 + len(PERF) * 62
     sc = bw / 45
     parts = [card_frame(w, h, p, uid), dot_bg(w, h, p, "dt" + uid, opacity=".10"),
-             _t(32, 42, "MFU per GPU, best strategy per model", 16, p["ink"], "600"),
-             _t(32, 64, "LoRA at 4,096 tokens · PARAM Rudra, 2 × A100 80 GB per node · first bar 8 nodes (32 for 235B), second 128", 12, p["muted"])]
+             _t(32, 42, "MFU per GPU: small job vs large job", 16, p["ink"], "600"),
+             _t(32, 64, "LoRA at 4,096 tokens on PARAM Rudra (A100 80 GB)", 12, p["muted"]),
+             f'<rect x="{w - 250}" y="30" width="14" height="14" rx="3" fill="{p["sky"]}"/>', _t(w - 230, 42, "8 nodes (16 GPUs)*", 12, p["ink2"]),
+             f'<rect x="{w - 250}" y="52" width="14" height="14" rx="3" fill="{p["gold"]}"/>', _t(w - 230, 64, "128 nodes (256 GPUs)", 12, p["ink2"])]
     for t in range(0, 50, 10):
         gx = x0 + t * sc
         parts.append(f'<line x1="{gx}" y1="84" x2="{gx}" y2="{h - 30}" stroke="{p["grid"]}" stroke-width="1"/>')
@@ -94,6 +96,7 @@ def perf(mode):
             yy = y + j * (rh + 4)
             parts.append(f'<rect x="{x0}" y="{yy}" width="{v * sc:.1f}" height="{rh}" rx="4" fill="{c}"/>')
             parts.append(_t(x0 + v * sc + 8, yy + 16, f"{v:.1f}%", 12, p["ink2"]))
+    parts.append(_t(32, h - 12, "* 32 nodes for Qwen3-235B-A22B", 11, p["muted"]))
     return _svg(p, w, h, "MFU per GPU at 8 and 128 nodes for the best strategy of each model", "".join(parts), uid)
 
 

@@ -49,15 +49,17 @@ an SSH command for your laptop; then open <http://localhost:8265>.
 
 ## Installation
 
-| Situation | What to do |
-|---|---|
-| ExaAI is installed on your cluster | `module load bhaskera` |
-| Shared install, no `module` command | Export `BHASKERA_DIR`, `BHASKERA_KIT`, `BHASKERA_CLUSTER_PROFILE` and `PATH` ([how](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-a-without-modules)) |
-| Slurm, but no shared install | Your own copy, below. No administrator needed |
-| No Slurm | Your own copy, then [Without Slurm](#without-slurm) |
-| One install for all users of a cluster | `slurm/install-bhaskera.sh`, see [Setting Up on Another Cluster](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/new-cluster/) |
+Pick the case that matches your cluster. Each link is a step-by-step guide.
 
-Your own copy (Linux x86-64, NVIDIA driver for CUDA 12):
+| Situation | Guide |
+|---|---|
+| ExaAI is installed on your cluster | [Load the module](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-a-module-recommended) |
+| A shared install, but no `module` command | [Use the shared install without modules](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-a-without-modules) |
+| Slurm, but no shared install (no administrator needed) | [Install your own copy](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-b-your-own-installation) |
+| No Slurm: one GPU machine or several | [Run without Slurm](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-c-without-slurm) |
+| You run a cluster and want one install for all users | [Set up a shared install](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/new-cluster/) |
+
+Your own copy, in short (Linux x86-64, NVIDIA driver for CUDA 12):
 
 ```bash
 git clone https://github.com/kishoryd/Bhaskera.git && cd Bhaskera
@@ -66,30 +68,6 @@ source .venv/bin/activate
 uv pip install -r slurm/requirements-paramrudra.lock   # the versions every benchmark used
 export BHASKERA_DIR=$PWD
 ```
-
-This gives PyTorch 2.8 (CUDA 12.8), transformers 5.25 and a prebuilt flash-attention 2.8.3. Run `setup.sh` inside the
-clone: it writes `bhaskera-activate.sh`, which every job sources.
-
-### Without Slurm
-
-Slurm only provides the nodes. On a single machine:
-
-```bash
-cp configs/text/ddp.yaml my.yaml          # set model.name and the data paths
-bhaskera-tokenize --config my.yaml
-bhaskera-train --config my.yaml           # all visible GPUs; --num-workers N for fewer
-```
-
-On several machines, join them with Ray first and give the total GPU count:
-
-```bash
-ray start --head --port=6379                      # machine 1
-ray start --address=<machine-1>:6379              # each other machine
-RAY_ADDRESS=<machine-1>:6379 bhaskera-train --config my.yaml --num-workers 16
-```
-
-Set `NCCL_SOCKET_IFNAME` to the fast network on every machine if there is more than one. Export, inference and
-evaluation work the same way. `submit.sh`, restart after node faults and the dashboard's Jobs and Cluster pages need Slurm.
 
 ## Performance
 
