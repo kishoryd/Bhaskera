@@ -9,7 +9,7 @@ Fine-tune language and multimodal models on Slurm GPU clusters. Built on [Bhaske
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.8-0f62fe?labelColor=161616)](#installation)
 [![transformers](https://img.shields.io/badge/transformers-5.25-0f62fe?labelColor=161616)](#models)
 
-[Quick start](#quick-start) · [Installation](#installation) · [Performance](#performance) · [Models](#models) ·
+[Quick start](#quick-start) · [Installation](#installation) · [Performance](#performance) · [Monitoring](#monitoring) · [Models](#models) ·
 [User guide](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/)
 
 </div>
@@ -147,6 +147,20 @@ python -m bhaskera.dataversions verify support:1
 
 Registering changed files gives the next version; old versions are kept. A run on registered data that has changed since
 is refused until you register it again. In the dashboard, **Register data** does the same.
+
+## Monitoring
+
+| Where | What it shows |
+|---|---|
+| Job log | One line per step: loss, tokens per second, MFU and memory, plus a summary of all nodes every 10 steps |
+| MLflow | Every run's loss, learning rate, eval loss and GPU and host curves, kept after the job ends; compare runs side by side |
+| Ray Dashboard | The running job: every node with its CPU, memory and per-GPU load, and the log of each worker |
+| Prometheus and Grafana | GPU, CPU and memory over time for every node, as charts inside the Ray Dashboard |
+
+`bhaskera-dashboard ray` opens all of them from one page: each running job links to its Ray Dashboard and its charts, and
+MLflow is one click away. MLflow records live in `~/mlflow-runs`, and `bhaskera-dashboard start` runs MLflow on its own.
+The charts appear when Prometheus and Grafana are installed next to ExaAI (`install-observability.sh`); without them the
+Ray Dashboard still lists every node. More in [Monitoring](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/monitoring/).
 
 ## Commands
 
