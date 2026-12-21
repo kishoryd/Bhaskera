@@ -87,9 +87,6 @@ each model; memory is the peak per GPU.
 | Mistral-Large-123B | QLoRA + DDP | 39.3% | 39.0% | 39.0% | 78 GiB |
 | Qwen3-235B-A22B (MoE) | Pipeline | – | 9.3% | 10.1% | 38 GiB |
 
-From 8 to 128 nodes these lose less than 2.5 points, because LoRA sends only adapter gradients over the network. Every
-strategy, the multimodal runs and the method are on the [benchmarks page](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/benchmarks/).
-
 ## Choosing a strategy
 
 | Strategy | When |
