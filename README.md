@@ -105,13 +105,33 @@ experimental (`BHASKERA_EXPERIMENTAL=1`).
 
 ## Data
 
-Compute nodes usually have no internet, so models and data must be on disk first. A recipe can name them by Hugging Face
-address (`model.name: Qwen/Qwen3-14B`, `data.train_path: hf://owner/dataset`) and `submit.sh` downloads them on a login
-node.
+Point the recipe at your files and say how each row is laid out:
 
-Formats: JSONL, JSON, CSV, TSV, Parquet, Arrow and plain text. `data.format` is one of `chatml`, `alpaca`, `sharegpt`,
-`prompt_completion`, `dolly`, `qa`, `scored_response`, `tool_calling` or `reasoning`. Tokenised data belongs to one
-tokenizer; using it with another model family is refused before the job is queued.
+```yaml
+model:
+  name: Qwen/Qwen3-14B                 # a Hugging Face name or a local folder
+data:
+  train_path: data/train.jsonl         # or hf://owner/dataset
+  format: chatml
+```
+
+| `data.format` | Columns in each row |
+|---|---|
+| `chatml` | `messages`: a list of `{role, content}` |
+| `sharegpt` | `conversations`: a list of `{from, value}` |
+| `alpaca` | `instruction`, optional `input`, `output` |
+| `dolly` | `instruction`, optional `context`, `response` |
+| `prompt_completion` | `prompt`, `completion` |
+| `qa` | `question`, `answer`, optional `context` |
+| `tool_calling` | `messages` with tool calls and tool results |
+| `reasoning` | `prompt`, `reasoning`, `answer` (or `messages` with a `reasoning_content` field) |
+| `scored_response` | `prompt`, `response`, `score`; only rows at or above `min_score` are trained on |
+
+Other column names can be mapped in the recipe; see the [Data Format](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/data/) guide.
+
+Files can be JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text. Hugging Face names are downloaded by `submit.sh`
+before the job starts. Tokenise once per model family with `./submit.sh tokenize`; the job refuses data tokenised for a
+different model.
 
 ## Commands
 
