@@ -1,0 +1,26 @@
+# ExaAI cluster profile: copy to ~/.bhaskera/cluster.yaml (or point $BHASKERA_CLUSTER_PROFILE at it) and edit.
+# Every line is optional. Without a profile, submit.sh uses $BHASKERA_PARTITION and skips the partition-limit checks.
+name: My Cluster          # shown on the ExaAI dashboard
+gpus_per_node: 8
+gpu_mem_gb: 80         # memory of one GPU in GB, for the "will it fit" check before a job is submitted
+nvlink: true           # GPUs of a node joined by NVLink/NVSwitch (nvidia-smi topo -m shows NV#); false for PCIe-only nodes
+network: infiniband    # between nodes: infiniband or ethernet
+gpu_name: A100 80GB    # shown on the page next to the node map (optional; a GPU type in Slurm's GRES is used first)
+peak_tflops: 312         # bf16 peak of one GPU (A100 312, H100 989), for the time estimates of `recommend`
+cpus_per_node: 64         # CPUs asked for on each node
+mem_per_node: 400G        # host memory asked for on each node
+net_interface: ib0        # network interface for NCCL and Ray (check with: ip -4 addr); "" = not checked
+# runs_folder: /scratch/{home_tail}/bhaskera-runs   # optional: where new users get their run folder (default ~/bhaskera-runs)
+# download_hosts: [login1, login2]   # machines with internet, for downloads when the machine running the page has none
+docs_url: https://example.org/bhaskera
+# cuda_home: /usr/local/cuda-12.8   # CUDA toolkit with nvcc, for SGLang (match the CUDA version of its PyTorch)
+# Several kinds of GPU: list them here; each may override any value above and have its own partitions.
+# The recipe's resources.gpu (or ./submit.sh --gpu <type>) picks one. See slurm/clusters/grace-testbed.yaml.
+# default_gpu: h100
+# gpu_types:
+#   h100:  {gpu_name: H100 80GB, gpus_per_node: 8, peak_tflops: 989, nvlink: true, constraint: h100,
+#           partitions: [{max_nodes: 16, name: hopper, max_hours: 48}]}
+#   l40s:  {gpu_name: L40S 48GB, gpus_per_node: 4, gpu_mem_gb: 48, peak_tflops: 362, nvlink: false, gres_type: l40s}
+partitions:               # smallest jobs first; max_hours is the partition's time limit
+  - {max_nodes: 2,  name: debug, max_hours: 1}
+  - {max_nodes: 32, name: gpu,   max_hours: 48}

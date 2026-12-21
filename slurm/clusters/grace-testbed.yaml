@@ -1,0 +1,30 @@
+# ExaAI cluster profile: C-DAC Grace testbed. Two kinds of GPU node:
+#   hopper01-06  4 x H100 80GB (x86_64, Rocky 9), node feature "h100"
+#   grace01-04   1 x GH200 96GB (aarch64, Ubuntu 22.04), node feature "gh200"; these see /home but not /scratch,
+#                and need an aarch64 Python environment (venv-aarch64 next to the default venv is used on its own)
+name: Grace testbed
+default_gpu: h100
+cpus_per_node: 16
+mem_per_node: 256G
+net_interface: ""          # InfiniBand; NCCL finds it
+network: infiniband
+gpu_types:
+  h100:
+    gpu_name: H100 80GB
+    gpus_per_node: 4
+    gpu_mem_gb: 80
+    peak_tflops: 989
+    nvlink: true              # all 4 GPUs joined by 6 NVLinks each (nvidia-smi topo -m: NV6), one InfiniBand card per GPU
+    constraint: h100
+    partitions:
+      - {max_nodes: 4, name: hopper, max_hours: 72}
+  gh200:
+    gpu_name: GH200 96GB
+    gpus_per_node: 1
+    gpu_mem_gb: 96
+    peak_tflops: 989
+    cpus_per_node: 32
+    cpu_arch: aarch64
+    constraint: gh200
+    partitions:
+      - {max_nodes: 2, name: grace, max_hours: 72}
