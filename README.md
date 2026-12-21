@@ -4,13 +4,13 @@
 
 Fine-tune language and multimodal models on Slurm GPU clusters. Built on [Bhaskera](https://github.com/dcll-iiitd/Bhaskera).
 
-[![Version](https://img.shields.io/badge/version-1.0.0-0f62fe?labelColor=161616)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.0-0f62fe?labelColor=161616)](#whats-new-in-100)
 [![Python](https://img.shields.io/badge/python-3.11-0f62fe?labelColor=161616)](#installation)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.8-0f62fe?labelColor=161616)](#installation)
 [![transformers](https://img.shields.io/badge/transformers-5.25-0f62fe?labelColor=161616)](#models)
 
 [Quick start](#quick-start) · [Installation](#installation) · [Performance](#performance) · [Models](#models) ·
-[User guide](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/) · [Changelog](CHANGELOG.md)
+[User guide](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/)
 
 </div>
 
@@ -30,11 +30,7 @@ and tested on H100. Partitions, GPUs and network settings live in a [cluster pro
 
 - transformers 5.25 and PyTorch 2.8. Mixture-of-experts models train 3.6× faster under DDP (Qwen3-30B-A3B).
 - GPU-aware recipes: choose the GPU first and the recommendation, recipe and partition follow it.
-- FSDP loads checkpoints larger than host memory: Qwen3-235B-A22B (470 GB) on 187 GB nodes.
 - Images, video and audio (Qwen3-VL, Qwen2.5-Omni) and image classification (ViT, DINOv2).
-- A wrong `model.quantization` value is now an error instead of a silent bf16 run.
-
-Details in the [changelog](CHANGELOG.md).
 
 ## Quick start
 
