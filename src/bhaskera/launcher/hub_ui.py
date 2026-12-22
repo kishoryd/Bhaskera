@@ -2363,6 +2363,7 @@ function dataRows(){
           '<button type="button" class="ria" data-dv="edit"'+a+' aria-label="Edit" title="Edit">'+ic("pen")+'</button>'+
           '<button type="button" class="ria rdel" data-dv="delete"'+a+' aria-label="Delete" title="'+(v.deletable?"Delete this version and its files":"Delete this version from the list. Its files are outside your run folder or shared, so they stay")+'">'+ic("trash")+'</button>'+
           rowMenu("d|"+d.name+"|"+v.version,['<button type="button" class="btn small" data-dv="verify"'+a+'>Verify</button>']
+            .concat(v.kind!=="tokenized"?['<button type="button" class="btn small" data-dv="tok"'+a+' data-p="'+esc((v.parts&&v.parts.train)||v.path)+'" data-pv="'+esc((v.parts&&v.parts.val)||"")+'" data-lay="'+esc(v.layout||"")+'">Tokenise</button>']:[])
             .concat(i===0?['<button type="button" class="btn small" data-dv="new"'+a+' data-p="'+esc(v.path)+'">New version</button>']:[])); })()+'</div></td></tr>');
   });
   $("#datacount").textContent=n; rfTabs("d",cnt);
@@ -2426,6 +2427,11 @@ function dataAct(e){
   var t=e.target.closest("button[data-dv]"); if(!t) return;
   var a=t.getAttribute("data-dv"), n=t.getAttribute("data-n");
   if(a==="new"){ closeRowMenus(); newVersion(n,t.getAttribute("data-v"),t.getAttribute("data-p")); return; }
+  if(a==="tok"){ closeRowMenus(); var rf=launchForm.rc, lay=t.getAttribute("data-lay")||"";
+    launchForm.hours=""; rf.prepOnly=true; rf.dataMode="raw"; rf.raw.train=t.getAttribute("data-p"); rf.raw.val=t.getAttribute("data-pv")||""; rf.raw.pick=n+" v"+t.getAttribute("data-v"); rf.raw.format="";
+    if(lay==="image_folder"){ rf.kind="multimodal"; rf.raw.format="caption"; if(rf.mods.indexOf("image")<0) rf.mods=["image"]; }
+    else if(["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"].indexOf(lay)>=0) rf.raw.format=lay;
+    openStart("recipe"); return; }
   if(a==="verify"){ closeRowMenus(); postLaunch({kind:"dataset",action:"verify",name:n,version:t.getAttribute("data-v")}).then(function(r){ var j=r.j||{};
     if(j.error){ toast(j.error); return; }
     if(j.available){ var sm=t.closest(".rowmenu"), tb=(sm&&sm.querySelector("summary"))||t; if(tb.isConnected) copiedTick(tb,"Verified"); return; }   /* the tick on the row says it */
@@ -2643,7 +2649,7 @@ function evDetails(id,keep){
     return '<tr><td>'+esc(k.replace(/_/g," "))+'</td><td class="num">'+pct(x.base)+'</td><td class="num"><b style="font-weight:500">'+pct(x.tuned)+'</b></td><td class="num">'+evChange(dl)+'</td></tr>'; }).join("")+'</tbody></table><div class="muted" style="font-size:13px;margin-top:8px">Scores are percent. Change is in points against the base model the run started from.</div>');
   h+=analysisCard("Training",'<table>'+kv("Final training loss",formatNumber(r.loss,3))+kv("Best eval loss",formatNumber(r.eval_loss,3))+(r.dataset?kv("Data",esc(r.dataset.name)+" v"+esc(r.dataset.version)):"")+'</table>');
   var rid=esc(r.run_id), on=!!compareSelection[r.run_id], acts=[];
-  acts.push(xb(on?"x2":"",'data-cmp="'+rid+'"',on?"Remove from comparison":"Add to comparison"));
+  acts.push(xb(on?"x2":"",'data-cmp="'+rid+'" title="'+(on?"Take it out of the comparison":"Add it to the comparison")+'"',on?"Stop comparing":"Compare"));
   if(r.has_adapter) acts.push(xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark again"),xb("x2",'data-start="serve" data-run="'+rid+'"',"Chat"));
   if(r.has_adapter&&!reg.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'" title="Register this run as a model"',"Register"));
   if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2 xic" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow" aria-label="Open this run in MLflow">'+ic("ext")+'</a>');
@@ -3434,7 +3440,7 @@ function evChange(v){ return v==null?'<span class="muted">–</span>':'<span cla
 /* the Evaluation row's menu: the same actions as its side panel */
 function evItems(r,reg){
   var rid=esc(r.run_id), on=!!compareSelection[r.run_id], it=[], b=function(a,l){ return '<button class="btn small" '+a+'>'+l+'</button>'; };
-  it.push(b('data-cmp="'+rid+'"',on?"Remove from comparison":"Add to comparison"));
+  it.push(b('data-cmp="'+rid+'" title="'+(on?"Take it out of the comparison":"Add it to the comparison")+'"',on?"Stop comparing":"Compare"));
   if(r.has_adapter) it.push(b('data-start="eval" data-run="'+rid+'"',"Benchmark again"),b('data-start="serve" data-run="'+rid+'"',"Chat"));
   if(r.has_adapter&&!reg.length) it.push(b('data-start="register" data-run="'+rid+'"',"Register model"));
   return it;
