@@ -125,6 +125,9 @@ class MLflowLogger(BaseLogger):
             )
             return
 
+        # MLflow 3.15 refuses the file store unless this is set. The module and train.sbatch set it; a plain
+        # bhaskera-train (no Slurm, no module) would otherwise lose all logging.
+        os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
         try:
             import mlflow  # type: ignore
         except Exception as e:

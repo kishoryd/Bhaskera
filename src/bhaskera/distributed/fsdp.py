@@ -598,9 +598,10 @@ def _broadcast_pretrained_weights(
     if any(p.is_meta for p in model.parameters()):
         model.to_empty(device=device, recurse=True)
 
-    # Every rank has the same module structure, so this order and every shape and dtype below are the same everywhere:
-    # no metadata exchange, and the broadcasts stay in lockstep.
-    named = list(model.named_parameters()) + list(model.named_buffers())
+    # Every rank has the same tensors, so every shape and dtype below are the same everywhere: no metadata exchange, and
+    # the broadcasts stay in lockstep. Sorted by name: remote code can register the same tensors in a different order on
+    # rank 0's real build than on the meta build (Sarvam-30B), and the broadcasts pair tensors by position.
+    named = sorted(list(model.named_parameters()) + list(model.named_buffers()), key=lambda kv: kv[0])
     _check_same_tensors_on_all_ranks(named)
 
     # One collective per tensor is unusable at MoE scale (Qwen3-30B-A3B: 18,867 tensors, 478 s of wrap time, nearly all

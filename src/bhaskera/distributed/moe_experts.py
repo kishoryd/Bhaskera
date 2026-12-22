@@ -146,12 +146,36 @@ def stack_experts_for_training(model: nn.Module, cfg, profile, rank: int = 0, me
             logger.info(f"MoE: {len(native)} blocks use the model's stacked experts "
                         f"(experts_implementation={getattr(getattr(model, 'config', None), '_experts_implementation', None)})")
         return len(native)
-    blocks = routed_moe_blocks(model)[0]
-    blocks = [(n, b, a) for n, b, a in blocks
-              if not any(p.requires_grad for p in b._modules[a].parameters())]
-    if not blocks:
+    ok, other = routed_moe_blocks(model)
+    frozen = lambda bl: [(n, b, a) for n, b, a in bl
+                         if isinstance(b._modules[a], nn.ModuleList)
+                         and not any(p.requires_grad for p in b._modules[a].parameters())]
+    blocks = frozen(ok)
+    planned = []
+    if frozen(other):
+        # Custom-code blocks (BharatGen Param2: its own gate module, shared experts): find their routing by probing
+        # a random copy (moe_plan.py), the same on every rank.
+        from . import moe_plan
+        dev = torch.device("cuda", torch.cuda.current_device()) if torch.cuda.is_available() else torch.device("cpu")
+        planned = moe_plan.plan_blocks(frozen(other), dev)
+    if not blocks and not planned:
         return 0
-    make_routing_recompute_stable(model)              # the block forward that calls expert_forward
+    if blocks:
+        make_routing_recompute_stable(model)          # the block forward that calls expert_forward
+    if planned and not meta:
+        from . import moe_plan
+        checked_p: set = set()
+        for name, block, attr, plan in planned:
+            if type(block) in checked_p:
+                continue
+            checked_p.add(type(block))
+            err = moe_plan.check_real(block, attr, plan, dev)
+            if err is not None and err > 3e-2:
+                raise RuntimeError(f"stacked experts do not reproduce {type(block).__name__} ({name}): relative "
+                                   f"difference {err:.3g}. Set moe.expert_backend: native in the recipe to use the "
+                                   "model's own expert loop.")
+            if err is not None and rank == 0:
+                logger.info(f"stacked experts checked against {type(block).__name__}: relative difference {err:.2e}")
     checked: set = set()
     if not meta:
         for name, block, attr in blocks:
@@ -168,13 +192,23 @@ def stack_experts_for_training(model: nn.Module, cfg, profile, rank: int = 0, me
             if rank == 0:
                 logger.info(f"stacked experts checked against {type(block).__name__}: relative difference {err:.2e}")
     before = sum(p.numel() for _, b, a in blocks for p in b._modules[a].parameters())
+    before += sum(p.numel() for _, b, a, _ in planned for p in b._modules[a].parameters())
     n = sum(stack_frozen_experts(b, a, "auto", as_params=True, lazy=lazy) for _, b, a in blocks)
-    profile.stacked_expert_numel = before if n == len(blocks) else 0   # for the FLOPs estimate (MFU)
+    n_planned = 0
+    for _, b, a, plan in planned:
+        if stack_frozen_experts(b, a, "auto", as_params=True, lazy=lazy):
+            from .moe_plan import install
+            install(b, plan)
+            n_planned += 1
+    total = len(blocks) + len(planned)
+    n += n_planned
+    profile.stacked_expert_numel = before if n == total else 0   # for the FLOPs estimate (MFU)
     if n and getattr(profile, "expert_modules", None):    # FSDP and checkpointing wrap per expert from this list
         live = {id(m) for m in model.modules()}
         profile.expert_modules = [m for m in profile.expert_modules if id(m) in live]
     if rank == 0:
-        logger.info(f"MoE: frozen experts stored stacked in {n}/{len(blocks)} blocks (moe.expert_backend: auto)")
+        logger.info(f"MoE: frozen experts stored stacked in {n}/{total} blocks"
+                    f"{f' ({n_planned} through a probed routing plan)' if n_planned else ''} (moe.expert_backend: auto)")
     return n
 
 

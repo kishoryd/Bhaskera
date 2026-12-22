@@ -202,3 +202,31 @@ def make_routing_recompute_stable(model: nn.Module) -> int:
             "experts); their recompute may hit CheckpointError if top-k flips."
         )
     return len(ok)
+
+
+def _eval_only_train(self, mode: bool = True):
+    return nn.Module.train(self, False)
+
+
+def keep_frozen_routers_in_eval(model: nn.Module) -> int:
+    """Keep each MoE block's router in eval mode when none of its weights train (LoRA, QLoRA).
+
+    Some custom-code routers are inference code and refuse training mode (Sarvam-105B's gate has
+    `assert not self.training`). A frozen router computes the same routing in either mode; only
+    aux-loss branches look at the flag, and those need a trainable router anyway. Returns how many."""
+    from bhaskera.introspect import _looks_like_router
+    n = 0
+    for _, block, _ in sum(routed_moe_blocks(model), []):
+        for leaf, child in block.named_children():
+            if not _looks_like_router(leaf.lower()) or getattr(child, "_bk_eval_only", False):
+                continue
+            params = list(child.parameters())
+            if not params or any(p.requires_grad for p in params):
+                continue
+            child.train = types.MethodType(_eval_only_train, child)
+            child._bk_eval_only = True
+            child.train(False)
+            n += 1
+    if n:
+        logger.info(f"MoE: {n} frozen router(s) kept in eval mode")
+    return n

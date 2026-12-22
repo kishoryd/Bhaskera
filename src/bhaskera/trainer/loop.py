@@ -223,6 +223,8 @@ def train(
                 logger.warning("GPU: %s", problem)
 
     optimizer = build_optimizer(model, train_cfg, cfg.plugins.optimizers)
+    from bhaskera.distributed.moe_routing import keep_frozen_routers_in_eval
+    keep_frozen_routers_in_eval(model)        # before model.train(): some routers refuse training mode
     model.train()
     step = 0
     if ckpt_cfg.enabled:

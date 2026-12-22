@@ -172,7 +172,43 @@ def _build_empty_model(model_config, kwargs: dict, auto_cls=None):
     # outside the context: inside it, accelerate re-wraps every assigned parameter, which breaks the tie.
     # tie_weights() follows the config, so an untied model stays untied.
     model.tie_weights()
+    _keep_in_fp32_on_meta(model, kwargs.get("torch_dtype"))
     return model
+
+
+def _keep_in_fp32_on_meta(model, dtype) -> int:
+    """from_pretrained keeps the tensors a model lists in _keep_in_fp32_modules(_strict) in fp32 (Sarvam-30B: the
+    router weight and its score bias); from_config does not. Apply the same rule to the empty model, so its tensors
+    have the dtypes rank 0's real build has."""
+    if not isinstance(dtype, torch.dtype) or not hasattr(model, "_get_dtype_plan"):
+        return 0
+    try:
+        plan = model._get_dtype_plan(dtype)
+        if not plan:
+            return 0
+        from transformers.core_model_loading import build_glob_alternation
+        alt, by_group, _ = build_glob_alternation(list(plan.keys()))
+    except Exception as e:
+        logger.debug(f"keep_in_fp32 not applied to the meta build: {e}")
+        return 0
+    n = 0
+    for mname, mod in model.named_modules():
+        for store in (mod._parameters, mod._buffers):
+            for k, t in list(store.items()):
+                if t is None or not t.is_floating_point():
+                    continue
+                m = alt.search(f"{mname}.{k}" if mname else k)
+                if m is None:
+                    continue
+                want = plan[by_group[m.lastgroup]]
+                if t.dtype == want:
+                    continue
+                new = torch.empty(t.shape, dtype=want, device=t.device)
+                store[k] = torch.nn.Parameter(new, requires_grad=t.requires_grad) if isinstance(t, torch.nn.Parameter) else new
+                n += 1
+    if n:
+        logger.info(f"meta build: {n} tensor(s) kept in fp32 as the model asks (_keep_in_fp32_modules)")
+    return n
 
 
 def _cgroup_headroom(cgroup_file: str = "/proc/self/cgroup", root: str = "/sys/fs/cgroup") -> float:

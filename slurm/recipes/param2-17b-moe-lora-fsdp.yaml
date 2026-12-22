@@ -3,7 +3,8 @@
 # Strategy : FSDP, MoE 17 B (64 experts, top-6)
 # Speed on PARAM Rudra (seq_len 4096, 5 nodes = 10 x A100 80 GB):
 #            9.4 s/step, 17 GiB per GPU, 1.6% MFU.
-#            Experts run one at a time under FSDP, so MFU is low. Pipeline is not supported for this model.
+#            On 1 node (2 x A100): 5.8 s/step with stacked experts (moe.expert_backend: auto), 6.3 s/step native.
+#            Pipeline is not supported for this model.
 # Nodes    : any node count
 #
 # Before use: replace every <project>/<username>, and set data.tokenized_path /
