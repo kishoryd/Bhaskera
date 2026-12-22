@@ -202,7 +202,7 @@ Any model that loads with `AutoModelForCausalLM`, including `trust_remote_code` 
 | Qwen2.5-Omni 3B, 7B | audio | DDP, FSDP2, HSDP |
 | ViT Base/Large/Huge, DINOv2-giant | image classes | DDP, FSDP2, HSDP |
 
-Multimodal models do not yet support Pipeline, QLoRA or sequence packing. See [docs/multimodal](docs/multimodal/README.md).
+Multimodal models do not yet support Pipeline, QLoRA or sequence packing. See the [multimodal guide](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/multimodal/).
 
 ## Other clusters
 
