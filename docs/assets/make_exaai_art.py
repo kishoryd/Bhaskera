@@ -68,9 +68,16 @@ def hero(mode):
     return _svg(p, w, h, "Recipe → Check → Train → Serve; faulty nodes are excluded and the job resumes", "".join(parts), uid)
 
 
-PERF = [("Qwen3-14B", "QLoRA + DDP", 36.0, 35.6), ("Qwen3-30B-A3B", "DDP", 16.5, 15.9),
-        ("Llama-3.3-70B", "QLoRA + DDP", 38.4, 36.0), ("Mistral-Large-123B", "QLoRA + DDP", 39.3, 39.0),
-        ("Qwen3-235B-A22B", "Pipeline", 9.3, 10.1)]
+# (model, strategy, (MFU %, tok/s) on the small job, (MFU %, tok/s) on 128 nodes)
+PERF = [("Qwen3-14B", "QLoRA + DDP", (36.0, 27866), (35.6, 440525)),
+        ("Qwen3-30B-A3B", "DDP", (16.5, 51602), (15.9, 798978)),
+        ("Llama-3.3-70B", "QLoRA + DDP", (38.4, 6396), (36.0, 96050)),
+        ("Mistral-Large-123B", "QLoRA + DDP", (39.3, 3782), (39.0, 59982)),
+        ("Qwen3-235B-A22B", "Pipeline", (9.3, 18744), (10.1, 82065))]
+
+
+def _tok(n):
+    return f"{n / 1000:.1f}k tok/s" if n < 100_000 else f"{n / 1000:.0f}k tok/s"
 
 
 def perf(mode):
@@ -80,8 +87,8 @@ def perf(mode):
     h = 110 + len(PERF) * 62
     sc = bw / 45
     parts = [card_frame(w, h, p, uid), dot_bg(w, h, p, "dt" + uid, opacity=".10"),
-             _t(32, 42, "MFU per GPU: small job vs large job", 16, p["ink"], "600"),
-             _t(32, 64, "LoRA at 4,096 tokens on PARAM Rudra (A100 80 GB)", 12, p["muted"]),
+             _t(32, 42, "MFU per GPU and throughput: small job vs large job", 16, p["ink"], "600"),
+             _t(32, 64, "LoRA at 4,096 tokens on PARAM Rudra (A100 80 GB). Tokens per second for the whole job.", 12, p["muted"]),
              f'<rect x="{w - 250}" y="30" width="14" height="14" rx="3" fill="{p["sky"]}"/>', _t(w - 230, 42, "8 nodes (16 GPUs)*", 12, p["ink2"]),
              f'<rect x="{w - 250}" y="52" width="14" height="14" rx="3" fill="{p["gold"]}"/>', _t(w - 230, 64, "128 nodes (256 GPUs)", 12, p["ink2"])]
     for t in range(0, 50, 10):
@@ -92,12 +99,12 @@ def perf(mode):
         y = 92 + i * 62
         parts.append(_t(32, y + 18, m, 14, p["ink"], "600"))
         parts.append(_t(32, y + 36, s, 12, p["muted"]))
-        for j, (v, c) in enumerate(((a, p["sky"]), (b, p["gold"]))):
+        for j, ((v, tok), c) in enumerate(((a, p["sky"]), (b, p["gold"]))):
             yy = y + j * (rh + 4)
             parts.append(f'<rect x="{x0}" y="{yy}" width="{v * sc:.1f}" height="{rh}" rx="4" fill="{c}"/>')
-            parts.append(_t(x0 + v * sc + 8, yy + 16, f"{v:.1f}%", 12, p["ink2"]))
+            parts.append(_t(x0 + v * sc + 8, yy + 16, f"{v:.1f}%  ·  {_tok(tok)}", 12, p["ink2"]))
     parts.append(_t(32, h - 12, "* 32 nodes for Qwen3-235B-A22B", 11, p["muted"]))
-    return _svg(p, w, h, "MFU per GPU at 8 and 128 nodes for the best strategy of each model", "".join(parts), uid)
+    return _svg(p, w, h, "MFU per GPU and tokens per second at 8 and 128 nodes for the best strategy of each model", "".join(parts), uid)
 
 
 def main():

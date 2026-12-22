@@ -74,7 +74,8 @@ export BHASKERA_DIR=$PWD
 ## Performance
 
 LoRA at 4,096 tokens on PARAM Rudra (2 × A100 80 GB PCIe per node, InfiniBand). MFU per GPU for the fastest strategy of
-each model; memory is the peak per GPU.
+each model; memory is the peak per GPU. The chart also gives the tokens per second of the whole job: Qwen3-14B goes from
+27,900 on 8 nodes to 441,000 on 128.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chart-mfu-dark.svg">
