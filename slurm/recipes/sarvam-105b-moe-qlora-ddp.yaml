@@ -1,7 +1,7 @@
 # ExaAI recipe: sarvam-105b-moe-qlora-ddp
 # Model    : sarvamai/sarvam-105b-1711-bf16   (download to /scratch/<project>/<username>/models/sarvam-105b-1711-bf16)
 # Strategy : QLoRA (4-bit) with DDP, MoE 105 B (128 experts, top-8, one shared expert), eager MLA attention, no packing
-# Speed on PARAM Rudra: SPEED
+# Speed on PARAM Rudra: 1 node = 2 x A100: 7.2 s/step at seq 2048, 73 GiB per GPU, 9.4% MFU.
 # Nodes    : any node count
 #
 # Before use: replace every <project>/<username>, and set data.tokenized_path /
