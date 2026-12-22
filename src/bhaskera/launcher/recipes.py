@@ -765,7 +765,7 @@ def _picture_lists(name, train, val, test, workdir: Path, multi: bool):
     if not any(p and Path(p).is_dir() and dataparts.is_class_folder(p) for p in paths.values()):
         return train, val, test, False
     if not multi:
-        raise RecipeError("these are pictures in class folders: choose a vision-language model to tokenise them")
+        raise RecipeError("these are pictures in class folders: choose a multimodal model to tokenise them")
     out = Path(workdir) / "data" / "_rows" / name
     out.mkdir(parents=True, exist_ok=True)
     for key, p in paths.items():

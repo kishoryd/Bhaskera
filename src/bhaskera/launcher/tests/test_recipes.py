@@ -478,7 +478,7 @@ def test_pictures_in_class_folders_are_tokenised_as_picture_and_class_name(world
         rows = [json.loads(l) for l in Path(d["train_path"]).read_text().splitlines()]
         assert len(rows) == 6 and {r["label"] for r in rows} == {"Alpha", "Beta"} and all(Path(r["image"]).is_file() for r in rows)
         assert len(Path(d["val_path"]).read_text().splitlines()) == 2              # validation keeps its own pictures
-    with pytest.raises(recipes.RecipeError, match="vision-language model"):
+    with pytest.raises(recipes.RecipeError, match="multimodal model"):
         recipes.tokenize_recipe({**form, "model_kind": "text", "format": "chatml", "train_path": str(ds / "train")}, work)
 
 

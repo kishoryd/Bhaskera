@@ -750,10 +750,10 @@ tr:hover .jdel,.jdel:focus-visible{opacity:1}.jdel:not(.jcp):hover{color:var(--b
 .pop .acct .psets .pslink:hover{background:var(--hov);color:var(--tx);text-decoration:none}
 
 /* details panel of the Datasets and Models pages, built like the job panel */
-#rpanel{position:absolute;top:0;right:0;bottom:0;width:var(--panw,440px);max-width:100%;background:var(--l1);display:flex;flex-direction:column;z-index:12;
+#rpanel{position:absolute;top:0;right:0;bottom:0;width:var(--panw,520px);max-width:100%;background:var(--l1);display:flex;flex-direction:column;z-index:12;
   transform:translateX(100%);visibility:hidden;transition:transform var(--mod) var(--out),box-shadow var(--mod) var(--std),visibility 0s var(--mod)}
 body.ropen #rpanel{transform:none;visibility:visible;box-shadow:-6px 0 16px rgba(0,0,0,.08),-3px 0 6px -4px rgba(0,0,0,.12),-9px 0 28px 8px rgba(0,0,0,.05);transition:transform var(--mod) var(--in),box-shadow var(--mod) var(--std),visibility 0s}
-@media (min-width:1584px){body.ropen .content{padding-right:var(--panw,440px);transition:padding var(--mod) var(--in)}}
+@media (min-width:1584px){body.ropen .content{padding-right:var(--panw,520px);transition:padding var(--mod) var(--in)}}
 #rpanel .pbody{padding:16px 24px 24px}
 #rpanel .dlcard{border:0;border-bottom:1px solid var(--bd);padding:0 0 16px;margin:0 0 16px;background:none}
 #rpanel .dlcard>b{font:600 15px/19px var(--sans);display:block;margin-bottom:8px}
@@ -766,10 +766,10 @@ body.ropen #rpanel{transform:none;visibility:visible;box-shadow:-6px 0 16px rgba
 #evsec{margin-bottom:24px}.evup{color:var(--okc)}.evdown{color:var(--badc)}
 .mtab tbody tr.on td,#datarows tr.on td,#runs tr.on td{background:var(--sel)}
 /* details panel */
-#panel{position:absolute;top:0;right:0;bottom:0;width:var(--panw,440px);max-width:100%;background:var(--l1);border-left:1px solid var(--bd);display:flex;flex-direction:column;z-index:12;
+#panel{position:absolute;top:0;right:0;bottom:0;width:var(--panw,520px);max-width:100%;background:var(--l1);border-left:1px solid var(--bd);display:flex;flex-direction:column;z-index:12;
   transform:translateX(100%);visibility:hidden;transition:transform var(--mod) var(--out),box-shadow var(--mod) var(--std),visibility 0s var(--mod)}
 body.open #panel{transform:none;visibility:visible;box-shadow:-2px 0 6px rgba(0,0,0,.18);transition:transform var(--mod) var(--in),box-shadow var(--mod) var(--std),visibility 0s}
-@media (min-width:1584px){body.open .content{padding-right:var(--panw,440px);transition:padding var(--mod) var(--in)}.content{transition:padding var(--mod) var(--out)}body.open #panel{box-shadow:none}}
+@media (min-width:1584px){body.open .content{padding-right:var(--panw,520px);transition:padding var(--mod) var(--in)}.content{transition:padding var(--mod) var(--out)}body.open #panel{box-shadow:none}}
 .phd{padding:16px 8px 0 24px;display:flex;gap:8px}
 .phd .w{flex:1;min-width:0;padding-top:8px}
 .phd small{font-size:13px;letter-spacing:.32px;color:var(--tx2);display:flex;gap:8px;align-items:center}
@@ -1043,7 +1043,7 @@ body.open #panel{box-shadow:-6px 0 16px rgba(0,0,0,.08),-3px 0 6px -4px rgba(0,0
 .logbar select{border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1)}
 .plog{border-radius:var(--r);background:#141414}
 .pfoot{gap:8px;padding:12px 16px;border-top:1px solid var(--bd)}
-.pfoot{flex-wrap:wrap}.pfoot .xbtn{height:32px;padding:0 12px;align-items:center;flex:0 0 auto;justify-content:center;white-space:nowrap}
+.pfoot{flex-wrap:wrap}.pfoot .xbtn{height:32px;padding:0 12px;align-items:center;flex:0 0 auto;justify-content:center;white-space:nowrap}.pfoot .xbtn.xic{padding:0 8px}.pfoot .xbtn.danger.xic{margin-left:auto}
 .pfoot .xbtn.x2,.pfoot .xbtn:not(.danger):not(:first-child){background:var(--l1);color:var(--tx);box-shadow:0 0 0 1px var(--bdi) inset}
 .pfoot .xbtn.danger{background:var(--l1);color:#ff4d4f;box-shadow:0 0 0 1px #ff4d4f inset}
 .pfoot .xbtn.danger:hover{background:#fff2f0}
@@ -2153,19 +2153,10 @@ function renderRuns(){
   $("#runhead").innerHTML='<tr>'+sth("r","status","Status")+sth("r","name","Run")+sth("r","started","Started")+sth("r","secs","Elapsed","num",'How long the run has been training, or trained for')+(hasEval?sth("r","loss","Eval loss","num"):'')+(hasEnergy?sth("r","kwh","GPU energy","num",'Energy the GPUs of the run used, worked out from the power they drew. CPUs, fans and the network are not counted.'):'')+(hasBench?'<th>Benchmarks</th>':'')+'<th><span class="vh">Actions</span></th></tr>';
   var shown=pageOf("r",rows);
   $("#runs").innerHTML = rows.length ? shown.map(function(r){
-    var items=[];
-    if(r.has_adapter&&r.status!=="RUNNING"){
-      items.push('<button class="btn small" data-start="serve" data-run="'+esc(r.run_id)+'">Chat</button>','<button class="btn small" data-start="eval" data-run="'+esc(r.run_id)+'">Benchmark</button>');
-    } else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job&&inStopped(r.run_id)){
-      items.push('<button class="btn small" data-start="resume" data-run="'+esc(r.run_id)+'">Resume</button>');
-    }
-    if(r.has_adapter&&r.status!=="RUNNING"&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) items.push('<button class="btn small" data-start="tools" data-tool="export" data-run="'+esc(r.run_id)+'" title="Combine the trained adapter with its base model into one model that runs on its own">Save as full model</button>');
-    if(r.status!=="RUNNING"||r.stale) items.push('<button class="btn small" data-rm="'+esc(r.run_id)+'" title="Take this run off the list (MLflow keeps it hidden, so it can be restored)">Remove</button>');
-    var ic2=[], more=[];
+    var ic2=[];
     if(r.has_adapter&&r.status!=="RUNNING"){ ic2.push(riaBtn("chat","Chat with it",'data-start="serve" data-run="'+esc(r.run_id)+'"'),riaBtn("eval","Benchmark it",'data-start="eval" data-run="'+esc(r.run_id)+'"')); }
-    items.forEach(function(x){ if(!/data-start="(serve|eval)"/.test(x)&&!/data-rm=/.test(x)) more.push(x); });
     if(r.status!=="RUNNING"||r.stale) ic2.push(riaBtn("trash","Remove from the list",'data-rm="'+esc(r.run_id)+'"',"rdel"));
-    var act=rowActs(ic2,"r|"+r.run_id,more);
+    var act=rowActs(ic2,"r|"+r.run_id);
     return '<tr data-side="run|'+esc(r.run_id)+'"><td>'+runBadge(r)+'</td><td>'+(PROXY&&!(state.portal&&state.portal.mlflow)?'<span class="run">'+esc(r.name)+'</span>':'<a class="run" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>')+(r.group?' <span class="chip">'+esc(r.group)+'</span>':"")+(r.dataset?' <span class="chip" title="The data this run trained on'+(r.dataset.status==="changed"?" (the files differed from the registered version when it started)":"")+'">'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+(r.dataset.status==="changed"?" ⚠":"")+'</span>':"")+'</td>'+
       '<td class="muted">'+ago(r.started)+'</td><td class="num">'+(r.duration_s!=null?dur(r.duration_s):'<span class="muted">–</span>')+'</td>'+(hasEval?'<td class="num">'+formatNumber(r.eval_loss,3)+'</td>':'')+(hasEnergy?'<td class="num">'+formatEnergy(r.energy_kwh)+'</td>':'')+(hasBench?'<td>'+bench(r)+'</td>':'')+'<td class="dact">'+act+'</td></tr>';
   }).join("") : '<tr><td colspan="9" class="muted" style="text-align:center;padding:26px">'+(all.length?"No runs match.":"No runs yet.")+'</td></tr>';
@@ -2639,8 +2630,8 @@ function runDetails(id,keep){
   else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job&&inStopped(r.run_id)) acts.push(xb("",'data-start="resume" data-run="'+rid+'"',"Resume"));
   if(r.has_adapter&&done&&!saved.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'" title="Register this run as a model"',"Register"));
   if(r.has_adapter&&done&&(r.eval_loss!=null||keys.length)) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+rid+'"',"Save as full model"));
-  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>');
-  if(!done?r.stale:true) acts.push(xb("danger",'data-rm="'+rid+'"',"Remove"));
+  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2 xic" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow" aria-label="Open this run in MLflow">'+ic("ext")+'</a>');
+  if(!done?r.stale:true) acts.push(xb("danger xic",'data-rm="'+rid+'" title="Remove from the list" aria-label="Remove from the list"',ic("trash")));
   sideOpen({key:"run|"+r.run_id,sub:"Training run"+(r.job?" · #"+r.job:""),title:r.name,tags:r.group?'<span class="chip">'+esc(r.group)+'</span>':"",html:h,actions:acts,keep:keep});
 }
 function evDetails(id,keep){
@@ -2655,7 +2646,7 @@ function evDetails(id,keep){
   acts.push(xb(on?"x2":"",'data-cmp="'+rid+'"',on?"Remove from comparison":"Add to comparison"));
   if(r.has_adapter) acts.push(xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark again"),xb("x2",'data-start="serve" data-run="'+rid+'"',"Chat"));
   if(r.has_adapter&&!reg.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'" title="Register this run as a model"',"Register"));
-  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>');
+  if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2 xic" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow" aria-label="Open this run in MLflow">'+ic("ext")+'</a>');
   sideOpen({key:"eval|"+r.run_id,sub:"Benchmark results",title:r.name,html:h,actions:acts,keep:keep});
 }
 function xb(cls,attrs,label){ return '<button class="xbtn'+(cls?" "+cls:"")+'" type="button" '+attrs+'>'+label+'</button>'; }
@@ -2813,7 +2804,7 @@ function modelDetails(path){
   postLaunch({kind:"modeldir",action:"details",path:path}).then(function(r){
     if(!mine()) return; var d=r.j||{}; if(!d.ok){ $("#rpbody").innerHTML='<div class="note-card">'+esc(d.error||"Could not read the folder.")+'</div>'; return; }
     var num=function(x){ return x==null||x===""?null:Number(x).toLocaleString(); };
-    var rows=[["Architecture",esc(d.architecture||"–")],["Kind",d.multimodal?"vision-language (images, video or audio with text)":"language model"],
+    var rows=[["Architecture",esc(d.architecture||"–")],["Kind",d.multimodal?"multimodal (images, video or audio with text)":"language model"],
       ["Parameters",d.params_b!=null?"about "+d.params_b+" billion":null],["Precision",esc(d.dtype||"")],["Context length",num(d.context)?num(d.context)+" tokens":null],
       ["Layers",num(d.layers)],["Hidden size",num(d.hidden)],["Experts",num(d.experts)],["Vocabulary",num(d.vocab)?num(d.vocab)+" tokens":null],
       ["Licence",esc(d.license||"")],["Files",d.files+" ("+d.weight_files+" weight file"+(d.weight_files===1?"":"s")+"), "+formatBytes(d.bytes)],
@@ -3225,7 +3216,7 @@ function offer(){
   var run=jobs.filter(function(j){return j.linked&&(j.kind||"train")==="train"})[0];
   var refs=[]; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ refs.push({m:m.name,v:v}); }); });
   offers.text={ic:"text",t:"Language model",d:"Fine-tune an LLM on text",attrs:'data-open="recipe" data-ckind="text"'};
-  offers.image={ic:"image",t:"Vision-language model",d:"Fine-tune on images, video or audio with text",attrs:'data-open="recipe" data-ckind="multimodal"'};
+  offers.image={ic:"image",t:"Multimodal model",d:"Fine-tune on images, video or audio with text",attrs:'data-open="recipe" data-ckind="multimodal"'};
   offers.prep={ic:"tokens",t:"Tokenize data",d:"Turn raw files into training data once, for every recipe to reuse",attrs:'data-open="recipe" data-mode="raw"'};
   offers.train={ic:"play",t:"From a saved recipe",d:ready?ready+(ready===1?" recipe is ready":" recipes are ready"):"Pick a recipe and the nodes",attrs:'data-open="train"'};
   offers.sweep={ic:"list",t:"Hyperparameter sweep",d:"One run per learning rate or rank, compared side by side",attrs:'data-open="sweep"'};
@@ -4262,7 +4253,7 @@ function renderStart(){
   /* One job at a time: the dialog shows only the chosen action, named in its title. The other actions are in the menus at the top. */
   var cb=$("#startkind .choice[data-k="+k+"] b"); $("#startkind").hidden=true; $("#starttitle").textContent=k==="tools"?({recommend:"Estimate resources",export:"Save as full model",clean:"Clean and filter data",split:"Split data",judge:"LLM judge"}[launchForm.tl.tool]||"Tool"):(cb?cb.textContent:"Start a job");
   if(k==="tools") $("#startdesc").textContent=({recommend:"Method, GPUs, nodes and time for a model",export:"Fold the adapter into the base model, as a Hugging Face folder",clean:"Drop broken rows and duplicates, mask personal data",judge:"A stronger model scores the answers, or code tests check them"})[launchForm.tl.tool]||"";
-  if(k==="recipe"&&!launchForm.rc.prepOnly){ var vl=launchForm.rc.kind==="multimodal"; $("#starttitle").textContent=vl?"Fine-tune a vision-language model":"Fine-tune a language model"; $("#startdesc").textContent=vl?"A model that reads images, video or audio with text":"A model that reads and writes text"; }
+  if(k==="recipe"&&!launchForm.rc.prepOnly){ var vl=launchForm.rc.kind==="multimodal"; $("#starttitle").textContent=vl?"Fine-tune a multimodal model":"Fine-tune a language model"; $("#startdesc").textContent=vl?"A model that reads images, video or audio with text":"A model that reads and writes text"; }
   if(k==="recipe"&&launchForm.rc.prepOnly){ $("#starttitle").textContent="Tokenize data"; $("#startdesc").textContent="Turn raw files into training data"; }
   renderSteps();
   $("#startcheck").hidden=(k==="recipe"&&!!launchForm.rc.prepOnly); $("#startgo").hidden=false;      /* Tokenization has no separate check */
@@ -4398,7 +4389,7 @@ function recipeForm(o){
   if(prep) mode="raw"; else mode="ready";
   var h=(prep?'<div class="srow"><label class="lbl req" for="f-rpname">Name</label><input id="f-rpname" type="text" value="'+esc(r.pname||"")+'" maxlength="61" placeholder="my-data"><div class="sub keep nametaken" id="f-rpwarn"'+(pnameTaken(r.pname)?'':' hidden')+'>'+esc(pnameWarn(r.pname))+'</div></div><div class="sec">The model</div>':
     '<div class="srow intro"><b>What is a recipe?</b> It is the saved list of choices for one training run: which model to teach, which examples to teach it with, and for how long. You make it once here, then <b>Train</b> runs it on the cluster. Unsure about a choice? Leave it as it is: the defaults suit a first run.</div>'+(gpuRow(o)?'<div class="sec">The GPU</div>'+gpuRow(o):'')+'<div class="sec">The model</div><div class="srow half"><label class="lbl req" for="f-rname">Name of the recipe</label><input id="f-rname" type="text" value="'+esc(r.name)+'" maxlength="61" placeholder="my-run"><div class="sub">A short name for this run. It is the file name: <code>recipes/'+esc(r.name||"name")+'.yaml</code>.</div></div>')+
-    (prep?'<div class="srow"><label class="lbl req">Kind of model</label><div class="chips">'+chip("Language model",r.kind==="text",'data-kind="text"')+chip("Vision-language model (images, video, audio)",multi,'data-kind="multimodal"')+'</div><div class="sub">A language model reads and writes text. A vision-language model also looks at images, video or audio.</div></div>':"")+   /* training: language and vision-language models have forms of their own */
+    (prep?'<div class="srow"><label class="lbl req">Kind of model</label><div class="chips">'+chip("Language model",r.kind==="text",'data-kind="text"')+chip("Multimodal model (images, video, audio)",multi,'data-kind="multimodal"')+'</div><div class="sub">A language model reads and writes text. A multimodal model also looks at images, video or audio.</div></div>':"")+   /* training: language and vision-language models have forms of their own */
     (multi?'<div class="srow"><label class="lbl req">The data holds</label><div class="chips">'+["image","video","audio"].map(function(m){return chip(m,r.mods.indexOf(m)>=0,'data-mod="'+m+'"')}).join("")+'<span class="muted">besides text</span></div></div>':"")+
     (prep?"":'<div class="srow"><label class="lbl req">Method</label><div class="chips">'+methods.map(function(m){return chip(o.methods[m].label+(m===(multi?"fsdp":"qlora")?" · start here":""),r.method===m,'data-method="'+m+'"')}).join("")+'</div><div class="sub">'+esc((o.methods[r.method]||{}).about||"")+'</div><div class="sub">The method decides how the model is spread over the GPUs. If you are new, keep the one marked start here.</div></div>'+
     (r.method==="custom"?"":'<div class="srow"><label class="lbl">What to train</label><div class="chips">'+chip("A small add-on (LoRA)",r.tuning!=="full",'data-tuning="lora"')+chip("The whole model (full fine-tune)",r.tuning==="full",'data-tuning="full"')+'</div>'+
