@@ -224,9 +224,7 @@ records) stays in your run folder, the folder holding `submit.sh`.
 
 ## Known limits
 
-- DDP needs the whole model on each GPU: Qwen3-235B does not fit even with QLoRA.
 - SGLang serves text only; serve multimodal models with Ray Serve or vLLM 0.11+.
-- The code-test sandbox needs Linux user namespaces.
 
 Common errors and fixes are in [Troubleshooting](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/troubleshooting/).
 
