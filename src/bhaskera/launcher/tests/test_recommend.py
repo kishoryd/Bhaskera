@@ -24,7 +24,9 @@ def test_mistral_large_and_the_moe_models():
     r = rc.recommend(m)
     assert r["recipe"] == "mistral-large-123b-qlora-ddp" and r["strategy"] == "ddp"
     r = adv("Qwen3-30B-A3B-Instruct-2507")
-    assert (r["strategy"], r["stages"], r["recipe"], r["nodes_multiple"]) == ("pipeline", 4, "qwen3-30b-a3b-lora-pipeline", 2)
+    assert (r["strategy"], r["quantization"], r["stages"], r["recipe"]) == ("ddp", None, None, "qwen3-30b-a3b-lora-ddp")
+    r = rc.recommend({"name": "sarvam-105b", "params_b": 106.0, "moe": True, "active_b": 10.0, "multimodal": False})
+    assert (r["strategy"], r["quantization"], r["recipe"]) == ("ddp", "qlora", "sarvam-105b-moe-qlora-ddp")
     r = adv("Qwen3-235B-A22B-Instruct-2507")
     assert (r["strategy"], r["stages"], r["recipe"], r["nodes_multiple"]) == ("pipeline", 16, "qwen3-235b-a22b-lora-pipeline", 8)
 
@@ -45,7 +47,7 @@ def test_time_and_nodes_estimates():
     assert r["nodes"] == 8 and 5 < r["hours_estimate"] < 25          # the benchmark measured 12.5 h for this
     r = adv("Qwen3-14B", tokens=1.24e9, hours=1, peak_tflops=312, max_nodes=200)
     assert r["nodes"] >= 64 and r["hours_estimate"] <= 1.05
-    r = adv("Qwen3-30B-A3B", tokens=1.24e9, nodes=7, peak_tflops=312)  # 7 is not a multiple of 2
+    r = adv("Qwen3-235B-A22B", tokens=1.24e9, nodes=7, peak_tflops=312)  # 7 is not a multiple of 8
     assert r["nodes"] == 8 and any("does not suit" in w for w in r["warnings"])
     r = adv("Qwen3-14B", tokens=1e9)
     assert "no time estimate" in " ".join(r["warnings"])
@@ -80,4 +82,6 @@ def test_cli_output(capsys, tmp_path):
     assert rc.main(["--params", "14", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["strategy"] == "ddp"
     assert rc.main(["--params", "30", "--moe", "--active", "3.3"]) == 0
+    assert "parallelism DDP" in capsys.readouterr().out
+    assert rc.main(["--params", "235", "--moe", "--active", "22"]) == 0
     assert "PIPELINE" in capsys.readouterr().out

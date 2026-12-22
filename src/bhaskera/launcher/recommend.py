@@ -10,8 +10,10 @@ from the size of the model, read from the model folder (``config.json`` and the 
 
 * a dense model that fits one GPU in bf16: LoRA with DDP (the weights are the only big thing, so nothing is split);
 * a dense model that fits one GPU in 4-bit: QLoRA with DDP (the fastest setup measured for 14 B to 123 B);
-* a model that fits neither, and every mixture-of-experts model: Pipeline (it measured 3-4x faster than FSDP or HSDP, and MoE models
-  run at 0.2-1.7 % MFU with anything else);
+* a mixture-of-experts model that fits one GPU in bf16: LoRA with DDP; the frozen experts are stacked and run in one batch
+  (Qwen3-30B-A3B: 16.5 % MFU, twice Pipeline);
+* a mixture-of-experts model that fits one GPU in 4-bit: QLoRA with DDP (Sarvam-105B);
+* a model that fits neither: Pipeline (it measured 3-4x faster than FSDP or HSDP);
 * full fine-tuning: FSDP over every GPU (the weights, gradients and optimizer state are cut into pieces).
 
 The sizes use rules of thumb (bf16 weights 2 bytes per parameter, 4-bit 0.53, full fine-tuning about 16 bytes with the optimizer),
@@ -37,6 +39,7 @@ FULL_FT_BYTES = 16.0                 # weights + gradients + fp32 Adam state, pe
 LORA_OVERHEAD_GB = 8.0               # activations at seq_len 4096 with checkpointing, adapters, buffers
 FIT = 0.95                           # share of the GPU's memory that may be planned
 MFU = {"qlora_ddp": 0.35, "ddp": 0.31, "pipeline_dense": 0.28, "pipeline_moe": 0.08, "fsdp": 0.08,   # PARAM Rudra benchmark, 8 to 128 nodes
+       "ddp_moe": 0.16, "qlora_ddp_moe": 0.06,
        "fsdp_nvlink": 0.27}               # H100 SXM, 4 per node with NVLink (Grace): Qwen3-14B LoRA FSDP 27%, DDP 26%
 FLOPS_PER_PARAM_LORA = 4.5           # per token and (active) parameter: calibrated on the benchmark (forward + activation gradients)
 FLOPS_PER_PARAM_FULL = 6.0
@@ -49,6 +52,8 @@ SHIPPED = {
     ("ddp", False): [(15.5, "qwen3-14b-lora-ddp")],
     ("pipeline", False): [(15.5, "qwen3-14b-lora-pipeline"), (80, "llama-3.3-70b-lora-pipeline"), (130, "mistral-large-123b-lora-pipeline")],
     ("pipeline", True): [(35, "qwen3-30b-a3b-lora-pipeline"), (260, "qwen3-235b-a22b-lora-pipeline")],
+    ("ddp", True): [(35, "qwen3-30b-a3b-lora-ddp")],
+    ("qlora_ddp", True): [(35, "qwen3-30b-a3b-qlora-ddp"), (110, "sarvam-105b-moe-qlora-ddp")],
     ("fsdp", False): [(15.5, "qwen3-14b-lora-fsdp"), (80, "llama-3.3-70b-lora-fsdp"), (130, "mistral-large-123b-lora-fsdp")],
     ("fsdp", True): [(35, "qwen3-30b-a3b-lora-fsdp"), (260, "qwen3-235b-a22b-lora-fsdp")],
 }
@@ -139,16 +144,25 @@ def _plan_full_finetune(out: dict, why: list, warn: list, P: float, budget: floa
     return "fsdp"
 
 
-def _plan_moe(out: dict, why: list, w_bf16: float, gpu_mem_gb: float, gpus_per_node: int) -> str:
-    """A mixture-of-experts model: Pipeline, the only strategy that ran well."""
+def _plan_moe(out: dict, why: list, P: float, w_bf16: float, budget: float, gpu_mem_gb: float, gpus_per_node: int) -> str:
+    """A mixture-of-experts model: DDP when it fits one GPU (bf16, else 4-bit), else Pipeline."""
+    if w_bf16 + LORA_OVERHEAD_GB <= budget:
+        out["strategy"] = "ddp"
+        why.append(f"bf16 weights ({w_bf16:,.0f} GB) fit one {gpu_mem_gb:.0f} GB GPU: LoRA with DDP. The frozen experts are stacked and "
+                   "run in one batch (Qwen3-30B-A3B: 16.5 % MFU, twice Pipeline)")
+        return "ddp_moe"
+    if P * NF4_BYTES + LORA_OVERHEAD_GB <= budget:
+        out["strategy"], out["quantization"] = "ddp", "qlora"
+        why.append(f"4-bit weights ({P * NF4_BYTES:,.0f} GB) fit one {gpu_mem_gb:.0f} GB GPU: QLoRA with DDP "
+                   "(Sarvam-105B: 9.4 % MFU on 1 node, 5.9 % on 8)")
+        return "qlora_ddp_moe"
     out["strategy"] = "pipeline"
     stages = max(4, _pow2_at_least(w_bf16 / (gpu_mem_gb * 0.4)))
     out["stages"] = stages
     out["nodes_multiple"] = max(1, stages // gpus_per_node)
-    why.append("a mixture-of-experts model: Pipeline was the only strategy that ran well (7.7-9.9 % MFU; DDP, FSDP and HSDP gave 0.2-1.7 %)")
-    why.append(f"bf16 weights are {w_bf16:,.0f} GB, so {stages} pipeline stages (each stage holds a slice of the layers)")
+    why.append(f"even 4-bit weights ({P * NF4_BYTES:,.0f} GB) do not fit one GPU: Pipeline with {stages} stages, each holding a slice of "
+               "the layers (Qwen3-235B-A22B: 9-10 % MFU)")
     return "pipeline_moe"
-
 
 def _plan_dense(out: dict, why: list, P: float, w_bf16: float, budget: float, gpu_mem_gb: float, gpus_per_node: int) -> str:
     """A dense model: QLoRA with DDP when the 4-bit weights fit one GPU, else Pipeline."""
@@ -258,7 +272,7 @@ def recommend(model: dict, gpu_mem_gb: float = 80, gpus_per_node: int = 2, full:
     if full:
         kind = _plan_full_finetune(out, why, warn, P, budget, gpus_per_node, moe)
     elif moe:
-        kind = _plan_moe(out, why, w_bf16, gpu_mem_gb, gpus_per_node)
+        kind = _plan_moe(out, why, P, w_bf16, budget, gpu_mem_gb, gpus_per_node)
     else:
         kind = _plan_dense(out, why, P, w_bf16, budget, gpu_mem_gb, gpus_per_node)
     out["kind"] = kind
