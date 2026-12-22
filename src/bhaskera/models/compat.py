@@ -21,7 +21,10 @@ def grouped_mm_bf16_only(moe_module=None, torch_version: Optional[str] = None) -
     """transformers 5 runs stacked MoE experts with torch._grouped_mm on Hopper. Before torch 2.9 that kernel takes
     only bf16, so a float32 or float16 MoE run on an H100 stopped with "Expected mat_a to be BFloat16". Send other
     dtypes to transformers' own fallback (the same maths, batched) on those torch versions. Returns True if patched."""
-    import torch
+    try:
+        import torch
+    except ImportError:                                        # a login node or CI without torch: nothing to patch
+        return False
     from packaging.version import Version
     ver = Version((torch_version or torch.__version__).split("+")[0])
     if ver >= Version("2.9"):
