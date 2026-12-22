@@ -237,7 +237,7 @@ class TrainingConfig:
     max_grad_norm: float = 1.0    # gradients are clipped to this norm
     seed: int = 42    # random seed (data order, adapter init, dropout)
     deterministic: bool = False    # deterministic CUDA kernels: repeatable runs, slower
-    grad_clip: Optional[float] = 1.0
+    grad_clip: Optional[float] = 1.0    # gradient norm limit; takes the place of max_grad_norm when set
     max_grad_skip_steps: int = 100    # steps in a row with a non-finite gradient (skipped) before the run stops with an error
     # Seconds allowed until the first finished step; then the worker prints its stacks and exits (0: off).
     startup_timeout_s: int = 3600

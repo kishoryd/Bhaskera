@@ -472,12 +472,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m bhaskera.dataversions", description="Dataset versions: a name, a number and a fingerprint for your data.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add", help="register a data folder (or file) under a name")
-    a.add_argument("--name", required=True)
-    a.add_argument("--path", required=True)
-    a.add_argument("--note", default="")
+    a.add_argument("--name", required=True, help="the dataset's name; adding changed data under the same name makes a new version")
+    a.add_argument("--path", required=True, help="the data folder or file")
+    a.add_argument("--note", default="", help="a short note kept with the version")
     sub.add_parser("list", help="every dataset and its versions")
-    for c in ("show", "verify", "remove"):
-        s = sub.add_parser(c)
+    for c, h in (("show", "the files, size and fingerprint of a version"), ("verify", "check that the data still matches its fingerprint"),
+                 ("remove", "forget a version (the data itself is not touched)")):
+        s = sub.add_parser(c, help=h)
         s.add_argument("ref", help="name or name:version")
     args = ap.parse_args(argv)
     try:
