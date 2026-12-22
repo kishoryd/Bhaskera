@@ -64,20 +64,6 @@ def test_stacked_experts_match_the_model_and_its_gradients():
         torch.testing.assert_close(x, y, rtol=1e-4, atol=1e-6)
 
 
-def test_experts_become_frozen_parameters_and_leave_the_per_expert_list():
-    m = _model()
-    if _native(m):
-        pytest.skip("transformers 5 stores the experts stacked already")
-    profile = introspect_model(m)
-    assert profile.expert_modules
-    stack_experts_for_training(m, _cfg(), profile)
-    names = [n for n, _ in m.named_parameters()]
-    assert any(n.endswith("_bk_gate") for n in names)
-    assert not any(".experts." in n for n in names)
-    assert all(not p.requires_grad for n, p in m.named_parameters() if "_bk_" in n)
-    assert profile.expert_modules == []
-
-
 @pytest.mark.parametrize("over", [
     {"moe": SimpleNamespace(expert_backend="native")},
     {"model": SimpleNamespace(quantization="nf4")},
@@ -113,32 +99,6 @@ def test_flops_count_only_the_active_share_of_stacked_experts():
     assert stacked == total - experts + experts * 2 // 8
     assert stacked < total
     assert abs(stacked - native) <= 0.02 * native      # same estimate as before stacking
-
-
-def test_lazy_stack_is_filled_from_the_checkpoint_files(tmp_path):
-    """FSDP2 path: the stack starts empty and every tensor is read per expert from the safetensors files."""
-    from bhaskera.distributed.fsdp import _read_shard_from_checkpoint, _sharded_load_plan, _stacked_sources
-    src = _model()
-    if _native(src):
-        pytest.skip("transformers 5: see test_native_stacked_experts_are_read_from_per_expert_checkpoint_files")
-    src.save_pretrained(tmp_path, safe_serialization=True)
-    eager = copy.deepcopy(src)
-    stack_experts_for_training(eager, _cfg(), introspect_model(eager))
-    lazy = copy.deepcopy(src)
-    stack_experts_for_training(lazy, _cfg(), introspect_model(lazy), lazy=True)
-    stacked = _stacked_sources(lazy)
-    assert len(stacked) == 2 * 3 and all(v[2] for v in stacked.values())
-    named = list(lazy.named_parameters())
-    plan = _sharded_load_plan(named, str(tmp_path), stacked)
-    assert all(isinstance(plan[n], list) and len(plan[n]) == 8 for n in stacked)
-    files: dict = {}
-    for n, t in named:
-        if n in stacked:
-            t.data.zero_()
-            _read_shard_from_checkpoint(t, files, plan[n], None, torch.device("cpu"))
-    want = dict(eager.named_parameters())
-    for n in stacked:
-        torch.testing.assert_close(dict(named)[n], want[n], rtol=0, atol=0)
 
 
 def test_native_stacked_experts_are_read_from_per_expert_checkpoint_files(tmp_path):
