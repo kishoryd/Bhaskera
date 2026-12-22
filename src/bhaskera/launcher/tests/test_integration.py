@@ -5,7 +5,7 @@ When you add a feature, the code is only part of it. It also has to reach:
   * the central install (install-bhaskera.sh copies the job scripts),
   * submit.sh (the command a user types) and, if it starts a job, the dashboard (launch.py and hub_ui.py),
   * the preflight, if a bad setting can be caught before the job waits in the queue,
-  * the modulefile help, RELEASE_TESTING.md and the CHANGELOG.
+  * the modulefile help and the CHANGELOG.
 
 docs/new-feature-checklist.md walks through all of it. These tests check the parts that can be checked by a machine.
 """

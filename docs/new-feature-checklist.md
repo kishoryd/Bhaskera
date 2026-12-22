@@ -23,8 +23,7 @@ with a message that says what is missing.
 
 ## 4. Proof on the cluster
 - [ ] Run it for real on PARAM Rudra (a GPU node, `gpu-small` if `gpu-debug` is busy), with numbers, and a failure path on purpose (bad input, missing install).
-- [ ] The full suite on a GPU node is green: `pytest src/bhaskera` (job script: see `RELEASE_TESTING.md`).
-- [ ] A row in `RELEASE_TESTING.md`: what ran, and what is still open.
+- [ ] The full suite on a GPU node is green: `pytest src/bhaskera`.
 
 ## 5. Ship it
 There is one version number, 1.0.0, and one shared install on PARAM Rudra, `bhaskera/1.0.0`, which is updated in place. There are no per-feature version numbers and no new tags to make.
