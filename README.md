@@ -31,6 +31,8 @@ and tested on H100. Partitions, GPUs and network settings live in a [cluster pro
 - transformers 5.25 and PyTorch 2.8. Mixture-of-experts models train 3.6× faster under DDP (Qwen3-30B-A3B).
 - GPU-aware recipes: choose the GPU first and the recommendation, recipe and partition follow it.
 - Images, video and audio (Qwen3-VL, Qwen2.5-Omni) and image classification (ViT, DINOv2).
+- Indian-language models: BharatGen Param and Sarvam. MoE models that bring their own code run their experts in one
+  batch, so Sarvam-30B trains 3.8× faster and Param2-17B about 8% faster.
 
 ## Quick start
 
@@ -86,6 +88,9 @@ each model; memory is the peak per GPU.
 | Llama-3.3-70B | QLoRA + DDP | 38.4% | 37.7% | 36.0% | 49 GiB |
 | Mistral-Large-123B | QLoRA + DDP | 39.3% | 39.0% | 39.0% | 78 GiB |
 | Qwen3-235B-A22B (MoE) | Pipeline | – | 9.3% | 10.1% | 38 GiB |
+
+On 1 node (2 × A100), Sarvam-30B takes 10.5 s a step (39.7 s with the model's own expert loop), Sarvam-105B with QLoRA
+7.2 s at 2,048 tokens, and Param2-17B 5.8 s. More in [Benchmarks](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/benchmarks/).
 
 ## Choosing a strategy
 
@@ -197,7 +202,12 @@ Any model that loads with `AutoModelForCausalLM`, including `trust_remote_code` 
 | Llama-3.3-70B | dense | QLoRA, FSDP, HSDP, Pipeline |
 | Mistral-Large-123B | dense | QLoRA, FSDP, HSDP, Pipeline |
 | Qwen3-235B-A22B | MoE | FSDP, HSDP, Pipeline |
-| BharatGen Param-1 2.9B, Param-1 7B MoE, Param2-17B MoE | remote code | DDP, FSDP |
+| BharatGen Param-1 2.9B | dense, remote code | DDP, FSDP |
+| BharatGen Param-1 7B, Param2-17B | MoE, remote code | DDP, FSDP |
+| Sarvam-1 2B | dense | DDP |
+| Sarvam-M 24B | dense | FSDP |
+| Sarvam-30B | MoE, remote code | FSDP |
+| Sarvam-105B | MoE, remote code | QLoRA |
 | Qwen3-VL 2B, 8B, 32B, 30B-A3B | image, video | DDP, FSDP2, HSDP |
 | Qwen2.5-Omni 3B, 7B | audio | DDP, FSDP2, HSDP |
 | ViT Base/Large/Huge, DINOv2-giant | image classes | DDP, FSDP2, HSDP |
