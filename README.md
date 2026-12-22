@@ -90,6 +90,17 @@ experts in one batch, which makes Sarvam-30B 3.8× faster. More in [Benchmarks](
   <img alt="Seconds per step on 1 node for Sarvam-1, Sarvam-M, Param2-17B, Sarvam-30B and Sarvam-105B" src="docs/assets/chart-indic-light.svg" width="100%">
 </picture>
 
+Indian models on 8 nodes (16 GPUs): LoRA at 4,096 tokens, 1 row per GPU and 8 accumulation steps (Sarvam-105B:
+QLoRA at 2,048 tokens).
+
+| Model | Strategy | Tokens/s (job) | Step time | MFU | Memory |
+|---|---|---:|---:|---:|---:|
+| Sarvam-1 2B | DDP | 101,000 | 5.1 s | 23.6% | 7 GiB |
+| Sarvam-M 24B | FSDP | 3,850 | 136 s | 7.7% | 13 GiB |
+| Param2-17B-A2.4B (MoE) | FSDP | 5,050 | 105 s | 1.1% | 17 GiB |
+| Sarvam-30B (MoE) | FSDP | 4,870 | 109 s | 2.0% | 34 GiB |
+| Sarvam-105B (MoE) | QLoRA + DDP | 4,310 | 45 s | 5.9% | 68 GiB |
+
 ## Choosing a strategy
 
 | Strategy | When |
