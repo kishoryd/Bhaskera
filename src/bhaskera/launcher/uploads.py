@@ -90,7 +90,6 @@ class Uploads:
         self._lock = threading.Lock()
         self._file_locks: dict[str, threading.Lock] = {}
 
-    # ---- where things go -----------------------------------------------------------------------------------------
     @property
     def staging(self) -> Path:
         return self.root / ".uploads"
@@ -112,7 +111,6 @@ class Uploads:
         except (OSError, ValueError):
             raise UploadError("this upload is no longer here; start it again")
 
-    # ---- the steps -----------------------------------------------------------------------------------------------
     def begin(self, kind, name, files, note: str = "") -> dict:
         """Check what is about to be sent and make room for it. ``files`` is [{"path": "a/b.jsonl", "size": n}, ...]."""
         if kind not in ("data", "model"):

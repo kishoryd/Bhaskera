@@ -96,7 +96,6 @@ def introspect_model(model: nn.Module) -> ModelProfile:
         profile.model_dtype = _detect_dtype_from_params(model)
         return profile
 
-    # ── Basic metadata ──────────────────────────────────────────────
     # Multimodal models keep layer counts, experts and the like under
     # config.text_config; for text-only models that is the config itself.
     from bhaskera.models.multimodal import find_encoders, is_multimodal_config, text_config
@@ -105,19 +104,16 @@ def introspect_model(model: nn.Module) -> ModelProfile:
     profile.num_hidden_layers = getattr(tcfg, "num_hidden_layers", 0)
     profile.model_dtype = _resolve_dtype(model, config)
 
-    # ── Encoders (vision, audio towers) ─────────────────────────────
     if is_multimodal_config(config):
         profile.encoders = find_encoders(model, config)
         profile.is_multimodal = bool(profile.encoders)
 
-    # ── MoE detection from config ───────────────────────────────────
     profile.is_moe = _detect_moe_from_config(tcfg)
     if profile.is_moe:
         profile.num_experts = _read_num_experts(tcfg)
         profile.num_shared_experts = _read_num_shared_experts(tcfg)
         profile.experts_per_token = _read_experts_per_token(tcfg)
 
-    # ── Structural detection from module tree ───────────────────────
     decoder_cls = _find_decoder_layer_cls(model, profile.num_hidden_layers)
     profile.decoder_layer_cls = decoder_cls
 
@@ -134,11 +130,9 @@ def introspect_model(model: nn.Module) -> ModelProfile:
         if profile.num_experts == 0:
             profile.num_experts = len(expert_modules) // max(profile.num_hidden_layers, 1)
 
-    # ── Aux loss detection ──────────────────────────────────────────
     profile.has_aux_loss = _detect_aux_loss(tcfg)
     profile.aux_loss_attr = _detect_aux_loss_attr(tcfg)
 
-    # ── LoRA targets ────────────────────────────────────────────────
     profile.lora_targets = _find_lora_targets(model, decoder_cls, profile.router_module_names)
 
     _log_profile(profile)
@@ -253,25 +247,7 @@ def _find_decoder_layer_cls(model: nn.Module, expected_count: int) -> Optional[t
     return None
 
 
-# Structural detection — MoE experts and routers
-#
-# Design (this revision):
-#   1. Walk the tree once collecting all parameter-bearing leaf modules
-#      whose leaf name signals "experts container" (an nn.ModuleList).
-#   2. Record the dotted parent path of each experts container.
-#   3. ONLY inside those parent paths, look for parameter-bearing modules
-#      whose leaf name signals "router/gate". This guarantees we never
-#      match SwiGLU's gate_proj (its parent is the MLP block, not an MoE
-#      expert container).
-#   4. Handle shared experts as a separate, structural pass.
-#
-# The result generalises:
-#   * Dense models (Llama, Mistral, Qwen, Gemma, Phi, ...): no expert
-#     containers → no routers detected → gate_proj/up_proj/down_proj all
-#     reach LoRA targets correctly.
-#   * MoE models (Mixtral, Qwen2-MoE, DeepSeek-MoE, Param2, ...): every
-#     experts ModuleList found → its sibling gate/router/switch/gating
-#     module detected → router excluded from LoRA targets.
+# Routers are looked for only next to an experts ModuleList, so a dense MLP's gate_proj is never taken for one.
 
 _EXPERT_LEAF_NAMES = {"experts", "local_experts", "routed_experts"}
 _SHARED_EXPERT_HINTS = ("shared_expert", "shared_experts")

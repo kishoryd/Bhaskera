@@ -25,16 +25,10 @@ class ModelConfig:
     use_liger_kernel: bool = True    # fused Liger kernels for RMSNorm, RoPE, SwiGLU and the loss (text models; needs a C compiler on the node)
     fused_linear_ce: bool = True    # where Liger is not applied: the LM head computes the loss in chunks, never the full [tokens, vocab] logits
     # "qlora": load the frozen base in 4-bit NF4 (bitsandbytes), DDP only.
-    # See models/quantization.py.
     quantization: str = "none"
-    # "causal_lm" | "multimodal" | "auto". auto picks multimodal when the model config declares
-    # an encoder (vision_config, audio_config: Qwen3-VL, Qwen2.5-Omni and similar).
-    # "image_text" is accepted as an alias of multimodal. See models/multimodal.py.
-    # "image_classifier" (alias vit): a Hugging Face image classifier (ViT, DeiT, DINOv2...) trained on labelled
-    # pictures by trainer/vision_loop.py.
+    # causal_lm, multimodal, image_classifier or auto (multimodal when the model has a vision or audio encoder).
     kind: str = "auto"
-    # Multimodal models: encoders kept frozen (no gradients, no optimizer state): a list of
-    # vision / audio, or ["all"]. With LoRA an encoder is frozen anyway unless it is in lora.encoders.
+    # Multimodal models: encoders kept frozen, e.g. [vision] or [all].
     freeze_encoders: list[str] = field(default_factory=lambda: ["all"])
 
 
@@ -100,7 +94,6 @@ class DataConfig:
     seq_len: int = 2048    # tokens per training row; longer rows are cut
     num_workers: int = 4    # Ray CPU workers that tokenise the data
 
-    # ── Phase 1: persistent-cache plumbing ─────────────────────────────────
     tokenized_path: Optional[str] = None    # a ready tokenised cache to train on (written by bhaskera-tokenize); skips tokenising
     cache_dir: Optional[str] = None    # where tokenised caches are written (one folder per data + tokenizer + settings)
     overwrite_cache: bool = False    # tokenise again even when a matching cache exists
@@ -109,24 +102,16 @@ class DataConfig:
     prefetch_batches: int = 2    # training batches prepared ahead of the GPU
     local_shuffle_buffer_multiplier: int = 10    # shuffle buffer per worker, in batches (batch_size x this, at least 1000 rows)
     pack_sequences: bool = False    # the cache is already packed (fixed length, no padding): an all-ones attention mask is made when it has none
-    # Runtime packing of a padded cache (data/packing.py): several examples per
-    # seq_len row, boundaries via position_ids. Distinct from pack_sequences
-    # above, which only synthesizes masks for caches that are already packed.
-    # Train split only; requires model.attn_impl: flash_attention_2.
+    # Pack several examples into each seq_len row (train split; needs flash_attention_2).
     runtime_packing: bool = False
     deterministic: bool = False    # same batches on the same GPU every run (Ray preserve_order); a little slower, for comparisons and checks
     packing_window_rows: int = 2048   # rows packed together per Ray Data batch
 
-    # ── Multimodal data (data/multimodal.py) ────────────────────────────────
-    # Which kinds of input a row can carry: any of text, image, video, audio (default [text]).
-    # With a non-text entry the cache holds the token ids with media placeholders already
-    # expanded, plus the file paths; pixels / waveforms are loaded and processed while
-    # training. Needs a multimodal model (model.kind multimodal or auto).
+    # Input kinds a row can carry: text, image, video, audio (default [text]). Non-text needs a multimodal model.
     modalities: list[str] = field(default_factory=lambda: ["text"])
     media_root: Optional[str] = None      # prefix for relative image / video / audio paths
     image_root: Optional[str] = None      # older name of media_root (used when media_root is unset)
-    # "assistant" (default): loss on assistant turns only; "all": every text token
-    # (media placeholders are never trained on).
+    # assistant (default): loss on assistant turns only; all: every text token.
     loss_on: str = "assistant"
     video_fps: Optional[float] = None     # frames sampled per second (processor default if None)
     video_max_frames: Optional[int] = None    # most frames taken from one clip (processor default if None)
@@ -137,38 +122,22 @@ class DataConfig:
     image_workers: int = 4                # threads loading media per GPU worker (all modalities)
     image_prefetch_batches: int = 2       # batches of pixels prepared ahead of the GPU
 
-    # ── Phase 2: chat-format / local-files plumbing ────────────────────────
-    # Name of a registered format renderer (chatml, alpaca, sharegpt, or
-    # whatever you @register_format yourself). When set, TokenizerActor
-    # renders each row to a single string before tokenising.
+    # Chat format the rows are rendered with: chatml, alpaca, sharegpt or one you register.
     format: Optional[str] = None
-    # Free-form dict passed to the renderer. Hashed into the cache key,
-    # so changing it triggers a re-tokenize automatically.
+    # Options for the format; changing them makes a new cache.
     format_options: dict = field(default_factory=dict)
 
-    # Local data sources (used by the "local" dataset and the tokenize CLI).
-    # Each may be a single file, a directory, or a glob pattern.
     path: Optional[str] = None        # single-source shorthand (used as train)
     train_path: Optional[str] = None    # training data: a file, a folder or a glob (hf://owner/dataset downloads one)
     val_path: Optional[str] = None    # validation data, same forms as train_path; used for eval loss
     test_path: Optional[str] = None   # held-out test data, same forms: training never reads it; for a final score (Evaluation)
-    # Image classifiers (model.kind: image_classifier): the class names, in label-id order. Read from the training file by the
-    # launcher when not given; listing them fixes the order (and so the label ids) across runs.
+    # Image classifiers: class names in label-id order (read from the training file when not given).
     class_names: list[str] = field(default_factory=list)
 
-    # Optional pre-tokenized validation set, populated by bhaskera-tokenize
-    # when run with --split both. Loaded by the trainer alongside
-    # tokenized_path. (Wire this into your training loop where it makes
-    # sense — see launcher/train.py.)
+    # Tokenised validation cache, printed by bhaskera-tokenize --split both.
     val_tokenized_path: Optional[str] = None
 
-    # ── External / custom pre-tokenized caches ──────────────────────────────
-    # For tokenized_path datasets that didn't come from bhaskera-tokenize (e.g.
-    # a teammate's own packing script). column_map renames source columns to
-    # bhaskera's expected names before use; pack_sequences (see above) tells
-    # load_tokenized() it's safe to synthesize an all-ones attention_mask when
-    # the cache doesn't have one (only true for fixed-length/packed data with
-    # no padding).
+    # Renames columns of a cache made outside ExaAI to input_ids, attention_mask and labels.
     column_map: dict = field(default_factory=dict)
 
 
@@ -182,47 +151,25 @@ class FSDPConfig:
     activation_checkpointing: bool = True    # recompute each block's activations in backward instead of keeping them (less memory, about 30% more compute)
     cpu_offload: bool = False    # keep the weight shards in CPU memory (much slower; for models that do not fit otherwise)
     shard_experts_individually: bool = True    # mixture-of-experts models: each expert is its own shard unit
-    # Multimodal models: every encoder block (vision, audio) is its own shard unit, so the
-    # tower is gathered one block at a time instead of all at once with the root.
+    # Multimodal models: shard each encoder block on its own.
     shard_encoder_blocks: bool = True
-    # Activation checkpointing for encoder blocks too (the towers are small; usually off).
+    # Activation checkpointing for encoder blocks too (usually off).
     checkpoint_encoders: bool = False
 
-    # ── Forward/backward overlap scheduling ─────────────────────────────────
-    # Root params are needed again at the very start of backward, so
-    # resharding them right after forward just to re-gather microseconds
-    # later is wasted communication — default False.
+    # Reshard the root module after forward (off: it is needed again at the start of backward).
     root_reshard_after_forward: bool = False
-    # Explicit next/previous-layer prefetch hints for a per-layer-wrapped
-    # transformer stack (see _apply_prefetch_hints in distributed/fsdp.py).
-    # Without these FSDP2 falls back to implicit prefetch heuristics that
-    # often fail to overlap a layer's all-gather with the previous layer's
-    # compute, leaving every layer blocked on its own gather.
+    # Prefetch the next layer's weights in forward, so gathers overlap compute.
     forward_prefetch: bool = False
     backward_prefetch: bool = False   # prefetch the previous layer's weights in backward (see forward_prefetch)
-    # How many layers ahead each layer prefetches (1 = next layer only). Deeper
-    # lets a slow all-gather start earlier, at the cost of more gathered layers
-    # resident at once.
+    # Layers prefetched ahead (1 = next layer only).
     prefetch_depth: int = 1
-    # Each rank reads its own slice of every weight straight from the checkpoint's
-    # safetensors files instead of rank 0 reading everything and broadcasting it
-    # (distributed/fsdp.py). Falls back to the broadcast for anything not in the files.
+    # Each rank reads its own slice of the weights from the safetensors files instead of a broadcast from rank 0.
     sharded_load: bool = True
-    # Backward all-gather cost (distributed/fsdp.py, Step 2). 0 = off (default,
-    # old behaviour). reshard_after_forward_group=K keeps a 1/K weight shard
-    # after forward so backward gathers inside blocks of K ranks; K must divide
-    # the world size. keep_gathered_layers=N keeps the last N layers whole
-    # between forward and backward (no backward gather for them).
+    # Keep a 1/K weight shard after forward so backward gathers within K ranks (0: off; K must divide the GPUs).
     reshard_after_forward_group: int = 0
     keep_gathered_layers: int = 0     # keep the last N layers gathered between forward and backward (0: off)
 
-    # ── HSDP (sharding_strategy: "HYBRID_SHARD") ────────────────────────────
-    # GPUs per shard group. Weights are sharded within a group and replicated
-    # across groups, so the per-layer all-gathers only span the group while
-    # the cross-group traffic is one gradient all-reduce per step (tiny under
-    # LoRA, where only adapter params have grads). 0 = one node's worth
-    # (LOCAL_WORLD_SIZE). Must divide world_size, and the model's weights /
-    # group_size must still leave activation headroom on each GPU.
+    # HSDP: GPUs per shard group (0 = one node). Must divide the GPUs of the job.
     hsdp_shard_size: int = 0
 
 
@@ -232,22 +179,10 @@ class DDPConfig:
     gradient_as_bucket_view: bool = True    # gradients share memory with DDP's buckets (saves one gradient copy)
     broadcast_buffers: bool = False    # copy buffers from rank 0 to every GPU at each forward
 
-    # ── DDP-parity additions ───────────────────────────────────────────────
-    # Activation checkpointing under DDP. Identical mechanism to FSDP's AC
-    # (same activation_ckpt.apply_activation_checkpointing call), but applied
-    # to the raw module BEFORE the DDP wrap so DDP's parameter-graph snapshot
-    # sees the checkpoint-wrapped modules.
-    # Works for both dense (decoder-layer granularity) and MoE
-    # (per-expert granularity), driven off the ModelProfile from
-    # introspect.py — no hardcoded layer names.
+    # Recompute each block's activations in backward (less memory, more compute).
     activation_checkpointing: bool = False
 
-    # DDP static_graph optimisation. When True, DDP caches the autograd
-    # reduction order from iteration 1 and reuses it, enabling extra
-    # bucketing optimisations. NOTE: mutually exclusive with
-    # find_unused_parameters=True (DDP itself enforces this) and with
-    # manual grad-sync toggling for grad accumulation. The training loop
-    # detects static_graph and falls back to per-micro-step all-reduces.
+    # Reuse the first step's gradient order (not with find_unused_parameters).
     static_graph: bool = False
 
 
@@ -271,11 +206,9 @@ class DistributedConfig:
     fsdp: FSDPConfig = field(default_factory=FSDPConfig)
     ddp: DDPConfig = field(default_factory=DDPConfig)
     pipeline: PipelineConfig = field(default_factory=PipelineConfig)
-    # Expert parallelism (strategy: ddp, mixture-of-experts models, LoRA with frozen experts): the experts of every MoE layer are shared out over
-    # groups of this many GPUs, so each GPU holds 1/N of them. 1 = off. Must divide the GPUs of the job. See distributed/expert_parallel.py.
+    # Expert parallelism (DDP, MoE, LoRA): experts shared over groups of this many GPUs. 1 = off.
     expert_parallel: int = 1
-    # Context parallelism (strategy: ddp): one sequence is cut into this many pieces over a group of GPUs, so sequences N times longer fit.
-    # 1 = off. Must divide the GPUs of the job. See distributed/context_parallel.py.
+    # Context parallelism (DDP): each sequence split over this many GPUs. 1 = off.
     context_parallel: int = 1
 
 
@@ -304,21 +237,14 @@ class TrainingConfig:
     max_grad_norm: float = 1.0    # gradients are clipped to this norm
     seed: int = 42    # random seed (data order, adapter init, dropout)
     deterministic: bool = False    # deterministic CUDA kernels: repeatable runs, slower
-    grad_clip: Optional[float] = 1.0          # Phase 1: used by no_sync loop
+    grad_clip: Optional[float] = 1.0
     max_grad_skip_steps: int = 100    # steps in a row with a non-finite gradient (skipped) before the run stops with an error
-    # Seconds a worker may take from start to its first completed
-    # forward+backward (dist init, model load/wrap, first batch). On expiry the
-    # worker dumps every thread's stack and exits (utils/watchdog.py), instead
-    # of hanging silently -- two runs sat 3.5h/1.4h at 0 steps before this.
-    # 0 disables. Raise it for very large models whose load is slow.
+    # Seconds allowed until the first finished step; then the worker prints its stacks and exits (0: off).
     startup_timeout_s: int = 3600
     distributed: DistributedConfig = field(default_factory=DistributedConfig)
     optimizer: OptimizerConfig = field(default_factory=OptimizerConfig)
 
-    # ── Eval / MLPerf-style convergence early-stop ──────────────────────────
-    # eval_steps=0 disables periodic eval entirely (default — no behavior
-    # change for existing configs). Requires data.val_tokenized_path to be
-    # set; a value here with no val cache configured is a no-op.
+    # Steps between evaluations (0: off). Needs data.val_tokenized_path.
     eval_steps: int = 0
     eval_batch_size: int = 0                  # 0 -> reuse training batch_size
     eval_max_rows: int = 0                    # cap on validation rows per eval, all ranks together (0 = whole set)
@@ -340,7 +266,7 @@ class CheckpointConfig:
 
 @dataclass
 class LoggingConfig:
-    # str | list[str] | None — see _normalize_trackers in loggers/__init__
+    # mlflow, wandb, tensorboard, a list of them, or none.
     tracker: Optional[Union[str, list]] = None
     project: str = "bhaskera"    # project name; the MLflow experiment unless mlflow_experiment is set
     run_name: str = "run"    # the run's name in MLflow and on the page
@@ -365,9 +291,6 @@ class LoggingConfig:
     group: Optional[str] = None    # a label that groups runs (a sweep, a series of tries)
 
 
-# ── Monitoring sub-configs ────────────────────────────────────────────────
-
-
 @dataclass
 class MetricsConfig:
     """Per-step custom-metric toggles."""
@@ -381,9 +304,7 @@ class MetricsConfig:
     peak_tflops_per_gpu: Optional[float] = None   # the GPU's peak bf16 TFLOPS for MFU; None: from the GPU the job runs on
     throughput_window: int = 50    # steps averaged for the speed numbers
     throughput_warmup: int = 5    # first steps left out of the speed numbers
-    # Per-step data/compute/optimizer breakdown (trainer/step_timing.py) and,
-    # every straggler_every_n_steps, a cross-rank all-gather naming the
-    # slowest rank and host. 0 disables the straggler check.
+    # Log per-step data, compute and optimizer time.
     step_timing: bool = True
     straggler_every_n_steps: int = 10    # steps between checks naming the slowest GPU and host (0: off)
     # GPU and host readings of every node, gathered to rank 0 (utils/node_stats.py); 0 disables it.
@@ -632,7 +553,6 @@ def _ddp_config(ddp_raw) -> DDPConfig:
         find_unused_parameters=bool(ddp_raw.get("find_unused_parameters", False)),
         gradient_as_bucket_view=bool(ddp_raw.get("gradient_as_bucket_view", True)),
         broadcast_buffers=bool(ddp_raw.get("broadcast_buffers", False)),
-        # ── DDP-parity additions ──
         activation_checkpointing=bool(ddp_raw.get("activation_checkpointing", False)),
         static_graph=bool(ddp_raw.get("static_graph", False)),
     )

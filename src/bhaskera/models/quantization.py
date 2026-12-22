@@ -61,7 +61,6 @@ def build_quantization_config(cfg) -> "Optional[object]":
         # covers "none", any future value, and missing field
         return None
 
-    # ── FSDP guard ────────────────────────────────────────────────────────
     # BitsAndBytes Params4bit tensors cannot be sharded by FSDP2.
     # Detect the strategy early and fail with a useful message.
     try:
@@ -77,7 +76,6 @@ def build_quantization_config(cfg) -> "Optional[object]":
             "quantization (model.quantization: none)."
         )
 
-    # ── Build config ───────────────────────────────────────────────────────
     # Imports are deferred so environments without bitsandbytes installed
     # are unaffected when quantization="none" (the default).
     import torch

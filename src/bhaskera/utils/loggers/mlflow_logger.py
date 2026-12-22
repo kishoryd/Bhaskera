@@ -457,9 +457,7 @@ class MLflowLogger(BaseLogger):
 
     def _translate_key(self, raw: str) -> str:
         """``gpu/0/util_pct`` → ``gpu_0_util_pct``; prefix node_ if requested."""
-        # MLflow allows alphanumerics, underscores, dashes, periods, spaces,
-        # colons, slashes — but slashes are deprecated as path separators.
-        # Underscore is unambiguous; match the prototype.
+        # Slashes in MLflow keys are deprecated.
         key = raw.replace("/", "_")
         if self._rank != 0 or _should_prefix_node(self):
             key = f"node_{_sanitize_host(self._hostname)}_{key}"
@@ -478,10 +476,6 @@ class MLflowLogger(BaseLogger):
 def _should_prefix_node(self_obj: MLflowLogger) -> bool:
     """Prefix metric names with the node hostname when log_all_ranks is set
     (so an N-node × M-GPU job produces N×M independent curves)."""
-    # We can't easily plumb cfg into _translate_key without a reference;
-    # the flag is reflected in whether non-rank-0 ranks reach this method
-    # at all — rank-0 only reaches it without the flag. Defensive: also
-    # use the explicit attribute if a subclass sets it.
     return getattr(self_obj, "_prefix_node", False)
 
 

@@ -78,9 +78,7 @@ def build_logger(
     """
     trackers = _normalize_trackers(getattr(cfg.logging, "tracker", None))
 
-    # Ray Dashboard is on by default unless explicitly disabled in
-    # cfg.monitoring.  When on, ensure 'ray' is in the tracker set so
-    # custom training metrics flow to the dashboard's Prometheus.
+    # With the Ray Dashboard on, add the ray tracker so metrics reach its Prometheus.
     monitoring = getattr(cfg, "monitoring", None)
     dashboard_on = bool(getattr(monitoring, "dashboard", True)) if monitoring else True
     if dashboard_on and "ray" not in trackers:
@@ -88,7 +86,6 @@ def build_logger(
 
     children: list[BaseLogger] = []
 
-    # ── Ray (every rank) ────────────────────────────────────────────
     if "ray" in trackers:
         try:
             from .ray_logger import RayMetricsLogger
@@ -101,7 +98,6 @@ def build_logger(
                 "metrics will not include training-loop signals."
             )
 
-    # ── Rank-0-only: W&B and MLflow ────────────────────────────────
     if rank == 0:
         if "wandb" in trackers:
             try:

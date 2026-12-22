@@ -130,9 +130,7 @@ def export_hf_at_end(cfg, config_path: str, progress=logger.info) -> Optional[st
 
 # Ray messages that are harmless and only fill the job log
 
-# Ray Train's placement-group cleaner asks Ray's State API whether the training controller is alive. Jobs start Ray without the
-# dashboard (so users on one login node do not fight over its port), the State API is then unavailable, and the cleaner repeats
-# this warning every few seconds for the whole run. The cleaner works without it.
+# Repeated every few seconds when Ray runs without its dashboard; harmless.
 HARMLESS_RAY_LINES = ("Failed to query Ray Train Controller actor state",)
 
 
@@ -183,9 +181,7 @@ def _init_ray(monitoring) -> None:
         logger.info(f"Connecting to Ray cluster at {slurm_address}")
         ray.init(address=slurm_address)
     else:
-        # A private Ray instance for this run. `ray stop --force` used to come first: on a shared machine (a login node,
-        # a workstation) it killed every Ray process of this user, other runs included. address="local" always starts
-        # a new instance and never attaches to one that is already running.
+        # A private Ray instance: never attach to, or stop, another run's Ray.
         for var in ("RAY_ADDRESS", "RAY_HEAD_SERVICE_HOST", "RAY_HEAD_SERVICE_PORT"):
             os.environ.pop(var, None)
 
@@ -265,24 +261,11 @@ def _token_datasets(cfg, num_workers: int):
     datasets_to_split = ["train"]
     val_dataset = build_val_ray_dataset(cfg, world_size=num_workers)
     if val_dataset is not None:
-        # Unlike train_dataset, val_dataset is re-read via iter_torch_batches()
-        # on every _run_eval() call (every eval_steps), not just once per
-        # epoch — without materializing, each eval re-triggers the full lazy
-        # read+repartition pipeline from disk, which can dominate wall-clock
-        # time under filesystem contention. Materialize once so eval calls
-        # read from the object store instead of re-hitting disk every time.
+        # Validation data is read at every evaluation, so keep it in the object store.
         val_dataset = val_dataset.materialize()
         datasets["val"] = val_dataset
 
-        # Splitting "val" equal(world_size) leaves every rank with an empty
-        # shard once world_size exceeds the val set's row count, which
-        # silently produces a bogus eval_loss=0.0 and a false convergence
-        # early-stop (this bit us on the GovReport LoRA configs: a 173-row
-        # val set under 64-128 workers). Only split when every rank is
-        # guaranteed at least one row; otherwise fall back to giving every
-        # worker the full, identical val set (redundant compute, but never
-        # empty). .count() is cheap here since the dataset is already
-        # materialized above.
+        # Split validation data only when every rank gets a row; otherwise each rank gets all of it.
         val_rows = val_dataset.count()
         if val_rows >= num_workers:
             datasets_to_split.append("val")

@@ -164,9 +164,7 @@ def _verify_cache(
             )
             return False
 
-    # format_name is only checked if the caller supplied one. This means caches
-    # written by older ExaAI versions (no format_name in metadata) still
-    # validate when the new code is asked for "no format" (format_name=None).
+    # Caches without format_name in their metadata still match a request for no format.
     if format_name is not None and meta.get("format_name") != format_name:
         logger.info(
             f"Cache miss: format_name mismatch "

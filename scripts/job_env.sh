@@ -1,9 +1,5 @@
 # Sourced by bhaskera-activate.sh at the start of every job: what a compute node needs and does not have itself.
-#
-# C headers. Triton (used by the Liger kernels, bitsandbytes and torch.compile) builds a small C module with gcc the first time a
-# GPU kernel runs. Some clusters strip /usr/include from the compute-node image, and gcc then stops at "stdlib.h: No such file".
-# The install keeps a copy of the login node's headers in <install>/c-headers (slurm/install-c-headers.sh); it is used only
-# on a node that has no headers of its own and runs the same C library version the copy was taken from.
+# Sourced at the start of every job: uses the install's copy of C headers on nodes that have none.
 _bh_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
 _bh_hdr="${BHASKERA_HOME:-$_bh_root}/c-headers"
 if [[ ! -e /usr/include/stdlib.h && -e "$_bh_hdr/include/stdlib.h" ]]; then

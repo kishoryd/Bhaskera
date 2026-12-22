@@ -76,7 +76,7 @@ def _state_dict_options(strict: bool = True) -> StateDictOptions:
     """
     try:
         return StateDictOptions(full_state_dict=False, cpu_offload=True, ignore_frozen_params=True, strict=strict)
-    except TypeError:                       # PyTorch without the option: save everything, as before
+    except TypeError:                       # PyTorch without the option: save everything
         return StateDictOptions(full_state_dict=False, cpu_offload=True, strict=strict)
 
 

@@ -34,7 +34,7 @@ def find(path: str, roots: Iterable[str] = ()) -> str:
     if not path or "://" in path:
         return path
     path = os.path.expanduser(path)
-    if os.path.isfile(path):                         # as given (a relative path: from where the job runs, as before)
+    if os.path.isfile(path):                         # as given (a relative path: from where the job runs)
         return path
     for c in candidates(path, roots):
         if os.path.isfile(c):

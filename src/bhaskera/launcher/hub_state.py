@@ -204,9 +204,7 @@ def parse_sinfo_gpus(text: str) -> list[dict]:
     return [r for r in parts.values() if r["gpus"]]
 
 
-# sinfo's %F counts reserved and planned nodes as idle, but nobody else can start a job on them. Here only idle is free; a reservation's
-# nodes are "reserved"; a planned node is held for a waiting job of someone else, so it is busy, like draining nodes that still run jobs.
-# Everything else (down, drain, fail, maint, inval ...) is down.
+# Only idle is free: sinfo counts reserved and planned nodes as idle, but they are held.
 _FREE = {"idle"}
 _HELD = {"resv", "reserved"}
 _BUSY = {"alloc", "mix", "comp", "completing", "allocated", "mixed", "drng", "draining", "plnd", "planned"}

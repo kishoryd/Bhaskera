@@ -38,8 +38,6 @@ class ExportError(Exception):
     """A problem the user can fix, in words."""
 
 
-# ---- finding things ---------------------------------------------------------------------------------------------------
-
 def latest_checkpoint(path: str) -> str:
     if _STEP.search(path.rstrip("/")):
         return path
@@ -86,8 +84,6 @@ def _weight_files(model_dir: Path) -> list[Path]:
         raise ExportError(f"{model_dir} has no .safetensors weight files (only safetensors models can be merged; convert the base model first)")
     return files
 
-
-# ---- merge ------------------------------------------------------------------------------------------------------------
 
 def adapter_settings(adapter_dir: Path) -> dict:
     cfg_file = adapter_dir / "adapter_config.json"
@@ -225,8 +221,6 @@ def check_merge(model_dir: str | Path, adapter_dir: str | Path, out_dir: str | P
     return {"max_logit_difference": round(diff, 4), "relative": round(diff / spread, 5), "same_top_token": bool(ref.argmax() == got.argmax()),
             "ok": diff / spread <= tolerance and bool(ref.argmax() == got.argmax())}
 
-
-# ---- adapter and full: from the sharded training checkpoint -------------------------------------------------------------
 
 def _dcp_meta(model_dir: str):
     import torch.distributed.checkpoint as dcp
@@ -379,8 +373,6 @@ class _LazyDtypes(dict):
 
 _DTYPES = _LazyDtypes()
 
-
-# ---- command line -----------------------------------------------------------------------------------------------------
 
 def main(argv: Optional[list[str]] = None) -> int:
     p = argparse.ArgumentParser(description="Export a trained model as a Hugging Face model folder.", formatter_class=argparse.RawDescriptionHelpFormatter)

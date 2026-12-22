@@ -42,14 +42,7 @@ from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-# Output parser
-# Param2-Thinking generates:
-#   <think>...reasoning...</think>
-#   <tool_call>...JSON...</tool_call>   (optional)
-#   final answer text
-#
-# The model card ships a parsers.py inside the HF repo; we replicate its
-# logic here so users don't need a separate download step.
+# Param2-Thinking output: <think>...</think>, optional <tool_call>JSON</tool_call>, then the answer.
 
 _THINK_RE     = re.compile(r"<think>(.*?)</think>", re.DOTALL)
 _TOOL_CALL_RE = re.compile(r"<tool_call>(.*?)</tool_call>", re.DOTALL)
@@ -126,9 +119,7 @@ PARAM2_ARCH = dict(
     intermediate_size         = 7168,
 )
 
-# Recommended TurboQuant settings for Param2
-# Lower residual_window than Falcon because MoE layers are more sensitive
-# to quantization error (the router uses the hidden state directly).
+# Smaller residual window than dense models: MoE routing is sensitive to quantization error.
 PARAM2_TURBOQUANT_DEFAULTS = dict(
     key_bits          = 4,
     value_bits        = 2,

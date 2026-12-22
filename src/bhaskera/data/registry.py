@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 # Registries
 
-# Tokenized builder registry — same as before
+# Tokenized builder registry
 REGISTRY: Dict[str, Callable] = {}
 
 # fix #6: raw (un-tokenized) builder registry — used by bhaskera-tokenize CLI

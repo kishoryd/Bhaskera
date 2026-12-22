@@ -54,8 +54,6 @@ def check_settings(cfg) -> list[str]:
     return problems
 
 
-# ── model ────────────────────────────────────────────────────────────────────
-
 def build_classifier(cfg, names: list[str]):
     """The pretrained model with a new head for these classes (fp32 weights; bf16 compute)."""
     from transformers import AutoModelForImageClassification
@@ -131,8 +129,6 @@ def wrap(model, cfg, local_rank: int):
     return model, ("hsdp" if mesh is not None else "fsdp")
 
 
-# ── data ─────────────────────────────────────────────────────────────────────
-
 class Feed:
     """Ready (pixel_values, labels) batches on the GPU, made in a background thread; loops over the data as often as needed."""
 
@@ -178,8 +174,6 @@ def _processor(cfg):
     from transformers import AutoImageProcessor
     return AutoImageProcessor.from_pretrained(cfg.model.name, trust_remote_code=bool(cfg.model.trust_remote_code))
 
-
-# ── training ─────────────────────────────────────────────────────────────────
 
 def _all_sum(values: list[float], device) -> list[float]:
     t = torch.tensor(values, dtype=torch.float64, device=device)

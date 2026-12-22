@@ -171,9 +171,7 @@ class Stage(nn.Module):
             mask = self._masks[self._next] if self._masks else None
             self._next += 1
         else:
-            # PipelineStage runs one no-grad forward before the first step to learn tensor
-            # shapes; it must not consume a micro-batch's position ids (every micro-batch has
-            # the same shape, so the first entry serves).
+            # The shape probe before the first step must not use up a micro-batch's positions.
             pos = self._positions[0]
         pe = self.rotary(x, pos)
         train_aux = self._aux is not None and torch.is_grad_enabled()

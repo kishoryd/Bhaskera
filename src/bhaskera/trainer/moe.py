@@ -107,9 +107,7 @@ def _infer_logit_kind(logits: torch.Tensor, profile: ModelProfile) -> str:
     if k > 0 and n == k:
         return _KIND_TOPK
 
-    # Heuristic for architectures whose profile.experts_per_token was not
-    # reliably detected (defaults to 2 in introspect.py).  A small last dim
-    # that is clearly not the full expert count → treat as top-k.
+    # A small last dim is top-k indices, not the expert count.
     topk_threshold = max(k * 2, 8)
     if total_routed > 0 and n < total_routed and n <= topk_threshold:
         return _KIND_TOPK
@@ -308,13 +306,8 @@ def disable_builtin_aux_loss(model) -> int:
     return n
 
 
-# Router capture through forward hooks
-#
-# Asking the model for output_router_logits makes transformers build its own aux loss inside forward (it crashes
-# for some models, e.g. OLMoE on ranks other than 0 with an attention mask) and only works for models that know the
-# flag. A forward hook on each router sees the same logits for any model whose MoE block calls its router module,
-# including the stacked-experts forward. The hooks record only while armed (the training forward), so the
-# activation-checkpoint recompute in backward adds nothing.
+# Router logits come from forward hooks, armed only during the training forward, so any model works
+# and the checkpoint recompute adds nothing.
 
 _WRAPPER_PARTS = ("_fsdp_wrapped_module", "_checkpoint_wrapped_module", "_orig_mod", "base_model", "module")
 

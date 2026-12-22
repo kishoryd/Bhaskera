@@ -27,10 +27,7 @@ from .activation_ckpt import apply_activation_checkpointing, apply_encoder_check
 
 logger = logging.getLogger(__name__)
 
-# Bucket size for the rank-0 weight broadcast in wrap_fsdp2(). Caps the extra
-# GPU memory that broadcast costs (peak = one bucket, not the model) while
-# keeping the collective count sane for MoE checkpoints with tens of
-# thousands of small per-expert tensors.
+# Rank-0 weight broadcast bucket: caps the extra GPU memory and the number of collectives.
 _BROADCAST_BUCKET_BYTES = 256 * 1024 * 1024
 
 _DTYPE_MAP = {
@@ -130,9 +127,8 @@ def wrap_fsdp2(
     mp_policy = _build_mp_policy(fsdp_cfg, profile, MixedPrecisionPolicy)
     decoder_cls = _resolve_decoder_cls(model, fsdp_cfg, profile)
 
-    # Keep rank 0's real weights before sharding changes the module tree, so the names still match the unsharded model.
-    # state_dict() holds the same tensors, not copies, so this costs no extra host RAM. Every other rank built its model
-    # on the meta device (models/loader.py), so only rank 0 ever holds a full real copy.
+    # Rank 0's real weights, taken before sharding so the names match. Same tensors, no extra host RAM;
+    # the other ranks built on the meta device.
     rank = dist.get_rank()
     _pretrained_state_dict = rank0_tensors(model, rank)
 
@@ -144,11 +140,8 @@ def wrap_fsdp2(
     # GPU memory floor. It applies to every unit.
     offload_policy = CPUOffloadPolicy() if fsdp_cfg.cpu_offload else OffloadPolicy()
 
-    # Step 1 — experts still run by the model's own per-expert loop (not stacked: full fine-tuning, QLoRA,
-    # moe.expert_backend: native, unsupported blocks). That loop skips an expert that got no tokens, so a rank can
-    # skip a collective another rank runs. As separate units their all-gathers would then go out of step and the job
-    # hangs (main's FSDP MoE desync), so they stay inside their decoder layer's unit; trainable ones also get a zero
-    # gradient when skipped, or the layer's reduce-scatter differs between ranks.
+    # Experts run by the model's own loop skip experts with no tokens, so ranks can skip different collectives.
+    # Keep them inside their decoder layer's unit, and give skipped trainable experts a zero gradient.
     if profile.is_moe and profile.expert_modules:
         if fsdp_cfg.shard_experts_individually:
             logger.info(f"FSDP2: {len(profile.expert_modules)} expert modules run the model's own loop; they are "
@@ -158,16 +151,8 @@ def wrap_fsdp2(
         if n:
             logger.info(f"FSDP2: trainable experts in {n} MoE blocks always get a gradient (zero when skipped)")
 
-    # Step 2 — per-decoder-layer sharding.
-    #
-    # What each layer keeps between its forward and its backward decides how
-    # expensive the backward all-gather is (measured, Llama-3.3-70B on 128 nodes:
-    # 80% of every step is weight all-gathers, half of them in backward):
-    #   True   -> back to a 1/world shard; backward re-gathers across all ranks.
-    #   int K  -> keep a 1/K shard; backward gathers inside a block of K ranks,
-    #             a much shorter ring (fsdp.reshard_after_forward_group).
-    #   False  -> keep the whole layer; no backward gather at all. Used for the
-    #             last fsdp.keep_gathered_layers layers, which backward needs first.
+    # One unit per decoder layer. After forward a layer keeps: True, a 1/world shard; K, a 1/K shard
+    # (backward gathers within K ranks); False, the whole layer (used for the last keep_gathered_layers).
     world_size = dist.get_world_size()
     group = _reshard_group_size(fsdp_cfg, mesh, world_size)
     keep_last = max(0, int(getattr(fsdp_cfg, "keep_gathered_layers", 0) or 0))
@@ -196,19 +181,12 @@ def wrap_fsdp2(
         )
         _apply_prefetch_hints(layers, fsdp_cfg)
 
-    # Step 2b — encoder blocks (multimodal models). Every block of every encoder tower
-    # (vision, audio) is its own unit, like a decoder layer: gathered just before it runs and
-    # resharded right after. Without this the whole tower would sit in the root unit and be
-    # gathered in one piece for as long as the root is. The towers' other parameters (patch
-    # embedding, mergers) stay in the root.
+    # Multimodal models: each encoder block is its own unit, so a tower is never gathered whole.
     if profile.is_multimodal and getattr(fsdp_cfg, "shard_encoder_blocks", True):
         shard_encoder_blocks(model, profile, fully_shard,
                              mesh=mesh, mp_policy=mp_policy, offload_policy=offload_policy)
 
-    # Step 3 — root. reshard_after_forward defaults False: root params are
-    # needed again immediately at the start of backward, so resharding them
-    # after forward just to re-gather microseconds later in backward is
-    # pure wasted communication.
+    # Root: not resharded after forward by default, since backward needs it at once.
     fully_shard(
         model, mesh=mesh, mp_policy=mp_policy, offload_policy=offload_policy,
         reshard_after_forward=fsdp_cfg.root_reshard_after_forward,
@@ -220,11 +198,7 @@ def wrap_fsdp2(
         if profile.is_multimodal and getattr(fsdp_cfg, "checkpoint_encoders", False):
             apply_encoder_checkpointing(model, profile)
 
-    # Fill in every rank's shard with rank 0's real values. Composable
-    # fully_shard()/checkpoint() preserve the module hierarchy (unlike
-    # FSDP1's FlatParameter), so the FQNs in `_pretrained_state_dict`
-    # (captured pre-shard) still match this now-sharded model exactly.
-    # This is a collective call -- every rank must reach it.
+    # Fill every shard with rank 0's values. fully_shard keeps the module names, so they still match. Collective.
     _broadcast_pretrained_weights(
         model, _pretrained_state_dict, torch.device(f"cuda:{local_rank}"),
         ckpt_dir=sharded_load_dir(cfg),
@@ -493,9 +467,7 @@ def _flush_bucket(bucket: list, pg, bucket_bytes: int) -> None:
     if not bucket:
         return
     dist._broadcast_coalesced(pg, [full for _, _, full in bucket], bucket_bytes, 0)
-    # .detach() is required, not cosmetic: DTensor.to_local() hands back a view produced by an autograd custom
-    # Function (_ToTorchTensorBackward), and writing into that view raises "view is being modified inplace ...
-    # forbidden". detach() shares the same storage with no autograd edge, so the write lands on the real shard.
+    # detach(): to_local() returns an autograd view that cannot be written in place.
     with torch.no_grad():
         for _, tensor, full in bucket:
             if isinstance(tensor, DTensor):
@@ -561,9 +533,7 @@ def _full_tensor_for_broadcast(name: str, tensor: torch.Tensor, rank0_state: dic
     if rank != 0:
         return torch.empty(tensor.shape, dtype=tensor.dtype, device=device)
     src = rank0_state.get(name)
-    # Non-persistent buffers (e.g. rotary_emb.inv_freq) are absent from state_dict(), but rank 0 built the model for
-    # real, so its live value is correct. Broadcasting torch.empty() here instead overwrote the RoPE frequencies on
-    # every rank, including rank 0, and FSDP runs started at loss ~9-15 against ~1.4 under DDP.
+    # Non-persistent buffers (rotary inv_freq) are not in state_dict(); rank 0's live value is the right one.
     if src is None and not isinstance(tensor, DTensor) and not tensor.is_meta:
         src = tensor
     if src is None:
@@ -592,15 +562,11 @@ def _broadcast_pretrained_weights(
     rank = dist.get_rank()
     sd = rank0_state_dict if rank0_state_dict is not None else {}
 
-    # Ranks that built on `meta` have correctly shaped shards with no storage. to_empty() fills them through
-    # nn.Module._apply, which keeps FSDP2's internal FSDPParam references pointing at the same objects. Assigning fresh
-    # parameters instead leaks the shards FSDP still holds (a real-built rank ended at 64.30 GB, twice its 30 GB shard).
+    # to_empty() keeps FSDP's references to the shards; new parameters would leak the old ones.
     if any(p.is_meta for p in model.parameters()):
         model.to_empty(device=device, recurse=True)
 
-    # Every rank has the same tensors, so every shape and dtype below are the same everywhere: no metadata exchange, and
-    # the broadcasts stay in lockstep. Sorted by name: remote code can register the same tensors in a different order on
-    # rank 0's real build than on the meta build (Sarvam-30B), and the broadcasts pair tensors by position.
+    # Sorted by name: remote code can register tensors in a different order on rank 0, and the broadcasts pair them by position.
     named = sorted(list(model.named_parameters()) + list(model.named_buffers()), key=lambda kv: kv[0])
     _check_same_tensors_on_all_ranks(named)
 

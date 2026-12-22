@@ -53,10 +53,6 @@ logger = logging.getLogger(__name__)
 TOKEN_DTYPES = {"input_ids": torch.long, "attention_mask": torch.long, "labels": torch.long}   # int64: embeddings need it
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Small helpers
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _metric(metrics_cfg, name: str, default):
     """A value from the recipe's monitoring.metrics block, or the default when the block or the key is missing."""
     return getattr(metrics_cfg, name, default) if metrics_cfg else default
@@ -123,10 +119,6 @@ def _autocast(on: bool, dtype):
     return torch.autocast("cuda", dtype=dtype) if on else contextlib.nullcontext()
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# How many parameters count for the FLOPs (and so MFU) estimate
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _encoder_params(profile: ModelProfile) -> int:
     """Parameters of the vision and audio encoders of a multimodal model."""
     seen, n = set(), 0
@@ -183,10 +175,6 @@ def _flops_params(model: torch.nn.Module, profile: ModelProfile, total_params: i
         return total_params
     return total_params - expert_params + expert_params * active_instances // total_instances
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# train(): the whole run
-# ---------------------------------------------------------------------------------------------------------------------
 
 def train(
     *,
@@ -326,10 +314,6 @@ def _publish_adapter(model, cfg, tracker, rank: int, step: int) -> None:
     except Exception as e:
         logger.warning(f"adapter export failed (training itself finished): {e}")
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# One epoch
-# ---------------------------------------------------------------------------------------------------------------------
 
 @dataclass
 class _Settings:
@@ -912,10 +896,6 @@ def _end_epoch(model, optimizer, cfg, tracker, profile, rank, epoch, step, best_
     return best_ckpts
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Evaluation
-# ---------------------------------------------------------------------------------------------------------------------
-
 def _run_eval(
     *, model, val_dataset, cfg, device, autocast_dtype, use_autocast,
     sample_sink: Optional[list] = None, sample_count: int = 0,
@@ -1008,10 +988,6 @@ def _eval_loss_cp(model, batches, cp_size, max_batches, device, use_autocast, au
             n += 1
     return total_loss, n
 
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Out-of-memory diagnosis (BHASKERA_PROFILE_OOM=1): which lines of code hold the memory
-# ---------------------------------------------------------------------------------------------------------------------
 
 def _dump_oom_snapshot() -> None:
     snap = torch.cuda.memory._snapshot()

@@ -68,10 +68,7 @@ def select_experts(block: nn.Module, probs: torch.Tensor, top_k: int) -> torch.T
     cache = store.setdefault(id(block), collections.deque()) if store is not None else collections.deque()
     if phase == "recompute" and cache:
         return cache.popleft()
-    # Detached: only the indices are needed (weights come from a gather that
-    # carries the gradient). topk on the live tensor would save a tensor for
-    # backward in the forward but not in the cached recompute -- the saved-
-    # tensor counts would then differ, the very error this module prevents.
+    # Detached, so the forward and its checkpoint recompute save the same tensors.
     _, selected = torch.topk(probs.detach(), top_k, dim=-1)
     if phase == "forward" and torch.is_grad_enabled():
         cache.append(selected)

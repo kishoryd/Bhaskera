@@ -62,8 +62,6 @@ _MEDIA_COLS = ("text", "media")
 _TEXT_ONLY_KEYS = {"input_ids", "attention_mask", "token_type_ids", "mm_token_type_ids"}
 
 
-# ── options ─────────────────────────────────────────────────────────────
-
 def media_options(cfg) -> dict:
     """Every setting that changes how media are turned into tokens (hashed into the cache key)."""
     d = cfg.data
@@ -125,8 +123,6 @@ def _set_pixel_bounds(p, min_px, max_px) -> None:
     if size:
         p.size = size
 
-
-# ── rows and media ──────────────────────────────────────────────────────
 
 def _plain(x: Any) -> Any:
     """numpy / Arrow values -> plain Python, dropping None-valued keys (Arrow fills missing
@@ -265,8 +261,6 @@ def assistant_label_mask(ids: np.ndarray, tok) -> Optional[np.ndarray]:
     return mask
 
 
-# ── stage 1: tokenisation ───────────────────────────────────────────────
-
 class MultimodalTokenizerActor:
     """Ray Data map_batches callable: chat rows with media -> fixed-length token rows."""
 
@@ -370,8 +364,6 @@ def apply_multimodal_tokenizer(ds, cfg):
                           num_cpus=1, concurrency=num_workers)
 
 
-# ── stage 2: training-time collation ────────────────────────────────────
-
 def _rows(col) -> np.ndarray:
     a = np.asarray(col)
     if a.dtype == object:
@@ -398,9 +390,7 @@ class MultimodalCollator:
         self.required = [m for m in MEDIA_TYPES if m in set(self.opts["modalities"])]
         self._fake: dict[str, tuple] = {}
         self._fake_count: dict[str, int] = {}
-        # Ray runs collate_fn in several prefetch threads at once, and the processor's tokenizer
-        # (Rust) is not safe for concurrent use ("RuntimeError: Already borrowed"). Decoding media
-        # stays parallel; every processor / tokenizer call goes through this lock.
+        # collate_fn runs in several threads and the Rust tokenizer is not thread-safe.
         self._proc_lock = threading.Lock()
 
     # Fake items: smallest input each processor accepts, placeholder expanded by the processor itself.

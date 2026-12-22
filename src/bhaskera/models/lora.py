@@ -99,9 +99,7 @@ def _lora_exclude_pattern(cfg, profile: ModelProfile) -> str | None:
     """A regular expression for the modules that must not get an adapter (PEFT full-matches it against each module path)."""
     exclude: str | None = None
 
-    # PEFT matches target_modules by module *name*, so "gate_proj"/"up_proj"/"down_proj" (the auto targets of a dense
-    # layer's MLP) also hit every expert's linears of the same names. Without this, include_experts: false only skipped
-    # *adding* expert names, and every Qwen3-MoE run silently trained LoRA on all experts (12,032 x 3 adapters on Qwen3-235B-A22B).
+    # PEFT matches by name, so the MLP names would also hit every expert. Exclude experts unless include_experts.
     if profile.is_moe and profile.expert_modules and not getattr(cfg.lora, "include_experts", False):
         containers = "|".join(sorted(_EXPERT_LEAF_NAMES))
         exclude = rf"(.*\.)?({containers})\.\d+\..*"

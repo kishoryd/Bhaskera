@@ -53,8 +53,6 @@ class Encoder:
     blocks: list[nn.Module] = field(default_factory=list)
 
 
-# ── config helpers ─────────────────────────────────────────────────────
-
 def _root_config(config):
     """Qwen2.5/3-Omni keep everything under thinker_config (the talker makes speech, which
     ExaAI does not train); other models are their own root."""
@@ -137,8 +135,6 @@ def auto_model_class(kind: str, model_config=None):
     return AutoModelForCausalLM
 
 
-# ── finding encoders in the module tree ────────────────────────────────
-
 def _find_tower(model: nn.Module, names: tuple[str, ...]) -> Optional[nn.Module]:
     """The tower, found by name so DDP / FSDP / PEFT wrappers do not matter."""
     for name, mod in model.named_modules():
@@ -182,8 +178,6 @@ def encoder_block_classes(encoders: Iterable[Encoder]) -> list[type]:
             out.append(e.block_cls)
     return out
 
-
-# ── model output hygiene ───────────────────────────────────────────────
 
 _MM_TOKEN_KINDS = ((1, "image_token_id"), (2, "video_token_id"), (3, "audio_token_id"))
 
@@ -311,8 +305,6 @@ def strip_undeclared_output_keys(model: nn.Module) -> nn.Module:
     model._bhaskera_clean_output = True
     return model
 
-
-# ── freezing and counting ──────────────────────────────────────────────
 
 def _selected(encoders: list[Encoder], modalities) -> list[Encoder]:
     if modalities is None or modalities == "all" or "all" in list(modalities):

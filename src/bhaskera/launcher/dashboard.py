@@ -307,13 +307,8 @@ def _print_tunnel(cfg: DashboardConfig, *, verbose: bool = False) -> None:
         print()
 
 
-# Ray Dashboard of an ExaAI job
-#
-# The Ray head (and with it the dashboard) runs on the first node of a job, and nobody knows in advance when
-# a job will start or on which nodes. `bhaskera-dashboard ray` therefore finds the job itself, waits for it to
-# get nodes, and forwards the dashboard of its first node to a fixed port of the login node. The laptop only
-# ever forwards two fixed ports to the login node (derived from the user id, so users who share a login node
-# do not collide), which is why the command to type never changes.
+# Ray Dashboard of a job: find the job, wait for its nodes, and forward its first node's dashboard to a fixed
+# login-node port (from the user id), so the laptop command never changes.
 
 _LAPTOP_PORT = 8265                 # the one address on the laptop: http://localhost:8265
 _JOB_COMMENT = "bhaskera"           # submit.sh puts this in the Slurm job comment
@@ -604,9 +599,7 @@ def _print_laptop_command(cfg: DashboardConfig, local_port: int, node: str, stal
 
 def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_port: int = _LAPTOP_PORT, node: str = "",
             wanted_port: Optional[int] = None) -> None:
-    # No node is pinned unless --node names one: the laptop's command starts the page on whichever login node the address hands out, so
-    # the tunnel and the page are on the same machine and one ssh is enough. Downloads still work from a node without internet: they run
-    # on one of the profile's download_hosts (see bhaskera.downloads).
+    # No node is pinned unless --node names one, so the page and the tunnel land on the same login node.
     stale = False
     if wanted_port and not info:
         # The tunnel in the command that was typed forwards to this port, so the page has to listen exactly there. An old page of yours

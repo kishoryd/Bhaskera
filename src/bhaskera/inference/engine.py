@@ -225,10 +225,7 @@ class _HFBackend:
 
         mc = self._model.config
         num_layers   = getattr(mc, "num_hidden_layers",      0)
-        # num_key_value_heads is the correct attribute for GQA/MQA models.
-        # Falcon uses MQA (1 KV head) but its config only has num_attention_heads=71.
-        # We pass 1 as the fallback — the cache lazy-allocates from the first
-        # real tensor shape anyway, so this value is only used for log messages.
+        # KV heads (Falcon MQA has no field: 1). Only logged; the cache sizes itself from the first tensor.
         num_kv_heads = (getattr(mc, "num_key_value_heads",   None)
                         or getattr(mc, "multi_query_group_num", None)  # ChatGLM
                         or 1)  # MQA / unknown — lazy-alloc corrects at runtime

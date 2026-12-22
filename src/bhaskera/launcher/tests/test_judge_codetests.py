@@ -70,8 +70,6 @@ def test_client_adapter_switch_and_errors(fake):
         llm_client.chat("http://127.0.0.1:9", [{"role": "user", "content": "x"}], retries=0, timeout=1)
 
 
-# ---- judge --------------------------------------------------------------------------------------------------------
-
 def test_parsers():
     assert judge.parse_pair('{"winner": "A", "reason": "clearer"}') == ("A", "clearer")
     assert judge.parse_pair('<think>hmm {"winner": "B"}</think> {"winner": "tie", "reason": "same"}') == ("tie", "same")
@@ -143,8 +141,6 @@ def test_judge_cli_from_answers_file(fake, tmp_path, capsys):
     assert "answers come from" in capsys.readouterr().out
     assert judge.main(["run", "--prompts", str(tmp_path / "none.jsonl"), "--judge-url", j.url]) == 1
 
-
-# ---- code tests ---------------------------------------------------------------------------------------------------
 
 GOOD = {"sum-list": "```python\ndef total(xs):\n    return sum(xs)\n```",
         "is-palindrome": "def is_palindrome(s):\n    s = s.lower()\n    return s == s[::-1]",

@@ -1,14 +1,7 @@
 #!/bin/bash
-# Install Prometheus and Grafana so that the Ray Dashboard of an ExaAI job can draw its time-series charts
-# (GPU, CPU and memory over time for every node). Optional: without them the dashboard still lists every node
-# and GPU with its current load, only the charts are missing.
+# Install Prometheus and Grafana for the Ray Dashboard charts (optional; run on a login node).
 #
-#   bash install-observability.sh [TARGET]        # default: $BHASKERA_HOME/observability
-#
-# Run it once on a login node (it downloads from the internet). Both programs are fetched from their official
-# release pages, checked against the published checksums and unpacked as they are, with no root needed:
-#   TARGET/prometheus/prometheus      TARGET/grafana/bin/grafana-server
-# train.sbatch starts them on the first node of a job when it finds them there.
+#     bash install-observability.sh [TARGET]        # default: $BHASKERA_HOME/observability
 set -euo pipefail
 
 TARGET="${1:-${BHASKERA_HOME:+$BHASKERA_HOME/observability}}"

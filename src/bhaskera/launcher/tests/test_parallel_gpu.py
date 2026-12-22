@@ -35,8 +35,6 @@ def test_expert_parallel_on_nccl_matches_one_process():
     _launch("ep")
 
 
-# ---- worker -----------------------------------------------------------------------------------------------------------------
-
 def _cp_case(dtype_name: str, rank: int, seq: int = 64) -> str:
     import torch.distributed as dist
     from bhaskera.distributed import context_parallel as cpx

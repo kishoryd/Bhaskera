@@ -60,7 +60,6 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-
 _GZ: dict = {}
 
 
@@ -321,7 +320,6 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    # ---- sending answers ------------------------------------------------------------------------------------------
 
     def _send_security_headers(self) -> None:
         for name, value in hub_guard.SECURITY_HEADERS.items():
@@ -366,7 +364,6 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    # ---- reading the request --------------------------------------------------------------------------------------
 
     def _body_length(self) -> int:
         return int(self.headers.get("Content-Length") or 0)
@@ -378,7 +375,6 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         foreign_origin = origin and not self.hub.proxy_token and not hub_guard.origin_allowed(origin)
         return not foreign_origin and self.headers.get("X-Requested-With") == "bhaskera"
 
-    # ---- one request: check who is asking, then pick the page or the proxy ----------------------------------------
 
     def _handle(self) -> None:
         hub = self.hub
@@ -420,7 +416,6 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return False
         return True
 
-    # ---- behind a portal: the session token -----------------------------------------------------------------------
 
     def _has_session_token(self) -> bool:
         """True when the request carries the token, in the cookie or as the password of Basic authentication."""
@@ -460,7 +455,6 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         self._redirect("./", status=303, cookie=cookie)
         return True
 
-    # ---- the ExaAI page and its /api/... calls --------------------------------------------------------------------
 
     def _serve_hub_page(self) -> None:
         hub = self.hub
@@ -812,7 +806,6 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         address = self.hub.portal_prefix + path + (f"?{query}" if query else "")
         self._relay(self.hub.mlflow_port, self.hub.mlflow_port, address, body, "MLflow", strip_auth=True)
 
-    # ---- a job's Ray Dashboard, Grafana or MLflow, passed through -------------------------------------------------
 
     def _proxy_to_service(self, kind: str, job_id: str) -> None:
         if self.command not in hub_guard.SAFE_METHODS:

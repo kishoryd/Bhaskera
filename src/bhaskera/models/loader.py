@@ -377,9 +377,7 @@ def _load_weights(cfg, device: torch.device, rank: int, kwargs: dict, meta_build
     # max_position_embeddings and output_router_logits are deliberately not set here: the tokenizer truncates to
     # seq_len, and the training loop asks for router logits per forward when the MoE aux loss needs them.
     if meta_build:
-        # Same arguments as from_pretrained (minus low_cpu_mem_usage, meaningless with no checkpoint to read): any
-        # structural difference, such as attn_implementation picking another attention class, would make this rank's
-        # module tree differ from rank 0's, and fully_shard()'s collectives assume it never does.
+        # Same arguments as rank 0's from_pretrained, so the module trees match for fully_shard.
         meta_kwargs = {k: v for k, v in kwargs.items() if k != "low_cpu_mem_usage"}
         if meta_kwargs["torch_dtype"] == "auto":   # from_pretrained reads the checkpoint's dtype; an empty model needs it spelled out
             meta_kwargs["torch_dtype"] = _checkpoint_dtype(build_config)
@@ -392,9 +390,7 @@ def _load_weights(cfg, device: torch.device, rank: int, kwargs: dict, meta_build
             kwargs["quantization_config"] = quant_cfg
             kwargs["device_map"] = {"": device}
         elif device.type == "cuda" and not _expert_parallel(cfg) and _transformers_major() >= 5:
-            # transformers 5 converts checkpoints while loading (MoE experts are stacked into new tensors), so a load
-            # to the CPU holds the whole model in anonymous host RAM per rank: two Qwen3-30B-A3B DDP ranks were killed
-            # by the job's memory limit. Loading shard by shard onto this rank's GPU keeps host RAM small.
+            # Load straight to this rank's GPU: transformers 5 converts MoE checkpoints in host RAM otherwise.
             kwargs["device_map"] = {"": device}
         from .compat import grouped_mm_bf16_only
         grouped_mm_bf16_only()              # torch < 2.9 on Hopper: grouped GEMM is bf16 only
@@ -504,10 +500,7 @@ def build_model(
     if cfg.lora.enabled:
         from .lora import apply_lora
         if meta_build:
-            # The new LoRA A/B parameters must land on meta too. Otherwise this rank would create real, randomly
-            # initialised adapter weights that differ from rank 0's, for what fully_shard() treats as one parameter.
-            # Rank 0's values, LoRA included, are broadcast into every shard right after wrap_fsdp2(), so only the
-            # shapes and names matter here.
+            # LoRA weights on meta too; rank 0's values are broadcast after wrap_fsdp2().
             from accelerate import init_empty_weights
             with init_empty_weights():
                 model = apply_lora(model, cfg, profile)

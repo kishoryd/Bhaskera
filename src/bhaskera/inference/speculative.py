@@ -123,14 +123,12 @@ class SpeculativeDecoder:
     ) -> Tuple[torch.Tensor, object, object]:
         batch = input_ids.shape[0]
 
-        # ── Phase 1: Draft generates num_draft_tokens ──────────────────
         draft_tokens, draft_probs, draft_past_kv = self._draft_generate(
             input_ids, draft_past_kv
         )
         # draft_tokens: (batch, num_draft_tokens)
         # draft_probs:  (batch, num_draft_tokens, vocab)
 
-        # ── Phase 2: Target evaluates all draft tokens in ONE pass ─────
         # Concatenate input with draft tokens for a single forward
         full_input = torch.cat([input_ids, draft_tokens], dim=1)  # (B, S+K)
 
@@ -139,16 +137,13 @@ class SpeculativeDecoder:
             past_key_values=target_past_kv,
             use_cache=True,
         )
-        # Logits for positions corresponding to draft tokens + one extra
-        # target_logits: (batch, num_draft_tokens + 1, vocab)
-        # We want the last (num_draft_tokens+1) positions
+        # Target logits for the draft tokens plus one: (batch, num_draft_tokens + 1, vocab).
         target_logits = target_out.logits[:, -self.num_draft_tokens - 1:, :]
         target_past_kv = target_out.past_key_values
 
         target_probs = self._logits_to_probs(target_logits)
         # target_probs: (batch, num_draft_tokens + 1, vocab)
 
-        # ── Phase 3: Rejection sampling ────────────────────────────────
         accepted_tokens = self._rejection_sample(
             draft_tokens=draft_tokens,
             draft_probs=draft_probs,

@@ -56,7 +56,7 @@ def test_the_shell_submit_restarts_itself_after_an_update(tmp_path):
     kit.mkdir(); run.mkdir()
     shutil.copy(src, kit / "submit.sh")
     (kit / "train.sbatch").write_text("new train")
-    (run / "submit.sh").write_text(src.read_text().replace("Follow the module", "an older copy"))
+    (run / "submit.sh").write_text(src.read_text() + "\n# an older copy\n")
     (run / "submit.sh").chmod(0o755)
     (run / "train.sbatch").write_text("old train")
     bindir = tmp_path / "bin"; bindir.mkdir()

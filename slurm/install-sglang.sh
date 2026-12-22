@@ -1,12 +1,7 @@
 #!/bin/bash
-# Install SGLang for ExaAI's chat server (./submit.sh serve ... --engine sglang). Run it on a login node WITH internet, once.
+# Install SGLang in its own environment, for ./submit.sh serve --engine sglang (login node with internet).
 #
-#   bash install-sglang.sh [<install folder>]        default: $BHASKERA_HOME/sglang
-#
-# SGLang brings its own PyTorch, so it gets a separate Python environment; ExaAI's training environment is not touched.
-# The chat server finds it at $BHASKERA_HOME/sglang (or BHASKERA_SGLANG_HOME / BHASKERA_SGLANG_PYTHON).
-# SGLANG_VERSION picks the release (default: the newest pip offers). Like install-vllm.sh it keeps a copy of this node's C headers for the
-# compute nodes, which have none and need gcc for the kernels SGLang compiles.
+#     bash install-sglang.sh [<install folder>]        # default: $BHASKERA_HOME/sglang
 set -euo pipefail
 DEST="${1:-${BHASKERA_SGLANG_HOME:-${BHASKERA_HOME:?load the module first (module load bhaskera/1.0.0) or give an install folder}/sglang}}"
 PYTHON="${BHASKERA_PYTHON:-${BHASKERA_HOME:+$BHASKERA_HOME/venv/bin/python}}"

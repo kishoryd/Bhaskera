@@ -36,8 +36,6 @@ class MediaEvalError(ValueError):
     pass
 
 
-# ── scores ───────────────────────────────────────────────────────────────────
-
 def normalize(s: str) -> str:
     s = (s or "").lower().strip()
     s = "".join(ch for ch in s if ch not in set(string.punctuation) or ch in ".%-")
@@ -123,8 +121,6 @@ def summarize(name: str, per_example: list[dict]) -> dict:
     return out
 
 
-# ── examples ─────────────────────────────────────────────────────────────────
-
 def read_rows(path: str, limit: Optional[int] = None) -> list[dict]:
     p = Path(os.path.expanduser(path))
     if not p.is_file():
@@ -174,8 +170,6 @@ def example(row: dict, fmt: Optional[str], opts: dict, base_dir: Path) -> tuple[
     transcription = (fmt or "").lower() == "transcription" or (has_audio and "transcri" in asked)
     return out, _text_of(msgs[last]), transcription
 
-
-# ── running ──────────────────────────────────────────────────────────────────
 
 def answer_all(host, examples: Iterable[tuple], use_adapter: bool, max_tokens: int) -> list[str]:
     from bhaskera.launcher.serve import parse_request

@@ -22,8 +22,6 @@ def normalize_kind(kind: str) -> str:
     return kind
 
 
-# ── settings that cannot work with non-text data ───────────────────────
-
 def check_multimodal_settings(cfg) -> None:
     """
     Fail early, with a plain message, on settings that cannot work with image, video or

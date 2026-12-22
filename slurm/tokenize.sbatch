@@ -1,8 +1,6 @@
 #!/bin/bash
-# ExaAI: tokenise JSONL training data once into a Parquet cache (CPU work: one CPU node, no GPU).
-# Normally started by:   ./submit.sh tokenize recipes/tokenize-chatml.yaml
-# At the end the log prints the two lines (data.tokenized_path / data.val_tokenized_path)
-# to paste into your training recipe.
+# Tokenise data into a Parquet cache (one CPU node).
+#     ./submit.sh tokenize recipes/tokenize-chatml.yaml
 #SBATCH --job-name=bhaskera-tokenize
 #SBATCH --partition=debug
 #SBATCH --nodes=1

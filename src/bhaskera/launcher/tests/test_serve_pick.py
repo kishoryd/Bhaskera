@@ -90,8 +90,6 @@ def test_resolve_replaces_engine_auto_for_submit_sh(tmp_path, monkeypatch):
     assert serve_pick.main(["resolve", "--model", str(model), "--engine", "auto"]) == 0
 
 
-# ---- SGLang -------------------------------------------------------------------------------------------------------------
-
 def test_sglang_command_single_and_multi_node(tmp_path):
     a = tmp_path / "ad"
     a.mkdir()

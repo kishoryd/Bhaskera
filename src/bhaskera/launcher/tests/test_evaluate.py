@@ -149,7 +149,6 @@ def test_command_line_problems_are_explained_not_dumped(capsys, monkeypatch):
     assert ev.main(["prepare", "--tasks", "arc_easy"]) == 1 and "not installed" in capsys.readouterr().out
 
 
-# ---- your own tests, saved examples, and the review ------------------------------------------------------------------
 import yaml  # noqa: E402
 
 

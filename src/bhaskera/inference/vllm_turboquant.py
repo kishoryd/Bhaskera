@@ -380,11 +380,7 @@ class VLLMTurboQuantPatcher:
                     layer_idx, key, attn_self
                 )
                 buf.append(key, value)
-                # Note: we still call the original forward so vLLM's paged
-                # attention handles the actual attention computation.
-                # The compressed buffer is used for memory accounting only
-                # in this implementation.  Full fused attention on compressed
-                # data requires the TRITON_ATTN backend (mitkox-style).
+                # vLLM's paged attention still does the attention; the compressed buffer is for memory accounting.
 
             return patcher._original_forward(
                 attn_self, query, key, value, kv_cache, attn_metadata, output

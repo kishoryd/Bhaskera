@@ -93,8 +93,6 @@ def test_the_login_address_the_module_gave_is_remembered(tmp_path, monkeypatch):
     assert dashboard.ssh_target(saved).endswith("@cluster.example.org") and dashboard.ssh_options(saved) == "-p 4422 "
 
 
-# ---- landing on a login node that has internet --------------------------------------------------------------------------------------
-
 HOSTS = ["login01", "login02", "login03", "login05"]
 
 

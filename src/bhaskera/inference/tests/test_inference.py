@@ -18,10 +18,6 @@ import torch
 import torch.nn.functional as F
 
 
-# ===========================================================================
-# Lloyd-Max codebook
-# ===========================================================================
-
 class TestLloydMaxCodebook:
     def test_codebook_shape(self):
         from bhaskera.inference.lloyd_max import LloydMaxCodebook
@@ -57,10 +53,6 @@ class TestLloydMaxCodebook:
         assert LloydMaxCodebook.get(128, 8).n_levels == 256
 
 
-# ===========================================================================
-# FastLloydMaxCodebook (bucketize path)
-# ===========================================================================
-
 class TestFastLloydMaxCodebook:
     def test_matches_slow_codebook(self):
         """bucketize results should agree with argmin for interior values."""
@@ -91,10 +83,6 @@ class TestFastLloydMaxCodebook:
         assert x_hat.shape == x.shape
 
 
-# ===========================================================================
-# Sampling utilities (unchanged)
-# ===========================================================================
-
 class TestSampling:
     def test_temperature_scale_identity(self):
         from bhaskera.inference.sampling import temperature_scale
@@ -112,10 +100,6 @@ class TestSampling:
         logits = torch.tensor([[0.1, 9.0, 0.3]])
         assert sample_from_logits(logits, do_sample=False).item() == 1
 
-
-# ===========================================================================
-# StaticKVCache
-# ===========================================================================
 
 class TestStaticKVCache:
     def _make(self, **kw):
@@ -143,10 +127,6 @@ class TestStaticKVCache:
         with pytest.raises(ValueError, match="overflow"):
             c.update(torch.randn(2,8,10,64), torch.randn(2,8,10,64), 0)
 
-
-# ===========================================================================
-# TurboQuantKVCache — correctness + O(1) performance
-# ===========================================================================
 
 class TestTurboQuantKVCache:
     def _make(self, **kw):
@@ -270,10 +250,6 @@ class TestTurboQuantKVCache:
         )
 
 
-# ===========================================================================
-# Rotation matrix
-# ===========================================================================
-
 class TestRotationMatrix:
     def test_orthogonal(self):
         from bhaskera.inference.kv_cache import _generate_rotation_matrix
@@ -286,10 +262,6 @@ class TestRotationMatrix:
         R2 = _generate_rotation_matrix(64, seed=42)
         assert torch.allclose(R1, R2)
 
-
-# ===========================================================================
-# build_kv_cache factory
-# ===========================================================================
 
 class TestBuildKVCache:
     _base = dict(num_layers=2, batch_size=1, num_heads=4, head_dim=32,
@@ -322,10 +294,6 @@ class TestBuildKVCache:
         with pytest.raises(ValueError):
             build_kv_cache(strategy="invalid", tq_cfg=None, **self._base)
 
-
-# ===========================================================================
-# Config
-# ===========================================================================
 
 class TestInferenceConfig:
     def test_defaults(self):

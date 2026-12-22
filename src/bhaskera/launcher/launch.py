@@ -53,7 +53,6 @@ def _methods() -> dict:
     return METHODS
 
 
-
 def _card_note(text) -> str:
     """The note kept with a registered version, without the command-line hint older versions carry."""
     lines = [x for x in str(text or "").splitlines() if not x.startswith("Use: the adapter needs the base model")]
@@ -1604,7 +1603,6 @@ class Launcher:
             args += ["--nodes", str(nodes)]
         return args
 
-    # ---- tools: recommend (answered here), export and clean (CPU jobs), judge and code tests (a GPU job) ----------------------------
 
     def _path_arg(self, value, what: str, folder: bool = False) -> str:
         """An existing file (or folder) path typed by the user, refused when it is odd: the job runs it as an argument, never as code."""
@@ -1784,7 +1782,7 @@ class Launcher:
         try:
             done = self._run(cmd, cwd=str(self.kit), env=env, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
-            return None                                   # could not tell: submit as before, the job says what is wrong
+            return None                                   # could not tell: submit, the job says what is wrong
         if done.returncode == 0:
             return None
         out = ((done.stdout or "") + (done.stderr or "")).strip()

@@ -245,9 +245,8 @@ def forward_loss(model, input_ids: torch.Tensor, labels: torch.Tensor, cp: CPGro
     if cp_impl(s // cp.size) == "allgather":
         return _forward_loss_allgather(model, input_ids, target, valid, cp, scale, backward)
     from torch.distributed.tensor.experimental import _attention as cp_attention, context_parallel
-    # Each piece gets its own positions for the rotary embeddings (position_ids, cut like the sequence). Hugging Face would also build an attention
-    # mask for a piece (it takes the key length from the global positions, and passing position_ids makes it look for packed sequences), and ring
-    # attention accepts no mask; attention here is plainly causal, so the mask builder for sdpa returns none while the pieces run (see _no_mask).
+    # Each piece gets its own rotary positions. Ring attention takes no mask and is causal, so the sdpa mask builder
+    # returns none while the pieces run (see _no_mask).
     positions = torch.arange(s, device=input_ids.device).unsqueeze(0).expand(b, s).contiguous()
     ids = input_ids.contiguous()
     # Contiguous pieces, not PyTorch's load-balanced head-and-tail pieces: with those a rank's position_ids are not increasing, which makes

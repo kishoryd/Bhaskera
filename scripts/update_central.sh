@@ -1,22 +1,8 @@
 #!/bin/bash
+# Update the shared install in place from GitHub. Run on a login node with internet, as the install's owner.
 #
-# Bring the shared install up to date with the code on GitHub, in place.
-#
-#     bash scripts/update_central.sh            # the latest code on main
-#     bash scripts/update_central.sh <tag>      # or a branch, or a tag
-#
-# On PARAM Rudra there is one shared version, "bhaskera/1.0.0". Users type "module load bhaskera" and never have to change what they type;
-# this script changes what is inside.
-#
-# Run it on a login node that has internet, as the account that owns /home/apps/bhaskera.
-#
-# Why updating in place is safe here:
-#   - the Python environment (venv) is an editable install of src/, so switching src switches the code;
-#   - it checks that the new code needs the same packages as the installed one, and refuses if it does not, because then the environment
-#     would have to be built again (see install-bhaskera.sh);
-#   - a dated backup of everything it replaces is kept, with the commit to go back to;
-#   - it refuses while ExaAI jobs are running, because they would load files from a folder that is changing.
-#
+#     bash scripts/update_central.sh            # latest main
+#     bash scripts/update_central.sh <tag>      # or a branch or tag
 set -euo pipefail
 
 REF="${1:-main}"
@@ -67,7 +53,6 @@ git -C "$P/src" checkout -q "$COMMIT"
 echo "== 5. Job scripts, recipes, starter configs and cluster profiles (share/kit)"
 KIT="$WORK/slurm"
 cp "$KIT"/*.sbatch "$KIT"/submit.sh "$KIT"/make-quickstart.py "$KIT"/install-vllm.sh "$KIT"/install-sglang.sh "$P/share/kit/"
-# A shipped recipe that was renamed or removed in the source goes too (shipped ones start with "# ExaAI recipe:"); others stay.
 for old in "$P"/share/kit/recipes/*.yaml; do
     [[ -e "$old" && ! -e "$KIT/recipes/$(basename "$old")" ]] && head -1 "$old" | grep -q '^# ExaAI recipe:' && rm -f "$old"
 done
@@ -78,7 +63,6 @@ mkdir -p "$P/share/kit/clusters"
 cp "$KIT"/clusters/*.yaml "$P/share/kit/clusters/"
 chmod +x "$P/share/kit/submit.sh"
 bash "$KIT/install-c-headers.sh" "$P"          # C headers for Triton on compute nodes that have none (see scripts/job_env.sh)
-# Every job sources bhaskera-activate.sh, which setup.sh wrote at install time; older installs lack the line that reads job_env.sh.
 if ! grep -q "scripts/job_env.sh" "$P/src/bhaskera-activate.sh"; then
     printf '%s\n' '# what a compute node needs and lacks (C headers for Triton): see scripts/job_env.sh' \
         '[[ -f "$(dirname "${BASH_SOURCE[0]}")/scripts/job_env.sh" ]] && source "$(dirname "${BASH_SOURCE[0]}")/scripts/job_env.sh"' >> "$P/src/bhaskera-activate.sh"

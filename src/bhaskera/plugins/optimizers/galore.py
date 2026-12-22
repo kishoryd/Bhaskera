@@ -28,9 +28,6 @@ _DEFAULT_GALORE_TARGETS = (
     "w1", "w2", "w3", "fc1", "fc2",
 )
 
-# ---------------------------------------------------------------------------
-# Core GaLore algorithm
-# ---------------------------------------------------------------------------
 
 class GaLoreProjector:
     def __init__(self, rank, update_proj_gap=200, scale=0.25, proj_type="std", layer_index=0):
@@ -178,10 +175,6 @@ class GaLoreAdamW(Optimizer):
 
         return loss
 
-
-# ---------------------------------------------------------------------------
-# Bhaskera plugin wiring 
-# ---------------------------------------------------------------------------
 
 def _split_galore_params(model: nn.Module, target_suffixes: set[str]):
     galore_params, regular_params = [], []

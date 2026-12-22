@@ -1,12 +1,6 @@
 #!/bin/bash
-# Chat with a fine-tuned model on a GPU node: loads the base model and its adapter and serves a small chat API on the node.
-# Normally started by ./submit.sh, which picks the partition and time limit for you:
-#     ./submit.sh serve --run <mlflow run id>
-#     ./submit.sh serve --model <base folder> --adapter <adapter folder>
-# The ExaAI dashboard (bhaskera-dashboard ray) links the server by itself and shows a chat window for it.
-# The server stops when the time limit ends (SERVE_HOURS, default 2) or when you cancel the job.
-#
-# The #SBATCH lines are defaults for submitting this file by hand; ./submit.sh overrides them from the cluster profile.
+# Chat server for a fine-tuned model.
+#     ./submit.sh serve --run <run id>
 #SBATCH --job-name=bhaskera-serve
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
@@ -23,7 +17,6 @@ source "$BHASKERA_DIR/bhaskera-activate.sh"
 
 echo "=== bhaskera serve: job $SLURM_JOB_ID on $(hostname): $* ==="
 
-# Which engine was asked for? (ray is the default; the choice is also passed on to the server below.)
 ENGINE=ray
 for ((i = 1; i <= $#; i++)); do
     if [[ "${!i}" == "--engine" ]]; then
@@ -33,9 +26,6 @@ for ((i = 1; i <= $#; i++)); do
 done
 NODES="${SLURM_NNODES:-1}"
 
-
-# ---- One node: just start the server ------------------------------------------------------------
-
 if (( NODES == 1 )); then
     python -m bhaskera.launcher.serve "$@"
     STATUS=$?
@@ -43,23 +33,12 @@ if (( NODES == 1 )); then
     exit $STATUS
 fi
 
-
-# ---- SGLang on several nodes --------------------------------------------------------------------
-
 if [[ "$ENGINE" == "sglang" ]]; then
-    # SGLang starts one process on every node by itself; the first node also runs the chat server.
     srun --nodes="$NODES" --ntasks="$NODES" --ntasks-per-node=1 python -m bhaskera.launcher.serve "$@" --nodes "$NODES"
     STATUS=$?
     echo "=== server stopped, exit code: $STATUS ==="
     exit $STATUS
 fi
-
-
-# ---- Ray Serve or vLLM on several nodes ---------------------------------------------------------
-#
-# Both run on a Ray cluster made of all the nodes of this job. Ray Serve spreads its copies of the model over the nodes; vLLM splits one
-# big model over them (tensor parallel inside a node, pipeline parallel across nodes).
-# vLLM comes with its own Ray, which is newer than the one ExaAI uses, so for vLLM the cluster must be started with vLLM's Ray.
 
 GPUS_PER_NODE="${SLURM_GPUS_ON_NODE:-$(python -m bhaskera.launcher.cluster_profile plan "${SLURM_NNODES:-1}" 2>/dev/null | awk '$3 != "-" {print $3}')}"
 if ! [[ "$GPUS_PER_NODE" =~ ^[1-9][0-9]*$ ]]; then
@@ -76,8 +55,6 @@ if [[ "$ENGINE" == "vllm" ]]; then
     fi
 fi
 
-# Newer Ray versions give every node its own security token, so the nodes could not join one cluster. Inside a job on a private network
-# the token is not needed.
 export RAY_AUTH_MODE=disabled
 
 nodes=($(scontrol show hostnames "$SLURM_JOB_NODELIST"))
@@ -87,12 +64,9 @@ ray_port=$(( 6379 + SLURM_JOB_ID % 1000 ))
 export RAY_ADDRESS="${head_ip}:${ray_port}"
 export RAY_TMPDIR="/tmp/ray_${SLURM_JOB_ID}"
 
-# Ray's workers compile small GPU kernels with gcc. Some compute nodes have no C headers, so they use the copy that was
-# installed next to the engine (see install-vllm.sh).
 export HEADERS_COPY="$(dirname "$RAY")/../c-include"
 
 run_on_node() {
-    # Usage: run_on_node <node> <command...>
     local node="$1"
     shift
     srun --nodes=1 --ntasks=1 -w "$node" bash -c '
@@ -116,10 +90,8 @@ for node in "${nodes[@]:1}"; do
     RAY_PIDS+=($!)
 done
 
-# Stop Ray when the job ends, whatever the reason.
 trap 'kill "${RAY_PIDS[@]}" 2>/dev/null' EXIT
 
-# Wait until every node has joined (at most about ten minutes).
 GPUS_WANTED=$(( NODES * GPUS_PER_NODE ))
 GPUS_FOUND=0
 for attempt in $(seq 1 120); do

@@ -1,13 +1,7 @@
 #!/bin/bash
-# Benchmark a fine-tuned model against its base model with lm-evaluation-harness. On one node the model is loaded here;
-# with --nodes N (more than 1) vLLM serves it over all N nodes and the same tests ask it.
-# Normally started by ./submit.sh, which picks the partition and time limit for you:
-#     ./submit.sh eval --run <mlflow run id> --tasks arc_easy,hellaswag --limit 200
-#     ./submit.sh eval --model <base folder> --adapter <adapter folder> --tasks mmlu
-# Run  python -m bhaskera.launcher.evaluate prepare --tasks <tasks>  once on a machine with internet first: compute
-# nodes usually have none, so the datasets must already be in the Hugging Face cache.
-#
-# The #SBATCH lines are defaults for submitting this file by hand; ./submit.sh overrides them from the cluster profile.
+# Benchmark a fine-tuned model against its base with lm-evaluation-harness.
+#     ./submit.sh eval --run <run id> --tasks arc_easy,hellaswag --limit 200
+# First, on a machine with internet: python -m bhaskera.launcher.evaluate prepare --tasks <tasks>
 #SBATCH --job-name=bhaskera-eval
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
@@ -25,7 +19,6 @@ source "$BHASKERA_DIR/bhaskera-activate.sh"
 
 echo "=== bhaskera eval: job $SLURM_JOB_ID on $(hostname): $* ==="
 
-# ---- Several nodes: one Ray cluster over all of them, for vLLM to split the model on (as serve.sbatch does) ----
 NODES="${SLURM_NNODES:-1}"
 if (( NODES > 1 )); then
     GPUS_PER_NODE="${SLURM_GPUS_ON_NODE:-2}"

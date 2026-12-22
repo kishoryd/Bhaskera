@@ -189,9 +189,7 @@ def _run_eval_pipeline(stage: Stage, info: PipelineInfo, val_dataset, cfg, devic
     loader = iter(val_dataset.iter_torch_batches(
         batch_size=rows_mb, drop_last=True, device=device,
         dtypes={"input_ids": torch.long, "attention_mask": torch.long, "labels": torch.long}))
-    # Every rank must start reading its shard at once (Ray's split reader waits for all of them
-    # before delivering anything), so each pulls its first batch up front and then only again
-    # after its own batch has been used.
+    # Ray's split reader waits for every rank, so each pulls its first batch up front.
     pending = next(loader, None)
     exhausted = [False] * info.stages
     total, n, j = 0.0, 0, 0

@@ -1,22 +1,6 @@
 #!/bin/bash
-#
 # Judge a trained model, or test the code it writes.
-#
-# You normally start this through submit.sh, for example:
-#
-#     ./submit.sh judge --run my-model@champion --judge-model /path/to/Qwen3-14B --mode pairwise
-#
-# Modes:
-#     pairwise   a stronger "judge" model reads your tuned answer and the base answer, and says which is better
-#     rubric     the judge gives each answer a score from 1 to 10
-#     code       no judge: the code your model writes is run against small tests
-#
-# What happens in the job:
-#     1. Your trained model (base model + adapter) is started on GPU 1.
-#     2. The judge model is started on GPU 0 (not needed for "code").
-#     3. The questions are asked, the answers are judged, and a report is written to results/judge_<job id>/.
-#        The scores are also saved with your training run in MLflow.
-#
+#     ./submit.sh judge --run <run id> --judge-model <folder> --mode pairwise|rubric|code
 #SBATCH --job-name=bhaskera-judge
 #SBATCH --output=logs/%x_%j.out
 
@@ -28,13 +12,9 @@ if [[ -z "${BHASKERA_DIR:-}" ]]; then
 fi
 source "$BHASKERA_DIR/bhaskera-activate.sh"
 
-# Compute nodes have no internet: use only what is already on disk.
 export HF_HUB_OFFLINE=1
 export HF_DATASETS_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
-
-
-# ---- Read the options ---------------------------------------------------------------------------
 
 RUN=""            # the training run to test (a run id, or a registered name such as my-model@champion)
 JUDGE_MODEL=""    # folder of the stronger model that does the judging
@@ -68,7 +48,6 @@ if [[ "$MODE" != "code" && -z "$JUDGE_MODEL" ]]; then
     exit 1
 fi
 
-# No question file given: use the small samples that come with ExaAI.
 if [[ -z "$QUESTIONS" ]]; then
     if [[ "$MODE" == "code" ]]; then
         QUESTIONS="$BHASKERA_DIR/configs/eval/code_tasks_sample.jsonl"
@@ -77,10 +56,6 @@ if [[ -z "$QUESTIONS" ]]; then
     fi
 fi
 
-
-# ---- Find the model and adapter of the run ------------------------------------------------------
-
-# MLflow knows which base model the run trained and where its adapter was saved.
 FOUND="$(python -m bhaskera.launcher.evaluate where "$RUN")"
 if [[ $? -ne 0 || -z "$FOUND" ]]; then
     echo "Could not find run $RUN in MLflow."
@@ -93,10 +68,6 @@ if [[ "$ADAPTER" == "-" ]]; then
     exit 1
 fi
 
-
-# ---- Start the two models -----------------------------------------------------------------------
-
-# vLLM answers faster; the plain engine works everywhere.
 ENGINE="transformers"
 if python -c 'import sys; from bhaskera.launcher import serve_vllm; sys.exit(0 if serve_vllm.available() else 1)' 2>/dev/null; then
     ENGINE="vllm"
@@ -108,7 +79,6 @@ if [[ "$MODE" != "code" && "$GPU_COUNT" -lt 2 ]]; then
     exit 1
 fi
 
-# Ports that do not clash with other jobs on the same node.
 JUDGE_PORT=$(( 8011 + SLURM_JOB_ID % 1000 ))
 ANSWER_PORT=$(( 8012 + SLURM_JOB_ID % 1000 ))
 
@@ -130,7 +100,6 @@ start_server() {
     local port="$2"
     local log="$3"
     shift 3
-    # setsid: each server gets its own process group, so stop_servers can end it with all its helpers.
     CUDA_VISIBLE_DEVICES="$gpu" setsid bash "$KIT/serve.sbatch" "$@" --engine "$ENGINE" --port "$port" > "$RESULTS/$log" 2>&1 &
     SERVER_PIDS+=($!)
 }
@@ -173,9 +142,6 @@ if ! wait_until_ready "$ANSWER_PORT"; then
     tail -20 "$RESULTS/answers_server.log"
     exit 1
 fi
-
-
-# ---- Ask, judge, report -------------------------------------------------------------------------
 
 LIMIT_OPTION=()
 if [[ -n "$LIMIT" ]]; then

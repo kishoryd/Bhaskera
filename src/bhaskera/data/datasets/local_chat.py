@@ -82,7 +82,6 @@ def _is_hf_disk(p: Path) -> bool:
     return (p / "dataset_info.json").is_file() or (p / "state.json").is_file() or (p / "dataset_dict.json").is_file()
 
 
-
 _DOC_NAMES = ("readme", "license", "licence", "notice", "changelog", "citation", "authors", "contributing")
 
 
@@ -214,16 +213,7 @@ def _read_json_files(files: List[str], parts_content: bool) -> ray.data.Dataset:
     arrays = [f for f in files if _is_json_array(f)]
     parts = []
     if lines:
-        # ray.data.read_json handles line-delimited JSON (.jsonl and one-row-per-line .json).
-        #
-        # override_num_blocks targets one block per input file. Note this is
-        # a hint, not a guarantee: Ray Data's streaming executor budgets
-        # resources across operators and will backpressure reads
-        # ("[backpressured:tasks(ResourceBudget)]") regardless, so read
-        # concurrency does not scale indefinitely with file count. At ~200
-        # files / 54GB it serialises badly; at a few dozen files it is fine.
-        # Keep the *input* sized to what training actually consumes rather
-        # than relying on read parallelism to absorb an oversized corpus.
+        # One read block per input file. Ray still throttles reads, so keep the input sized to what training uses.
         if parts_content:
             parts.append(_read_jsonl_python(lines))
         else:
@@ -365,5 +355,4 @@ def build(cfg, world_size: int = 1) -> ray.data.Dataset:
         )
         return load_tokenized(cfg.data.tokenized_path, cfg, world_size)
 
-    # ── Live tokenisation path: needs raw inputs. ────────────────────────
     return tokenize_dataset(_build_raw(cfg), cfg, "text", world_size=world_size)

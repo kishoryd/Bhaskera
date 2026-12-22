@@ -122,7 +122,6 @@ def test_cancel_and_stale_uploads_remove_only_their_staging_folder(tmp_path):
         u.status(b["id"])
 
 
-# ---- through the page's server ---------------------------------------------------------------------------------
 @pytest.fixture
 def server(tmp_path):
     (tmp_path / "recipes").mkdir()

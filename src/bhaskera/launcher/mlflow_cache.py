@@ -95,7 +95,6 @@ class RunCache:
         self._dirty = False
         self.hits = self.misses = 0
 
-    # --- install --------------------------------------------------------------------------------------------------------
     def install(self) -> "RunCache":
         cache = self
 
@@ -125,7 +124,6 @@ class RunCache:
                 self._dirty = True
             self._live.pop(str(run_id), None)
 
-    # --- read -----------------------------------------------------------------------------------------------------------
     def get(self, store, run_info):
         run_id = run_info.run_id
         run_dir = store._get_run_dir(run_info.experiment_id, run_id)
@@ -204,7 +202,6 @@ class RunCache:
             state[name] = (st.st_size, st.st_mtime_ns, start + end, best)
         return best
 
-    # --- background -----------------------------------------------------------------------------------------------------
     def check(self, pause_s: float = 0.0) -> int:
         """Drop every ended run whose files changed since it was read. Returns how many were dropped."""
         with self._lock:
@@ -232,7 +229,6 @@ class RunCache:
                 logger.debug("mlflow cache: could not read run %s: %s", info.run_id, e)
         return len(infos)
 
-    # --- disk -----------------------------------------------------------------------------------------------------------
     def save(self) -> None:
         if not self._disk:
             return

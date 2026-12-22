@@ -105,8 +105,6 @@ def find(root) -> dict:
     return out
 
 
-# ---- pictures sorted into one folder per class (ImageFolder) --------------------------------------------------------
-
 def _pictures(folder: Path) -> list[Path]:
     return [f for f in sorted(folder.rglob("*")) if f.is_file() and f.suffix.lower() in PICTURES and not any(p.startswith(".") for p in f.parts)]
 
@@ -194,8 +192,6 @@ def split_pictures(folder, train_out, val_out, test_out=None, val_share: float =
         counts.pop("test")
     return counts
 
-
-# ---- archives sent as one file ------------------------------------------------------------------------------------
 
 def unpack_archives(root) -> list[str]:
     """Unpack the .zip and .tar files at the top of an uploaded dataset in place (a folder of many pictures travels best

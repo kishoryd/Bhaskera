@@ -17,9 +17,8 @@ from . import register_format
 logger = logging.getLogger(__name__)
 
 
-# Answer spans (data.loss_on: assistant). While a row is rendered inside capture_answers(), the helpers below note
-# where in the rendered text each answer sits, as (start, end) character offsets; the tokenizer then keeps the loss on
-# the tokens inside them only. A renderer that notes nothing (a custom format) is trained on every token, as before.
+# Answer spans for data.loss_on: assistant, as (start, end) character offsets of each answer in the rendered text.
+# A renderer that notes none is trained on every token.
 _capture = threading.local()
 
 
@@ -180,18 +179,8 @@ def _apply_chat_template_safe(tokenizer: Any, messages: List[dict]) -> str:
             _note(_chat_spans(text, messages, render, _special_tokens(tokenizer)))
         return text
     except Exception as exc:
-        # A model's own chat template can *reject* otherwise-valid message
-        # structures — the strict ones (Mistral, gpt-oss) call the Jinja
-        # raise_exception() helper for things like non-alternating roles or
-        # an unexpected role. Hit for real on Nemotron chat: two of six
-        # models aborted a 528k-row tokenize run partway through, while the
-        # other four tokenized the identical data fine.
-        #
-        # One malformed row should not kill the whole corpus, and silently
-        # dropping rows would give each model a different training set and
-        # break the cross-model comparison this pipeline exists for. Falling
-        # back to manual ChatML keeps every model on the same rows; the
-        # fallback differs in special tokens for that row only.
+        # Strict chat templates (Mistral, gpt-oss) reject some valid rows. Fall back to ChatML for that row
+        # so every model keeps the same rows.
         logger.warning(
             "chat_template rejected a row (%s: %s) — falling back to manual "
             "ChatML for it. Roles: %s",
