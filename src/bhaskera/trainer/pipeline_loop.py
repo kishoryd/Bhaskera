@@ -17,8 +17,8 @@ One optimizer step:
 
 Logs the same line and metric names as trainer/loop.py. Periodic eval (training.eval_steps,
 forward-only through the pipeline on the validation shard), checkpoint save and resume are
-supported, and MoE models (Qwen3-MoE/Mixtral-style blocks) get the per-layer load-balancing loss. Resume restores the LoRA weights, optimizer, scheduler and
-step; the data stream restarts (it is shuffled, as in the other strategies).
+supported, and MoE models (Qwen3-MoE/Mixtral-style blocks) get the per-layer load-balancing loss. Resume restores the LoRA weights, optimizer and
+step, and replays the recipe's learning-rate schedule up to it; the data stream restarts (it is shuffled, as in the other strategies).
 
 Data note: every rank reads its own shard but only the first stage's is trained on, so an
 epoch covers 1/stages of the dataset; set max_steps rather than num_epochs.
@@ -47,8 +47,8 @@ from bhaskera.utils.peak_mem import peak_mem_gib
 from bhaskera.utils.node_stats import (flatten as flatten_node_reports, gather_node_reports,
                                        summary_line as node_summary_line)
 
-from .checkpointing import requested_resume_step, step_save_due
-from .optim import build_optimizer, build_scheduler
+from .checkpointing import build_resumed_scheduler, requested_resume_step, step_save_due
+from .optim import build_optimizer
 
 logger = logging.getLogger(__name__)
 
@@ -167,10 +167,11 @@ def _checkpoint_at(save_dir: str, step: int) -> tuple[int, str]:
     return step, os.path.join(save_dir, f"step_{step}")
 
 
-def _resume(stage: Stage, info: PipelineInfo, optimizer, scheduler, save_dir: str,
+def _resume(stage: Stage, info: PipelineInfo, optimizer, save_dir: str,
             rank: int, device, wanted: int = 0) -> int:
     """Load the newest complete checkpoint, or the one at step ``wanted``, into every rank's stage. Returns its step (0 = none).
-    Going back to an earlier step sets the later checkpoints aside, as the other methods do.
+    Going back to an earlier step sets the later checkpoints aside, as the other methods do. The learning-rate schedule is not
+    loaded: the caller builds it from the recipe, so a changed lr or max_steps counts.
     A checkpoint without optimizer state (older runs) restores the weights only."""
     found = _checkpoint_at(save_dir, wanted) if wanted else _latest_checkpoint(save_dir)
     if found is None:
@@ -191,8 +192,6 @@ def _resume(stage: Stage, info: PipelineInfo, optimizer, scheduler, save_dir: st
         if os.path.exists(opt_path):
             st = torch.load(opt_path, map_location=device)
             optimizer.load_state_dict(st["optimizer"])
-            if st.get("scheduler") is not None:
-                scheduler.load_state_dict(st["scheduler"])
             have_opt = True
     except Exception as e:      # noqa: BLE001 -- agreed on below so no rank is left waiting
         err = f"{type(e).__name__}: {e}"
@@ -417,7 +416,6 @@ def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_datase
     act_dtype = _DTYPES.get(getattr(cfg.model, "dtype", "bfloat16"), torch.bfloat16)
 
     optimizer = build_optimizer(stage, train_cfg, cfg.plugins.optimizers)
-    scheduler = build_scheduler(optimizer, train_cfg)
     lora = [p for p in stage.parameters() if p.requires_grad]
     _sync_lora_init(lora, info)
     n_train = torch.tensor(sum(p.numel() for p in lora), device=device)
@@ -450,8 +448,9 @@ def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_datase
     ckpt = cfg.checkpoint
     step, epoch = 0, 0
     if ckpt.enabled:
-        step = _resume(stage, info, optimizer, scheduler, ckpt.save_dir, rank, device, requested_resume_step(ckpt))
+        step = _resume(stage, info, optimizer, ckpt.save_dir, rank, device, requested_resume_step(ckpt))
     start_step = step
+    scheduler = build_resumed_scheduler(optimizer, train_cfg, step)
     if startup_watchdog is not None:
         startup_watchdog.phase("first batch + first step")
     throughput.reset_step_clock()

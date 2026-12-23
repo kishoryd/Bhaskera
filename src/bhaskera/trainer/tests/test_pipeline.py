@@ -147,10 +147,44 @@ def test_pipeline_resumes_from_the_step_asked_for(tmp_path, monkeypatch):
         pl._save_lora(stage, info, str(tmp_path), step, 0)
 
     def resume(step):
-        return pl._resume(stage, info, None, None, str(tmp_path), 0, "cpu", step)
+        return pl._resume(stage, info, None, str(tmp_path), 0, "cpu", step)
     assert resume(0) == 15
     with pytest.raises(FileNotFoundError, match="steps 5, 10, 15"):
         resume(7)
     assert resume(5) == 5 and stage.weight[0, 0].item() == 5.0
     assert _latest_checkpoint(str(tmp_path))[0] == 5
     assert sorted(p.name for p in tmp_path.glob("rolledback-*")) == ["rolledback-10", "rolledback-15"]
+
+
+def test_resumed_pipeline_follows_the_recipe_s_learning_rate(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from bhaskera.trainer import pipeline_loop as pl
+    from bhaskera.trainer.checkpointing import build_resumed_scheduler
+    monkeypatch.setattr(pl.dist, "barrier", lambda *a, **k: None)
+    monkeypatch.setattr(pl.dist, "all_reduce", lambda *a, **k: None)
+    monkeypatch.setattr(pl, "canonical_name", lambda n, ids: n)
+    info = SimpleNamespace(copy=0, stage=0, stages=1, layer_ids=[])
+
+    def start(lr, max_steps):
+        stage = torch.nn.Linear(2, 2)
+        opt = torch.optim.AdamW(stage.parameters(), lr=lr)
+        cfg = SimpleNamespace(lr=lr, max_steps=max_steps, warmup_steps=2)
+        step = pl._resume(stage, info, opt, str(tmp_path), 0, "cpu")
+        return stage, opt, build_resumed_scheduler(opt, cfg, step), step
+
+    def train(stage, opt, sched, n):
+        seen = []
+        for _ in range(n):
+            stage(torch.ones(1, 2)).sum().backward()
+            opt.step(); sched.step(); seen.append(sched.get_last_lr()[0])
+        return seen
+
+    stage, opt, sched, _ = start(1e-4, 20)
+    whole = train(*start(1e-4, 20)[:3], 20)
+    train(stage, opt, sched, 12)
+    pl._save_lora(stage, info, str(tmp_path), 12, 0, opt, sched)
+    *run, step = start(1e-4, 20)
+    assert step == 12 and train(*run, 8) == pytest.approx(whole[12:], abs=1e-12)        # unchanged recipe: as if it never stopped
+    longer = train(*start(1e-4, 40)[:3], 28)
+    assert longer == sorted(longer, reverse=True) and longer[0] > whole[12] and longer[-1] == pytest.approx(0, abs=1e-9)
+    assert train(*start(5e-5, 20)[:3], 1)[0] == pytest.approx(whole[12] / 2)
