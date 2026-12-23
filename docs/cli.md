@@ -361,7 +361,7 @@ bhaskera-sweep report [-h] [--store STORE] [--top TOP] name
 The ExaAI page (Train, Serve, Evaluate, Registry, Monitor) and MLflow, with the tunnel command for your laptop.
 
 ```
-bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
+bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--api-port PORT] [--stop] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
 ```
 
 Manage the MLflow UI for ExaAI training runs.
@@ -380,13 +380,15 @@ Manage the MLflow UI for ExaAI training runs.
 | `--user USER` | SSH username for the tunnel command (default: omitted). |
 | `--bind ADDRESS` | 'portal' only: the address to listen on (the portal's proxy must reach it). Default 127.0.0.1. |
 | `--hub-port PORT` | the port the page listens on ('ray': the one the tunnel command forwards to; set by that command). |
+| `--api-port PORT` | 'ray': the port here that passes programs on your laptop on to the gateway; set by the tunnel command. |
+| `--stop` | With 'ray': stop the running dashboard, for everybody who uses this account. |
 | `--no-save` | Do not persist config to ~/.bhaskera/mlflow-ui.json. |
 | `-v, --verbose` | Enable debug logging. |
 
 #### bhaskera-dashboard start
 
 ```
-bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
+bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--api-port PORT] [--stop] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
 ```
 
 | Option | Meaning |
@@ -403,13 +405,15 @@ bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--
 | `--user USER` | SSH username for the tunnel command (default: omitted). |
 | `--bind ADDRESS` | 'portal' only: the address to listen on (the portal's proxy must reach it). Default 127.0.0.1. |
 | `--hub-port PORT` | the port the page listens on ('ray': the one the tunnel command forwards to; set by that command). |
+| `--api-port PORT` | 'ray': the port here that passes programs on your laptop on to the gateway; set by the tunnel command. |
+| `--stop` | With 'ray': stop the running dashboard, for everybody who uses this account. |
 | `--no-save` | Do not persist config to ~/.bhaskera/mlflow-ui.json. |
 | `-v, --verbose` | Enable debug logging. |
 
 #### bhaskera-dashboard stop
 
 ```
-bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
+bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--api-port PORT] [--stop] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
 ```
 
 | Option | Meaning |
@@ -426,13 +430,15 @@ bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--
 | `--user USER` | SSH username for the tunnel command (default: omitted). |
 | `--bind ADDRESS` | 'portal' only: the address to listen on (the portal's proxy must reach it). Default 127.0.0.1. |
 | `--hub-port PORT` | the port the page listens on ('ray': the one the tunnel command forwards to; set by that command). |
+| `--api-port PORT` | 'ray': the port here that passes programs on your laptop on to the gateway; set by the tunnel command. |
+| `--stop` | With 'ray': stop the running dashboard, for everybody who uses this account. |
 | `--no-save` | Do not persist config to ~/.bhaskera/mlflow-ui.json. |
 | `-v, --verbose` | Enable debug logging. |
 
 #### bhaskera-dashboard status
 
 ```
-bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
+bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--api-port PORT] [--stop] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
 ```
 
 | Option | Meaning |
@@ -449,13 +455,15 @@ bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--
 | `--user USER` | SSH username for the tunnel command (default: omitted). |
 | `--bind ADDRESS` | 'portal' only: the address to listen on (the portal's proxy must reach it). Default 127.0.0.1. |
 | `--hub-port PORT` | the port the page listens on ('ray': the one the tunnel command forwards to; set by that command). |
+| `--api-port PORT` | 'ray': the port here that passes programs on your laptop on to the gateway; set by the tunnel command. |
+| `--stop` | With 'ray': stop the running dashboard, for everybody who uses this account. |
 | `--no-save` | Do not persist config to ~/.bhaskera/mlflow-ui.json. |
 | `-v, --verbose` | Enable debug logging. |
 
 #### bhaskera-dashboard tunnel
 
 ```
-bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
+bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--api-port PORT] [--stop] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
 ```
 
 | Option | Meaning |
@@ -472,13 +480,15 @@ bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--
 | `--user USER` | SSH username for the tunnel command (default: omitted). |
 | `--bind ADDRESS` | 'portal' only: the address to listen on (the portal's proxy must reach it). Default 127.0.0.1. |
 | `--hub-port PORT` | the port the page listens on ('ray': the one the tunnel command forwards to; set by that command). |
+| `--api-port PORT` | 'ray': the port here that passes programs on your laptop on to the gateway; set by the tunnel command. |
+| `--stop` | With 'ray': stop the running dashboard, for everybody who uses this account. |
 | `--no-save` | Do not persist config to ~/.bhaskera/mlflow-ui.json. |
 | `-v, --verbose` | Enable debug logging. |
 
 #### bhaskera-dashboard ray
 
 ```
-bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
+bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--api-port PORT] [--stop] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
 ```
 
 | Option | Meaning |
@@ -495,13 +505,15 @@ bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--
 | `--user USER` | SSH username for the tunnel command (default: omitted). |
 | `--bind ADDRESS` | 'portal' only: the address to listen on (the portal's proxy must reach it). Default 127.0.0.1. |
 | `--hub-port PORT` | the port the page listens on ('ray': the one the tunnel command forwards to; set by that command). |
+| `--api-port PORT` | 'ray': the port here that passes programs on your laptop on to the gateway; set by the tunnel command. |
+| `--stop` | With 'ray': stop the running dashboard, for everybody who uses this account. |
 | `--no-save` | Do not persist config to ~/.bhaskera/mlflow-ui.json. |
 | `-v, --verbose` | Enable debug logging. |
 
 #### bhaskera-dashboard ssh-config
 
 ```
-bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
+bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--api-port PORT] [--stop] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
 ```
 
 | Option | Meaning |
@@ -518,13 +530,15 @@ bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--
 | `--user USER` | SSH username for the tunnel command (default: omitted). |
 | `--bind ADDRESS` | 'portal' only: the address to listen on (the portal's proxy must reach it). Default 127.0.0.1. |
 | `--hub-port PORT` | the port the page listens on ('ray': the one the tunnel command forwards to; set by that command). |
+| `--api-port PORT` | 'ray': the port here that passes programs on your laptop on to the gateway; set by the tunnel command. |
+| `--stop` | With 'ray': stop the running dashboard, for everybody who uses this account. |
 | `--no-save` | Do not persist config to ~/.bhaskera/mlflow-ui.json. |
 | `-v, --verbose` | Enable debug logging. |
 
 #### bhaskera-dashboard portal
 
 ```
-bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
+bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--info] [--store URI] [--port PORT] [--login-node HOSTNAME] [--stay] [--node LOGIN_NODE] [--user USER] [--bind ADDRESS] [--hub-port PORT] [--api-port PORT] [--stop] [--no-save] [-v] [{start,stop,status,tunnel,ray,ssh-config,portal}]
 ```
 
 | Option | Meaning |
@@ -541,6 +555,8 @@ bhaskera-dashboard [-h] [--login-port PORT] [--job ID] [--ray-port RAY_PORT] [--
 | `--user USER` | SSH username for the tunnel command (default: omitted). |
 | `--bind ADDRESS` | 'portal' only: the address to listen on (the portal's proxy must reach it). Default 127.0.0.1. |
 | `--hub-port PORT` | the port the page listens on ('ray': the one the tunnel command forwards to; set by that command). |
+| `--api-port PORT` | 'ray': the port here that passes programs on your laptop on to the gateway; set by the tunnel command. |
+| `--stop` | With 'ray': stop the running dashboard, for everybody who uses this account. |
 | `--no-save` | Do not persist config to ~/.bhaskera/mlflow-ui.json. |
 | `-v, --verbose` | Enable debug logging. |
 

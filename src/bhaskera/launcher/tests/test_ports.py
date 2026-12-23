@@ -6,7 +6,7 @@ import socket
 
 import pytest
 
-from bhaskera.launcher import dashboard, ports
+from bhaskera.launcher import dashboard, join, ports
 
 
 @pytest.fixture(autouse=True)
@@ -163,6 +163,9 @@ def test_an_old_dashboard_of_the_same_user_is_stopped_to_keep_the_port(monkeypat
     monkeypatch.setattr(ports.os, "getuid", lambda: 80029)
     monkeypatch.setattr(ports, "_owner", lambda pid: 80029)
     monkeypatch.setattr(ports, "_cmdline", lambda pid: b"/x/bin/python\0/x/bin/bhaskera-dashboard\0ray\0")
+    monkeypatch.setattr(join, "ping", lambda port: {"app": "exaai", "idle": 1})
+    assert not ports.free_own_dashboard(20029) and state["killed"] == []          # somebody uses it
+    monkeypatch.setattr(join, "ping", lambda port: None)
     monkeypatch.setattr(ports.os, "kill", lambda pid, sig: (state["killed"].append(pid), state.update(busy=False)))
     port, note = ports.claim("hub", 20000)
     assert port == 20029 and note == "" and state["killed"] == [4242]
@@ -218,7 +221,8 @@ def test_ray_typed_on_the_cluster_only_prints_the_laptop_command(tmp_path, monke
     seen = []
     monkeypatch.setattr(dashboard, "cmd_ray", lambda cfg, job, info, *a: seen.append(info))
     monkeypatch.setattr(dashboard, "hop_to_internet_node", lambda args: seen.append("hop"))
-    for argv, want in ((["ray"], [True]), (["ray", "--hub-port", "20014"], ["hop", False]), (["ray", "--here"], ["hop", False]), (["ray", "--info"], [True])):
+    monkeypatch.setattr(dashboard, "cmd_join", lambda cfg, job, laptop, port, api: seen.append((port, api)))
+    for argv, want in ((["ray"], [True]), (["ray", "--hub-port", "20014", "--api-port", "10014"], [(20014, 10014)]), (["ray", "--here"], ["hop", False]), (["ray", "--info"], [True])):
         seen.clear()
         monkeypatch.setattr("sys.argv", ["bhaskera-dashboard", *argv])
         dashboard.main()

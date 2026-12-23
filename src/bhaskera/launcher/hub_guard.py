@@ -12,7 +12,7 @@ web sites. Three things protect it:
   the hub by pointing its own name at 127.0.0.1 (DNS rebinding). Requests that change something must come from one of
   those addresses too (Origin check), and the Ray Dashboard is read-only through the hub: its job API can run
   commands on the cluster.
-* **Limits.** At most 64 connections at a time and 10 MB per request body.
+* **Limits.** At most 256 connections at a time and 10 MB per request body.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 MAX_BODY = 10 * 1024 * 1024
 MAX_CHAT_BODY = 100 * 1024 * 1024        # a conversation with attached images, video or audio (the chat server checks each file)
 MAX_FORM_BODY = 256 * 1024
-MAX_CONNECTIONS = 64
+MAX_CONNECTIONS = 256                    # a browser keeps about 6 open, and an account may be shared by many people
 
 # Added to every page and answer the hub itself produces (not to what it relays from Ray, Grafana or MLflow).
 SECURITY_HEADERS = {

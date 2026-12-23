@@ -26,6 +26,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -136,16 +137,25 @@ class Hub:
         self.sock_dir = sock_dir             # links as private socket files in this folder (None: login-node ports, as in tests)
         self._links: dict[str, JobLink] = {}
         self._lock = threading.Lock()
+        self.last_used = time.monotonic()
         self.stopping = threading.Event()      # set when the user logs out of the stand-alone page: the command that serves it then ends
         # Set by the command: what the dashboard shows (see hub_state.py) and how it reads a job's log.
         self.state_provider: Optional[Callable[[], dict]] = None
         self.log_provider: Optional[Callable[[str, int], dict]] = None
         self.log_file_provider: Optional[Callable[[str], Optional[Path]]] = None   # the whole log file of a job, for "View full log"
+        self.stamp = ""          # the version of the code that is running (see join.stamp)
         self.launcher = None   # launch.Launcher: the Start buttons
         # Behind a web portal (Open OnDemand and the like) the hub is reached over the network, through the portal's own sign-in. It then
         # accepts a request only with this token (a cookie, set from the one link the portal gives the user), and shows no *.localhost links.
         self.proxy_token: Optional[str] = None
         self.portal_prefix = ""     # the path the portal puts in front of the page ("/rnode/<host>/<port>"); MLflow's own pages need to know it
+
+    def about(self) -> dict:
+        """For other sessions of this account (see join.py): which dashboard this is and whether somebody uses it."""
+        from . import join
+        downloads = getattr(self.launcher, "downloads", None)
+        return {"app": "exaai", "folder": join.folder(), "stamp": self.stamp, "node": join.this_node(),
+                "idle": round(time.monotonic() - self.last_used, 1), "busy": bool(downloads and downloads.busy())}
 
     def refresh(self) -> tuple[list[JobLink], list[str]]:
         """Bring the links in line with the running jobs. Returns (links added, ids of links removed)."""
@@ -381,6 +391,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         self._drop_portal_prefix()
         if not self._access_allowed():
             return
+        if self.path != "/api/ping":            # asking whether the page is in use is not using it
+            hub.last_used = time.monotonic()
         target = None if hub.proxy_token else target_from_host(self.headers.get("Host", ""))
         if target is None:
             self._serve_hub_page()
@@ -463,6 +475,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._mlflow_in_portal(path, query)
         if path in ("/", "/index.html") or path in PAGE_PATHS:       # the page's own sections (/jobs, /datasets ...) are the same page
             return self._send(200, hub.index_html())
+        if path == "/api/ping":
+            return self._json(hub.about())
         if path == "/api/state" and hub.state_provider is not None:
             return self._json(hub.state_provider())
         if path == "/api/metrics":

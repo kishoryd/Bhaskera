@@ -84,17 +84,29 @@ def _cmdline(pid: int) -> bytes:
         return f.read()
 
 
+def own_dashboard(port: int, pid: Optional[int] = None) -> bool:
+    """Whether a dashboard, or a session connected to one, of this same user listens on the port."""
+    pid = pid or _holder(port)
+    try:
+        return bool(pid) and _owner(pid) == os.getuid() and any(name in _cmdline(pid) for name in (b"bhaskera-dashboard", b"bhaskera.launcher.dashboard"))
+    except OSError:
+        return False
+
+
 def free_own_dashboard(port: int, wait: float = 6.0) -> bool:
     """Free ``port`` when it is held by an old dashboard of this same user (one whose terminal was closed and that is still running).
 
     Without this the new dashboard moved to another port, and the tunnel command typed before still pointed at the old one: the browser
-    got "channel open failed: Connection refused" for ever. Only a process of this user whose command line is bhaskera-dashboard is stopped."""
+    got "channel open failed: Connection refused" for ever. Only a dashboard of this user that nobody uses is stopped."""
     import time
     pid = _holder(port)
     if not pid or pid == os.getpid():
         return is_free(port)
     try:
-        if _owner(pid) != os.getuid() or b"bhaskera-dashboard" not in _cmdline(pid):
+        if not own_dashboard(port, pid):
+            return False
+        from . import join
+        if join.in_use(join.ping(port)):         # other people may be working on it
             return False
         os.kill(pid, 15)
     except OSError:
@@ -154,6 +166,12 @@ def pin(name: str, port: int) -> None:
     data = _load()
     data[name] = {"port": port, "pid": None, "host": None}
     _save(data)
+
+
+def pin_if_new(name: str, port: int) -> None:
+    """``pin``, unless the port is that already: the note of which process listens there is kept."""
+    if current(name, 0) != port or not _load().get(name):
+        pin(name, port)
 
 
 def remember(name: str, port: int, pid: Optional[int] = None) -> None:

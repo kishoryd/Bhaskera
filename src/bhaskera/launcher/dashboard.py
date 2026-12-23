@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import Optional
 
 from bhaskera import downloads
-from bhaskera.launcher import launch, ports, ray_hub, share
+from bhaskera.launcher import join, launch, ports, ray_hub, share
 
 logger = logging.getLogger("bhaskera.dashboard")
 
@@ -522,12 +522,12 @@ def hop_to_internet_node(args: list[str]) -> None:
     os.execvp("ssh", ["ssh", "-t", "-t", host, remote])
 
 
-def _remote_command(port: Optional[int] = None) -> str:
+def _remote_command(port: Optional[int] = None, api: Optional[int] = None) -> str:
     """What the laptop runs on the login node: load the module, or call this tool by its full path when the
     copy in use was installed by the user and there is no module. ``port`` is the page's port that the tunnel in the same command
     forwards to: the page is started on exactly that port, so a command typed earlier can never point at a port nobody listens on."""
     module = os.environ.get("BHASKERA_MODULE", "")
-    extra = f" --hub-port {port}" if port else ""
+    extra = (f" --hub-port {port}" if port else "") + (f" --api-port {api}" if api else "")
     run = paths.run_folder()
     if run and _SAFE_PATH.fullmatch(str(run)):
         extra += f" --workdir {run}"           # the laptop's shell starts in the home folder: open the page on this run folder
@@ -538,18 +538,23 @@ def _remote_command(port: Optional[int] = None) -> str:
     return f"bash -lc '{tool} ray{extra}'"
 
 
+def api_port() -> int:
+    """Login-node port of your own where a session passes programs on to the gateway, whichever login node that runs on (see join.py)."""
+    return ports.current("api", 10000)
+
+
 def api_forwards(local_port: int) -> tuple[tuple[int, int], ...]:
-    """The gateway for API keys, so that programs on the laptop reach it through the dashboard's tunnel. It may start later than the
-    tunnel: ssh connects to the port only when a program uses it."""
+    """The gateway for API keys, so that programs on the laptop reach it through the dashboard's tunnel."""
     if local_port == share.GATEWAY_PORT:                       # the page was given that port on the laptop
         return ()
-    return ((share.GATEWAY_PORT, (share.gateway_state() or {}).get("port") or share.GATEWAY_PORT),)
+    return ((share.GATEWAY_PORT, api_port()),)
 
 
 def laptop_command(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT, node: str = "") -> str:
     """The one command to run on a laptop: it logs in and runs this tool, which does the rest. With ``node`` (for example ``login01``),
     the page is started on that login node, whichever one the address would have handed out (see ``tunnel_command``)."""
-    return tunnel_command(cfg, local_port, hub_port(), node=node, remote=_remote_command(hub_port()), also=api_forwards(local_port))
+    also = api_forwards(local_port)
+    return tunnel_command(cfg, local_port, hub_port(), node=node, remote=_remote_command(hub_port(), also[0][1] if also else None), also=also)
 
 
 def ssh_config_block(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT) -> str:
@@ -562,8 +567,9 @@ def ssh_config_block(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT) -> st
     opts = ssh_options(cfg).split()
     if opts:
         lines.append(f"    Port {opts[1]}")
-    lines += [*(f"    LocalForward {a} localhost:{b}" for a, b in ((local_port, hub_port()), *api_forwards(local_port))),
-              f"    RemoteCommand {_remote_command(hub_port())}",
+    also = api_forwards(local_port)
+    lines += [*(f"    LocalForward {a} localhost:{b}" for a, b in ((local_port, hub_port()), *also)),
+              f"    RemoteCommand {_remote_command(hub_port(), also[0][1] if also else None)}",
               "    RequestTTY yes", "    ServerAliveInterval 30"]
     return "\n".join(lines)
 
@@ -604,17 +610,20 @@ def _print_laptop_command(cfg: DashboardConfig, local_port: int, node: str, stal
         print(hint)
         print()
     if stale:
-        _die(f"the port {wanted_port} of this login node, which the command you ran forwards to, is used by another program. "
-             "Press Ctrl-C there and run the command printed above instead; it fits the port that is free now.")
+        _die(f"the port {wanted_port} of this login node, which the command you ran forwards to, is used by another program, "
+             "or by a dashboard of another run folder that is in use. Press Ctrl-C there and run the command printed above instead; "
+             "it fits the port that is free now.")
     print(f"Then open http://localhost:{local_port} in a browser: your running jobs, with their Ray Dashboards,")
     print("charts and MLflow, are linked from that page.")
     for port, _ in api_forwards(local_port):
-        print(f"Programs on your laptop can use shared models at http://localhost:{port}/v1 while the gateway runs on the same login node.")
+        print(f"Programs on your laptop can use shared models at http://localhost:{port}/v1 while the gateway is running.")
+    print("Everybody who uses this account can run the same command at the same time: they all get the same dashboard.")
     print()
 
 
 def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_port: int = _LAPTOP_PORT, node: str = "",
-            wanted_port: Optional[int] = None) -> None:
+            wanted_port: Optional[int] = None, shared: bool = False) -> None:
+    """``shared``: started in the background by a session (see join.py), for everybody who uses the account."""
     # No node is pinned unless --node names one, so the page and the tunnel land on the same login node.
     stale = False
     if wanted_port and not info:
@@ -650,9 +659,42 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
              "'bhaskera-dashboard ray' of yours running? Stop it first (Ctrl-C).")
     built["hub"] = hub
     hub_ready.set()
-    print(f"Open http://localhost:{local_port} in your browser. Keep this window open; it closes with Ctrl-C.")
-    print("Jobs that start later are added by themselves, and MLflow stays available after they end.\n", flush=True)
-    _watch(hub, server)
+    join.announce(hub_port())
+    if shared:
+        signal.signal(signal.SIGTERM, lambda *_: hub.stopping.set())
+    else:
+        print(f"Open http://localhost:{local_port} in your browser. Keep this window open; it closes with Ctrl-C.")
+        print("Jobs that start later are added by themselves, and MLflow stays available after they end.\n", flush=True)
+    try:
+        _watch(hub, server, idle_stop=join.IDLE_STOP if shared else None)
+    finally:
+        join.forget()
+
+
+def cmd_join(cfg: DashboardConfig, job: Optional[str], local_port: int, wanted_port: int, wanted_api_port: Optional[int]) -> None:
+    """What the laptop's command runs: open the dashboard of this account, starting it first when it is not running."""
+    command = [sys.executable, "-m", "bhaskera.launcher.dashboard", "ray", "--here", "--stay", "--shared", "--no-save",
+               "--hub-port", str(wanted_port), "--ray-port", str(local_port), "--store", str(cfg.store), *(["--job", job] if job else [])]
+    if ports.is_free(wanted_port) or ports.own_dashboard(wanted_port):
+        ports.pin_if_new("hub", wanted_port)
+    try:
+        join.session(command, wanted_port, wanted_api_port, local_port, may_listen=ports.own_dashboard)
+    except join.JoinError as e:
+        ports.claim("hub", 20000)
+        _print_laptop_command(cfg, local_port, "", False, None)
+        _die(f"{e}\nIf the port was the problem, run the command printed above instead.")
+
+
+def cmd_ray_stop() -> None:
+    """Stop the dashboard that everybody on this account shares."""
+    found = join.find()
+    if found is None:
+        print("No dashboard of this run folder is running.")
+        return
+    try:
+        print(f"Stopped the dashboard on {found.node}. Jobs keep running." if found.stop() else f"The dashboard on {found.node} did not answer.")
+    finally:
+        found.close()
 
 
 def _warm_mlflow(sock: str) -> None:
@@ -812,6 +854,7 @@ def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow:
         docs_url=os.environ.get("BHASKERA_DOCS_URL", "https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/"))
     hub.state_provider, hub.log_provider = builder.build, builder.log
     hub.log_file_provider = builder.log_path
+    hub.stamp = join.stamp()
     kit = launch.find_kit()
     if kit:
         os.environ["BHASKERA_WORKDIR"] = str(kit)   # every part of the page (disk check, ended jobs, the Start buttons) uses the same folder
@@ -905,7 +948,7 @@ def cmd_portal(cfg: DashboardConfig, bind: str, port: int) -> None:
             started[0].terminate()
 
 
-def _watch(hub: "ray_hub.Hub", server, quiet: bool = False) -> None:
+def _watch(hub: "ray_hub.Hub", server, quiet: bool = False, idle_stop: Optional[float] = None) -> None:
     announced_idle = False
     try:
         while True:
@@ -920,6 +963,10 @@ def _watch(hub: "ray_hub.Hub", server, quiet: bool = False) -> None:
             announced_idle = not hub.links()
             if hub.stopping.wait(10):                               # the user logged out on the page
                 print("Logged out from the page: stopping. Your jobs keep running; run the same command to open the page again.", flush=True)
+                break
+            about = hub.about() if idle_stop else None
+            if about and about["idle"] > idle_stop and not about["busy"]:
+                print("Nobody has used the page for a while: stopping. The next person's command starts it again.", flush=True)
                 break
     except KeyboardInterrupt:
         print()
@@ -1024,6 +1071,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--bind", default="127.0.0.1", metavar="ADDRESS",
                    help="'portal' only: the address to listen on (the portal's proxy must reach it). Default 127.0.0.1.")
     p.add_argument("--hub-port", type=int, default=None, metavar="PORT", help="the port the page listens on ('ray': the one the tunnel command forwards to; set by that command).")
+    p.add_argument("--api-port", type=int, default=None, metavar="PORT", help="'ray': the port here that passes programs on your laptop on to the gateway; set by the tunnel command.")
+    p.add_argument("--stop", action="store_true", help="With 'ray': stop the running dashboard, for everybody who uses this account.")
+    p.add_argument("--shared", action="store_true", help=argparse.SUPPRESS)      # the background page that a session starts
     p.add_argument(
         "--no-save",
         action="store_true",
@@ -1116,12 +1166,16 @@ def _run_action(args, cfg: DashboardConfig) -> None:
     elif args.action == "ssh-config":
         cmd_ssh_config(cfg, args.ray_port)
     elif args.action == "ray":
-        # The laptop's command passes --hub-port and starts the page; typed on the cluster, 'ray' only prints that command, so only one
+        if args.stop:
+            return cmd_ray_stop()
+        if args.hub_port and not args.here and not args.info:
+            return cmd_join(cfg, args.job, args.ray_port, args.hub_port, args.api_port)
+        # The laptop's command passes --hub-port and opens the page (above); typed on the cluster, 'ray' only prints that command, so only one
         # window (the laptop's) keeps running. --here keeps the page in this terminal instead.
         print_only = args.info or (args.hub_port is None and not args.here)
         if not print_only:
             hop_to_internet_node(sys.argv[1:])
-        cmd_ray(cfg, args.job, print_only, args.ray_port, args.node, args.hub_port)
+        cmd_ray(cfg, args.job, print_only, args.ray_port, args.node, args.hub_port, args.shared)
         if print_only and not args.info:
             print("Run that command on your laptop: it starts the page and keeps it open. Nothing else needs to run here.")
             print("(To run the page in this terminal instead, for a tunnel of your own: bhaskera-dashboard ray --here)")

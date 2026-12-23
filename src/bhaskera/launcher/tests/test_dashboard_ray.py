@@ -59,8 +59,8 @@ def test_laptop_command_is_fixed_and_contains_no_node(monkeypatch):
     monkeypatch.setattr(dashboard.os, "getuid", lambda: 80029)
     monkeypatch.setenv("BHASKERA_MODULE", "bhaskera/1.1.0")
     cmd = dashboard.laptop_command(_cfg())
-    assert cmd == ('ssh -p 4422 -t -L 8265:localhost:20029 -L 8443:localhost:8443 dlapp@paramrudra.cdacb.in '
-                   '"bash -lc \'module load bhaskera/1.1.0 && bhaskera-dashboard ray --hub-port 20029\'"')
+    assert cmd == ('ssh -p 4422 -t -L 8265:localhost:20029 -L 8443:localhost:10029 dlapp@paramrudra.cdacb.in '
+                   '"bash -lc \'module load bhaskera/1.1.0 && bhaskera-dashboard ray --hub-port 20029 --api-port 10029\'"')
     assert "cbgpu" not in cmd
 
 
@@ -147,10 +147,10 @@ def test_ray_command_can_be_pinned_to_a_login_node(monkeypatch):
     cfg = _cfg(login_node="paramrudra.cdacb.in", user="dlapp", login_port=4422)
     port = dashboard.hub_port()
     plain = dashboard.laptop_command(cfg)
-    assert plain.startswith(f"ssh -p 4422 -t -L 8265:localhost:{port} -L 8443:localhost:8443 dlapp@paramrudra.cdacb.in ")
+    assert plain.startswith(f"ssh -p 4422 -t -L 8265:localhost:{port} -L 8443:localhost:{dashboard.api_port()} dlapp@paramrudra.cdacb.in ")
     pinned = dashboard.laptop_command(cfg, node="login01")
-    hop, api = (f"{dashboard.os.path.expanduser('~')}/.bhaskera/sockets/hop-{p}.sock" for p in (port, 8443))
-    assert pinned.startswith(f"ssh -p 4422 -t -t -L 8265:{hop} -L 8443:{api} dlapp@paramrudra.cdacb.in \"mkdir -p -m 700 ~/.bhaskera/sockets && ssh -t -t -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -L {hop}:localhost:{port} -L {api}:localhost:8443 login01 ")
+    hop, api = (f"{dashboard.os.path.expanduser('~')}/.bhaskera/sockets/hop-{p}.sock" for p in (port, dashboard.api_port()))
+    assert pinned.startswith(f"ssh -p 4422 -t -t -L 8265:{hop} -L 8443:{api} dlapp@paramrudra.cdacb.in \"mkdir -p -m 700 ~/.bhaskera/sockets && ssh -t -t -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -L {hop}:localhost:{port} -L {api}:localhost:{dashboard.api_port()} login01 ")
     assert "module load bhaskera/1.0.0 && bhaskera-dashboard ray" in pinned and "ssh -J" not in pinned
 
 
@@ -162,7 +162,7 @@ def test_ssh_config_block(monkeypatch):
     block = dashboard.ssh_config_block(dashboard.DashboardConfig())
     assert "Host bhaskera-ray" in block
     assert "HostName login.example.org" in block and "User alice" in block and "Port 4422" in block
-    assert "LocalForward 8265 localhost:" in block and "LocalForward 8443 localhost:8443" in block and block.count("LocalForward") == 2
+    assert "LocalForward 8265 localhost:" in block and f"LocalForward 8443 localhost:{dashboard.api_port()}" in block and block.count("LocalForward") == 2
     assert "module load bhaskera/1.1.0" in block and "ServerAliveInterval 30" in block
 
 
@@ -193,12 +193,9 @@ def test_ensure_mlflow_starts_it_once(monkeypatch, capsys):
     assert started == [40029] and "MLflow is running" in capsys.readouterr().out
 
 
-def test_the_tunnel_follows_the_gateway_port(monkeypatch):
-    monkeypatch.setattr(dashboard.share, "gateway_state", lambda: {"port": 9001})
-    assert " -L 8443:localhost:9001 " in dashboard.laptop_command(_cfg())
-    assert "LocalForward 8443 localhost:9001" in dashboard.ssh_config_block(_cfg())
-    taken = dashboard.laptop_command(_cfg(), local_port=8443)              # the page itself uses that port on the laptop
-    assert taken.count("-L ") == 1 and "9001" not in taken
+def test_the_api_is_left_out_when_the_page_uses_its_port_on_the_laptop():
+    taken = dashboard.laptop_command(_cfg(), local_port=8443)
+    assert taken.count("-L ") == 1 and "--api-port" not in taken
 
 
 def test_hub_jobs_are_the_running_bhaskera_jobs_or_the_one_asked_for():
