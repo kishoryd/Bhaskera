@@ -1,11 +1,30 @@
-# CPU tests on every push and pull request: the launcher, recipes, dashboard and data tools.
-# Training, parallelism and GPU tests need the cluster; run those there before merging (see CONTRIBUTING.md).
+# Checks on every pull request and on every push to main. All of them must pass before a merge.
+# GPU tests need a cluster; run those there before merging (see CONTRIBUTING.md).
 name: tests
 on:
   push:
+    branches: [main]
   pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  cpu:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install ruff==0.17.8
+      - run: ruff check src scripts
+
+  # The dashboard and the job tools must also work where torch is not installed.
+  launcher:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -13,13 +32,63 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: python -m pip install numpy pyyaml requests pytest huggingface_hub
+      - run: python -m pip install numpy pyyaml requests pytest pytest-cov huggingface_hub
       - name: launcher tests
         env:
           PYTHONPATH: src
+          COVERAGE_FILE: .coverage.launcher
         run: |
           T=src/bhaskera/launcher/tests
-          python -m pytest -q $T \
+          python -m pytest -q --cov=bhaskera --cov-report= $T \
             --ignore=$T/test_mm_eval.py --ignore=$T/test_serve.py \
-            --ignore=$T/test_train_quiet.py --ignore=$T/test_mlflow_cache.py \
-            --deselect $T/test_vision_loop.py
+            --ignore=$T/test_train_quiet.py --ignore=$T/test_mlflow_cache.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-launcher
+          path: .coverage.launcher
+          include-hidden-files: true
+
+  # Every test, with torch for the CPU and the libraries of the shared install.
+  everything:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: .github/requirements-ci.txt
+      - run: python -m pip install -r .github/requirements-ci.txt
+      - name: all tests
+        env:
+          PYTHONPATH: src
+          COVERAGE_FILE: .coverage.everything
+          OMP_NUM_THREADS: "2"
+          MLFLOW_ALLOW_FILE_STORE: "true"
+        run: |      # test_serve_ray.py starts a real Ray Serve; it runs on the cluster
+          python -m pytest -q --cov=bhaskera --cov-report= src --ignore=src/bhaskera/launcher/tests/test_serve_ray.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-everything
+          path: .coverage.everything
+          include-hidden-files: true
+
+  coverage:
+    needs: [launcher, everything]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+      - run: python -m pip install coverage
+      - run: |
+          coverage combine .coverage.launcher .coverage.everything
+          coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+          coverage report --skip-covered

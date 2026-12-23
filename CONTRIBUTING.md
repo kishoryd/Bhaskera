@@ -10,11 +10,24 @@ export PYTHONPATH=$PWD/src
 
 On your own machine, use Python 3.11 and run `pip install -e .` instead.
 
+## How a change gets in
+
+1. Make a branch from `main`, for example `git switch -c gateway-stop`. One branch does one thing.
+2. Commit in small steps. The first line of a commit says what changes for the user or the code.
+3. Open a pull request and fill in its form. GitHub runs the checks below.
+4. Merge when every check has passed. Nobody pushes to `main` directly.
+5. Update a shared install only from `main`, after its checks have passed.
+
 ## Test
 
 ```bash
+pip install pytest ruff==0.17.8
+ruff check src scripts              # mistakes such as unused or undefined names
 python -m pytest -q src             # tests that need a GPU skip themselves without one
 ```
+
+GitHub runs `lint`, `launcher` (the dashboard and job tools without torch) and `everything` (all tests, torch on the CPU), and shows
+how much of the code the tests reach on the run's summary page.
 
 Run the full suite on a GPU node before asking for a merge. A change to training also needs a short GPU run against
 `main` with the same recipe: compare step time, memory and the first losses.
