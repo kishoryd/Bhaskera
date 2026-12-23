@@ -84,7 +84,7 @@ training:
 checkpoint:
   enabled: true
   save_dir: "/scratch/<project>/<username>/checkpoints/llama33_70b_pipeline"
-  save_interval: 1000
+  save_every_steps: 1000
   keep_last_n: 2
 
 logging:

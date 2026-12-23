@@ -258,7 +258,7 @@ class TrainingConfig:
 class CheckpointConfig:
     enabled: bool = True    # save checkpoints
     save_dir: str = "./checkpoints"    # checkpoint folder (the run's name is added as a sub-folder)
-    save_interval: int = 1           # epochs between checkpoints (steps for the pipeline strategy)
+    save_interval: int = 1           # epochs between checkpoints (the pipeline strategy goes by save_every_steps only)
     save_every_steps: int = 500      # also save every N steps, so a failed job loses at most that much (0: only at the end of an epoch)
     keep_last_n: int = 2             # keep the newest N checkpoints (0: all); raise it to be able to roll back further
     resume_step: int = 0             # resume from this step instead of the latest checkpoint (0: the latest)

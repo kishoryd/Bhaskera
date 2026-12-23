@@ -454,11 +454,11 @@ def build(form: dict, workdir: Path) -> dict:
         "logging": {"tracker": "mlflow", "project": "bhaskera", "run_name": save_name, "mlflow_log_adapter": not full, "mlflow_eval_samples": 5},
         "monitoring": {"dashboard_host": "127.0.0.1"},
     }
-    _set_parallelism(recipe, form, key, method, full, multimodal, seq_len, save_every)
+    _set_parallelism(recipe, form, key, method, full, multimodal, seq_len)
     return finish(recipe, form, workdir)
 
 
-def _set_parallelism(recipe: dict, form: dict, key: str, method: dict, full: bool, multimodal: bool, seq_len: int, save_every: int) -> None:
+def _set_parallelism(recipe: dict, form: dict, key: str, method: dict, full: bool, multimodal: bool, seq_len: int) -> None:
     """Fill in training.distributed for the chosen method, with expert or context parallelism if asked for."""
     dist = recipe["training"]["distributed"]
     if method["strategy"] == "ddp":
@@ -483,7 +483,6 @@ def _set_parallelism(recipe: dict, form: dict, key: str, method: dict, full: boo
         stages = _num(form.get("stages"), "pipeline stages", 2, 1024, default=4)
         microbatches = _num(form.get("microbatches"), "micro-batches", 1, 4096, default=2 * stages)
         dist["pipeline"] = {"stages": stages, "microbatches": microbatches, "schedule": "1f1b", "activation_checkpointing": True}
-        recipe["checkpoint"]["save_interval"] = save_every
 
 
 def finish(recipe: dict, form: dict, workdir: Path) -> dict:

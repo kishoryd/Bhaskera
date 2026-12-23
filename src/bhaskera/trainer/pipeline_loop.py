@@ -40,12 +40,14 @@ from torch.distributed.pipelining import PipelineStage, Schedule1F1B, ScheduleGP
 from bhaskera.utils import gpu_info
 from bhaskera.utils.loggers.base import phase_span
 from bhaskera.trainer.eval_metrics import token_accuracy_from_hidden
+from bhaskera.distributed.checkpoint import _cleanup_old_checkpoints
 from bhaskera.distributed.pipeline import _DTYPES, PipelineInfo, Stage, canonical_name
 from bhaskera.utils.throughput import ThroughputTracker
 from bhaskera.utils.peak_mem import peak_mem_gib
 from bhaskera.utils.node_stats import (flatten as flatten_node_reports, gather_node_reports,
                                        summary_line as node_summary_line)
 
+from .checkpointing import step_save_due
 from .optim import build_optimizer, build_scheduler
 
 logger = logging.getLogger(__name__)
@@ -90,11 +92,12 @@ def _make_loss(stage: Stage, microbatches: int):
 
 
 def _save_lora(stage: Stage, info: PipelineInfo, save_dir: str, step: int, rank: int,
-               optimizer=None, scheduler=None) -> None:
+               optimizer=None, scheduler=None, keep_last_n: int = 0) -> None:
     """Copy 0 of every stage writes its LoRA tensors (under unsplit-model names) and, when
     given, its optimizer/scheduler state; rank 0 writes the .complete sentinel last (same
     convention as the FSDP/DDP checkpoints). Copies hold identical weights and optimizer
-    state (gradients are averaged), so copy 0 speaks for all."""
+    state (gradients are averaged), so copy 0 speaks for all. Then rank 0 removes all but the newest
+    keep_last_n checkpoints (0 keeps all)."""
     out = os.path.join(save_dir, f"step_{step}")
     if info.copy == 0:
         os.makedirs(out, exist_ok=True)
@@ -110,6 +113,7 @@ def _save_lora(stage: Stage, info: PipelineInfo, save_dir: str, step: int, rank:
     if rank == 0:
         open(os.path.join(out, ".complete"), "w").close()
         logger.info(f"saved LoRA weights for {info.stages} stages to {out}")
+        _cleanup_old_checkpoints(save_dir, keep_last_n)
 
 
 def _publish_adapter(stage: Stage, info: PipelineInfo, cfg, tracker, step: int, rank: int) -> None:
@@ -435,6 +439,7 @@ def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_datase
     step, epoch = 0, 0
     if ckpt.enabled:
         step = _resume(stage, info, optimizer, scheduler, ckpt.save_dir, rank, device)
+    start_step = step
     if startup_watchdog is not None:
         startup_watchdog.phase("first batch + first step")
     throughput.reset_step_clock()
@@ -510,15 +515,15 @@ def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_datase
             if val_dataset is not None and eval_steps > 0 and step % eval_steps == 0:
                 _evaluate(stage, info, val_dataset, cfg, device, rank, act_dtype, tracker, epoch, step)
                 throughput.reset_step_clock()
-            if ckpt.enabled and ckpt.save_interval > 0 and step % ckpt.save_interval == 0:
+            if step_save_due(ckpt, step, train_cfg.max_steps):
                 with phase_span(tracker if rank == 0 else None, "checkpoint", step=step):
-                    _save_lora(stage, info, ckpt.save_dir, step, rank, optimizer, scheduler)
+                    _save_lora(stage, info, ckpt.save_dir, step, rank, optimizer, scheduler, ckpt.keep_last_n)
                 throughput.reset_step_clock()
             if step >= train_cfg.max_steps:
                 break
         epoch += 1
-    if ckpt.enabled:
+    if ckpt.enabled and step > start_step:
         with phase_span(tracker if rank == 0 else None, "checkpoint", step=step):
-            _save_lora(stage, info, ckpt.save_dir, step, rank, optimizer, scheduler)
+            _save_lora(stage, info, ckpt.save_dir, step, rank, optimizer, scheduler, ckpt.keep_last_n)
     _publish_adapter(stage, info, cfg, tracker, step, rank)
     dist.barrier()

@@ -86,7 +86,7 @@ training:
 checkpoint:
   enabled: true
   save_dir: /scratch/<project>/<username>/bhaskera-runs/checkpoints/qwen3-30b-a3b-lora-pipeline
-  save_interval: 500
+  save_every_steps: 500
   keep_last_n: 2
 logging:
   tracker: mlflow

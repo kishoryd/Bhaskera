@@ -102,3 +102,34 @@ def test_pipeline_rejects_gpt_oss_with_a_clear_message(tmp_path):
     cfg.model.name = str(tmp_path)
     with pytest.raises(ValueError, match="gpt_oss"):
         build_stage(cfg, 0, 8, torch.device("cpu"))
+
+
+def _saved(tmp_path, monkeypatch, steps, keep):
+    from types import SimpleNamespace
+    from bhaskera.trainer import pipeline_loop
+    monkeypatch.setattr(pipeline_loop.dist, "barrier", lambda *a, **k: None)
+    stage, info = torch.nn.Linear(2, 2), SimpleNamespace(copy=0, stage=0, stages=1, layer_ids=[])
+    monkeypatch.setattr(pipeline_loop, "canonical_name", lambda n, ids: n)
+    for step in steps:
+        pipeline_loop._save_lora(stage, info, str(tmp_path), step, 0, keep_last_n=keep)
+    return sorted(int(p.name[5:]) for p in tmp_path.glob("step_*"))
+
+
+def test_old_pipeline_checkpoints_are_removed(tmp_path, monkeypatch):
+    (tmp_path / "adapter").mkdir()
+    assert _saved(tmp_path, monkeypatch, [5, 90, 100, 110], keep=2) == [100, 110]
+    assert _latest_checkpoint(str(tmp_path))[0] == 110 and (tmp_path / "adapter").is_dir()
+
+
+def test_zero_keeps_every_pipeline_checkpoint(tmp_path, monkeypatch):
+    assert _saved(tmp_path, monkeypatch, [1, 2, 3], keep=0) == [1, 2, 3]
+
+
+def test_shipped_pipeline_recipes_save_every_n_steps():
+    from bhaskera.trainer.checkpointing import step_save_due
+    root = os.path.join(os.path.dirname(__file__), *[".."] * 4)
+    files = glob.glob(os.path.join(root, "slurm", "recipes", "*pipeline.yaml"))
+    assert files
+    for f in files:
+        ck = load_config(f).checkpoint
+        assert [s for s in range(1, 1201) if step_save_due(ck, s, 1200)] == [500, 1000] and ck.keep_last_n == 2
