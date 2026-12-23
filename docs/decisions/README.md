@@ -13,6 +13,7 @@ One short note for each choice that shapes the code: what was chosen, why, and w
 | [7. MLflow in files](0007-mlflow-in-files.md) | No database for runs |
 | [8. The dashboard](0008-dashboard.md) | One plain page that starts jobs through `submit.sh` |
 | [9. Sharing models](0009-sharing-models.md) | One gateway with API keys in front of vLLM |
+| [10. Dated releases](0010-dated-releases.md) | The version stays 1.0.0, and only tested builds are installed |
 
 Notes 1 to 9 were written in December 2026, for choices that were already in the code.
 

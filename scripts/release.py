@@ -1,27 +1,32 @@
-"""Release hygiene: check that a release is consistent, cut the CHANGELOG section, and build the bundle.
+"""Releases of ExaAI: dated builds of one version, made only from commits that passed every check on GitHub.
 
     python scripts/release.py check              # is this commit ready to release? (exit 1 when something blocks it)
-    python scripts/release.py prepare 1.1.0      # CHANGELOG: turn [Unreleased] into [1.1.0] - <today>, bump pyproject and the module file
+    python scripts/release.py prepare            # CHANGELOG: give the entries under "Next" today's date
+    python scripts/release.py tested <commit> --repo <owner/name>     # did this commit pass the checks on GitHub? (exit 1 when not)
+    python scripts/release.py notes <tag>        # the CHANGELOG entries of a release
     python scripts/release.py bundle             # dist/exaai-<version>-<commit>.tar.gz plus its .sha256 (git archive of HEAD)
 
-``check`` looks at: the version in ``pyproject.toml`` against the module file, the install script and the newest CHANGELOG section;
-a CHANGELOG entry for every change since the tag; a clean working tree; that no local-only file (CLAUDE.md, secrets) is tracked;
-whether the git tag for the version exists and points at HEAD; a licence file (a warning: whether to publish one is the owner's call).
-It never moves a tag and never pushes: it prints the commands, and a person runs them.
+A release is the tag ``v<version>-<date>``, for example v1.0.0-2026-12-21; a second one on the same day ends in ``.2``. CONTRIBUTING.md
+has the steps. This script never moves a tag and never pushes: it prints the commands, and a person runs them.
 """
 from __future__ import annotations
 
 import argparse
 import datetime as _dt
 import hashlib
+import json
+import os
 import re
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 from typing import Optional
 
 LOCAL_ONLY = ("CLAUDE.md", ".env", "id_rsa", "id_ed25519", "credentials.json")
 LICENCE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING")
+CHECKS = ("lint", "launcher", "everything", "coverage")      # the jobs of .github/workflows/tests.yml
+DATE = r"\d{4}-\d{2}-\d{2}(?:\.\d+)?"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -36,18 +41,25 @@ def project_version(root: Path) -> str:
     return m.group(1)
 
 
-def changelog_sections(text: str) -> dict[str, str]:
-    """{'Unreleased': body, '1.0.0': body, ...} from a Keep-a-Changelog file."""
+def changelog_entries(text: str, version: str) -> dict[str, str]:
+    """{'Next': body, '2026-12-21': body, ...} of one version, in the order of the file."""
     out: dict[str, str] = {}
-    name = None
+    inside, name = False, None
     for line in text.splitlines():
-        m = re.match(r"^## \[([^\]]+)\]", line)
-        if m:
-            name = m.group(1)
+        if line.startswith("## "):
+            inside, name = line.startswith(f"## [{version}]"), None
+        elif inside and re.fullmatch(rf"### (Next|{DATE})", line.strip()):
+            name = line.strip()[4:]
             out[name] = ""
         elif name is not None:
             out[name] += line + "\n"
-    return out
+    return {k: v.strip() for k, v in out.items()}
+
+
+def release_tags(root: Path, version: str) -> list[str]:
+    """The release tags of a version, oldest first."""
+    tags = [x for x in _git(root, "tag", "-l", f"v{version}-*").splitlines() if re.fullmatch(rf"v{re.escape(version)}-{DATE}", x)]
+    return sorted(tags, key=lambda x: [int(n) for n in re.findall(r"\d+", x)])
 
 
 def module_files(root: Path) -> list[Path]:
@@ -73,16 +85,14 @@ def check(root: Path) -> list[tuple[str, str]]:
             found.append(("ok", "module file matches"))
 
     cl = root / "CHANGELOG.md"
-    sections = changelog_sections(cl.read_text()) if cl.exists() else {}
-    if not cl.exists():
-        found.append(("error", "no CHANGELOG.md"))
-    elif v not in sections and "Unreleased" not in sections:
-        found.append(("error", f"CHANGELOG.md has no [{v}] or [Unreleased] section"))
+    entries = changelog_entries(cl.read_text(), v) if cl.exists() else {}
+    dates = [d for d in entries if d != "Next"]
+    if not entries:
+        found.append(("error", f"CHANGELOG.md has no dated entries under [{v}]"))
     else:
-        if v in sections:
-            found.append(("ok", f"CHANGELOG has a [{v}] section"))
-        if sections.get("Unreleased", "").strip():
-            found.append(("warn", "CHANGELOG still has text under [Unreleased]: run `release.py prepare <version>` to date it"))
+        found.append(("ok", f"CHANGELOG has entries for {v}"))
+    if entries.get("Next"):
+        found.append(("warn", "CHANGELOG has changes under Next: run `python scripts/release.py prepare` to date them"))
 
     if (root / ".git").exists():
         dirty = _git(root, "status", "--porcelain")
@@ -90,19 +100,17 @@ def check(root: Path) -> list[tuple[str, str]]:
         tracked = _git(root, "ls-files").splitlines()
         bad = [f for f in tracked if Path(f).name in LOCAL_ONLY]
         found.append(("error", f"local-only file is tracked: {', '.join(bad)}") if bad else ("ok", "no local-only file is tracked"))
-        tag = f"v{v}"
-        tagged = _git(root, "rev-parse", "-q", "--verify", f"refs/tags/{tag}^{{commit}}")
+        tags = release_tags(root, v)
         head = _git(root, "rev-parse", "HEAD")
-        if not tagged:
-            found.append(("warn", f"tag {tag} does not exist yet: git tag -a {tag} -m \"Release {v}\" && git push origin {tag}"))
-        elif tagged != head:
-            found.append(("warn", f"tag {tag} points at {tagged[:7]}, not HEAD {head[:7]}: a released version should not move; "
-                                  f"use a new version, or move the tag on purpose with `git tag -f -a {tag} -m ... {head[:7]}` and `git push --force origin refs/tags/{tag}`"))
-        else:
-            found.append(("ok", f"tag {tag} points at HEAD"))
-        since = _git(root, "log", "--oneline", f"{tag}..HEAD") if tagged else ""
-        if since and "Unreleased" in sections and not sections["Unreleased"].strip():
-            found.append(("warn", f"{len(since.splitlines())} commits since {tag} but [Unreleased] is empty"))
+        here = [x for x in tags if _git(root, "rev-parse", f"{x}^{{commit}}") == head]
+        new = f"v{v}-{dates[0]}" if dates else ""
+        if here:
+            found.append(("ok", f"this commit is the release {here[-1]}"))
+        elif new and new not in tags:
+            found.append(("ok", f"next release: git tag -a {new} -m \"ExaAI {v}, {dates[0]}\" && git push origin {new}"))
+        elif tags and "Next" not in entries:
+            count = len(_git(root, "log", "--oneline", f"{tags[-1]}..HEAD").splitlines())
+            found.append(("warn", f"{count} commits since {tags[-1]} and nothing under Next in CHANGELOG.md"))
     else:
         found.append(("warn", "not a git checkout: tag and tree checks skipped"))
 
@@ -113,37 +121,62 @@ def check(root: Path) -> list[tuple[str, str]]:
     return found
 
 
-def prepare(root: Path, version: str, today: Optional[str] = None) -> list[str]:
-    """Date the [Unreleased] section as ``version``, add a fresh empty [Unreleased], bump pyproject and the module file."""
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        raise SystemExit("version must look like 1.2.3")
-    today = today or _dt.date.today().isoformat()
-    changed = []
+def prepare(root: Path, today: Optional[str] = None) -> str:
+    """Give the entries under Next a date, and return it. A second release on one day gets .2, a third .3."""
+    v = project_version(root)
     cl = root / "CHANGELOG.md"
-    text = cl.read_text()
-    if f"## [{version}]" in text:
-        raise SystemExit(f"CHANGELOG.md already has [{version}]")
-    if "## [Unreleased]" not in text:
-        raise SystemExit("CHANGELOG.md has no [Unreleased] section")
-    cl.write_text(text.replace("## [Unreleased]", f"## [Unreleased]\n\n## [{version}] - {today}", 1))
-    changed.append("CHANGELOG.md")
-    py = root / "pyproject.toml"
-    py.write_text(re.sub(r'^(version\s*=\s*)"[^"]+"', rf'\g<1>"{version}"', py.read_text(), count=1, flags=re.M))
-    changed.append("pyproject.toml")
-    old = project_version_from_modules(root)
-    if old and old != version:
-        src = root / "slurm/modulefiles/bhaskera" / f"{old}.lua"
-        new = src.with_name(f"{version}.lua")
-        new.write_text(src.read_text().replace(old, version))
-        changed.append(f"slurm/modulefiles/bhaskera/{version}.lua (copied from {old}.lua; the old file is kept for the old install)")
-    return changed
+    entries = changelog_entries(cl.read_text(), v)
+    if not entries.get("Next"):
+        raise SystemExit("CHANGELOG.md has nothing under \"### Next\": add a line for each change people will notice")
+    day = today or _dt.date.today().isoformat()
+    date, n = day, 2
+    while date in entries:
+        date, n = f"{day}.{n}", n + 1
+    cl.write_text(re.sub(r"^### Next[ \t]*$", f"### {date}", cl.read_text(), count=1, flags=re.M))
+    return date
 
 
-def project_version_from_modules(root: Path) -> Optional[str]:
-    mods = module_files(root)
-    def key(p: Path):
-        return tuple(int(x) if x.isdigit() else 0 for x in p.stem.split("."))
-    return max(mods, key=key).stem if mods else None
+def notes(root: Path, tag: str) -> str:
+    """The CHANGELOG entries of a release tag."""
+    v = project_version(root)
+    m = re.fullmatch(rf"v{re.escape(v)}-({DATE})", tag)
+    if not m:
+        raise SystemExit(f"{tag} is not a release of {v}: a release is called v{v}-<date>, for example v{v}-2026-12-21")
+    text = changelog_entries((root / "CHANGELOG.md").read_text(), v).get(m.group(1))
+    if not text:
+        raise SystemExit(f"CHANGELOG.md has no entries for {m.group(1)}")
+    return text
+
+
+def repo_name(repo: str) -> str:
+    """owner/name from a GitHub address or from owner/name itself."""
+    name = re.sub(r"\.git$", "", re.sub(r"^(https://github\.com/|git@github\.com:)", "", repo.strip().rstrip("/")))
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", name):
+        raise SystemExit(f"not a GitHub repository: {repo}")
+    return name
+
+
+def tested(commit: str, repo: str, api: str = "https://api.github.com") -> tuple[bool, str]:
+    """(passed, what to tell the user) for a commit's checks on GitHub. Anything that is not a clear pass counts as not passed."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        return False, f"not a full commit id: {commit}"
+    ask = urllib.request.Request(f"{api}/repos/{repo_name(repo)}/commits/{commit}/check-runs?per_page=100",
+                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "exaai-release"})
+    if os.environ.get("GITHUB_TOKEN"):
+        ask.add_header("Authorization", "Bearer " + os.environ["GITHUB_TOKEN"])
+    try:
+        with urllib.request.urlopen(ask, timeout=20) as r:
+            runs = json.load(r)["check_runs"]
+        latest = {r["name"]: r for r in sorted(runs, key=lambda r: r["id"]) if r["app"]["slug"] == "github-actions"}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return False, f"could not read the check results from GitHub ({e}); try again in a few minutes"
+    failed = [c for c in CHECKS if c in latest and latest[c]["status"] == "completed" and latest[c]["conclusion"] != "success"]
+    if failed:
+        return False, f"failed on GitHub: {', '.join(failed)}"
+    waiting = [c for c in CHECKS if c not in latest or latest[c]["status"] != "completed"]
+    if waiting:
+        return False, f"no result yet from GitHub for: {', '.join(waiting)}. The checks take about 7 minutes after a merge"
+    return True, f"passed on GitHub: {', '.join(CHECKS)}"
 
 
 def bundle(root: Path, out_dir: Optional[Path] = None) -> tuple[Path, str]:
@@ -169,8 +202,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
     sub = p.add_subparsers(dest="action", required=True)
     sub.add_parser("check")
-    pp = sub.add_parser("prepare")
-    pp.add_argument("version")
+    sub.add_parser("prepare")
+    te = sub.add_parser("tested")
+    te.add_argument("commit")
+    te.add_argument("--repo", required=True, help="owner/name, or the repository's GitHub address")
+    te.add_argument("--api", default="https://api.github.com", help=argparse.SUPPRESS)
+    no = sub.add_parser("notes")
+    no.add_argument("tag")
     sub.add_parser("bundle")
     a = p.parse_args(argv)
     root = Path(a.root)
@@ -182,9 +220,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         print("\nready to release" if not errors else f"\n{errors} problem(s) block the release")
         return 1 if errors else 0
     if a.action == "prepare":
-        for f in prepare(root, a.version):
-            print("updated", f)
-        print("review the diff, commit, then: python scripts/release.py check")
+        print(f"CHANGELOG.md: the changes under Next are now dated {prepare(root)}")
+        print("commit it, merge the pull request, and tag main once its checks have passed (python scripts/release.py check prints the command)")
+        return 0
+    if a.action == "tested":
+        passed, text = tested(a.commit, a.repo, a.api)
+        print(text)
+        return 0 if passed else 1
+    if a.action == "notes":
+        print(notes(root, a.tag))
         return 0
     tarball, digest = bundle(root)
     print(f"{tarball}\nsha256 {digest}")

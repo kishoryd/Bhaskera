@@ -1,0 +1,33 @@
+# Publishes a release when a tag such as v1.0.0-2026-12-21 is pushed.
+# The tagged commit must be on main, must have passed every check there, and must have its entries in CHANGELOG.md.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+  checks: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.ref_name }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: The commit is on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: The commit passed every check
+        run: python scripts/release.py tested "$(git rev-parse HEAD)" --repo "$GITHUB_REPOSITORY"
+      - name: The changelog has entries for this date
+        run: python scripts/release.py notes "$TAG" | tee "$RUNNER_TEMP/notes.md"
+      - run: python scripts/release.py bundle
+      - name: Publish
+        run: gh release create "$TAG" dist/* --verify-tag --title "ExaAI ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
