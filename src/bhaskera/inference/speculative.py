@@ -121,8 +121,6 @@ class SpeculativeDecoder:
         target_past_kv=None,
         draft_past_kv=None,
     ) -> Tuple[torch.Tensor, object, object]:
-        batch = input_ids.shape[0]
-
         draft_tokens, draft_probs, draft_past_kv = self._draft_generate(
             input_ids, draft_past_kv
         )

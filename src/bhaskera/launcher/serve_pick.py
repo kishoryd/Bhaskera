@@ -234,7 +234,7 @@ def resolve_args(argv: list[str], store: Optional[str] = None) -> list[str]:
     if choice["fallback_from"] and choice["engine"] == choice["fallback_from"]:
         raise recommend.RecommendError(f"{choice['engine']} is needed for this model: {choice['warnings'][0]}")
     out, skip = [], False
-    for i, tok in enumerate(argv):
+    for tok in argv:
         if skip:
             skip = False
             continue

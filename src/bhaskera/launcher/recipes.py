@@ -416,7 +416,7 @@ def _lora_section(full: bool, rank: int) -> dict:
 
 def build(form: dict, workdir: Path) -> dict:
     """The recipe as a dict, from the form; raises RecipeError. The checks run in the order the form is filled in."""
-    name = _recipe_name(form)
+    _recipe_name(form)                                    # a missing name is reported first
     save_name = _save_name(form)
     key, method, kind, modalities = _choice(form)
     full = _tuning_is_full(form, key)
@@ -525,7 +525,6 @@ def custom(form: dict, workdir: Path) -> dict:
     for needle in ("<project>", "<username>", "REPLACE_", "RUN_NAME", "TOKENIZED_TRAIN", "TOKENIZED_VAL"):
         if needle in values:
             raise RecipeError(f"the recipe still has a placeholder ({needle}): put a real value there")
-    name = form["name"]
     if form.get("copy") or form.get("save_name"):         # a copy, or a name given for the trained model: its own run name and folder
         save_name = _save_name(form)
         recipe.setdefault("logging", {})["run_name"] = save_name

@@ -659,7 +659,7 @@ def _parser() -> argparse.ArgumentParser:
         if what in ("add", "set"):
             d = share.LIMITS if what == "add" else {}
 
-            def default(k):
+            def default(k, d=d):
                 return f" (default {d[k] or 'no limit'})" if d else ""
             q.add_argument("--models", nargs="+", help="shared names this person may use (default: all); `--models all` allows all again")
             q.add_argument("--rpm", type=int, help=f"requests per minute, 0 for no limit{default('rpm')}")

@@ -289,7 +289,7 @@ def test_a_session_ends_when_the_page_is_stopped(capsys):
 
 def test_a_port_that_serves_another_run_folder_is_refused(ssh, monkeypatch, tmp_path):
     """Two run folders of one account, both opened through this login node with the same port."""
-    (hub_a, a), (hub_b, b) = a_page(), a_page()
+    (hub_a, a), (_, b) = a_page(), a_page()
     port = free()
     first = join.Relay(port, lambda: a.server_port)
     first.listen()

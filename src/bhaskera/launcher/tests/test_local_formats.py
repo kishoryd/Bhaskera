@@ -3,7 +3,6 @@ the reading with a real Ray is checked on the cluster, where Ray is installed.""
 from __future__ import annotations
 
 import gzip
-import importlib
 import json
 import sys
 import types
@@ -16,7 +15,6 @@ pd = pytest.importorskip("pandas")
 
 @pytest.fixture
 def loc(monkeypatch):
-    seen = {}
     ray = types.ModuleType("ray")
     data = types.ModuleType("ray.data")
     data.Dataset = object

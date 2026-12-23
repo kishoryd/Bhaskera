@@ -42,7 +42,7 @@ class GaLoreProjector:
     def _orthogonal_basis(tensor: torch.Tensor, rank: int, side: str) -> torch.Tensor:
         orig_dtype = tensor.dtype
         orig_device = tensor.device
-        
+
         matrix = tensor.float() if orig_dtype != torch.float32 else tensor
         U, _, Vh = torch.linalg.svd(matrix, full_matrices=False)
 
@@ -57,10 +57,10 @@ class GaLoreProjector:
             raise ValueError("side must be 'left' or 'right'")
 
         result = basis.to(device=orig_device, dtype=orig_dtype)
-        
+
         del U, Vh, matrix
-        torch.cuda.empty_cache() 
-        
+        torch.cuda.empty_cache()
+
         return result
 
     def project(self, full_rank_grad: torch.Tensor, step: int) -> torch.Tensor:
@@ -75,19 +75,19 @@ class GaLoreProjector:
         return self.ortho_matrix.t() @ full_rank_grad
 
     def project_back(self, low_rank_grad: torch.Tensor) -> torch.Tensor:
-        # FSDP/Mixed Precision Fix: The update from Adam math is float32. 
+        # FSDP/Mixed Precision Fix: The update from Adam math is float32.
         # Cast it back to the original parameter dtype (e.g., bfloat16) for matmul.
         low_rank_grad = low_rank_grad.to(self.ortho_matrix.dtype)
-        
-        # Dynamic shape checking instead of strict rank checking handles 
+
+        # Dynamic shape checking instead of strict rank checking handles
         # FSDP shards where actual_rank < self.rank seamlessly.
-        if self.ortho_matrix.shape[0] < self.ortho_matrix.shape[1]:  
+        if self.ortho_matrix.shape[0] < self.ortho_matrix.shape[1]:
             # Wide matrix -> was 'right' side
             full = low_rank_grad @ self.ortho_matrix
-        else:  
+        else:
             # Tall matrix -> was 'left' side
             full = self.ortho_matrix @ low_rank_grad
-            
+
         return full * self.scale
 
 
@@ -97,7 +97,7 @@ class GaLoreAdamW(Optimizer):
         defaults = dict(lr=lr, betas=betas, eps=eps,
                         weight_decay=weight_decay, correct_bias=correct_bias)
         super().__init__(params, defaults)
-        
+
         # State tracker to ensure staggering remains deterministic across FSDP shards
         self._galore_layer_counter = 0
 
@@ -116,13 +116,13 @@ class GaLoreAdamW(Optimizer):
                     raise RuntimeError("GaLore does not support sparse gradients")
 
                 state = self.state[p]
-                
+
                 # 1. Initialize State & Projector safely inside the optimizer bounds
                 if "step" not in state:
                     state["step"] = 0
                     if use_galore:
                         state["projector"] = GaLoreProjector(
-                            rank=group["rank"], 
+                            rank=group["rank"],
                             update_proj_gap=group.get("update_proj_gap", 200),
                             scale=group.get("scale", 0.25),
                             proj_type=group.get("proj_type", "std"),
@@ -134,7 +134,7 @@ class GaLoreAdamW(Optimizer):
                 if use_galore:
                     grad = state["projector"].project(p.grad, state["step"])
                     # Freeing p.grad here keeps peak memory flat during the optimizer loop
-                    p.grad = None 
+                    p.grad = None
                 else:
                     grad = p.grad
 
@@ -152,18 +152,18 @@ class GaLoreAdamW(Optimizer):
 
                 exp_avg.mul_(beta1).add_(grad_f32, alpha=1.0 - beta1)
                 exp_avg_sq.mul_(beta2).addcmul_(grad_f32, grad_f32, value=1.0 - beta2)
-                
+
                 state["exp_avg"].copy_(exp_avg)
                 state["exp_avg_sq"].copy_(exp_avg_sq)
 
                 bc1 = 1.0 - beta1 ** state["step"] if group["correct_bias"] else 1.0
                 bc2 = 1.0 - beta2 ** state["step"] if group["correct_bias"] else 1.0
-                
+
                 denom = (exp_avg_sq / bc2).sqrt().add_(group["eps"])
                 step_size = group["lr"] / bc1
 
                 update = exp_avg / denom
-                
+
                 # 5. Project back to full rank ONLY for the update application
                 if use_galore:
                     update = state["projector"].project_back(update)
@@ -200,7 +200,7 @@ def _split_galore_params(model: nn.Module, target_suffixes: set[str]):
 @register_optimizer("galore")
 def build_galore(model, train_cfg):
     opt_cfg = train_cfg.optimizer
-    kwargs = dict(opt_cfg.kwargs) 
+    kwargs = dict(opt_cfg.kwargs)
 
     lr = kwargs.pop("lr", train_cfg.lr)
     weight_decay = kwargs.pop("weight_decay", train_cfg.weight_decay)
@@ -209,7 +209,7 @@ def build_galore(model, train_cfg):
     scale = kwargs.pop("scale", 0.25)
     proj_type = kwargs.pop("proj_type", "std")
     target_suffixes = set(kwargs.pop("target_modules", _DEFAULT_GALORE_TARGETS))
-    kwargs.pop("use_8bit", None) 
+    kwargs.pop("use_8bit", None)
 
     galore_params, regular_params = _split_galore_params(model, target_suffixes)
 

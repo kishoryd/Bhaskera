@@ -231,7 +231,7 @@ def _find_decoder_layer_cls(model: nn.Module, expected_count: int) -> Optional[t
     # Slow path: brute-force walk — find any ModuleList whose children
     # all share a type and whose count matches expected_count
     if expected_count > 0:
-        for name, module in model.named_modules():
+        for _, module in model.named_modules():
             if isinstance(module, nn.ModuleList):
                 children = list(module.children())
                 if len(children) == expected_count:

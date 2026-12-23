@@ -78,7 +78,7 @@ def main() -> int:
         if not torch.equal(full, ref_tensors[key]):
             wrong.append(n)
     same_a = True
-    for n, a in lora_a.items():
+    for a in lora_a.values():
         a0 = a.clone()
         dist.broadcast(a0, src=0)
         same_a &= bool(torch.equal(a, a0)) and a.abs().sum().item() > 0

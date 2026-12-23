@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from bhaskera.launcher import gateway, hub_ui, launch, ray_hub, share, share_page
+from bhaskera.launcher import gateway, hub_ui, launch, ray_hub, share
 
 
 @pytest.fixture(autouse=True)

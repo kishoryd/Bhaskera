@@ -225,7 +225,7 @@ def write_outputs(result: dict, out: str | Path) -> list[str]:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     (out / "summary.json").write_text(json.dumps(result["summary"], indent=1))
     s = result["summary"]
-    lines = [f"# Model-as-judge result", "", f"Judge: `{s['judge_model'] or s['judge_url']}` ({s['mode']})", "", verdict_text(s), ""]
+    lines = ["# Model-as-judge result", "", f"Judge: `{s['judge_model'] or s['judge_url']}` ({s['mode']})", "", verdict_text(s), ""]
     if s["mode"] == "pairwise":
         losses = [r for r in result["rows"] if r["score"] is not None and r["score"] < 0.5][:10]
         if losses:

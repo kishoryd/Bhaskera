@@ -203,14 +203,12 @@ def _llava(row: dict, opts: dict, media: list[dict]) -> list[dict]:
             continue
         first_user = False
         parts: list = []
-        used = False
         pos = 0
         for m in _MARKER.finditer(value):                         # a marker puts the next file of its kind here
             if value[pos:m.start()].strip():
                 parts.append(value[pos:m.start()].strip())
             if queue[m.group(1)]:
                 parts.append(queue[m.group(1)].pop(0))
-                used = True
             pos = m.end()
         if value[pos:].strip():
             parts.append(value[pos:].strip())

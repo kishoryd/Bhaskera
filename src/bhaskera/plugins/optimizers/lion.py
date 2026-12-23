@@ -17,7 +17,7 @@ class Lion(Optimizer):
             raise ValueError(f"Invalid beta parameter at index 0: {betas[0]}")
         if not 0.0 <= betas[1] < 1.0:
             raise ValueError(f"Invalid beta parameter at index 1: {betas[1]}")
-            
+
         defaults = dict(lr=lr, betas=betas, weight_decay=weight_decay)
         super().__init__(params, defaults)
 
@@ -32,13 +32,13 @@ class Lion(Optimizer):
             for p in group['params']:
                 if p.grad is None:
                     continue
-                
+
                 # Perform step weight decay
                 p.data.mul_(1 - group['lr'] * group['weight_decay'])
 
                 grad = p.grad
                 state = self.state[p]
-                
+
                 # State initialization
                 if len(state) == 0:
                     state['exp_avg'] = torch.zeros_like(p)
@@ -49,7 +49,7 @@ class Lion(Optimizer):
                 # Weight update
                 update = exp_avg * beta1 + grad * (1 - beta1)
                 p.add_(torch.sign(update), alpha=-group['lr'])
-                
+
                 # Decay the momentum running average tracker
                 exp_avg.mul_(beta2).add_(grad, alpha=1 - beta2)
 
@@ -59,19 +59,19 @@ class Lion(Optimizer):
 def build_lion(model, train_cfg):
     """
     Builder function called by the Bhaskera framework.
-    We reuse Bhaskera's default parameter grouping to ensure 1-D tensors 
+    We reuse Bhaskera's default parameter grouping to ensure 1-D tensors
     (biases, LayerNorms) are properly excluded from weight decay.
     """
     from bhaskera.trainer.optim import _get_default_param_groups
-    
+
     opt_cfg = train_cfg.optimizer
-    
+
     # Extract kwargs, falling back to base training config if not specified
     lr = opt_cfg.kwargs.get("lr", train_cfg.lr)
     weight_decay = opt_cfg.kwargs.get("weight_decay", train_cfg.weight_decay)
     betas = opt_cfg.kwargs.get("betas", (0.9, 0.99))
-    
+
     # Apply standard 2-D+ weight decay heuristic
     param_groups = _get_default_param_groups(model, weight_decay)
-    
+
     return Lion(param_groups, lr=lr, betas=betas)

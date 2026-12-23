@@ -13,7 +13,7 @@ def load_plugins(cfg) -> None:
     """Dynamically load plugins specified in the YAML configuration."""
     if not hasattr(cfg, "plugins") or not cfg.plugins:
         return
-        
+
     for opt_plugin in getattr(cfg.plugins, "optimizers", []):
         try:
             importlib.import_module(opt_plugin)

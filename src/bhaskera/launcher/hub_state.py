@@ -658,7 +658,7 @@ class StateBuilder:
             if job.get("kind") == "serve":
                 item["share"] = self._share_of(job["id"])
             if job["state"] in ("RUNNING", "COMPLETING") and job.get("kind") == "serve":
-                health = self._cached(f"serve:{job['id']}", self.ttl, lambda: self._serve_health(link.serve_port)) if link and link.serve_port else None
+                health = self._cached(f"serve:{job['id']}", self.ttl, lambda port=link.serve_port: self._serve_health(port)) if link and link.serve_port else None
                 item["serve"] = {"ready": bool(health), **(health or {})}
             elif job["state"] in ("RUNNING", "COMPLETING"):
                 item.update(self._job_detail(job, link))
@@ -795,7 +795,7 @@ def parse_sacct(text: str, run_folder: str = "") -> list[dict]:
             continue
         kind = next((t for t in _TASKS if name.startswith(f"bhaskera-{t}")), "train")
         ran = parse_duration(f[8]) if len(f) > 8 and f[8].strip() else None      # how long it ran; 0 for a job cancelled before it started
-        when = lambda i: f[i].strip() if len(f) > i and f[i].strip() not in ("", "Unknown", "None") else ""      # noqa: E731
+        when = lambda i, f=f: f[i].strip() if len(f) > i and f[i].strip() not in ("", "Unknown", "None") else ""      # noqa: E731
         out.append({"id": jid, "name": name, "state": state, "exit_code": code, "end": end, "workdir": workdir, "partition": part,
                     "node_count": int(nodes) if nodes.isdigit() else 0, "kind": kind, "elapsed_s": ran or None,
                     "submitted": when(9), "started": when(10)})

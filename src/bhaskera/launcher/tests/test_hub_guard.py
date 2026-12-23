@@ -5,7 +5,6 @@ import http.client
 import http.server
 import threading
 
-import pytest
 
 from bhaskera.launcher import hub_guard as g
 from bhaskera.launcher import ray_hub

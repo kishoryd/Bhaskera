@@ -6,7 +6,6 @@ import http.server
 import json
 import threading
 
-import pytest
 
 from bhaskera.launcher import dashboard, ray_hub
 from bhaskera.launcher import hub_state as hs

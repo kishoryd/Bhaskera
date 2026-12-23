@@ -430,7 +430,7 @@ class InferenceEngine:
         if os.environ.get("BHASKERA_BACKEND", "").lower() == "hf":
             return False
         try:
-            import vllm  # type: ignore
+            import vllm  # type: ignore  # noqa: F401
             return self.device.type == "cuda"
         except ImportError:
             return False

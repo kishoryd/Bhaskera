@@ -117,7 +117,7 @@ def run(cmd: list[str]) -> int:
         print(f"=== shared memory (/dev/shm) on {socket.gethostname()} not cleared: {why_not} ===", flush=True)
     if not why_not:
         removed = size = 0
-        for attempt in range(4):              # Ray's workers can outlive the command by a few seconds
+        for _ in range(4):              # Ray's workers can outlive the command by a few seconds
             r, b, kept = clean(since)
             removed += r; size += b
             if not kept:

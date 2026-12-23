@@ -81,7 +81,6 @@ if _TRITON_AVAILABLE:
         """
         pid = tl.program_id(0)
         row_start = pid * BLOCK_N
-        row_mask  = row_start + tl.arange(0, BLOCK_N) < N
 
         for i in tl.static_range(BLOCK_N):
             row = row_start + i

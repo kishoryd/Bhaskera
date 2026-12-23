@@ -73,7 +73,6 @@ def _cp_case(dtype_name: str, rank: int, seq: int = 64) -> str:
 
 
 def _cp_worker():
-    import traceback
     import torch.distributed as dist
     rank = dist.get_rank()
     if os.environ.get("CP_ONE"):                                      # diagnosis: one variant, "impl,dtype,seq" (a failed ring leaves the other member hanging, so one per process)

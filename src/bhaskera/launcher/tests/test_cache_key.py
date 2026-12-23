@@ -8,7 +8,6 @@ import types
 from pathlib import Path
 from types import SimpleNamespace as NS
 
-import pytest
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 
