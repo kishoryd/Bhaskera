@@ -119,6 +119,42 @@ def test_gateway_started_and_stopped_from_the_page(page, capsys):
     assert ask(page)[1]["gateway"] is None and ask(page, {"action": "stop"})[0] == 400
 
 
+@pytest.mark.parametrize("how", ["page", "terminal"])
+def test_gateway_on_another_login_node_is_stopped_from_here(page, monkeypatch, capsys, how):
+    assert ask(page, {"action": "start", "port": _free()})[0] == 200
+    real = share.gateway_state()
+    try:
+        monkeypatch.setattr(share.socket, "gethostname", lambda: "another-login-node")
+        monkeypatch.setattr(share.os, "kill", lambda *a: pytest.fail("a process number of another node was used here"))
+        g = ask(page)[1]["gateway"]
+        assert g["here"] is False and g["stops"] is True
+        if how == "page":
+            assert ask(page, {"action": "stop"})[0] == 200
+        else:
+            assert gateway.main(["stop"]) == 0 and real["node"] in capsys.readouterr().out
+        assert ask(page)[1]["gateway"] is None and not (share.root() / "gateway-stop.json").exists()
+        assert gateway.main(["stop"]) == 1
+    finally:
+        monkeypatch.undo()
+        if share._runs_here(real["pid"]):
+            os.kill(real["pid"], 9)
+
+
+def test_a_stop_request_is_only_for_the_gateway_it_names():
+    record = {"pid": 5, "node": "n1", "started": 10.5}
+    assert not share.stop_asked(record)
+    (share.root() / "gateway-stop.json").write_text(json.dumps(record))
+    assert share.stop_asked({**record, "port": 1})
+    assert not any(share.stop_asked({**record, **new}) for new in ({"pid": 6}, {"node": "n2"}, {"started": 11.0}))
+
+
+def test_a_gateway_that_cannot_be_asked_says_where_to_stop_it(page):
+    share.save_gateway({"pid": 5, "node": "far-node", "host": "127.0.0.1", "port": 1, "started": 1.0})       # started by an older version
+    assert not ask(page)[1]["gateway"]["stops"]
+    status, d = ask(page, {"action": "stop"})
+    assert status == 400 and "far-node" in d["error"] and not (share.root() / "gateway-stop.json").exists()
+
+
 def test_a_stale_gateway_file_never_stops_another_program(page):
     import socket
     share.save_gateway({"pid": os.getpid(), "node": socket.gethostname(), "host": "127.0.0.1", "port": 1})      # the number now belongs to this test run

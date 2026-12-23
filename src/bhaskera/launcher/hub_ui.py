@@ -3799,8 +3799,8 @@ function renderAccess(){
   var gb=$("#ac-gwb"), arm=!!g&&!ACBUSY&&ACARM.k==="gw"&&Date.now()<ACARM.until;
   $("#acbar").hidden=false; $("#acbar").classList.toggle("off",!g); $("#ac-gwi").innerHTML=stIcon(g?"running":"cancelled");
   $("#ac-gw").textContent=g?"Gateway is running":"Gateway is stopped";
-  $("#ac-gw-s").textContent=!g?"API keys do not work until you start it.":(g.private?"Only programs on "+g.node+" can connect, at ":"Other machines can connect, at ")+acBase()+(g.here?"":". Stop it from "+g.node+".");
-  gb.hidden=!!g&&!g.here; gb.disabled=ACBUSY; gb.className=(g?"btn":"xbtn")+(arm?" confirm":"");
+  $("#ac-gw-s").textContent=!g?"API keys do not work until you start it.":(g.private?"Only programs on "+g.node+" can connect, at ":"Other machines can connect, at ")+acBase()+(g.here||g.stops?"":". Stop it from "+g.node+".");
+  gb.hidden=!!g&&!g.here&&!g.stops; gb.disabled=ACBUSY; gb.className=(g?"btn":"xbtn")+(arm?" confirm":"");
   gb.textContent=ACBUSY?"Working …":!g?"Start gateway":arm?"Confirm stop":"Stop gateway";
   var servers=AC.models.reduce(function(a,m){ return a+m.servers.length; },0);
   $("#ac-m").textContent=AC.models.length; $("#ac-m-s").textContent=servers?servers+(servers===1?" chat server":" chat servers"):"None running";
