@@ -43,7 +43,7 @@ The same steps are on the dashboard:
 
 1. **Inference → Start inference:** fill in **Share as** with the name people will use, for example `helpdesk`.
 2. **API access → Add person:** give a name, and change the limits if you need to. Copy the key now, because it is shown once.
-3. **API access → Gateway → Start:** this gateway answers only programs on the machine it runs on, so you can try the model
+3. **API access → Start gateway**, in the bar at the top: this gateway answers only programs on the machine it runs on, so you can try the model
    before anyone else uses it. To open it to others, use the command in step 4 above.
 
 Select a person to change their limits, switch them off, or create, replace and revoke their keys. The page also shows which
@@ -117,6 +117,13 @@ Tokens are those of the question and the answer together. A long conversation is
 
 Over a limit, the answer is error 429 with a `Retry-After` header. The OpenAI client waits and tries again by itself.
 The usage file keeps who asked, which model, how many tokens and how long it took. Questions and answers are not kept.
+
+## Several models
+
+Start each model under its own name, for example `helpdesk` and `coder`. One gateway and one key serve them all: the `model` in a request
+decides which one answers. A person can use every shared model unless you limit their models.
+
+Give two servers the same name only when they run the same model.
 
 ## Several servers
 

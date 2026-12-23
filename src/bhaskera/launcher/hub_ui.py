@@ -1120,9 +1120,12 @@ th.num{font-weight:600}
 .vtip b{font-weight:600}.vtip span{color:var(--tx2)}
 
 /* API access */
-.ackpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:24px}
-@media (max-width:1180px){.ackpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.ackpi .acgw{display:flex;align-items:center;justify-content:space-between;gap:8px}.ackpi .acgw span{font-size:inherit;color:inherit;letter-spacing:0;min-width:0}.ackpi .acgw .btn{margin:-6px 0;flex:none}
+.ackpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:24px}
+.acbar{display:flex;align-items:center;gap:16px;padding:16px 24px;margin-bottom:16px;background:var(--l1);border:1px solid var(--bd);border-left:4px solid var(--ok);border-radius:var(--rs)}.acbar[hidden]{display:none}
+.acbar.off{border-left-color:var(--warn);background:var(--warn-soft)}
+.acbi{display:flex;flex:none}.acbi svg{width:24px;height:24px}
+.acbt{flex:1;min-width:0}.acbt b{display:block;font-size:16px;line-height:24px;font-weight:600}.acbt span{display:block;font-size:14px;line-height:20px;color:var(--tx2);overflow-wrap:anywhere}
+.acbar>button{flex:none}
 .view[data-view=access]>.dt,.view[data-view=access]>.hgrid{margin-bottom:24px}
 #aptab tbody tr:not(.nohit),#astab tbody tr[data-acjob]{cursor:pointer}
 #aptab td,#astab td:not(.jidc),#acchg td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1763,8 +1766,8 @@ table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!i
   </div>
   <div class="view" data-view="access" hidden>
     <div class="phead phbtn"><div><h1>API access</h1><p>Let other people and programs use your models, each with their own key.</p></div><div class="phact"><button class="btn" type="button" id="ac-share">Share a model</button><button class="xbtn" type="button" id="ac-add">Add person</button></div></div>
+    <section class="acbar" id="acbar" aria-label="Gateway" hidden><span class="acbi" id="ac-gwi"></span><div class="acbt" role="status"><b id="ac-gw"></b><span id="ac-gw-s"></span></div><button type="button" class="btn" id="ac-gwb" hidden></button></section>
     <section class="ackpi" aria-label="Summary">
-      <div class="kpi"><span>Gateway</span><b id="ac-gw">–</b><div class="sub acgw"><span id="ac-gw-s"></span><button type="button" class="btn small" id="ac-gwb" hidden></button></div></div>
       <div class="kpi"><span>Shared models</span><b id="ac-m">–</b><div class="sub" id="ac-m-s"></div></div>
       <div class="kpi"><span>Requests today</span><b id="ac-r">–</b><div class="sub" id="ac-r-s"></div></div>
       <div class="kpi"><span>Tokens today</span><b id="ac-t">–</b><div class="sub" id="ac-t-s"></div></div>
@@ -3786,10 +3789,12 @@ function acArm(k,label,attrs,cls){ var on=ACARM.k===k&&Date.now()<ACARM.until; r
 function acBase(){ var g=AC&&AC.gateway; return g?(g.tls?"https":"http")+"://"+(g.private?"127.0.0.1":g.node)+":"+g.port+"/v1":"http://127.0.0.1:8443/v1"; }
 function renderAccess(){
   if(!AC||!acShown()) return; var g=AC.gateway, today=AC.days.length?AC.days[AC.days.length-1]:{requests:0,in:0,out:0,errors:0}, people=AC.people;
-  $("#ac-gw").textContent=g?"Running":"Stopped";
-  $("#ac-gw-s").textContent=g?(g.private?"Private to "+g.node:"Open on "+g.node+", port "+g.port):"Nobody can use the models";
-  var gb=$("#ac-gwb"); gb.hidden=!!g&&!g.here; gb.disabled=ACBUSY;
-  gb.textContent=ACBUSY?"Working …":!g?"Start":(ACARM.k==="gw"&&Date.now()<ACARM.until?"Confirm stop":"Stop"); gb.classList.toggle("confirm",!ACBUSY&&!!g&&ACARM.k==="gw"&&Date.now()<ACARM.until);
+  var gb=$("#ac-gwb"), arm=!!g&&!ACBUSY&&ACARM.k==="gw"&&Date.now()<ACARM.until;
+  $("#acbar").hidden=false; $("#acbar").classList.toggle("off",!g); $("#ac-gwi").innerHTML=stIcon(g?"running":"cancelled");
+  $("#ac-gw").textContent=g?"Gateway is running":"Gateway is stopped";
+  $("#ac-gw-s").textContent=!g?"API keys do not work until you start it.":(g.private?"Only programs on "+g.node+" can connect, at ":"Other machines can connect, at ")+acBase()+(g.here?"":". Stop it from "+g.node+".");
+  gb.hidden=!!g&&!g.here; gb.disabled=ACBUSY; gb.className=(g?"btn":"xbtn")+(arm?" confirm":"");
+  gb.textContent=ACBUSY?"Working …":!g?"Start gateway":arm?"Confirm stop":"Stop gateway";
   var servers=AC.models.reduce(function(a,m){ return a+m.servers.length; },0);
   $("#ac-m").textContent=AC.models.length; $("#ac-m-s").textContent=servers?servers+(servers===1?" chat server":" chat servers"):"None running";
   $("#ac-r").textContent=big(today.requests); $("#ac-r-s").textContent=today.errors?today.errors+" failed":today.requests?"None failed":"No requests yet";
@@ -3822,7 +3827,7 @@ function acConnect(){
   $("#actabs").innerHTML=[["app","Any app"],["py","Python"],["curl","curl"]].map(function(x){ return '<button role="tab" data-actab="'+x[0]+'" aria-selected="'+(t===x[0])+'" class="'+(t===x[0]?"on":"")+'">'+x[1]+'</button>'; }).join("");
   var code=t==="py"?'import os\nfrom openai import OpenAI\n\nclient = OpenAI(base_url="'+b+'",\n                api_key=os.environ["EXAAI_API_KEY"])\nanswer = client.chat.completions.create(\n    model="'+m+'",\n    messages=[{"role": "user", "content": "Hello"}])\nprint(answer.choices[0].message.content)'
     :'curl '+b+'/chat/completions \\\n  -H "Authorization: Bearer $EXAAI_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model": "'+m+'", "messages": [{"role": "user", "content": "Hello"}]}\'';
-  var h=t==="app"?'<dl><dt>Address</dt><dd class="mono">'+esc(b)+'</dd><dt>API key</dt><dd>The key you gave the person</dd><dt>Model</dt><dd class="mono">'+esc(m)+'</dd></dl><p>Works with programs that accept an OpenAI address and key.</p>':'<pre>'+esc(code)+'</pre><button type="button" class="btn small accopy" data-accopy="1">Copy</button>';
+  var h=t==="app"?'<dl><dt>Address</dt><dd class="mono">'+esc(b)+'</dd><dt>API key</dt><dd>The key you gave the person</dd><dt>Model</dt><dd class="mono">'+(AC.models.map(function(x){ return esc(x.name); }).join("<br>")||esc(m))+'</dd></dl><p>Works with programs that accept an OpenAI address and key.</p>':'<pre>'+esc(code)+'</pre><button type="button" class="btn small accopy" data-accopy="1">Copy</button>';
   if(!g) h+='<p>The gateway is stopped. Start it to use this address.</p>'; else if(g.private) h+='<p>This address works only on '+esc(g.node)+'. Opening it to others needs a certificate: see Sharing a model in the documentation.</p>';
   if($("#acconn")._h!==h){ $("#acconn").innerHTML=h; $("#acconn")._h=h; $("#acconn")._code=code; }
 }
