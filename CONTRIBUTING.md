@@ -10,6 +10,8 @@ export PYTHONPATH=$PWD/src
 
 On your own machine, use Python 3.11 and run `pip install -e .` instead.
 
+[docs/architecture.md](docs/architecture.md) shows how the parts fit together and where to make a change.
+
 ## How a change gets in
 
 1. Make a branch from `main`, for example `git switch -c gateway-stop`. One branch does one thing.
@@ -39,6 +41,7 @@ Run the full suite on a GPU node before asking for a merge. A change to training
 - No cluster names in `src/`. They belong in a cluster profile (`slurm/clusters/`).
 - Short, plain help text, log lines and docs.
 - New features follow [docs/new-feature-checklist.md](docs/new-feature-checklist.md).
+- A choice that is hard to undo gets a short [decision note](docs/decisions/README.md).
 
 ## Report a problem
 
