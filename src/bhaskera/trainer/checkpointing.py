@@ -15,6 +15,7 @@ from pathlib import Path
 import torch.distributed as dist
 
 from bhaskera.distributed import load_checkpoint, save_checkpoint
+from bhaskera.distributed.checkpoint import went_back_already
 
 logger = logging.getLogger(__name__)
 
@@ -147,12 +148,13 @@ def maybe_resume(model, optimizer, save_dir: str, step: int = 0) -> int:
 
 def requested_resume_step(ckpt_cfg) -> int:
     """The step to resume from when one was asked for ($BHASKERA_RESUME_STEP, set by `submit.sh resume --step`, or
-    checkpoint.resume_step), else 0 for the latest checkpoint."""
+    checkpoint.resume_step), else 0 for the latest checkpoint. An automatic restart of the job does not go back a second time."""
     raw = os.environ.get("BHASKERA_RESUME_STEP") or getattr(ckpt_cfg, "resume_step", 0) or 0
     try:
-        return max(0, int(raw))
+        step = max(0, int(raw))
     except (TypeError, ValueError):
         return 0
+    return 0 if step and went_back_already(getattr(ckpt_cfg, "save_dir", "") or "", step) else step
 
 
 def step_save_due(ckpt_cfg, step: int, max_steps: int) -> bool:

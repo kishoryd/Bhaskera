@@ -133,3 +133,24 @@ def test_shipped_pipeline_recipes_save_every_n_steps():
     for f in files:
         ck = load_config(f).checkpoint
         assert [s for s in range(1, 1201) if step_save_due(ck, s, 1200)] == [500, 1000] and ck.keep_last_n == 2
+
+
+def test_pipeline_resumes_from_the_step_asked_for(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from bhaskera.trainer import pipeline_loop as pl
+    monkeypatch.setattr(pl.dist, "barrier", lambda *a, **k: None)
+    monkeypatch.setattr(pl.dist, "all_reduce", lambda *a, **k: None)
+    monkeypatch.setattr(pl, "canonical_name", lambda n, ids: n)
+    stage, info = torch.nn.Linear(2, 2), SimpleNamespace(copy=0, stage=0, stages=1, layer_ids=[])
+    for step in (5, 10, 15):
+        torch.nn.init.constant_(stage.weight, float(step))
+        pl._save_lora(stage, info, str(tmp_path), step, 0)
+
+    def resume(step):
+        return pl._resume(stage, info, None, None, str(tmp_path), 0, "cpu", step)
+    assert resume(0) == 15
+    with pytest.raises(FileNotFoundError, match="steps 5, 10, 15"):
+        resume(7)
+    assert resume(5) == 5 and stage.weight[0, 0].item() == 5.0
+    assert _latest_checkpoint(str(tmp_path))[0] == 5
+    assert sorted(p.name for p in tmp_path.glob("rolledback-*")) == ["rolledback-10", "rolledback-15"]

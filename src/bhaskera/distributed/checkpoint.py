@@ -349,12 +349,34 @@ def _set_aside_later(save_dir: str, step: int) -> None:
     for p in Path(save_dir).iterdir():
         m = _STEP_RE.fullmatch(p.name)
         if p.is_dir() and m and int(m.group(1)) > step:
-            target = p.with_name(f"rolledback-{m.group(1)}")
+            target, n = p.with_name(f"rolledback-{m.group(1)}"), 2
+            while target.exists():                       # set aside before, by an earlier way back
+                target, n = p.with_name(f"rolledback-{m.group(1)}-{n}"), n + 1
             try:
                 p.rename(target)
                 logger.info(f"Set aside {p.name} (it came after the step resumed from): now {target.name}")
             except OSError as e:
                 logger.warning(f"Could not set aside {p}: {e}")
+    try:
+        (Path(save_dir) / _WENT_BACK).write_text(f"{_job_chain()} {step}")
+    except OSError as e:
+        logger.warning(f"Could not note the step resumed from: {e}")
+
+
+_WENT_BACK = ".went-back"
+
+
+def _job_chain() -> str:
+    """The Slurm job, or the first job of the chain when this one is an automatic restart."""
+    return os.environ.get("BHASKERA_RESTART_CHAIN") or os.environ.get("SLURM_JOB_ID") or ""
+
+
+def went_back_already(save_dir: str, step: int) -> bool:
+    """Whether this job, before an automatic restart, already went back to ``step``: it then continues from its newest checkpoint."""
+    try:
+        return bool(_job_chain()) and (Path(save_dir) / _WENT_BACK).read_text() == f"{_job_chain()} {step}"
+    except OSError:
+        return False
 
 
 # Legacy save_and_prune wrapper (used by trainer/checkpointing.py)

@@ -40,14 +40,14 @@ from torch.distributed.pipelining import PipelineStage, Schedule1F1B, ScheduleGP
 from bhaskera.utils import gpu_info
 from bhaskera.utils.loggers.base import phase_span
 from bhaskera.trainer.eval_metrics import token_accuracy_from_hidden
-from bhaskera.distributed.checkpoint import _cleanup_old_checkpoints
+from bhaskera.distributed.checkpoint import _cleanup_old_checkpoints, _set_aside_later, list_checkpoints
 from bhaskera.distributed.pipeline import _DTYPES, PipelineInfo, Stage, canonical_name
 from bhaskera.utils.throughput import ThroughputTracker
 from bhaskera.utils.peak_mem import peak_mem_gib
 from bhaskera.utils.node_stats import (flatten as flatten_node_reports, gather_node_reports,
                                        summary_line as node_summary_line)
 
-from .checkpointing import step_save_due
+from .checkpointing import requested_resume_step, step_save_due
 from .optim import build_optimizer, build_scheduler
 
 logger = logging.getLogger(__name__)
@@ -159,11 +159,20 @@ def _latest_checkpoint(save_dir: str) -> tuple[int, str] | None:
     return best
 
 
+def _checkpoint_at(save_dir: str, step: int) -> tuple[int, str]:
+    have = list_checkpoints(save_dir)
+    if step not in have:
+        raise FileNotFoundError(f"no checkpoint at step {step} in {save_dir}; the checkpoints there are at steps "
+                                f"{', '.join(map(str, have)) or '(none)'}")
+    return step, os.path.join(save_dir, f"step_{step}")
+
+
 def _resume(stage: Stage, info: PipelineInfo, optimizer, scheduler, save_dir: str,
-            rank: int, device) -> int:
-    """Load the newest complete checkpoint into every rank's stage. Returns its step (0 = none).
+            rank: int, device, wanted: int = 0) -> int:
+    """Load the newest complete checkpoint, or the one at step ``wanted``, into every rank's stage. Returns its step (0 = none).
+    Going back to an earlier step sets the later checkpoints aside, as the other methods do.
     A checkpoint without optimizer state (older runs) restores the weights only."""
-    found = _latest_checkpoint(save_dir)
+    found = _checkpoint_at(save_dir, wanted) if wanted else _latest_checkpoint(save_dir)
     if found is None:
         return 0
     step, path = found
@@ -194,6 +203,9 @@ def _resume(stage: Stage, info: PipelineInfo, optimizer, scheduler, save_dir: st
                            + (f" (this rank: {err})" if err else ""))
     if not have_opt and rank == 0:
         logger.warning(f"pipeline resume: no optimizer state in {path}; weights only")
+    if wanted:
+        _set_aside_later(save_dir, step)
+        dist.barrier()
     if rank == 0:
         logger.info(f"pipeline: resumed from {path} (step {step})")
     return step
@@ -438,7 +450,7 @@ def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_datase
     ckpt = cfg.checkpoint
     step, epoch = 0, 0
     if ckpt.enabled:
-        step = _resume(stage, info, optimizer, scheduler, ckpt.save_dir, rank, device)
+        step = _resume(stage, info, optimizer, scheduler, ckpt.save_dir, rank, device, requested_resume_step(ckpt))
     start_step = step
     if startup_watchdog is not None:
         startup_watchdog.phase("first batch + first step")

@@ -115,3 +115,29 @@ def test_saving_the_same_step_twice_is_harmless(monkeypatch, tmp_path):
     best = save_and_prune(model=None, optimizer=None, step=40, avg_loss=1.0, ckpt_cfg=cfg, rank=0, best_ckpts=[])
     save_and_prune(model=None, optimizer=None, step=40, avg_loss=1.0, ckpt_cfg=cfg, rank=0, best_ckpts=best)
     assert calls == [40], "an epoch that ends on a step that was just saved must not save it again"
+
+
+def test_an_automatic_restart_does_not_go_back_a_second_time(tmp_path, monkeypatch):
+    base, _ = _make_checkpoints(tmp_path, [100, 200])
+    cfg = SimpleNamespace(save_dir=str(tmp_path), resume_step=0)
+    monkeypatch.delenv("BHASKERA_RESTART_CHAIN", raising=False)
+    monkeypatch.setenv("BHASKERA_RESUME_STEP", "100")
+    monkeypatch.setenv("SLURM_JOB_ID", "77")
+    m = _Tiny()
+    maybe_resume(m, _opt(m), str(tmp_path), step=requested_resume_step(cfg))
+    save_checkpoint(m, _opt(m), step=150, path=str(tmp_path / "step_0000150"), rank=0)
+    monkeypatch.setenv("SLURM_JOB_ID", "78")
+    monkeypatch.setenv("BHASKERA_RESTART_CHAIN", "77")               # the restart of job 77
+    assert requested_resume_step(cfg) == 0
+    monkeypatch.delenv("BHASKERA_RESTART_CHAIN")                     # a new `resume --step 100`
+    assert requested_resume_step(cfg) == 100
+
+
+def test_going_back_twice_over_the_same_step_keeps_both(tmp_path):
+    _make_checkpoints(tmp_path, [100, 200])
+    m = _Tiny()
+    maybe_resume(m, _opt(m), str(tmp_path), step=100)
+    save_checkpoint(m, _opt(m), step=200, path=str(tmp_path / "step_0000200"), rank=0)
+    maybe_resume(m, _opt(m), str(tmp_path), step=100)
+    assert list_checkpoints(str(tmp_path)) == [100]
+    assert sorted(p.name for p in tmp_path.glob("rolledback-*")) == ["rolledback-0000200", "rolledback-0000200-2"]
