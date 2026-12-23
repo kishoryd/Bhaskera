@@ -306,7 +306,7 @@ def _print_tunnel(cfg: DashboardConfig, *, verbose: bool = False) -> None:
 
     if verbose:
         print()
-    print(f"  From your laptop (leave it open):")
+    print("  From your laptop (leave it open):")
     print(f"    {tunnel_cmd}")
     print(f"    then open {local_url}")
     if verbose:
@@ -1020,8 +1020,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--store",
         default=None,
         metavar="URI",
-        help=f"MLflow file-store path (default: ~/mlflow-runs). "
-             f"Env override: MLFLOW_TRACKING_URI.",
+        help="MLflow file-store path (default: ~/mlflow-runs). "
+             "Env override: MLFLOW_TRACKING_URI.",
     )
     p.add_argument(
         "--port",

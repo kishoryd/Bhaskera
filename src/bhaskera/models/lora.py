@@ -124,7 +124,7 @@ def _set_lora_dtype(model: nn.Module, cfg, profile: ModelProfile) -> None:
     if strategy == "fsdp":
         target_dtype = profile.model_dtype
         cast_count = 0
-        for pname, param in model.named_parameters():
+        for _, param in model.named_parameters():
             if param.requires_grad and param.dtype != target_dtype:
                 param.data = param.data.to(target_dtype)
                 cast_count += 1

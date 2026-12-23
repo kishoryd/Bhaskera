@@ -347,7 +347,7 @@ def build(cfg, world_size: int = 1) -> ray.data.Dataset:
                                        (slow; usually you want the
                                        bhaskera-tokenize CLI instead).
     """
-    
+
     if cfg.data.tokenized_path:
         logger.info(
             f"local dataset: loading pre-tokenized cache "

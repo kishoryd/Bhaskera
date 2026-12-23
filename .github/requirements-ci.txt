@@ -1,0 +1,22 @@
+# What the CPU tests on GitHub install. Versions follow the tested set in slurm/requirements-paramrudra.lock.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.8.0+cpu
+torchvision==0.23.0+cpu
+transformers==5.25.1
+peft==0.22.0
+accelerate==1.16.0
+datasets==5.2.0
+safetensors==0.8.0
+numpy==2.4.4
+pandas==2.3.3
+pillow==12.2.0
+ray[default,train]==2.56.1
+mlflow==3.15.0
+huggingface-hub==2.8.0
+omegaconf>=2.3.0
+tensorboardx>=2.6
+psutil>=5.9
+pyyaml>=6.0
+requests>=2.31
+pytest>=7
+pytest-cov>=5

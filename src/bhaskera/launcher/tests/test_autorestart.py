@@ -1,8 +1,6 @@
 """Automatic restart: only node faults, only within limits, never in a loop."""
 from __future__ import annotations
 
-import json
-from pathlib import Path
 
 import pytest
 

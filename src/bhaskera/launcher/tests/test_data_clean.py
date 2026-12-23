@@ -94,7 +94,7 @@ def test_mask_pii():
 
 
 def test_clean_text_repairs():
-    assert dt.clean_text("a​b \x00c  \r\nline  \n\n\n\nend ") == "ab c\nline\n\nend"
+    assert dt.clean_text("a\u200bb \x00c  \r\nline  \n\n\n\nend ") == "ab c\nline\n\nend"
     assert dt.clean_text("café") == "café"            # composed form
 
 

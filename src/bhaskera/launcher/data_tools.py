@@ -434,7 +434,7 @@ def convert(src: str, dst: str, text_split: str = "paragraphs") -> dict:
 def clean_report(c: dict) -> str:
     dropped = [f"{c[k]:,} {label}" for k, label in (("unreadable", "unreadable"), ("empty", "empty"), ("damaged", "with encoding damage"),
                ("no_answer", "without a reply"), ("too_short", "too short"), ("too_long", "too long"), ("duplicates", "duplicates")) if c[k]]
-    lines = [f"read {c['read']:,} rows, kept {c['kept']:,}" + (f"; dropped " + ", ".join(dropped) if dropped else "; nothing dropped")]
+    lines = [f"read {c['read']:,} rows, kept {c['kept']:,}" + ("; dropped " + ", ".join(dropped) if dropped else "; nothing dropped")]
     if c["masked"]:
         lines.append("masked " + ", ".join(f"{n:,} {k.lower()}" for k, n in sorted(c["masked"].items())))
     return "\n".join(lines)

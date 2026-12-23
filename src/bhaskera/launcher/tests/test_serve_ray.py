@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip("ray")
 pytest.importorskip("ray.serve")
 
-from bhaskera.launcher import serve, serve_ray  # noqa: E402
+from bhaskera.launcher import serve_ray  # noqa: E402
 
 
 def _free_port():

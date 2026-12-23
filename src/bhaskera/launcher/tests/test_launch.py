@@ -496,3 +496,16 @@ def test_a_chat_server_or_benchmark_restarts_with_the_settings_it_was_started_wi
         m.build({"kind": "restart", "job": "77"})
     rec = json.loads((kit / ".bhaskera" / "launched.json").read_text())
     assert set(rec) == {"42", "43"} and rec["42"]["args"][0] == "serve"
+
+
+def test_the_inference_form_gets_a_setup_for_the_model(kit, tmp_path):
+    folder = tmp_path / "Qwen3-14B"
+    folder.mkdir()
+    (folder / "config.json").write_text('{"architectures": ["Qwen3ForCausalLM"], "num_hidden_layers": 40, "num_attention_heads": 40, "hidden_size": 5120}')
+    l = make(kit, lambda *a, **k: pytest.fail("no command is run for this"))
+    out = l.launch({"action": "start", "kind": "tool", "tool": "recommend", "serve": True, "model": str(folder)})
+    assert out["ok"] and out["job"] is None and out["data"]["use"]["nodes"] == 1 and out["data"]["name"] == "Qwen3-14B"
+    with pytest.raises(launch.LaunchError, match="not a folder"):
+        l.launch({"action": "start", "kind": "tool", "tool": "recommend", "serve": True, "model": "/no/such/model"})
+    with pytest.raises(launch.LaunchError):
+        l.launch({"action": "start", "kind": "tool", "tool": "recommend", "serve": True, "run": "../../etc"})

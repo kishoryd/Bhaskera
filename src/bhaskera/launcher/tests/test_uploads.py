@@ -8,7 +8,6 @@ import json
 import os
 import subprocess
 import time
-from pathlib import Path
 
 import pytest
 
@@ -153,7 +152,7 @@ def test_a_model_folder_uploaded_through_the_page_is_on_the_models_page(server, 
     files = {"config.json": b"{}", "model.safetensors": b"w" * 37}
     st, b = _form(srv, {"kind": "upload", "action": "begin", "what": "model", "name": "tiny", "files": [{"path": k, "size": len(v)} for k, v in files.items()]})
     assert st == 200 and b["ok"], b
-    for i, (k, v) in enumerate(files.items()):
+    for i, v in enumerate(files.values()):
         off = 0
         while off < len(v):
             st, r = _req(srv, f"/api/upload?id={b['id']}&file={i}&offset={off}", v[off:off + 10], ctype="application/octet-stream")

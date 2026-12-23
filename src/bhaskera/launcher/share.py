@@ -21,6 +21,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import socket
 import tempfile
 import threading
@@ -39,6 +40,7 @@ STALE_S = 600                                                     # an endpoint 
 BEAT_S = 20
 GATEWAY_PORT = 8443                 # unless another is chosen; also the API's port on a laptop
 GATEWAY_STALE_S = 180
+STOP_WAIT_S = 45                                                    # a file written on one node can take a while to show on another
 
 
 class ShareError(Exception):
@@ -359,7 +361,7 @@ def save_gateway(record: dict) -> None:
 
 
 def gateway_state(now: Optional[float] = None) -> Optional[dict]:
-    """The running gateway, or None. ``here`` says it runs on this machine."""
+    """The running gateway, or None. ``here`` says it runs on this machine, ``stops`` that it can be asked to stop from another one."""
     try:
         g = json.loads((folder() / "gateway.json").read_text())
         g["here"] = g["node"] == socket.gethostname()
@@ -369,9 +371,43 @@ def gateway_state(now: Optional[float] = None) -> Optional[dict]:
         return None
 
 
+def _stop_file() -> Path:
+    return root() / "gateway-stop.json"
+
+
+def stop_asked(record: dict) -> bool:
+    """Whether someone asked this gateway, and not an earlier one, to stop."""
+    try:
+        asked = json.loads(_stop_file().read_text())
+        return all(asked[k] == record[k] for k in ("pid", "node", "started"))
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def stop_gateway() -> str:
+    """Stop the running gateway, on this login node or another. Returns the node it ran on."""
+    g = gateway_state()
+    if not g:
+        raise ShareError("the gateway is not running")
+    if g["here"]:
+        os.kill(g["pid"], signal.SIGTERM)                      # gateway_state has checked that this process is the gateway
+    elif g.get("stops"):
+        _write(_stop_file(), json.dumps({k: g[k] for k in ("pid", "node", "started")}))
+    else:
+        raise ShareError(f"this gateway was started by an older ExaAI and can only be stopped on {g['node']}: kill {g['pid']}")
+    end = time.monotonic() + (10 if g["here"] else STOP_WAIT_S)
+    while time.monotonic() < end:
+        now = gateway_state()
+        if not now or now["pid"] != g["pid"] or now["node"] != g["node"]:
+            return g["node"]
+        time.sleep(0.2)
+    raise ShareError(f"the gateway on {g['node']} has not stopped yet; look again in a minute")
+
+
 def forget_gateway(pid: int) -> None:
     with contextlib.suppress(OSError, ValueError, KeyError):
         if json.loads((root() / "gateway.json").read_text())["pid"] == pid:
+            _stop_file().unlink(missing_ok=True)
             (root() / "gateway.json").unlink()
 
 

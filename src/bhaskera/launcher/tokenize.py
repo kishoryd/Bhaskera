@@ -282,7 +282,7 @@ def _print_result_box(cache_paths: dict[str, str], dataset_name: str, cfg) -> No
         field = field_for_split.get(split, "tokenized_path")
         snippet_lines.append(f"  {field}: \"{path}\"")
 
-    lines += [f"Cache path(s):"]
+    lines += ["Cache path(s):"]
     for split, path in cache_paths.items():
         lines.append(f"  [{split}] {path}")
     lines += ["", "Paste this into your training config:", ""]

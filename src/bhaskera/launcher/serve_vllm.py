@@ -54,6 +54,45 @@ def available(env: Optional[dict] = None) -> bool:
     return vllm_python(env) is not None
 
 
+def model_problem(model: str, env: Optional[dict] = None) -> Optional[str]:
+    """A sentence when the installed vLLM cannot run this model, else None (also when that cannot be told). Reads files only: importing vLLM takes a minute.
+    vLLM runs the models in its own list, and others through transformers when their code allows it (``_supports_attention_backend``)."""
+    python = vllm_python(env)
+    try:
+        config = json.loads((Path(model) / "config.json").read_text())
+        arch = config["architectures"][0]
+        packages = next(iter((Path(python).parent.parent / "lib").glob("python3*/site-packages")))
+        listed = (packages / "vllm/model_executor/models/registry.py").read_text()
+    except (OSError, ValueError, KeyError, IndexError, TypeError, StopIteration):
+        return None
+    if f'"{arch}"' in listed:
+        return None
+    says = f"the installed vLLM does not support this model ({arch})"
+    own = (config.get("auto_map") or {}).get("AutoModel")
+    try:
+        if own:
+            module, cls = str(own).split("--")[-1].rsplit(".", 1)
+            return None if _allows_vllm((Path(model) / f"{module}.py").read_text(), cls) else says
+        return None if f'"{arch}"' in (packages / "transformers/models/auto/modeling_auto.py").read_text() else says
+    except (OSError, ValueError, SyntaxError):
+        return None
+
+
+def _allows_vllm(code: str, cls: str) -> bool:
+    """False only when the class and all its parents in this file leave ``_supports_attention_backend`` off, up to transformers' PreTrainedModel."""
+    import ast
+    classes = {n.name: n for n in ast.parse(code).body if isinstance(n, ast.ClassDef)}
+    while cls != "PreTrainedModel":
+        node = classes.get(cls)
+        if node is None or not node.bases or not isinstance(node.bases[0], ast.Name):
+            return True                                   # its parent is elsewhere: cannot tell
+        for line in node.body:
+            if isinstance(line, ast.Assign) and getattr(line.targets[0], "id", "") == "_supports_attention_backend":
+                return bool(getattr(line.value, "value", True))
+        cls = node.bases[0].id
+    return False
+
+
 def install_hint() -> str:
     return ("vLLM is not installed for ExaAI. On a login node with internet run slurm/install-vllm.sh (it creates $BHASKERA_HOME/vllm, "
             "or set BHASKERA_VLLM_HOME), or point BHASKERA_VLLM_PYTHON at a Python that has vllm. Without it, use --engine transformers.")

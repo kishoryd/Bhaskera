@@ -117,11 +117,64 @@ def _gpus_for(weights: float, kv: float, per_gpu: float, gpus_per_node: int) -> 
     return min(n, gpus_per_node)
 
 
+def advise(model_path: str, adapter: Optional[str] = None, context_len: int = 4096, share: bool = False, prof=None) -> dict:
+    """What the Start inference form suggests for a model: the smallest setup each engine needs, and the one to use.
+
+    ``ray``, ``ray_4bit`` and ``vllm`` are {'nodes', 'gpus'} (GPUs of one copy on each node) or None when that cannot hold the model;
+    ``use`` is {'engine', 'nodes', 'gpus', 'four_bit'} or None when nothing here can."""
+    from . import cluster_profile
+    prof = prof or cluster_profile.current()
+    info = _facts(model_path)
+    g, mem = prof.gpus_per_node or 2, prof.gpu_mem_gb or 80
+    P, per_gpu = float(info.get("params_b") or 0), mem * USABLE
+    kv = kv_gb_per_1k(info) * context_len / 1000
+
+    def on_one_node(weights: float) -> Optional[dict]:
+        return {"nodes": 1, "gpus": _gpus_for(weights, kv, per_gpu, g)} if weights * 1.1 + kv <= per_gpu * g else None
+
+    have = installed()
+    chosen = pick(info, context_len, 1, g, mem, 10 ** 6, {**have, "vllm": True})
+    problem = serve_vllm.model_problem(model_path) if have["vllm"] else "vLLM is not installed here"
+    big = pick({**info, "multimodal": False}, context_len, MANY_USERS, g, mem, 10 ** 6)
+    if not problem:
+        problem = split_problem(int(info.get("heads") or 0), big["tensor_parallel"])
+    own_code = _own_code(model_path)
+    out = {"name": info.get("name") or Path(model_path).name, "weights_gb": round(P * BF16), "node_gb": round(per_gpu * g), "gpus_per_node": g,
+           "ray": on_one_node(P * BF16),
+           # transformers keeps the experts of the models it knows in one tensor, which bitsandbytes leaves in bf16
+           "ray_4bit": on_one_node(P * recommend.NF4_BYTES) if not info.get("moe") or own_code else None,
+           "vllm": None if problem else {"nodes": big["nodes"], "gpus": big["tensor_parallel"]}, "vllm_problem": problem, "own_code": own_code, "use": None}
+    order = ["vllm"] if share else ["vllm", "ray", "ray_4bit"] if chosen["engine"] == "vllm" else ["ray", "vllm", "ray_4bit"]
+    for way in order:
+        if out[way]:
+            out["use"] = {"engine": way.split("_")[0], "four_bit": way == "ray_4bit", **out[way]}
+            break
+    return out
+
+
+def _facts(model_path: str) -> dict:
+    info = recommend.read_model(model_path) if Path(model_path).is_dir() else recommend.guess_from_name(model_path)
+    if info.get("params_b") is None:
+        info = {**info, **recommend.guess_from_name(Path(model_path).name)}
+    return info
+
+
+def _own_code(model_path: str) -> bool:
+    """True when the model runs its own Python code: it brings some, and the installed transformers has no model of that type."""
+    import importlib.util
+    try:
+        config = json.loads((Path(model_path) / "config.json").read_text())
+        root = Path(importlib.util.find_spec("transformers").origin).parent
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(config.get("auto_map")) and not (root / "models" / str(config.get("model_type"))).is_dir()
+
+
 def _finish(out: dict, have: dict, why: list) -> dict:
     if not have.get(out["engine"], False):
         wanted = out["engine"]
         fallback = "ray" if out["nodes"] == 1 and have.get("ray") else None
-        out["warnings"].append(f"{wanted} fits best but is not installed (install-vllm.sh)"
+        out["warnings"].append(f"{wanted} fits best but " + (have.get("problem") or "is not installed (install-vllm.sh)")
                                + (f"; using {fallback}" if fallback else "; no engine here can serve this: install one"))
         out["fallback_from"] = wanted
         out["engine"] = fallback or wanted
@@ -132,10 +185,15 @@ def pick_for(model_path: str, adapter: Optional[str], context_len: int, users: i
     """pick() for a model folder on this cluster (the GPUs per node and their memory come from the cluster profile)."""
     from . import cluster_profile
     prof = cluster_profile.current()
-    info = recommend.read_model(model_path) if Path(model_path).is_dir() else recommend.guess_from_name(model_path)
-    if info.get("params_b") is None:
-        info = {**info, **recommend.guess_from_name(Path(model_path).name)}
-    return _link_note(pick(info, context_len, users, prof.gpus_per_node or 2, prof.gpu_mem_gb or 80, max((x.max_nodes for x in prof.partitions), default=16), installed()), prof)
+    info = _facts(model_path)
+    return _link_note(pick(info, context_len, users, prof.gpus_per_node or 2, prof.gpu_mem_gb or 80, max((x.max_nodes for x in prof.partitions), default=16), _able(model_path)), prof)
+
+
+def _able(model_path: str) -> dict:
+    """installed(), without vLLM when the installed one cannot run this model."""
+    have = installed()
+    problem = serve_vllm.model_problem(model_path) if have["vllm"] else None
+    return {**have, "vllm": False, "problem": problem} if problem else have
 
 
 def _link_note(r: dict, prof) -> dict:
@@ -174,10 +232,9 @@ def resolve_args(argv: list[str], store: Optional[str] = None) -> list[str]:
     for w in choice["warnings"]:
         print(f"note: {w}", file=sys.stderr)              # submit.sh shows these; before, they were dropped and the job failed only at run time
     if choice["fallback_from"] and choice["engine"] == choice["fallback_from"]:
-        raise recommend.RecommendError(f"{choice['engine']} is needed for this model and is not installed: "
-                                       f"run slurm/install-{choice['engine']}.sh, or choose --engine ray if the model fits one node")
+        raise recommend.RecommendError(f"{choice['engine']} is needed for this model: {choice['warnings'][0]}")
     out, skip = [], False
-    for i, tok in enumerate(argv):
+    for tok in argv:
         if skip:
             skip = False
             continue
@@ -249,7 +306,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     model["moe"] = model.get("moe") or a.moe
     model["multimodal"] = model.get("multimodal") or a.multimodal
     r = _link_note(pick(model, a.context, a.users, a.gpus_per_node or prof.gpus_per_node or 2, a.gpu_mem or prof.gpu_mem_gb or 80,
-                        max((x.max_nodes for x in prof.partitions), default=16), installed()), prof)
+                        max((x.max_nodes for x in prof.partitions), default=16), _able(a.model or "")), prof)
     print(json.dumps(r, indent=2) if a.json else render(r, model.get("name", "")))
     return 0
 

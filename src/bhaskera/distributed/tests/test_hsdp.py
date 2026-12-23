@@ -84,7 +84,7 @@ def main() -> int:
     loss_full = _train_step(full, ids)
     loss_hsdp = _train_step(hsdp, ids)
     max_diff = 0.0
-    for (n, a), (_, b) in zip(full.named_parameters(), hsdp.named_parameters()):
+    for a, b in zip(full.parameters(), hsdp.parameters()):
         diff = (a.full_tensor() - b.full_tensor()).abs().max().item()
         max_diff = max(max_diff, diff)
     same = abs(loss_full - loss_hsdp) < 1e-5 and max_diff < 1e-5

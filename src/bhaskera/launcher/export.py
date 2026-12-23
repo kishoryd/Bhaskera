@@ -352,7 +352,7 @@ def export_full(checkpoint: str, model_dir: str | Path, out_dir: str | Path, pro
             take = [nm for nm in names if nm in normal]
             batch: list[str] = []
             size = 0
-            def flush():
+            def flush(tensors=tensors):
                 nonlocal batch, size
                 if not batch:
                     return

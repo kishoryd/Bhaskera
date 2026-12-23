@@ -1,7 +1,6 @@
 """Held-out scoring for models that read pictures, video or audio (launcher/mm_eval.py)."""
 import base64
 import json
-from pathlib import Path
 
 import pytest
 

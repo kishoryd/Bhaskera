@@ -35,6 +35,7 @@ MAX_CONNECTIONS = 512
 PER_ENDPOINT = 32               # answers one chat server works on at a time; more wait in line
 WAIT_S = 60                     # longest wait in line
 DRAIN_S = 300                   # no new questions for a job that ends this soon
+STOP_CHECK_S = 2
 CHECK_S = 5
 READ_TIMEOUT_S = 600            # longest silence from a chat server
 DEFAULT_ANSWER = 256            # answer tokens set aside for a request without max_tokens; the real number is counted at the end
@@ -602,7 +603,7 @@ def run(host: str, port: int, cert: str = "", key: str = "", per_endpoint: int =
     pool.refresh()
     people = People()
     srv = Server((host, port), people, pool, tls, share._networks(proxies))
-    record = {"pid": os.getpid(), "node": socket.gethostname(), "host": host, "port": srv.server_port, "tls": bool(tls), "started": time.time()}
+    record = {"pid": os.getpid(), "node": socket.gethostname(), "host": host, "port": srv.server_port, "tls": bool(tls), "started": time.time(), "stops": True}
 
     def note():
         people.save()
@@ -614,10 +615,19 @@ def run(host: str, port: int, cert: str = "", key: str = "", per_endpoint: int =
         threading.Thread(target=srv.shutdown, daemon=True).start()
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    done = threading.Event()
+
+    def listen():                                              # a dashboard on another login node cannot signal this process, so it leaves a file
+        while not done.wait(STOP_CHECK_S):
+            if share.stop_asked(record):
+                print("asked to stop from another login node", flush=True)
+                return stop()
+    threading.Thread(target=listen, daemon=True).start()
     print(f"=== gateway on {'https' if tls else 'http'}://{host}:{srv.server_port}/v1, models: {', '.join(pool.names()) or 'none running yet'} ===", flush=True)
     try:
         srv.serve_forever()
     finally:
+        done.set()
         pool.stop()
         srv.server_close()
         people.save()
@@ -636,6 +646,7 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--allow-http", action="store_true", help="listen on the network without TLS, behind a web server that adds it")
     r.add_argument("--per-server", type=int, default=PER_ENDPOINT, help=f"answers one chat server works on at a time (default {PER_ENDPOINT}); more wait in line")
     r.add_argument("--trusted-proxy", nargs="+", default=[], metavar="ADDRESS", help="web servers in front whose X-Forwarded-For names the real client")
+    sub.add_parser("stop", help="stop the gateway, whichever login node it runs on")
     u = sub.add_parser("users", help="give, change or remove access").add_subparsers(dest="what", required=True)
 
     def key_options(q):
@@ -648,7 +659,7 @@ def _parser() -> argparse.ArgumentParser:
         if what in ("add", "set"):
             d = share.LIMITS if what == "add" else {}
 
-            def default(k):
+            def default(k, d=d):
                 return f" (default {d[k] or 'no limit'})" if d else ""
             q.add_argument("--models", nargs="+", help="shared names this person may use (default: all); `--models all` allows all again")
             q.add_argument("--rpm", type=int, help=f"requests per minute, 0 for no limit{default('rpm')}")
@@ -751,7 +762,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if a.cmd == "run":
             return run(a.host, a.port, a.cert, a.key, max(1, a.per_server), a.allow_http, a.trusted_proxy)
-        if a.cmd == "users":
+        if a.cmd == "stop":
+            print(f"The gateway on {share.stop_gateway()} is stopped. API keys do not work until it runs again.")
+        elif a.cmd == "users":
             _users(a)
         elif a.cmd == "keys":
             _keys(a)

@@ -77,7 +77,7 @@ def test_hooks_disarmed_record_nothing_and_grad_flows():
     model(input_ids=ids, attention_mask=mask)                 # not armed: eval or checkpoint recompute
     assert cap.records == []
     cap.start()
-    out = model(input_ids=ids, attention_mask=mask, labels=ids)
+    model(input_ids=ids, attention_mask=mask, labels=ids)
     cap.stop()
     aux = captured_aux_loss(cap, prof, mask)
     aux.backward()

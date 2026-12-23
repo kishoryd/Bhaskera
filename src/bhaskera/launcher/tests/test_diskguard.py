@@ -1,8 +1,6 @@
 """Disk safety: every action that writes a lot checks the room first, and says so plainly instead of failing half way."""
 from __future__ import annotations
 
-import json
-from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest

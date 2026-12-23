@@ -144,7 +144,7 @@ class LloydMaxCodebook:
             for i in range(self.n_levels):
                 c = self.centroids[i].item()
                 a, b = edges[i], edges[i + 1]
-                d_i, _ = quad(lambda x: (x - c) ** 2 * pdf(x), a, b)
+                d_i, _ = quad(lambda x, c=c: (x - c) ** 2 * pdf(x), a, b)
                 distortion += d_i
             return distortion
         except ImportError:

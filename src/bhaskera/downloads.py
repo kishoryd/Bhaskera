@@ -648,7 +648,7 @@ class Manager:
         with self._lock:
             ids = [task_id] if task_id else [k for k, t in self._tasks.items() if self._live(t)]
             todo = [(k, self._stops.get(k), self._procs.get(k)) for k in ids if k in self._tasks and self._live(self._tasks[k])]
-        for k, stop, proc in todo:
+        for _, stop, proc in todo:
             if stop:
                 stop.set()
             if proc is not None and proc.poll() is None:

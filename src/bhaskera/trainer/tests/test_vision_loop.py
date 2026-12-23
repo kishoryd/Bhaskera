@@ -1,5 +1,4 @@
 """Image classifiers (trainer/vision_loop.py): settings, model building, and one real training run on a GPU."""
-import json
 from types import SimpleNamespace
 
 import pytest
@@ -90,7 +89,7 @@ def test_a_real_training_run_learns_two_colours(tmp_path):
 
 def test_parameters_a_classifier_never_uses_are_frozen(tmp_path):
     """DINOv2's mask_token gets no gradient in classification; left trainable it stops DDP at the second step."""
-    from transformers import Dinov2Config, Dinov2ForImageClassification, BitImageProcessor
+    from transformers import Dinov2Config, Dinov2ForImageClassification
     d = tmp_path / "dino"
     Dinov2ForImageClassification(Dinov2Config(image_size=28, patch_size=14, hidden_size=32, num_hidden_layers=2, num_attention_heads=2,
                                               intermediate_size=64)).save_pretrained(d)

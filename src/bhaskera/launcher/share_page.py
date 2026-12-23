@@ -1,9 +1,6 @@
 """What the dashboard's API access page shows and does. The rules themselves are in share.py; ``bhaskera-gateway`` does the same from a terminal."""
 from __future__ import annotations
 
-import os
-import signal
-import socket
 import subprocess
 import sys
 import time
@@ -37,7 +34,7 @@ def state() -> dict:
         m["context"] = min(lengths) if all(lengths) else None
         m["mixed"] = len({(s["model"], s["adapter"]) for s in m["servers"]}) > 1      # people would get answers of different models under one name
     if gateway:
-        gateway = {k: gateway.get(k) for k in ("node", "host", "port", "tls", "started", "here")}
+        gateway = {k: gateway.get(k) for k in ("node", "host", "port", "tls", "started", "here", "stops")}
         gateway["private"] = gateway["host"] in ("127.0.0.1", "localhost")
     days = [{"day": d, "requests": sum(u["requests"] for u in p.values()), "in": sum(u["in"] for u in p.values()), "out": sum(u["out"] for u in p.values()),
              "errors": sum(u["errors"] for u in p.values())} for d, p in history]
@@ -105,15 +102,7 @@ def start_gateway(port: int) -> dict:
 
 
 def stop_gateway() -> dict:
-    g = share.gateway_state()
-    if not g:
-        raise ShareError("the gateway is not running")
-    if not g["here"]:
-        raise ShareError(f"the gateway runs on {g['node']}, not on {socket.gethostname()}; stop it there")
-    os.kill(g["pid"], signal.SIGTERM)                          # gateway_state has checked that this process is the gateway
-    end = time.monotonic() + 10
-    while share.gateway_state() and time.monotonic() < end:
-        time.sleep(0.1)
+    share.stop_gateway()
     return {"ok": True}
 
 

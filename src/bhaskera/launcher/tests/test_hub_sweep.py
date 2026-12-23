@@ -1,7 +1,6 @@
 """Hyperparameter sweeps from the page: trial recipes are written, checked and queued with the same guards as a training start."""
 from __future__ import annotations
 
-import json
 import subprocess
 
 import pytest

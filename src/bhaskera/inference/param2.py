@@ -38,7 +38,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +142,7 @@ def build_param2_config(
     kv_cache:   str = "turboquant",
     device:     str = "auto",
     **generation_overrides,
-) -> "bhaskera.config.Config":  # type: ignore[name-defined]
+) -> "bhaskera.config.Config":  # noqa: F821
     """
     Build an ExaAI Config pre-tuned for Param2-17B-A2.4B-Thinking.
 
@@ -204,7 +204,7 @@ def apply_param2_chat_template(
     tokenizer,
     messages: List[Dict[str, str]],
     system_prompt: str = "You are a helpful assistant.",
-) -> "torch.Tensor":  # type: ignore[name-defined]
+) -> "torch.Tensor":  # noqa: F821
     """
     Apply Param2's chat template to a list of messages.
 
@@ -222,7 +222,6 @@ def apply_param2_chat_template(
         - The tokenizer must be loaded with trust_remote_code=False
           (the tokenizer is standard; only the model needs trust_remote_code).
     """
-    import torch
 
     conversation = [{"role": "system", "content": system_prompt}] + messages
 

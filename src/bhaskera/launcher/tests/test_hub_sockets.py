@@ -1,7 +1,6 @@
 """Links to job services are socket files only their owner can open (ray_hub.connection, Hub sock_dir)."""
 import http.server
 import os
-import socket
 import socketserver
 import stat
 import threading

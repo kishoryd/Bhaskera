@@ -46,8 +46,8 @@ def test_known_cause_shows_its_line():
 def test_cache_from_moved_or_identical_tokenizer_is_not_a_warning(tmp_path):
     from bhaskera import cache_meta
     a, b = tmp_path / "m1" / "Qwen3-14B", tmp_path / "m2" / "Qwen3-14B"
-    for d in (a, b):
-        d.mkdir(parents=True); (d / "tokenizer.json").write_text('{"v":1}')
+    for folder in (a, b):
+        folder.mkdir(parents=True); (folder / "tokenizer.json").write_text('{"v":1}')
     assert "identical" in cache_meta._same_tokenizer(str(a), str(b))
     (b / "tokenizer.json").write_text('{"v":2}')
     assert cache_meta._same_tokenizer(str(a), str(b)) == ""

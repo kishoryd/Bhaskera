@@ -5,7 +5,6 @@ import http.client
 import json
 import time
 
-import pytest
 
 from bhaskera.launcher import hub_state as hs
 from bhaskera.launcher import ray_hub

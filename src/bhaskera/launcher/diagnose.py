@@ -87,7 +87,7 @@ def outcome(text: str) -> dict:
     """How the job ended, as far as the log tells: finished, stopped by the node check, cancelled, or failed."""
     lines = text.splitlines()
     rc = None
-    for i, line in enumerate(lines, 1):
+    for line in lines:
         m = re.search(r"=== training exit code: (-?\d+) ===", line)
         if m:
             rc = int(m.group(1))
