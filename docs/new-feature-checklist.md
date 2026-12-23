@@ -14,7 +14,7 @@ A feature is done when a user of the shared install can reach it from the dashbo
 - [ ] A job runs from its own `slurm/<name>.sbatch`, copied into the kit by `slurm/install-bhaskera.sh`.
 
 ## Dashboard
-- [ ] A kind or tool in `launch.py`, a button in `hub_ui.py`, and tests in `tests/test_hub_*.py`.
+- [ ] A kind or tool in `launch.py`, a button in `launcher/page/`, and tests in `tests/test_hub_*.py`.
 - [ ] Validate every value the form sends. Never build a shell command from it.
 
 ## Proof

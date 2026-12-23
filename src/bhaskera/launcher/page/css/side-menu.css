@@ -1,0 +1,49 @@
+/* side menu: icons only (button at the top left), and by itself while a details panel is open */
+.nhome{display:flex;align-items:center}.nhome .ni{flex:1;min-width:0;width:auto}
+header.shell .search{margin-left:24px}
+.card.tablebox{padding:0}.card.tablebox th:first-child,.card.tablebox td:first-child{padding-left:20px}.card.tablebox th:last-child,.card.tablebox td:last-child{padding-right:20px}
+.nfoot{font-size:12px;letter-spacing:0}
+.nfoot .dot{border-radius:50%}
+.dt th.c-jid,.dt td.jidc{width:300px;padding-left:72px!important}.dt th.c-el,.dt td.c-el{width:120px}.dt td.jidc .jcp{margin-left:88px}.dt th.c-prog{width:30%}.dt td.c-prog .sb{font-size:inherit;color:var(--tx2)}
+.card.tablebox .pg{padding-left:20px!important;padding-right:20px!important}
+.nrail{position:fixed;top:64px;left:calc(var(--navw,208px) - 12px);z-index:25;width:24px;height:24px;padding:0;display:grid;place-items:center;border:1px solid var(--bd);border-radius:50%;background:var(--l1);color:var(--tx2);cursor:pointer;
+  box-shadow:0 1px 3px rgba(0,0,0,.12);transition:left .2s cubic-bezier(.2,0,.38,.9),color .15s,border-color .15s,box-shadow .15s}
+.nrail:hover{color:var(--accent,#0f62fe);border-color:var(--accent,#0f62fe);box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.nrail:focus-visible{outline:2px solid var(--accent,#0f62fe);outline-offset:2px}
+.nrail .rico{width:14px;height:14px;overflow:visible}
+.nrail .rfr{fill:none;stroke:currentColor;stroke-width:1.2}
+.nrail .rpn{fill:var(--accent,#0f62fe);opacity:.85;transform-box:fill-box;transform-origin:left center;transition:transform .25s cubic-bezier(.2,0,.38,.9),fill .25s}
+.nrail:hover .rpn{opacity:1}
+@media (min-width:1056px){body.rail .nrail .rpn,body.open .nrail .rpn,body.ropen .nrail .rpn{transform:scaleX(.3)}}
+@media (max-width:1055px){.nrail{display:none}}
+@media (min-width:1056px){
+  #sidenav{transition:width .2s cubic-bezier(.2,0,.38,.9)}
+  body.rail #sidenav,body.open #sidenav,body.ropen #sidenav{width:64px;overflow-x:hidden}
+  body.rail .nhome,body.open .nhome,body.ropen .nhome{flex-direction:column}
+  body.rail .nhome .ni,body.open .nhome .ni,body.ropen .nhome .ni{width:calc(100% - 8px);flex:none}
+  body.rail .nrail,body.open .nrail,body.ropen .nrail{left:52px}
+  body.rail #sidenav .nl,body.open #sidenav .nl,body.ropen #sidenav .nl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  body.rail #sidenav .tag,body.open #sidenav .tag,body.ropen #sidenav .tag,body.rail .nfoot,body.open .nfoot,body.ropen .nfoot{display:none}
+}
+
+/* Hugging Face access, opened from the account menu: a compact dialog */
+dialog#dlbox.hfonly{width:min(600px,96vw)!important;height:fit-content!important;min-height:0!important;max-height:92vh}
+.hfpage{display:flex;flex-direction:column;gap:18px}
+.hfstat{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--l2,var(--surface-2));border-left:3px solid var(--bds,#8d8d8d)}
+.hfstat.on{border-left-color:var(--ok)}
+.hfstat .hfdot{width:10px;height:10px;border-radius:50%;background:var(--tx3,#8d8d8d);flex:none}.hfstat.on .hfdot{background:var(--ok)}
+.hfstat>div{flex:1;min-width:0}.hfstat b{display:block;font-weight:600;font-size:16px}.hfstat span:not(.hfdot){display:block;color:var(--tx2);font-size:14px;margin-top:2px}
+.hflab{display:block;font-size:14px;color:var(--tx2);margin:0 0 6px}
+.hfrow{display:flex;gap:8px}.hfrow input{flex:1;min-width:0}
+.hfpage .hflab{margin-bottom:-12px}
+.hferr{color:var(--bad);margin-top:-10px}.hfwarn{color:var(--warn)}
+.hfgrid{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--bd)}
+.hfgrid>div{padding:14px 16px}.hfgrid>div+div{border-left:1px solid var(--bd)}
+.hfpage h4{margin:0 0 8px;font-size:14px;font-weight:600}
+.hfgrid ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.hfgrid li{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:20px}
+.hfgrid .ic.hfok{width:16px;height:16px;flex:none;margin-top:2px;color:var(--ok)}.hfno{width:16px;flex:none;text-align:center;color:var(--tx3,#8d8d8d)}
+.hfhow ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.hfhow a{color:var(--link);display:inline-flex;align-items:center;gap:4px}.hfhow a .ic{width:14px;height:14px}
+.hffoot{margin:0;padding-top:12px;border-top:1px solid var(--bd);color:var(--tx2);font-size:13px}
+

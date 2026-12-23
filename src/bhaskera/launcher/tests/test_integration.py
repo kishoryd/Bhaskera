@@ -3,7 +3,7 @@
 When you add a feature, the code is only part of it. It also has to reach:
 
   * the central install (install-bhaskera.sh copies the job scripts),
-  * submit.sh (the command a user types) and, if it starts a job, the dashboard (launch.py and hub_ui.py),
+  * submit.sh (the command a user types) and, if it starts a job, the dashboard (launch.py and page/),
   * the preflight, if a bad setting can be caught before the job waits in the queue,
   * the modulefile help and the CHANGELOG.
 
@@ -15,10 +15,11 @@ import re
 from pathlib import Path
 
 from bhaskera.launcher import launch
+from bhaskera.launcher.hub_ui import INDEX_HTML
 
 ROOT = Path(__file__).resolve().parents[4]
 SLURM = ROOT / "slurm"
-UI = (ROOT / "src/bhaskera/launcher/hub_ui.py").read_text()
+UI = INDEX_HTML
 SUBMIT = (SLURM / "submit.sh").read_text()
 INSTALL = (SLURM / "install-bhaskera.sh").read_text()
 
