@@ -306,7 +306,7 @@ Common errors and fixes are in [Troubleshooting](https://kishoryd.github.io/Para
 
 ## License and credits
 
-© 2026 C-DAC. All rights reserved. See [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+© 2026 C-DAC. Licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) for credits. See also [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ExaAI is built on [Bhaskera](https://github.com/dcll-iiitd/Bhaskera) (Apache 2.0) and uses PyTorch, Hugging Face
 transformers and PEFT, Ray, MLflow, vLLM, SGLang and FlashAttention.

@@ -1,0 +1,8 @@
+ExaAI
+Copyright 2026 C-DAC
+
+This product is built on Bhaskera (https://github.com/dcll-iiitd/Bhaskera),
+by the Bhaskera contributors, licensed under the Apache License, Version 2.0.
+
+C-DAC has modified files from Bhaskera and added new ones. The changes are
+recorded in the git history of this repository.
