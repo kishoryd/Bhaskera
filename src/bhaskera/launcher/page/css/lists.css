@@ -1,35 +1,271 @@
 /* the same list pieces on every page */
-table:not(.dt) th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
-table:not(.dt) th .sa{width:16px;height:16px;vertical-align:-3px;opacity:0;margin-left:8px;transition:opacity .15s,transform .2s}
-table:not(.dt) th.num .sa{margin-left:0;margin-right:8px}
-table:not(.dt) th.sortable:hover .sa,table:not(.dt) th[aria-sort] .sa{opacity:1}
-table:not(.dt) th[aria-sort=descending] .sa{transform:rotate(180deg)}
-.mtab td.dact{text-align:right;white-space:nowrap;width:1%}
-.mtab td.dact .runact{display:inline-flex;align-items:center;gap:2px;justify-content:flex-end}
-.mtab td.jidc,.mtab th.c-jid{white-space:nowrap;text-align:left}
-.srow .sub.nametaken{color:var(--warn)}
-.srow .sub.nametaken[hidden]{display:none}
-/* Drag the edge of the side menu or of a side panel to make it wider or narrower; double-click the edge for the usual width. */
-#sidenav::after,#panel::before,#rpanel::before{content:"";position:absolute;top:0;bottom:0;width:6px;cursor:col-resize;z-index:6;transition:background .15s}
-#sidenav::after{right:0}#panel::before,#rpanel::before{left:0}
-#sidenav:hover::after,#panel:hover::before,#rpanel:hover::before{background:linear-gradient(90deg,transparent 2px,var(--bd) 2px,var(--bd) 4px,transparent 4px)}
-body.rail #sidenav::after,body.open #sidenav::after,body.ropen #sidenav::after{display:none}
-body.edgedrag,body.edgedrag *{cursor:col-resize!important;user-select:none!important}
-body.edgedrag #sidenav,body.edgedrag #panel,body.edgedrag #rpanel,body.edgedrag .content,body.edgedrag .nrail{transition:none!important}
-body.edgedrag #sidenav::after,body.edgedrag #panel::before,body.edgedrag #rpanel::before{background:var(--ac)}
-/* A right-aligned number column next to a left-aligned one: keep them apart (Elapsed | Job ID, GPU energy | Benchmarks) */
-th.num+th:not(.num):not(.r):not(.c-jid),td.num+td:not(.num):not(.r):not(.jidc){padding-left:48px!important}
-table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!important}
-/* Smaller screens: the layout follows the width the page actually has (its container), not the screen, and tightens a little */
-@container content (max-width:1260px){
-  .inner{padding:20px 20px 48px!important}
-  .kpi,.cnodes{padding:16px 18px!important}
-  .kpi b{font-size:26px!important;line-height:34px!important}
-  .kpi .sub{font-size:13.5px!important}
-  .hgrid.h3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
-  .hgrid.h3>:last-child{grid-column:1/-1}
+table:not(.dt) th.sortable {
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
 }
-.srow .flab{font-size:13px;color:var(--tx2);margin:8px 0 4px}.srow .flab:first-of-type{margin-top:0}
-.lbl.req:not(.tipped)::after,.flab.req::after,.reqs{content:" *";color:var(--bad);font-weight:600}.reqs{margin-left:2px}
-.steps{display:flex;align-items:center;list-style:none;margin:0;padding:12px 22px;gap:0;border-bottom:1px solid var(--border);background:var(--surface-2)}.steps li{display:flex;align-items:center;flex:1 1 0;min-width:0}.steps li:last-child{flex:0 1 auto}.steps li:not(:last-child):after{content:"";flex:1;height:2px;min-width:24px;margin:0 16px;background:var(--border);transition:background .3s}.steps li.done:not(:last-child):after{background:var(--accent)}.steps button{display:flex;align-items:center;gap:10px;background:none;border:0;padding:4px 6px;margin:-4px -6px;font:inherit;color:var(--tx2);cursor:pointer;text-align:left;white-space:nowrap}.steps button:hover .sl{color:var(--text)}.steps button:hover .sn{border-color:var(--accent)}.steps button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.steps .sn{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:1.5px solid var(--tx3);font-size:13px;font-weight:600;color:var(--tx2);background:var(--surface);transition:all .25s}.steps .on .sn{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 18%,transparent)}.steps .done .sn{border-color:var(--accent);color:var(--accent)}.steps .done .sn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2}.steps .sl{display:block;font-size:14px;line-height:18px;transition:color .2s}.steps .on .sl{color:var(--text);font-weight:600}.steps .done .sl{color:var(--text)}.steps small{display:block;font-size:12px;line-height:16px;color:var(--tx3);max-width:220px;overflow:hidden;text-overflow:ellipsis}
-.btn.okdone{background:#198038!important;border-color:#198038!important;transition:background .2s}.btn.okdone .tcheck{width:22px;height:22px;fill:none!important;stroke:#fff!important;stroke-width:2;margin:0;vertical-align:-6px}.btn.okdone .tcheck *{fill:none!important}
+table:not(.dt) th .sa {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  opacity: 0;
+  margin-left: 8px;
+  transition:
+    opacity 0.15s,
+    transform 0.2s;
+}
+table:not(.dt) th.num .sa {
+  margin-left: 0;
+  margin-right: 8px;
+}
+table:not(.dt) th.sortable:hover .sa,
+table:not(.dt) th[aria-sort] .sa {
+  opacity: 1;
+}
+table:not(.dt) th[aria-sort="descending"] .sa {
+  transform: rotate(180deg);
+}
+.mtab td.dact {
+  text-align: right;
+  white-space: nowrap;
+  width: 1%;
+}
+.mtab td.dact .runact {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  justify-content: flex-end;
+}
+.mtab td.jidc,
+.mtab th.c-jid {
+  white-space: nowrap;
+  text-align: left;
+}
+.srow .sub.nametaken {
+  color: var(--warn);
+}
+.srow .sub.nametaken[hidden] {
+  display: none;
+}
+/* Drag the edge of the side menu or of a side panel to make it wider or narrower; double-click the edge for the usual width. */
+#sidenav::after,
+#panel::before,
+#rpanel::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 6;
+  transition: background 0.15s;
+}
+#sidenav::after {
+  right: 0;
+}
+#panel::before,
+#rpanel::before {
+  left: 0;
+}
+#sidenav:hover::after,
+#panel:hover::before,
+#rpanel:hover::before {
+  background: linear-gradient(90deg, transparent 2px, var(--bd) 2px, var(--bd) 4px, transparent 4px);
+}
+body.rail #sidenav::after,
+body.open #sidenav::after,
+body.ropen #sidenav::after {
+  display: none;
+}
+body.edgedrag,
+body.edgedrag * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+body.edgedrag #sidenav,
+body.edgedrag #panel,
+body.edgedrag #rpanel,
+body.edgedrag .content,
+body.edgedrag .nrail {
+  transition: none !important;
+}
+body.edgedrag #sidenav::after,
+body.edgedrag #panel::before,
+body.edgedrag #rpanel::before {
+  background: var(--ac);
+}
+/* A right-aligned number column next to a left-aligned one: keep them apart (Elapsed | Job ID, GPU energy | Benchmarks) */
+th.num + th:not(.num):not(.r):not(.c-jid),
+td.num + td:not(.num):not(.r):not(.jidc) {
+  padding-left: 48px !important;
+}
+table:not(.dt) th.num + th.c-jid,
+table:not(.dt) td.num + td.jidc {
+  padding-left: 48px !important;
+}
+/* Smaller screens: the layout follows the width the page actually has (its container), not the screen, and tightens a little */
+@container content (max-width:1260px) {
+  .inner {
+    padding: 20px 20px 48px !important;
+  }
+  .kpi,
+  .cnodes {
+    padding: 16px 18px !important;
+  }
+  .kpi b {
+    font-size: 26px !important;
+    line-height: 34px !important;
+  }
+  .kpi .sub {
+    font-size: 13.5px !important;
+  }
+  .hgrid.h3 {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+  }
+  .hgrid.h3 > :last-child {
+    grid-column: 1/-1;
+  }
+}
+.srow .flab {
+  font-size: 13px;
+  color: var(--tx2);
+  margin: 8px 0 4px;
+}
+.srow .flab:first-of-type {
+  margin-top: 0;
+}
+.lbl.req:not(.tipped)::after,
+.flab.req::after,
+.reqs {
+  content: " *";
+  color: var(--bad);
+  font-weight: 600;
+}
+.reqs {
+  margin-left: 2px;
+}
+.steps {
+  display: flex;
+  align-items: center;
+  list-style: none;
+  margin: 0;
+  padding: 12px 22px;
+  gap: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.steps li:last-child {
+  flex: 0 1 auto;
+}
+.steps li:not(:last-child):after {
+  content: "";
+  flex: 1;
+  height: 2px;
+  min-width: 24px;
+  margin: 0 16px;
+  background: var(--border);
+  transition: background 0.3s;
+}
+.steps li.done:not(:last-child):after {
+  background: var(--accent);
+}
+.steps button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 0;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  font: inherit;
+  color: var(--tx2);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+.steps button:hover .sl {
+  color: var(--text);
+}
+.steps button:hover .sn {
+  border-color: var(--accent);
+}
+.steps button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.steps .sn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1.5px solid var(--tx3);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tx2);
+  background: var(--surface);
+  transition: all 0.25s;
+}
+.steps .on .sn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.steps .done .sn {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.steps .done .sn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+}
+.steps .sl {
+  display: block;
+  font-size: 14px;
+  line-height: 18px;
+  transition: color 0.2s;
+}
+.steps .on .sl {
+  color: var(--text);
+  font-weight: 600;
+}
+.steps .done .sl {
+  color: var(--text);
+}
+.steps small {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--tx3);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.btn.okdone {
+  background: #198038 !important;
+  border-color: #198038 !important;
+  transition: background 0.2s;
+}
+.btn.okdone .tcheck {
+  width: 22px;
+  height: 22px;
+  fill: none !important;
+  stroke: #fff !important;
+  stroke-width: 2;
+  margin: 0;
+  vertical-align: -6px;
+}
+.btn.okdone .tcheck * {
+  fill: none !important;
+}

@@ -1,6 +1,7 @@
 """The dashboard behind a web portal: reached over the network, protected by a session token, working under any path prefix."""
 from __future__ import annotations
 
+import re
 import base64
 import http.client
 import json
@@ -45,7 +46,7 @@ def test_the_link_from_the_portal_sets_a_cookie_and_opens_the_page(portal):
     status, head, _ = call(portal, path=f"/?password={TOKEN}")
     assert status == 303 and head["Location"] == "./" and "bhaskera_session=" + TOKEN in head["Set-Cookie"] and "HttpOnly" in head["Set-Cookie"]
     status, _, page = call(portal, path="/", headers={"Cookie": f"bhaskera_session={TOKEN}"})
-    assert status == 200 and "var PROXY=true;" in page
+    assert status == 200 and "var PROXY = true;" in page
     status, _, body = call(portal, path="/api/state", headers={"Cookie": f"bhaskera_session={TOKEN}"})
     assert status == 200 and json.loads(body) == {"jobs": [], "runs": []}
 
@@ -66,8 +67,8 @@ def test_changes_need_the_page_s_own_header_even_with_the_cookie(portal):
 
 def test_the_page_works_under_any_prefix_and_without_localhost_links():
     page = hub_ui.INDEX_HTML
-    assert 'fetch("/' not in page and 'api("/' not in page and '"/api/' not in page          # every request is relative to where the page is
-    assert "var PROXY=false;" in page                                                      # the hub switches it on behind a portal
+    assert re.search(r"""\b(fetch|api)\(\s*["'`]api/""", page) and not re.search(r"""\b(fetch|api)\(\s*["'`]/|["'`]/api/""", page)      # every request is relative to where the page is
+    assert "var PROXY = false;" in page                                                      # the hub switches it on behind a portal
 
 
 # ---- MLflow's own pages inside the portal tab
@@ -122,7 +123,7 @@ def test_mlflow_pages_need_the_token_and_a_portal_that_keeps_the_prefix_also_wor
     status, _, _ = call(srv, path="/rnode/node17/20001/mlflow/x", headers={"Cookie": f"bhaskera_session={TOKEN}"})   # a portal that does not strip
     assert status == 200 and seen[-1][0] == "/rnode/node17/20001/mlflow/x"
     status, _, page = call(srv, path="/rnode/node17/20001/", headers={"Cookie": f"bhaskera_session={TOKEN}"})
-    assert status == 200 and "var PROXY=true;" in page
+    assert status == 200 and "var PROXY = true;" in page
 
 
 # ---- logging out

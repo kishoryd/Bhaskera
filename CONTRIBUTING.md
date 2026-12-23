@@ -23,6 +23,7 @@ On your own machine, use Python 3.11 and run `pip install -e .` instead.
 ```bash
 pip install pytest ruff==0.17.8
 ruff check src scripts              # mistakes such as unused or undefined names
+npx prettier@3.10.3 --write src/bhaskera/launcher/page      # lays out the dashboard's HTML, CSS and JavaScript
 python -m pytest -q src             # tests that need a GPU skip themselves without one
 ```
 

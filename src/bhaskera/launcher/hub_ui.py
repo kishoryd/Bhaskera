@@ -30,12 +30,16 @@ def _joined(kind: str, names: tuple) -> str:
     return "".join((PAGE / kind / f"{name}.{kind}").read_text(encoding="utf-8") for name in names)
 
 
+def _put(page: str, mark: str, text: str) -> str:
+    before, after = page.split(mark)                           # fails when the mark is missing or there twice
+    return before + text + after
+
+
 def build() -> str:
     page = (PAGE / "index.html").read_text(encoding="utf-8")
-    for mark, text in (("/* {styles} */\n", _joined("css", STYLES)), ("/* {scripts} */\n", _joined("js", SCRIPTS))):
-        before, after = page.split(mark)
-        page = before + text + after
-    return page
+    page = _put(page, "/* {styles} */\n", _joined("css", STYLES))
+    return _put(page, "/* {scripts} */\n", _joined("js", SCRIPTS))
 
 
 INDEX_HTML = build()
+PORTAL_HTML = _put(INDEX_HTML, "var PROXY = false;", "var PROXY = true;")      # the same page behind a web portal

@@ -14,6 +14,15 @@ def own_state_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(ports.paths, "state_dir", lambda: tmp_path)
 
 
+@pytest.fixture(autouse=True)
+def user_with_free_ports(monkeypatch):
+    """A user id whose ports no other program holds: on a shared machine the ports of the real one may be taken."""
+    def free(uid):
+        return all(ports.is_free(base + uid % 10000 + k) for base in (20000, 40000) for k in range(4))
+    uid = next(u for u in range(os.getuid(), os.getuid() + 10000) if free(u))
+    monkeypatch.setattr(os, "getuid", lambda: uid)
+
+
 def busy(port):
     s = socket.socket()
     s.bind(("127.0.0.1", port))

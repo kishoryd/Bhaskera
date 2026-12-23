@@ -11,5 +11,5 @@ def test_the_tab_icon_is_a_whole_attribute():
     # the icon's SVG once held double quotes inside href="...", which cut the address short and left the browser's default icon
     import re
     from bhaskera.launcher.hub_ui import INDEX_HTML
-    m = re.search(r'<link rel="icon" href="([^"]*)">', INDEX_HTML)
+    m = re.search(r'<link\s+rel="icon"\s+href="([^"]*)"\s*/?>', INDEX_HTML)
     assert m and m.group(1).startswith("data:image/svg+xml,") and m.group(1).endswith("%3C/svg%3E")

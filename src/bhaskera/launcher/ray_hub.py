@@ -257,8 +257,8 @@ class Hub:
 
     def index_html(self) -> str:
         if self.state_provider is not None:
-            from .hub_ui import INDEX_HTML
-            return INDEX_HTML.replace("var PROXY=false;", "var PROXY=true;") if self.proxy_token else INDEX_HTML
+            from .hub_ui import INDEX_HTML, PORTAL_HTML
+            return PORTAL_HTML if self.proxy_token else INDEX_HTML
         rows = []
         for l in self.links():
             rows.append(

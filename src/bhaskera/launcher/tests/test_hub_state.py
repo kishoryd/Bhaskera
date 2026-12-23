@@ -1,6 +1,7 @@
 """What the dashboard shows: parsing the job log, the MLflow store, the combined state and the endpoints."""
 from __future__ import annotations
 
+import re
 import http.client
 import json
 import time
@@ -229,7 +230,7 @@ def test_every_part_of_mlflow_is_linked_and_the_ray_dashboard_only_on_job_cards(
     for ml in ('"#/experiments"', '"#/models"', "#/compare-runs?runs=", '"model-metrics"', '"system-metrics"', '"artifacts"'):
         assert ml in INDEX_HTML, ml
     assert "RAY_PAGES" not in INDEX_HTML and "I.raypages" not in INDEX_HTML
-    assert '"Ray Dashboard","ray"' in INDEX_HTML                                     # the button on a running job's card
+    assert re.search(r'"Ray Dashboard",\s*"ray"', INDEX_HTML)                                     # the button on a running job's card
 
 
 def test_squeue_start_estimate_only_for_waiting_jobs():
