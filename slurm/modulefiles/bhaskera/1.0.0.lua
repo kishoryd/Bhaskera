@@ -6,7 +6,7 @@ local quickstart = "/home/apps/bhaskera/quickstart"   -- shared models, tokenise
 whatis("Name: ExaAI")
 whatis("Version: 1.0.0")
 whatis("Description: Ray-native distributed LoRA/QLoRA fine-tuning of LLMs (DDP, QLoRA, Pipeline, FSDP, HSDP) on A100 GPU nodes")
-whatis("URL: https://github.com/kishoryd/Bhaskera")
+whatis("URL: https://github.com/CDACIndia/ExaAI")
 
 family("condaenv")                                -- same family as AIStack Python envs: one at a time
 

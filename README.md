@@ -4,7 +4,7 @@
 
 Fine-tune language and multimodal models on Slurm GPU clusters. Built on [Bhaskera](https://github.com/dcll-iiitd/Bhaskera).
 
-[![Version](https://img.shields.io/badge/version-1.0.0-0f62fe?labelColor=161616)](https://github.com/kishoryd/Bhaskera/releases/tag/v1.0.0-2026-12-21)
+[![Version](https://img.shields.io/badge/version-1.0.0-0f62fe?labelColor=161616)](https://github.com/CDACIndia/ExaAI/releases/tag/v1.0.0-2026-12-21)
 [![Python](https://img.shields.io/badge/python-3.11-0f62fe?labelColor=161616)](#installation)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.8-0f62fe?labelColor=161616)](#installation)
 [![transformers](https://img.shields.io/badge/transformers-5.25-0f62fe?labelColor=161616)](#models)
@@ -79,7 +79,7 @@ Pick the case that matches your cluster. Each link is a step-by-step guide.
 Your own copy, in short (Linux x86-64, NVIDIA driver for CUDA 12):
 
 ```bash
-git clone https://github.com/kishoryd/Bhaskera.git && cd Bhaskera
+git clone https://github.com/CDACIndia/ExaAI.git && cd ExaAI
 BHASKERA_CUDA=12.8 bash setup.sh                       # BHASKERA_CUDA is needed only on a machine without a GPU
 source .venv/bin/activate
 uv pip install -r slurm/requirements-paramrudra.lock   # the versions every benchmark used
@@ -302,7 +302,7 @@ Common errors and fixes are in [Troubleshooting](https://kishoryd.github.io/Para
   title  = {ExaAI: Fine-Tuning Language and Multimodal Models on Slurm GPU Clusters},
   author = {{C-DAC}},
   year   = {2026},
-  url    = {https://github.com/kishoryd/Bhaskera},
+  url    = {https://github.com/CDACIndia/ExaAI},
   note   = {Version 1.0.0}
 }
 ```
