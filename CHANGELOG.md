@@ -4,7 +4,7 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 
 ## [1.0.0]
 
-### Next
+### 2026-12-24
 
 **Training**
 
