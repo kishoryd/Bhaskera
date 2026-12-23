@@ -16,6 +16,7 @@ This page lists every option ExaAI has: each command with every flag (the comman
 | Continue a stopped run | `./submit.sh resume --run <run id>` |
 | Save a trained model under a name | `python -m bhaskera.launcher.register add --run <run id> --name my-model --alias champion` |
 | Chat with it | `./submit.sh serve --run my-model@champion [--engine vllm]` |
+| Let others use it | `./submit.sh serve ... --share <name>` and `bhaskera-gateway`: see [Sharing a model](sharing.md) |
 | Benchmark it (text) | `./submit.sh eval --run <run id> --tasks arc_easy,hellaswag` |
 | Benchmark it (pictures, video, audio) | `python -m bhaskera.launcher.evaluate media --run <run id> --data val.jsonl` |
 | Merged Hugging Face folder | `./submit.sh tool export merge --run <run id> --out exports/my-model` |
@@ -701,6 +702,19 @@ ExaAI LLM inference engine CLI
 | `--torch-compile` | compile the model first (slow start, faster answers) (default: False) |
 | `--verbose, -v` | print more detail (default: False) |
 
+### bhaskera-gateway
+
+Share served models with other people: API keys, limits and load balancing. See [Sharing a model](sharing.md).
+
+| Command | What it does |
+|---|---|
+| `run [--host H] [--port P] [--cert C --key K]` | start the gateway (this machine only, unless `--host` is given) |
+| `users add\|set\|off\|on\|remove <name>`, `users list` | people and their limits |
+| `keys create <name>`, `keys rotate\|revoke <key id>`, `keys list` | API keys |
+| `usage [--days N]` | requests and tokens per person |
+| `servers` | chat servers running now |
+| `audit [--last N]` | changes to people and keys |
+
 ### python -m bhaskera.launcher.register
 
 Keep a trained model under a name, with versions, aliases and notes (MLflow registry).
@@ -843,7 +857,7 @@ Recommend a way to fine-tune a model on this cluster.
 A chat server for a trained model (Ray Serve, vLLM, SGLang or plain transformers).
 
 ```
-bhaskera-serve [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--store STORE] [--port PORT] [--dtype DTYPE] [--4bit] [--max-new-tokens-cap CAP] [--trust-remote-code] [--engine {ray,vllm,sglang,auto,transformers}] [--replicas REPLICAS] [--tensor-parallel TP] [--nodes NODES] [--max-model-len MAX_LEN] [--context-len CONTEXT_LEN] [--users USERS] [--shared-prefix]
+bhaskera-serve [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--store STORE] [--port PORT] [--dtype DTYPE] [--4bit] [--max-new-tokens-cap CAP] [--trust-remote-code] [--engine {ray,vllm,sglang,auto,transformers}] [--replicas REPLICAS] [--tensor-parallel TP] [--nodes NODES] [--max-model-len MAX_LEN] [--context-len CONTEXT_LEN] [--users USERS] [--share NAME] [--shared-prefix]
 ```
 
 Chat with a fine-tuned model.
@@ -866,6 +880,7 @@ Chat with a fine-tuned model.
 | `--max-model-len MAX_LEN` | vllm, sglang: longest conversation in tokens (default: the model's) |
 | `--context-len CONTEXT_LEN` | auto: the longest conversation you need, in tokens |
 | `--users USERS` | auto: questions at the same time |
+| `--share NAME` | let other people use this model under NAME, through `bhaskera-gateway` and their API keys |
 | `--shared-prefix` | auto: many requests start with the same long text |
 
 ### python -m bhaskera.launcher.serve_pick

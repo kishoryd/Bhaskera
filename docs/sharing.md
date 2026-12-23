@@ -1,0 +1,112 @@
+# Sharing a model
+
+By default a chat server answers only the person who started it. With `--share` and the gateway, other people can use the
+model too, each with their own API key. Programs talk to it the way they talk to the OpenAI chat API.
+
+```
+people and programs ──HTTPS + API key──▶ gateway ──▶ chat server (job 1)
+                                                └──▶ chat server (job 2)
+```
+
+## Set it up
+
+1. Start the model under a name. Start it twice to have two servers behind the same name.
+
+   ```bash
+   ./submit.sh serve --run my-model@champion --engine vllm --share helpdesk
+   ```
+
+2. Give someone access. The key is printed once.
+
+   ```bash
+   bhaskera-gateway users add asha --label laptop
+   ```
+
+3. Try it on your own machine first. Without `--host`, the gateway answers only programs on the machine it runs on.
+
+   ```bash
+   bhaskera-gateway run --port 8443
+   ```
+
+4. Open it to others with a certificate for the machine's name.
+
+   ```bash
+   bhaskera-gateway run --host 0.0.0.0 --port 8443 --cert cert.pem --key key.pem
+   ```
+
+Run the gateway as the user who starts the models, on a machine that can reach the compute nodes. Run one gateway at a time,
+because it counts the limits in its own memory.
+
+## Use it
+
+```python
+import os
+from openai import OpenAI
+
+client = OpenAI(base_url="https://<gateway address>:8443/v1", api_key=os.environ["EXAAI_API_KEY"])
+answer = client.chat.completions.create(model="helpdesk", messages=[{"role": "user", "content": "Hello"}])
+```
+
+`client.models.list()` shows the models a key can use. Streaming works with `stream=True`.
+
+## API keys
+
+| Rule | How it works |
+|---|---|
+| Shown once | Only a SHA-256 hash is stored. A lost key is replaced, not recovered. |
+| One key per use | Give each laptop, website or program its own key with `--label`. |
+| Expiry | 90 days unless `--days` says otherwise. |
+| Least access | `--models` limits a key to some models, `--from` to some networks. |
+| Rotation | `keys rotate <key id>` prints a new key; the old one works for 24 more hours. |
+| Leaked key | `keys revoke <key id>` stops it from the next request on. |
+| Record | `bhaskera-gateway audit` shows who changed what and when. |
+
+```bash
+bhaskera-gateway keys create asha --label website --models helpdesk --from 10.0.0.0/8
+bhaskera-gateway keys list
+bhaskera-gateway users off asha        # stops all of a person's keys; `on` brings them back
+```
+
+Keep keys in an environment variable or a secret store, never in code or in a shared file.
+
+## Limits
+
+Limits belong to a person, so a second key does not give more. `0` means no limit.
+
+| Option | Limits | For a new person |
+|---|---|---|
+| `--rpm` | requests per minute | 60 |
+| `--concurrent` | requests at the same time | 4 |
+| `--tpm` | answer tokens per minute | no limit |
+| `--tokens-per-day` | answer tokens per day | no limit |
+
+```bash
+bhaskera-gateway users set asha --rpm 120 --tpm 20000 --tokens-per-day 500000
+bhaskera-gateway usage --days 7
+```
+
+Over a limit, the answer is error 429 with a `Retry-After` header. The OpenAI client waits and tries again by itself.
+The usage file keeps who asked, which model, how many tokens and how long it took. Questions and answers are not kept.
+
+## Several servers
+
+- A new request goes to the server with the fewest answers in progress.
+- Servers are checked every 5 seconds. One that stops answering is left out until it answers again.
+- If a server cannot be reached, the request goes to another one. An answer that has already begun is not repeated.
+- When all servers are full, requests wait in line for up to a minute.
+- A job in its last five minutes gets no new requests while another server is running. Start the next job before the last one ends.
+
+`bhaskera-gateway servers` lists the servers running now.
+
+## Errors
+
+| Status | Meaning |
+|---|---|
+| 401 | The key is missing, unknown, expired or revoked. |
+| 403 | Access is switched off, or the key is used from another network. |
+| 404 | No such model, or the key does not cover it. |
+| 429 | Over a limit. |
+| 502, 504 | The model server stopped or took too long. |
+| 503 | The model is not running, or all servers are busy. |
+
+Every answer has an `x-request-id`. The same id is in the usage file and the gateway's output.

@@ -1,0 +1,370 @@
+"""Who may use a shared model, and which chat servers answer for it.
+
+Everything is kept in one private folder (``~/.bhaskera/share``, or ``$BHASKERA_SHARE_DIR``):
+
+* ``users.json``: the people with access, their limits and their API keys. Only a hash of each key is stored.
+* ``audit.jsonl``: every change to people and keys: when, by which login, what.
+* ``last_used.json``: when each key was last used.
+* ``secret``: proves to a chat server that a request comes from the gateway.
+* ``endpoints/<job>.json``: written by each chat server started with ``--share NAME``, removed when it stops.
+* ``usage/<day>.jsonl``: one line per request: who, which model, how many tokens. Questions and answers are not stored.
+"""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import getpass
+import hashlib
+import ipaddress
+import json
+import os
+import re
+import secrets
+import tempfile
+import threading
+import time
+import zlib
+from pathlib import Path
+from typing import Iterator, Optional
+
+KEY_PREFIX = "exa-"
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$")
+LIMITS = {"rpm": 60, "concurrent": 4, "tpm": 0, "tokens_per_day": 0}      # for a new user; 0 means no limit
+KEY_DAYS = 90                                                     # a new key stops working after this many days unless told otherwise
+GRACE_HOURS = 24                                                  # how long the old key still works after a rotation
+GATEWAY_HEADER = "X-Bhaskera-Gateway"
+STALE_S = 90                                                      # an endpoint file not refreshed for this long is ignored
+BEAT_S = 20
+
+
+class ShareError(Exception):
+    pass
+
+
+def root() -> Path:
+    d = Path(os.environ.get("BHASKERA_SHARE_DIR") or os.path.expanduser("~/.bhaskera/share"))
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    st = d.stat()
+    if st.st_uid != os.getuid():
+        raise ShareError(f"{d} belongs to another user")
+    if st.st_mode & 0o077:
+        os.chmod(d, 0o700)
+    return d
+
+
+def check_name(name: str, what: str = "name") -> str:
+    if not NAME.match(name or ""):
+        raise ShareError(f"{what}: use letters, digits and . _ @ - (at most 64), not {name!r}")
+    return name
+
+
+def _write(path: Path, text: str) -> None:
+    """Replace a file in one step, readable by its owner only."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+@contextlib.contextmanager
+def _locked(d: Path) -> Iterator[None]:
+    with open(d / ".lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def gateway_secret() -> str:
+    d = root()
+    path = d / "secret"
+    with _locked(d):
+        if not path.exists():
+            _write(path, secrets.token_urlsafe(32))
+        return path.read_text().strip()
+
+
+# ---- people and keys ----
+
+_BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+
+def _checksum(text: str) -> str:
+    n, out = zlib.crc32(text.encode()), ""
+    for _ in range(6):
+        n, d = divmod(n, 62)
+        out = _BASE62[d] + out
+    return out
+
+
+def make_key() -> str:
+    """``exa-``, 40 random characters (238 bits) and a 6-character checksum. The fixed shape lets secret scanners find a leaked key."""
+    body = "".join(secrets.choice(_BASE62) for _ in range(40))
+    return KEY_PREFIX + body + _checksum(body)
+
+
+def well_formed(key: str) -> bool:
+    body = key[len(KEY_PREFIX):]
+    return key.startswith(KEY_PREFIX) and len(body) == 46 and body.isascii() and body.isalnum() and _checksum(body[:40]) == body[40:]
+
+
+def key_hash(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()           # a plain hash is enough: 238 random bits cannot be guessed
+
+
+def load_users() -> dict:
+    path = root() / "users.json"
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:
+        raise ShareError(f"{path} is not readable: {e}")
+
+
+def audit(action: str, **what) -> None:
+    line = json.dumps({"t": round(time.time(), 1), "by": getpass.getuser(), "action": action, **what})
+    with open(root() / "audit.jsonl", "a") as f:
+        f.write(line + "\n")
+
+
+def read_audit(last: int = 50) -> list[dict]:
+    out = []
+    with contextlib.suppress(FileNotFoundError):
+        for line in (root() / "audit.jsonl").read_text().splitlines()[-last:]:
+            with contextlib.suppress(ValueError):
+                out.append(json.loads(line))
+    return out
+
+
+@contextlib.contextmanager
+def _edit_users(action: str, **what) -> Iterator[dict]:
+    """Change users.json. The change is written to the audit log first, so none goes unrecorded."""
+    d = root()
+    with _locked(d):
+        users = load_users()
+        yield users
+        audit(action, **{k: v for k, v in what.items() if v is not None})
+        _write(d / "users.json", json.dumps(users, indent=1, sort_keys=True))
+
+
+def _models(models) -> list[str]:
+    return sorted({check_name(m, "model") for m in models or []})
+
+
+def _networks(nets) -> list[str]:
+    try:
+        return [str(ipaddress.ip_network(n, strict=False)) for n in nets or []]
+    except ValueError as e:
+        raise ShareError(str(e))
+
+
+def _expiry(days: Optional[float]) -> Optional[float]:
+    days = KEY_DAYS if days is None else float(days)
+    if days < 0:
+        raise ShareError("days cannot be negative")
+    return time.time() + 86400 * days if days else None
+
+
+def _settings(user: dict, changes: dict) -> None:
+    for k, v in changes.items():
+        if v is None:
+            continue
+        if k in LIMITS:
+            if int(v) < 0:
+                raise ShareError(f"{k} cannot be negative")
+            user[k] = int(v)
+        elif k == "models":
+            user["models"] = _models(v)
+        elif k == "enabled":
+            user["enabled"] = bool(v)
+        else:
+            raise ShareError(f"unknown setting {k}")
+
+
+def _known(users: dict, name: str) -> dict:
+    if name not in users:
+        raise ShareError(f"no user named {name}")
+    return users[name]
+
+
+def _find_key(users: dict, key_id: str) -> tuple[str, dict]:
+    for name, u in users.items():
+        if key_id in u["keys"]:
+            return name, u["keys"][key_id]
+    raise ShareError(f"no key with the id {key_id}; see `bhaskera-gateway keys list`")
+
+
+def _new_key(user: dict, key_id: str, label: str, expires: Optional[float], models: list, networks: list) -> str:
+    key = make_key()
+    user["keys"][key_id] = {"label": label, "hash": key_hash(key), "hint": f"{key[:8]}...{key[-4:]}", "created": time.time(),
+                            "expires": expires, "revoked": None, "models": models, "networks": networks}
+    return key
+
+
+def _key_id() -> str:
+    return "key_" + secrets.token_hex(5)
+
+
+def add_user(name: str, **settings) -> None:
+    check_name(name)
+    with _edit_users("user added", user=name, **settings) as users:
+        if name in users:
+            raise ShareError(f"{name} already has access")
+        user = {"created": time.time(), "enabled": True, "models": [], "keys": {}, **LIMITS}
+        _settings(user, settings)
+        users[name] = user
+
+
+def change_user(name: str, **settings) -> None:
+    with _edit_users("user changed", user=name, **settings) as users:
+        _settings(_known(users, name), settings)
+
+
+def remove_user(name: str) -> None:
+    with _edit_users("user removed", user=name) as users:
+        _known(users, name)
+        del users[name]
+
+
+def create_key(name: str, label: str = "default", days: Optional[float] = None, models=None, networks=None) -> tuple[str, str]:
+    """(key id, key). The key itself is returned only here and cannot be read back."""
+    check_name(label, "label")
+    key_id, models, networks = _key_id(), _models(models), _networks(networks)
+    with _edit_users("key created", user=name, key=key_id, label=label, models=models or None, networks=networks or None) as users:
+        user = _known(users, name)
+        if any(k["label"] == label and not key_state(k) for k in user["keys"].values()):
+            raise ShareError(f"{name} already has a working key called {label}; rotate it, or give another --label")
+        key = _new_key(user, key_id, label, _expiry(days), models, networks)
+    return key_id, key
+
+
+def rotate_key(key_id: str, grace_hours: float = GRACE_HOURS, days: Optional[float] = None) -> tuple[str, str]:
+    """A new key with the same label and permissions. The old one works for ``grace_hours`` more, so that programs can change over."""
+    if grace_hours < 0:
+        raise ShareError("the overlap cannot be negative")
+    new_id = _key_id()
+    with _edit_users("key rotated", key=key_id, new_key=new_id, grace_hours=grace_hours) as users:
+        name, old = _find_key(users, key_id)
+        if key_state(old):
+            raise ShareError(f"{key_id} is {key_state(old)}; create a new key instead")
+        key = _new_key(users[name], new_id, old["label"], _expiry(days), old["models"], old["networks"])
+        until = time.time() + 3600 * grace_hours
+        old["expires"] = min(old["expires"] or until, until)
+    return new_id, key
+
+
+def revoke_key(key_id: str) -> None:
+    with _edit_users("key revoked", key=key_id) as users:
+        _, k = _find_key(users, key_id)
+        k["revoked"] = k["revoked"] or time.time()
+
+
+def key_state(k: dict, now: Optional[float] = None) -> str:
+    """Why a key does not work, or an empty text when it does."""
+    if k["revoked"]:
+        return "revoked"
+    return "expired" if k["expires"] and (time.time() if now is None else now) >= k["expires"] else ""
+
+
+def last_used() -> dict:
+    try:
+        return json.loads((root() / "last_used.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_last_used(times: dict) -> None:
+    _write(root() / "last_used.json", json.dumps({**last_used(), **times}))
+
+
+# ---- chat servers ----
+
+class Announcement:
+    """Tells the gateway about this chat server, for as long as it runs."""
+
+    def __init__(self, share: str, host: str, port: int, info: dict):
+        self.path = root() / "endpoints" / f"{os.environ.get('SLURM_JOB_ID') or f'{host}-{port}'}.json"
+        self.path.parent.mkdir(mode=0o700, exist_ok=True)
+        end = os.environ.get("SLURM_JOB_END_TIME", "")
+        self.record = {"id": self.path.stem, "share": share, "host": host, "port": port, "model": info.get("model"), "adapter": info.get("adapter"),
+                       "engine": info.get("engine", "ray"), "started": time.time(), "ends": float(end) if end.isdigit() else None}
+        self._stop = threading.Event()
+
+    def _beat(self) -> None:
+        while True:
+            with contextlib.suppress(OSError):                 # a full or slow disk: the next beat tries again
+                _write(self.path, json.dumps({**self.record, "seen": time.time()}))
+            if self._stop.wait(BEAT_S):
+                return
+
+    def start(self) -> "Announcement":
+        for old in self.path.parent.glob("*.json"):            # left by jobs that were cancelled or crashed
+            with contextlib.suppress(OSError):
+                if time.time() - old.stat().st_mtime > 86400:
+                    old.unlink()
+        self._thread = threading.Thread(target=self._beat, daemon=True)
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join(timeout=5)
+        with contextlib.suppress(OSError):
+            self.path.unlink()
+
+
+def endpoints(now: Optional[float] = None) -> list[dict]:
+    now = time.time() if now is None else now
+    out = []
+    for p in sorted((root() / "endpoints").glob("*.json")):
+        try:
+            e = json.loads(p.read_text())
+            if now - e["seen"] <= STALE_S and e["share"] and e["host"] and int(e["port"]):
+                out.append(e)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+# ---- usage ----
+
+def _day(t: float) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(t))
+
+
+def record_use(user: str, key: str, model: str, tokens: int, seconds: float, status: int, endpoint: str, request: str, now: Optional[float] = None) -> None:
+    now = time.time() if now is None else now
+    d = root() / "usage"
+    d.mkdir(mode=0o700, exist_ok=True)
+    line = json.dumps({"t": round(now, 1), "request": request, "user": user, "key": key, "model": model, "tokens": tokens,
+                       "s": round(seconds, 2), "status": status, "endpoint": endpoint})
+    with open(d / f"{_day(now)}.jsonl", "a") as f:
+        f.write(line + "\n")
+
+
+def usage(days: int = 1, now: Optional[float] = None) -> dict:
+    """{user: {requests, tokens, errors}} over the last ``days`` calendar days."""
+    now = time.time() if now is None else now
+    out: dict = {}
+    for i in range(days):
+        path = root() / "usage" / f"{_day(now - 86400 * i)}.jsonl"
+        try:
+            lines = path.read_text().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                r = json.loads(line)
+                u = out.setdefault(r["user"], {"requests": 0, "tokens": 0, "errors": 0})
+                u["requests"] += 1
+                u["tokens"] += r["tokens"]
+                u["errors"] += r["status"] >= 500
+            except (ValueError, KeyError, TypeError):
+                continue
+    return out

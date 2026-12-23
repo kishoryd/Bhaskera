@@ -59,6 +59,7 @@ bhaskera-evaluate = "bhaskera.launcher.evaluate:main"
 bhaskera-sweep = "bhaskera.launcher.sweep:main"
 bhaskera-data = "bhaskera.launcher.data_tools:main"
 bhaskera-diagnose = "bhaskera.launcher.diagnose:main"
+bhaskera-gateway = "bhaskera.launcher.gateway:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 

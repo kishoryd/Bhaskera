@@ -31,6 +31,7 @@ from bhaskera.models.compat import hub_kernels_off_by_default
 hub_kernels_off_by_default()
 
 import argparse
+import hmac
 import http.server
 import json
 import os
@@ -41,7 +42,7 @@ import time
 from pathlib import Path
 from typing import Iterator, Optional
 
-from . import hub_guard
+from . import hub_guard, share
 
 MAX_BODY = 96 * 1024 * 1024                  # room for the media of a conversation, as base64
 MAX_MESSAGES = 50
@@ -410,6 +411,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
     cap = MAX_NEW_TOKENS_CAP
     stats: Optional[Stats] = None
     peer_check = None
+    gateway_secret = ""                # set in shared mode: requests from the gateway carry it
     server_version = "bhaskera-serve"
 
     def log_message(self, *args):
@@ -425,7 +427,10 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _allowed(self) -> bool:
-        if not self.peer_check(self.client_address, self.server.server_address):
+        given = self.headers.get(share.GATEWAY_HEADER, "")
+        if self.gateway_secret and given and hmac.compare_digest(given.encode(), self.gateway_secret.encode()):
+            return True
+        if not self.peer_check(self.client_address, self.connection.getsockname()[:2]):
             self._json(403, {"error": "private to the user who started this server"})
             return False
         if (self.headers.get("Host") or "").split(":")[0] not in ("localhost", "127.0.0.1"):
@@ -526,7 +531,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
         self._json(200, {"object": "chat.completion", "model": self.info.get("model"),
                          "choices": [{"index": 0, "message": {"role": "assistant", "content": "".join(pieces)}, "finish_reason": "stop"}],
                          "bhaskera": {"adapter": req["use_adapter"] and bool(self.info.get("adapter")),
-                                      "seconds": round(time.monotonic() - started, 2)}})
+                                      "seconds": round(time.monotonic() - started, 2), "tokens": progress.tokens}})
 
 
 
@@ -537,8 +542,30 @@ def make_handler(host, info: dict, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub
                                                    "stats": stats or Stats()})
 
 
+SHARE_AS = ""                           # the name given with --share: this server also answers the gateway (gateway.py)
+
+
+class _SharedServer(http.server.ThreadingHTTPServer):
+    """A chat server that other nodes can reach, for as long as it is announced to the gateway."""
+
+    announcement = None
+
+    def serve_forever(self, *args, **kw):
+        self.announcement = share.Announcement(SHARE_AS, socket.gethostname(), self.server_port, self.info).start()
+        try:
+            super().serve_forever(*args, **kw)
+        finally:
+            self.announcement.stop()
+
+
 def serve(host, info: dict, port: int, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub_guard.same_user_peer) -> http.server.ThreadingHTTPServer:
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), make_handler(host, info, cap, peer_check))
+    handler = make_handler(host, info, cap, peer_check)
+    if SHARE_AS:
+        handler.gateway_secret = share.gateway_secret()
+        srv = _SharedServer(("0.0.0.0", port), handler)
+        srv.info = info
+    else:
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
     srv.daemon_threads = True
     return srv
 
@@ -601,6 +628,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-model-len", type=int, default=0, dest="max_len", help="longest prompt plus answer in tokens, for every engine (default: the model's); older turns are left out to fit")
     p.add_argument("--context-len", type=int, default=4096, dest="context_len", help="auto: the longest conversation you need, in tokens")
     p.add_argument("--users", type=int, default=1, help="auto: questions at the same time")
+    p.add_argument("--share", default="", metavar="NAME", help="let other people use this model under NAME, through bhaskera-gateway and their API keys")
     p.add_argument("--shared-prefix", action="store_true", dest="shared_prefix", help="auto: many requests start with the same long text")
     return p
 
@@ -744,10 +772,12 @@ def _serve(args) -> int:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    global SHARE_AS
     args = _build_parser().parse_args(argv)
     try:
+        SHARE_AS = share.check_name(args.share, "--share") if args.share else ""
         return _serve(args)
-    except _UsageError as e:
+    except (_UsageError, share.ShareError) as e:
         print(f"error: {e}")
         return 1
 

@@ -182,7 +182,7 @@ def resolve_args(argv: list[str], store: Optional[str] = None) -> list[str]:
     """The arguments of ``./submit.sh serve`` with ``--engine auto`` replaced by the engine chosen and its ``--nodes`` / ``--tensor-parallel``,
     so that the job is submitted with the right number of nodes. Arguments without ``--engine auto`` are returned as they are."""
     import argparse as _ap
-    q = _ap.ArgumentParser(add_help=False)
+    q = _ap.ArgumentParser(add_help=False, allow_abbrev=False)          # --share is not --shared-prefix
     q.add_argument("--run", help="MLflow run id or registered name")
     q.add_argument("--model", help="model folder")
     q.add_argument("--adapter", help="adapter folder")
@@ -240,7 +240,7 @@ def render(r: dict, model_name: str = "") -> str:
 
 def main(argv: Optional[list[str]] = None) -> int:
     argv = sys.argv[1:] if argv is None else argv        # run as a module, main() gets no argv: `resolve` was then never seen and submit.sh --engine auto failed
-    p = argparse.ArgumentParser(description="Recommend a serving engine (Ray Serve, vLLM, SGLang) for a model and a conversation length.")
+    p = argparse.ArgumentParser(allow_abbrev=False, description="Recommend a serving engine (Ray Serve, vLLM, SGLang) for a model and a conversation length.")
     p.add_argument("model", nargs="?", help="a model folder or name")
     p.add_argument("--params", type=float, help="model size in billions of parameters")
     p.add_argument("--moe", action="store_true", help="the model is a mixture of experts")
