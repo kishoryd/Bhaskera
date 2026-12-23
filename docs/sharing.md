@@ -46,6 +46,9 @@ The same steps are on the dashboard:
 3. **API access → Start gateway**, in the bar at the top: this gateway answers only programs on the machine it runs on, so you can try the model
    before anyone else uses it. To open it to others, use the command in step 4 above.
 
+To use the API from your laptop, run the command that `bhaskera-dashboard ray --info` prints. It opens the dashboard and the API together,
+so your programs can use `http://localhost:8443/v1`. The gateway has to run on the same login node as the dashboard.
+
 Select a person to change their limits, switch them off, or create, replace and revoke their keys. The page also shows which
 servers are answering, how much each person has used, example code for connecting, and recent changes.
 

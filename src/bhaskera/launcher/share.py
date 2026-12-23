@@ -37,6 +37,7 @@ GRACE_HOURS = 24                                                  # how long the
 GATEWAY_HEADER = "X-Bhaskera-Gateway"
 STALE_S = 600                                                     # an endpoint file not refreshed for this long is ignored; long, because the clocks of two nodes can differ (health checks notice a dead server)
 BEAT_S = 20
+GATEWAY_PORT = 8443                 # unless another is chosen; also the API's port on a laptop
 GATEWAY_STALE_S = 180
 
 

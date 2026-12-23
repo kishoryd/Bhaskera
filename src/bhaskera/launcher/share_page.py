@@ -143,7 +143,7 @@ def act(form: dict) -> dict:
     elif action == "revoke":
         share.revoke_key(key)
     elif action == "start":
-        return start_gateway(_number(form, "port") or 8443)
+        return start_gateway(_number(form, "port") or share.GATEWAY_PORT)
     elif action == "stop":
         return stop_gateway()
     else:

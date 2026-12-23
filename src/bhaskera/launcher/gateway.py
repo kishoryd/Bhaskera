@@ -630,7 +630,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="start the gateway")
     r.add_argument("--host", default="127.0.0.1", help="address to listen on (default 127.0.0.1: this machine only)")
-    r.add_argument("--port", type=int, default=8443)
+    r.add_argument("--port", type=int, default=share.GATEWAY_PORT)
     r.add_argument("--cert", default="", help="TLS certificate (PEM)")
     r.add_argument("--key", default="", help="TLS private key (PEM)")
     r.add_argument("--allow-http", action="store_true", help="listen on the network without TLS, behind a web server that adds it")

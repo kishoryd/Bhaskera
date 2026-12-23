@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import Optional
 
 from bhaskera import downloads
-from bhaskera.launcher import launch, ports, ray_hub
+from bhaskera.launcher import launch, ports, ray_hub, share
 
 logger = logging.getLogger("bhaskera.dashboard")
 
@@ -275,22 +275,28 @@ def _this_node() -> str:
     return socket.gethostname().split(".")[0]
 
 
-def tunnel_command(cfg: DashboardConfig, local_port: int, remote_port: int, node: str = "", remote: str = "") -> str:
+def tunnel_command(cfg: DashboardConfig, local_port: int, remote_port: int, node: str = "", remote: str = "",
+                   also: tuple[tuple[int, int], ...] = ()) -> str:
     """The ssh command to run on a laptop so that ``localhost:<local_port>`` reaches ``<remote_port>`` on ``node``.
 
     The cluster's address may hand out a different login node each time, so a service that lives on one login node is reached in
     two hops: log in, then ssh on to that node. (``ssh -J`` is not used: the login nodes refuse to forward to other machines.)
-    With no ``node``, or when the address already is that node, one hop is enough. ``remote`` is a command to run on the node."""
+    With no ``node``, or when the address already is that node, one hop is enough. ``remote`` is a command to run on the node.
+    ``also`` lists more (laptop port, node port) pairs for the same connection."""
+    forwards = ((local_port, remote_port), *also)
     target = ssh_target(cfg)
     opts = ssh_options(cfg)
     if not node or node == target.rpartition("@")[2].split(".")[0]:
-        cmd = f"ssh {opts}{'-t ' if remote else ''}-L {local_port}:localhost:{remote_port} {target}"
+        cmd = f"ssh {opts}{'-t ' if remote else ''}{' '.join(f'-L {a}:localhost:{b}' for a, b in forwards)} {target}"
         return cmd + (f" \"{remote}\"" if remote else "")
     # The middle hop is a socket file in your home folder that only you can open (a port there could be opened by every user of that node).
-    hop = f"{os.path.expanduser('~')}/.bhaskera/sockets/hop-{remote_port}.sock"
-    inner = (f"mkdir -p -m 700 ~/.bhaskera/sockets && ssh -t -t -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes -L {hop}:localhost:{remote_port} {node}"
+    def hop(port: int) -> str:
+        return f"{os.path.expanduser('~')}/.bhaskera/sockets/hop-{port}.sock"
+    first = " ".join(f"-L {a}:{hop(b)}" for a, b in forwards)
+    second = " ".join(f"-L {hop(b)}:localhost:{b}" for _, b in forwards)
+    inner = (f"mkdir -p -m 700 ~/.bhaskera/sockets && ssh -t -t -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes {second} {node}"
              + (f" \\\"{remote}\\\"" if remote else ""))
-    return f"ssh {opts}-t -t -L {local_port}:{hop} {target} \"{inner}\""
+    return f"ssh {opts}-t -t {first} {target} \"{inner}\""
 
 
 def _print_tunnel(cfg: DashboardConfig, *, verbose: bool = False) -> None:
@@ -532,10 +538,18 @@ def _remote_command(port: Optional[int] = None) -> str:
     return f"bash -lc '{tool} ray{extra}'"
 
 
+def api_forwards(local_port: int) -> tuple[tuple[int, int], ...]:
+    """The gateway for API keys, so that programs on the laptop reach it through the dashboard's tunnel. It may start later than the
+    tunnel: ssh connects to the port only when a program uses it."""
+    if local_port == share.GATEWAY_PORT:                       # the page was given that port on the laptop
+        return ()
+    return ((share.GATEWAY_PORT, (share.gateway_state() or {}).get("port") or share.GATEWAY_PORT),)
+
+
 def laptop_command(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT, node: str = "") -> str:
     """The one command to run on a laptop: it logs in and runs this tool, which does the rest. With ``node`` (for example ``login01``),
     the page is started on that login node, whichever one the address would have handed out (see ``tunnel_command``)."""
-    return tunnel_command(cfg, local_port, hub_port(), node=node, remote=_remote_command(hub_port()))
+    return tunnel_command(cfg, local_port, hub_port(), node=node, remote=_remote_command(hub_port()), also=api_forwards(local_port))
 
 
 def ssh_config_block(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT) -> str:
@@ -548,7 +562,7 @@ def ssh_config_block(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT) -> st
     opts = ssh_options(cfg).split()
     if opts:
         lines.append(f"    Port {opts[1]}")
-    lines += [f"    LocalForward {local_port} localhost:{hub_port()}",
+    lines += [*(f"    LocalForward {a} localhost:{b}" for a, b in ((local_port, hub_port()), *api_forwards(local_port))),
               f"    RemoteCommand {_remote_command(hub_port())}",
               "    RequestTTY yes", "    ServerAliveInterval 30"]
     return "\n".join(lines)
@@ -594,6 +608,8 @@ def _print_laptop_command(cfg: DashboardConfig, local_port: int, node: str, stal
              "Press Ctrl-C there and run the command printed above instead; it fits the port that is free now.")
     print(f"Then open http://localhost:{local_port} in a browser: your running jobs, with their Ray Dashboards,")
     print("charts and MLflow, are linked from that page.")
+    for port, _ in api_forwards(local_port):
+        print(f"Programs on your laptop can use shared models at http://localhost:{port}/v1 while the gateway runs on the same login node.")
     print()
 
 
