@@ -32,6 +32,7 @@ hub_kernels_off_by_default()
 
 import argparse
 import hmac
+import http.client
 import http.server
 import json
 import os
@@ -42,7 +43,7 @@ import time
 from pathlib import Path
 from typing import Iterator, Optional
 
-from . import hub_guard, share
+from . import hub_guard, openai_api, share
 
 MAX_BODY = 96 * 1024 * 1024                  # room for the media of a conversation, as base64
 MAX_MESSAGES = 50
@@ -428,7 +429,9 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def _allowed(self) -> bool:
         given = self.headers.get(share.GATEWAY_HEADER, "")
+        self.from_gateway = False
         if self.gateway_secret and given and hmac.compare_digest(given.encode(), self.gateway_secret.encode()):
+            self.from_gateway = True
             return True
         if not self.peer_check(self.client_address, self.connection.getsockname()[:2]):
             self._json(403, {"error": "private to the user who started this server"})
@@ -458,6 +461,8 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
             return
         if self.path != "/v1/chat/completions":
             return self._json(404, {"error": "not found"})
+        if self.from_gateway and getattr(self.host, "openai", False):
+            return self._pass_on()
         req = self._read_chat_request()
         if req is None or self._refuse_unreadable_media(req):
             return
@@ -478,10 +483,72 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
             if length > MAX_BODY:
                 self._json(413, {"error": "request too large"})
                 return None
-            return parse_request(json.loads(self.rfile.read(length) or b"{}"), self.cap)
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if self.from_gateway and isinstance(body, dict) and body.get("tools"):
+                raise RequestError("tools need a model served with --engine vllm")
+            return parse_request(body, self.cap)
         except (ValueError, RequestError) as e:
             self._json(400, {"error": str(e)})
             return None
+
+    def _pass_on(self) -> None:
+        """A request from the gateway, answered by vLLM's own OpenAI API, word for word."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                return self._json(413, {"error": "request too large"})
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                raise openai_api.BadRequest("the request is not a JSON object")
+            request = openai_api.clean(body, openai_api.MAX_ANSWER if self.cap == MAX_NEW_TOKENS_CAP else self.cap, self.info.get("modalities", ["text"]), self.host.tools)
+        except openai_api.BadRequest as e:
+            return self._json(400, e.body())
+        except ValueError:
+            return self._json(400, {"error": "the request is not JSON"})
+        started, progress = self.stats.begin(), _Progress()
+        conn = None
+        try:
+            try:
+                conn, answer = self.host.ask(request)
+            except (OSError, http.client.HTTPException) as e:
+                return self._json(500, {"error": f"cannot reach the engine: {e}"})
+            if (answer.getheader("Content-Type") or "").startswith("text/event-stream"):
+                self._pass_stream(answer, started, progress)
+            else:
+                data = answer.read()
+                progress.ok = answer.status < 500
+                try:
+                    progress.tokens = int(json.loads(data)["usage"]["completion_tokens"])
+                except (ValueError, KeyError, TypeError):
+                    pass
+                self.send_response(answer.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        except (OSError, http.client.HTTPException):           # the gateway or the engine went away: the closed connection says so
+            self.close_connection = True
+        finally:
+            if conn is not None:
+                conn.close()                                   # vLLM stops working on an answer nobody reads
+            self.stats.end(started, progress.tokens, progress.ok)
+
+    def _pass_stream(self, answer, started: float, progress: "_Progress") -> None:
+        self.send_response(answer.status)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.close_connection = True
+        while line := answer.readline():
+            if line.startswith(b"data: [DONE]"):
+                progress.ok = True
+            elif line.startswith(b"data: "):
+                if not progress.tokens:
+                    self.stats.first_token(started)
+                progress.tokens += 1
+            self.wfile.write(line)
+            if line == b"\n":
+                self.wfile.flush()
 
     def _refuse_unreadable_media(self, req: dict) -> bool:
         """Answer 400 and return True when the request has files this model cannot read."""
@@ -629,6 +696,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--context-len", type=int, default=4096, dest="context_len", help="auto: the longest conversation you need, in tokens")
     p.add_argument("--users", type=int, default=1, help="auto: questions at the same time")
     p.add_argument("--share", default="", metavar="NAME", help="let other people use this model under NAME, through bhaskera-gateway and their API keys")
+    p.add_argument("--tool-parser", default="auto", metavar="PARSER", help="with --share and vllm: how the model writes tool calls, as a vLLM parser name, or none (default: read from the model)")
     p.add_argument("--shared-prefix", action="store_true", dest="shared_prefix", help="auto: many requests start with the same long text")
     return p
 
@@ -706,7 +774,7 @@ def _run_vllm(args, model, adapter, port, tp, nodes) -> int:
     _check_replicas(args.replicas, gpus_per_copy, nodes)
     return serve_vllm.run(model, adapter, port, tensor_parallel=gpus_per_copy, pipeline_parallel=nodes,
                           max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
-                          four_bit=args.four_bit, replicas=args.replicas)
+                          four_bit=args.four_bit, replicas=args.replicas, tool_parser=args.tool_parser)
 
 
 def _run_sglang(args, model, adapter, port, tp, nodes) -> int:

@@ -22,10 +22,11 @@ import ssl
 import sys
 import threading
 import time
+import urllib.parse
 from collections import deque
 from typing import Optional
 
-from . import share
+from . import openai_api, share
 
 MAX_BODY = 100 * 1024 * 1024
 MAX_CONNECTIONS = 512
@@ -34,7 +35,7 @@ WAIT_S = 60                     # longest wait in line
 DRAIN_S = 300                   # no new questions for a job that ends this soon
 CHECK_S = 5
 READ_TIMEOUT_S = 600            # longest silence from a chat server
-DEFAULT_ANSWER = 256            # tokens counted in advance for a request without max_tokens, as in the chat server
+DEFAULT_ANSWER = 256            # answer tokens set aside for a request without max_tokens; the real number is counted at the end
 WRONG_KEYS = 20                 # wrong keys from one address in a minute before it is told to slow down
 
 
@@ -143,11 +144,11 @@ class People:
             use.forget(now)
             rpm, tpm, day = user["rpm"], user["tpm"], user["tokens_per_day"]
             if day and use.today + use.reserved + expected > day:
-                raise Refused(429, "daily_tokens_exceeded", f"this request would pass your {day} answer tokens a day; ask for fewer with max_tokens, or wait until midnight")
+                raise Refused(429, "daily_tokens_exceeded", f"this request would pass your {day} tokens a day; ask for a shorter answer with max_tokens, or wait until midnight")
             if tpm and expected > tpm:
-                raise Refused(429, "tokens_per_minute_exceeded", f"max_tokens is above your {tpm} answer tokens a minute; ask for fewer")
+                raise Refused(429, "tokens_per_minute_exceeded", f"this request needs about {expected} tokens, more than your {tpm} a minute; shorten it or lower max_tokens")
             if tpm and use.minute() + expected > tpm:
-                raise Refused(429, "tokens_per_minute_exceeded", f"more than {tpm} answer tokens in a minute", 60 - (now - use.tokens[0][0]) if use.tokens else 5)
+                raise Refused(429, "tokens_per_minute_exceeded", f"more than {tpm} tokens in a minute", 60 - (now - use.tokens[0][0]) if use.tokens else 5)
             if rpm and len(use.requests) >= rpm:
                 raise Refused(429, "requests_per_minute_exceeded", f"more than {rpm} requests in a minute", 60 - (now - use.requests[0]))
             if user["concurrent"] and use.active >= user["concurrent"]:
@@ -258,6 +259,15 @@ class Pool:
         with self._cond:
             return sorted({e.rec["share"] for e in self._all.values() if e.up})
 
+    def models(self) -> list[dict]:
+        """What GET /v1/models shows. ``max_model_len``, as in vLLM, is the longest question plus answer in tokens."""
+        with self._cond:
+            contexts: dict = {}
+            for e in self._all.values():
+                if e.up:
+                    contexts.setdefault(e.rec["share"], []).append(e.rec.get("context"))
+        return [{"id": n, "object": "model", "created": 0, "owned_by": "exaai", **({"max_model_len": min(c)} if all(c) else {})} for n, c in sorted(contexts.items())]
+
     def take(self, name: str, skip: set) -> Endpoint:
         """The least busy chat server for this model. Waits when all are full."""
         deadline = time.monotonic() + self.wait_s
@@ -347,8 +357,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(200, {"status": "ok"})
             user, key = self.people.identify(self.headers.get("Authorization", ""), self._address())
             if self.path == "/v1/models":
-                names = [n for n in self.pool.names() if self.people.may_use(user, key, n)]
-                return self._json(200, {"object": "list", "data": [{"id": n, "object": "model", "created": 0, "owned_by": "exaai"} for n in names]})
+                return self._json(200, {"object": "list", "data": [m for m in self.pool.models() if self.people.may_use(user, key, m["id"])]})
+            if self.path.startswith("/v1/models/"):
+                for m in self.pool.models():
+                    if m["id"] == urllib.parse.unquote(self.path[11:]) and self.people.may_use(user, key, m["id"]):
+                        return self._json(200, m)
             raise Refused(404, "not_found", "not found")
         except Refused as e:
             self._refuse(e)
@@ -399,14 +412,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise Refused(404, "model_not_found", f"{model} does not exist, or your key does not cover it")
             if body.get("max_tokens") is None and body.get("max_completion_tokens") is not None:
                 body["max_tokens"] = body["max_completion_tokens"]
-            asked = body.get("max_tokens", DEFAULT_ANSWER)
+            asked = DEFAULT_ANSWER if body.get("max_tokens") is None else body["max_tokens"]
             if isinstance(asked, bool) or not isinstance(asked, (int, float)) or not 1 <= asked <= 1e9:
                 raise Refused(400, "bad_request", "max_tokens must be a number above 0")
-            asked = int(asked)
-            self.limits = self.people.begin(user, asked)
+            self.question = openai_api.estimate(body)
+            expected = self.question + int(asked)
+            options = body.get("stream_options")
+            self.wants_usage = isinstance(options, dict) and options.get("include_usage") is True
+            if body.get("stream") is True:                     # the gateway always needs the token counts; they are shown only when asked for
+                body["stream_options"] = {"include_usage": True}
+            else:
+                body.pop("stream_options", None)
+            self.limits = self.people.begin(user, expected)
         except Refused as e:
             return self._refuse_early(e)
-        self.tokens, self.status, self.served_by, t0 = 0, 503, "", time.monotonic()
+        self.tokens_in, self.tokens_out, self.status, self.served_by, t0 = 0, 0, 503, "", time.monotonic()
         try:
             self._answer(model, json.dumps(body).encode())
         except Refused as e:
@@ -415,9 +435,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:                                        # the person closed the connection
             self.status, self.close_connection = 499, True
         finally:
-            self.people.end(user, self.tokens, asked)
+            self.people.end(user, self.tokens_in + self.tokens_out, expected)
             try:
-                share.record_use(user["name"], key["id"], model, self.tokens, time.monotonic() - t0, self.status, self.served_by, self.request_id)
+                share.record_use(user["name"], key["id"], model, self.tokens_in, self.tokens_out, time.monotonic() - t0, self.status, self.served_by, self.request_id)
             except OSError as e:
                 print(f"could not write the usage file: {e}", flush=True)
 
@@ -459,7 +479,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _relay(self, r: http.client.HTTPResponse, model: str) -> None:
         if r.getheader("Content-Type", "").startswith("text/event-stream"):
-            return self._relay_stream(r)
+            return self._relay_stream(r, model)
         try:
             data = json.loads(r.read())
             if not isinstance(data, dict):
@@ -470,16 +490,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._log(str(data.get("error"))[:500])
             raise Refused(502, "server_error", "the model could not answer; give the request id to the administrator")
         if r.status >= 400:
-            raise Refused(r.status, "bad_request", str(data.get("error"))[:500])
+            error = data.get("error") or data.get("message")
+            raise Refused(r.status, "bad_request", str(error.get("message") if isinstance(error, dict) else error)[:500])
         extra = data.pop("bhaskera", None) or {}
-        self.tokens = int(extra.get("tokens", 0))
+        self._count(data.get("usage")) or self._count({"prompt_tokens": self.question, "completion_tokens": extra.get("tokens", 0)})
         self._json(200, {"id": self.request_id, "created": int(time.time()), **data, "model": model})
 
-    def _relay_stream(self, r: http.client.HTTPResponse) -> None:
+    def _count(self, usage) -> bool:
+        try:
+            self.tokens_in, self.tokens_out = int(usage["prompt_tokens"]), int(usage["completion_tokens"])
+            return True
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    def _relay_stream(self, r: http.client.HTTPResponse, model: str) -> None:
+        self.began = int(time.time())
         self.close_connection = True                           # the end of the connection is the end of the stream
         self.limits["X-Accel-Buffering"] = "no"
         self._head(r.status, "text/event-stream")
-        finished, why = False, "connection lost"
+        self.tokens_in = self.question                         # an estimate, until the counts arrive at the end
+        finished, dropped, why = False, False, "connection lost"
         while True:
             try:
                 line = r.readline()
@@ -487,13 +517,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 break
             if not line:
                 break
-            if line.startswith(b'data: {"error"'):
-                why = line.decode(errors="replace").strip()[:500]
-                break
+            if line == b"\n" and dropped:
+                dropped = False
+                continue
             if line.startswith(b"data: [DONE]"):
                 finished = True
-            elif line.startswith(b"data: ") and b'"content"' in line:
-                self.tokens += 1
+            elif line.startswith(b"data: "):
+                try:
+                    chunk = json.loads(line[6:])
+                except ValueError:
+                    chunk = None
+                if not isinstance(chunk, dict) or chunk.get("error"):
+                    why = line.decode(errors="replace").strip()[:500]
+                    break
+                counted = self._count(chunk.get("usage"))
+                if not self.wants_usage:
+                    chunk.pop("usage", None)
+                if counted and not chunk.get("choices") and not self.wants_usage:
+                    dropped = True
+                    continue
+                if not counted and any((c.get("delta") or {}).get("content") or (c.get("delta") or {}).get("tool_calls") for c in chunk.get("choices") or []):
+                    self.tokens_out += 1
+                line = b"data: " + json.dumps({"id": self.request_id, "created": self.began, **chunk, "model": model}).encode() + b"\n"
             self.wfile.write(line)
             if line == b"\n":
                 self.wfile.flush()
@@ -595,8 +640,8 @@ def _parser() -> argparse.ArgumentParser:
                 return f" (default {d[k] or 'no limit'})" if d else ""
             q.add_argument("--models", nargs="+", help="shared names this person may use (default: all); `--models all` allows all again")
             q.add_argument("--rpm", type=int, help=f"requests per minute, 0 for no limit{default('rpm')}")
-            q.add_argument("--tpm", type=int, help=f"answer tokens per minute, 0 for no limit{default('tpm')}")
-            q.add_argument("--tokens-per-day", type=int, help=f"answer tokens per day, 0 for no limit{default('tokens_per_day')}")
+            q.add_argument("--tpm", type=int, help=f"tokens per minute, question and answer, 0 for no limit{default('tpm')}")
+            q.add_argument("--tokens-per-day", type=int, help=f"tokens per day, question and answer, 0 for no limit{default('tokens_per_day')}")
             q.add_argument("--concurrent", type=int, help=f"requests at the same time, 0 for no limit{default('concurrent')}")
         if what == "add":
             key_options(q)
@@ -701,7 +746,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         elif a.cmd == "audit":
             _audit(a.last)
         elif a.cmd == "usage":
-            rows = [("NAME", "REQUESTS", "TOKENS", "ERRORS")] + [(n, v["requests"], v["tokens"], v["errors"]) for n, v in sorted(share.usage(max(1, a.days)).items())]
+            rows = [("NAME", "REQUESTS", "QUESTION TOKENS", "ANSWER TOKENS", "ERRORS")] + [(n, v["requests"], v["in"], v["out"], v["errors"]) for n, v in sorted(share.usage(max(1, a.days)).items())]
             _table(rows) if len(rows) > 1 else print("No requests in this period.")
         else:
             rows = [("NAME", "JOB", "MODEL", "WHERE", "ENDS")] + [(e["share"], e["id"], f"{e['model']}{' + ' + e['adapter'] if e.get('adapter') else ''}", f"{e['host']}:{e['port']}",

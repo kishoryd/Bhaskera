@@ -143,6 +143,30 @@ class VllmHost:
         self.tuned_model = tuned_model                 # the model name that asks for the tuned answer (vLLM: tuned; SGLang: base:tuned)
         self.media: list[str] = list(media or [])     # image / video / audio: passed on as data URLs; empty: text only
 
+    openai = False                                     # True in shared mode: requests from the gateway go to vLLM as they are (openai_api.py)
+    tools = False
+
+    def ask(self, request: dict):
+        """(connection, response) of vLLM's own chat API. The caller closes the connection."""
+        import http.client
+        host, _, port = self.backend.split("://", 1)[1].partition(":")
+        conn = http.client.HTTPConnection(host, int(port), timeout=self.timeout)
+        try:
+            conn.request("POST", "/v1/chat/completions", json.dumps({**request, "model": self.tuned_model if self.has_adapter else BASE_NAME}),
+                         {"Content-Type": "application/json"})
+            return conn, conn.getresponse()
+        except BaseException:
+            conn.close()
+            raise
+
+    def context(self) -> Optional[int]:
+        """The longest question plus answer, in tokens."""
+        try:
+            with self._open(self.backend + "/v1/models", timeout=10) as r:
+                return int(json.load(r)["data"][0]["max_model_len"])
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            return None
+
     def _content(self, content):
         """A message's content for vLLM: text as it is; files as OpenAI-style parts with data URLs (text only when the model reads no files)."""
         if isinstance(content, str):
@@ -234,7 +258,8 @@ def compiler_env(python: str, env: Optional[dict] = None, system_headers: Option
 
 def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, pipeline_parallel: int = 1, max_model_len: int = 0, dtype: str = "bfloat16",
         gpu_memory: float = 0.90, trust_remote_code: bool = False, cap: int = 4096, label: Optional[str] = None, four_bit: bool = False, replicas: int = 0,
-        env: Optional[dict] = None, spawn: Callable = subprocess.Popen) -> int:
+        tool_parser: str = "auto", env: Optional[dict] = None, spawn: Callable = subprocess.Popen) -> int:
+    from . import openai_api
     from . import serve as serve_mod
     python = vllm_python(env)
     if not python:
@@ -244,8 +269,13 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     import shlex
     source = os.environ if env is None else env
     media = model_media(model, trust_remote_code)
+    extra, parser = shlex.split(source.get("BHASKERA_VLLM_ARGS", "")), None
+    if serve_mod.SHARE_AS:
+        parser = openai_api.tool_parser(model) if tool_parser == "auto" else None if tool_parser == "none" else tool_parser
+        extra = openai_api.server_options(openai_api.MAX_ANSWER if cap == serve_mod.MAX_NEW_TOKENS_CAP else cap, parser) + extra
+        print(f"tool calls: {parser or 'not supported by this model'}", flush=True)
     cmd = build_command(python, model, adapter, backend_port, tensor_parallel=tensor_parallel, pipeline_parallel=pipeline_parallel, max_model_len=max_model_len, dtype=dtype,
-                        gpu_memory=gpu_memory, trust_remote_code=trust_remote_code, extra=shlex.split(source.get("BHASKERA_VLLM_ARGS", "")), media=media,
+                        gpu_memory=gpu_memory, trust_remote_code=trust_remote_code, extra=extra, media=media,
                         four_bit=four_bit, replicas=replicas)
     print("starting vLLM: " + " ".join(cmd), flush=True)
     proc = spawn(cmd, env=compiler_env(python, env), start_new_session=True)       # its own process group: it and its worker processes stop together
@@ -275,6 +305,8 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     host = VllmHost(f"http://127.0.0.1:{backend_port}", bool(adapter), media=media)
     info = {"model": os.path.basename(model.rstrip("/")), "adapter": serve_mod.adapter_label(adapter), "host": socket.gethostname(),
             "modalities": ["text"] + media, "engine": "vllm", "nodes": pipeline_parallel}
+    if serve_mod.SHARE_AS:
+        host.openai, host.tools, info["context"] = True, bool(parser), host.context()
     srv = serve_mod.serve(host, info, port, cap)
     print(f"=== serving on {socket.gethostname()}:{port} (vLLM) ===", flush=True)
     try:

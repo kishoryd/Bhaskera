@@ -230,7 +230,7 @@ def test_token_limits_set_the_expected_answer_aside():
     p = gateway.People(lambda: now[0])
     u = {"name": "asha", "rpm": 0, "concurrent": 0, "tpm": 100, "tokens_per_day": 150}
     p.begin(u, 60)
-    with pytest.raises(gateway.Refused, match="100 answer tokens"):
+    with pytest.raises(gateway.Refused, match="100 tokens"):
         p.begin(u, 60)
     p.end(u, 10, 60)
     p.begin(u, 60)
@@ -247,7 +247,7 @@ def test_token_limits_set_the_expected_answer_aside():
 
 
 def test_todays_tokens_survive_a_restart():
-    share.record_use("asha", "key_1", "helpdesk", 90, 1, 200, "1", "req_1")
+    share.record_use("asha", "key_1", "helpdesk", 60, 30, 1, 200, "1", "req_1")
     with pytest.raises(gateway.Refused, match="a day"):
         gateway.People().begin({"name": "asha", "rpm": 0, "concurrent": 0, "tpm": 0, "tokens_per_day": 100}, 20)
 
@@ -277,7 +277,7 @@ def test_whole_answer_hides_the_base_model_and_is_counted(setup, folder):
     d = json.loads(data)
     assert status == 200 and d["choices"][0]["message"]["content"] == "one two three " and d["model"] == "helpdesk"
     assert d["id"] == headers["x-request-id"] and "private-base" not in data.decode()
-    wait(lambda: share.usage().get("asha", {}).get("tokens") == 3)
+    wait(lambda: share.usage().get("asha", {}).get("out") == 3)
     log = "".join(p.read_text() for p in (folder / "usage").iterdir())
     assert key_id in log and "one two" not in log and key not in log
 
@@ -288,7 +288,7 @@ def test_streaming(setup):
     _, key = user()
     status, headers, data = call(g, key, {"stream": True})
     assert status == 200 and headers["Content-Type"] == "text/event-stream" and data.rstrip().endswith(b"data: [DONE]")
-    wait(lambda: share.usage().get("asha", {}).get("tokens") == 3)
+    wait(lambda: share.usage().get("asha", {}).get("out") == 3)
 
 
 @pytest.mark.parametrize("stream", [False, True])

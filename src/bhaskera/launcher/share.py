@@ -7,7 +7,7 @@ Everything is kept in one private folder (``~/.bhaskera/share``, or ``$BHASKERA_
 * ``last_used.json``: when each key was last used.
 * ``secret``: proves to a chat server that a request comes from the gateway.
 * ``endpoints/<job>.json``: written by each chat server started with ``--share NAME``, removed when it stops.
-* ``usage/<day>.jsonl``: one line per request: who, which model, how many tokens. Questions and answers are not stored.
+* ``usage/<day>.jsonl``: one line per request: who, which model, how many tokens in and out. Questions and answers are not stored.
 """
 from __future__ import annotations
 
@@ -293,7 +293,7 @@ class Announcement:
         self.path.parent.mkdir(mode=0o700, exist_ok=True)
         end = os.environ.get("SLURM_JOB_END_TIME", "")
         self.record = {"id": self.path.stem, "share": share, "host": host, "port": port, "model": info.get("model"), "adapter": info.get("adapter"),
-                       "engine": info.get("engine", "ray"), "started": time.time(), "ends": float(end) if end.isdigit() else None}
+                       "engine": info.get("engine", "ray"), "context": info.get("context"), "started": time.time(), "ends": float(end) if end.isdigit() else None}
         self._stop = threading.Event()
 
     def _beat(self) -> None:
@@ -338,18 +338,18 @@ def _day(t: float) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(t))
 
 
-def record_use(user: str, key: str, model: str, tokens: int, seconds: float, status: int, endpoint: str, request: str, now: Optional[float] = None) -> None:
+def record_use(user: str, key: str, model: str, tokens_in: int, tokens_out: int, seconds: float, status: int, endpoint: str, request: str, now: Optional[float] = None) -> None:
     now = time.time() if now is None else now
     d = root() / "usage"
     d.mkdir(mode=0o700, exist_ok=True)
-    line = json.dumps({"t": round(now, 1), "request": request, "user": user, "key": key, "model": model, "tokens": tokens,
+    line = json.dumps({"t": round(now, 1), "request": request, "user": user, "key": key, "model": model, "in": tokens_in, "out": tokens_out,
                        "s": round(seconds, 2), "status": status, "endpoint": endpoint})
     with open(d / f"{_day(now)}.jsonl", "a") as f:
         f.write(line + "\n")
 
 
 def usage(days: int = 1, now: Optional[float] = None) -> dict:
-    """{user: {requests, tokens, errors}} over the last ``days`` calendar days."""
+    """{user: {requests, in, out, tokens, errors}} over the last ``days`` calendar days."""
     now = time.time() if now is None else now
     out: dict = {}
     for i in range(days):
@@ -361,9 +361,11 @@ def usage(days: int = 1, now: Optional[float] = None) -> dict:
         for line in lines:
             try:
                 r = json.loads(line)
-                u = out.setdefault(r["user"], {"requests": 0, "tokens": 0, "errors": 0})
+                u = out.setdefault(r["user"], {"requests": 0, "in": 0, "out": 0, "tokens": 0, "errors": 0})
                 u["requests"] += 1
-                u["tokens"] += r["tokens"]
+                u["in"] += r["in"]
+                u["out"] += r["out"]
+                u["tokens"] += r["in"] + r["out"]
                 u["errors"] += r["status"] >= 500
             except (ValueError, KeyError, TypeError):
                 continue
