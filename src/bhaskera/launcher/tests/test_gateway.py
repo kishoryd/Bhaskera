@@ -230,7 +230,7 @@ def test_token_limits_set_the_expected_answer_aside():
     p = gateway.People(lambda: now[0])
     u = {"name": "asha", "rpm": 0, "concurrent": 0, "tpm": 100, "tokens_per_day": 150}
     p.begin(u, 60)
-    with pytest.raises(gateway.Refused, match="100 tokens"):
+    with pytest.raises(gateway.Refused, match="100 tokens a minute"):
         p.begin(u, 60)
     p.end(u, 10, 60)
     p.begin(u, 60)

@@ -12,7 +12,7 @@ INDEX_HTML = r"""<!doctype html>
   document.documentElement.setAttribute("data-theme", q||t||(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")); })();</script>
 <script>/* show the page named in the address from the first paint (route() takes over once the page has loaded) */
 /* The address names the page as the menu does (#/training, #/models); the page code keeps its own short ids. Old addresses still work. */
-window.XSLUG={home:"jobs",overview:"home",train:"training",evaluate:"evaluation",serve:"inference",registry:"models",datasets:"datasets",cluster:"cluster",mlflow:"mlflow"};
+window.XSLUG={home:"jobs",overview:"home",train:"training",evaluate:"evaluation",serve:"inference",access:"access",registry:"models",datasets:"datasets",cluster:"cluster",mlflow:"mlflow"};
 /* The section is the last part of the address (/datasets); XBASE is what comes before it, so the page also works under a portal prefix. */
 window.XFROM=function(s){ if(!s) return "home"; for(var k in XSLUG) if(XSLUG[k]===s) return k; return XSLUG[s]?s:"home"; };
 (function(){ var parts=location.pathname.split("/"), last=parts[parts.length-1], known=false; for(var k in XSLUG) if(XSLUG[k]===last) known=true;
@@ -412,6 +412,7 @@ body{font:15px/1.43 var(--sans);letter-spacing:.16px}
 .phead::before{display:block;font-size:13px;letter-spacing:.32px;color:var(--accent)}
 .view[data-view=train] .phead::before{content:"ExaAI  /  Training"}
 .view[data-view=serve] .phead::before{content:"ExaAI  /  Inference"}
+.view[data-view=access] .phead::before{content:"ExaAI  /  API access"}
 .view[data-view=evaluate] .phead::before{content:"ExaAI  /  Evaluation"}
 .view[data-view=registry] .phead::before{content:"ExaAI  /  Models"}
 .view[data-view=datasets] .phead::before{content:"ExaAI  /  Datasets"}
@@ -1118,6 +1119,27 @@ th.num{font-weight:600}
 .vtip{position:absolute;z-index:5;pointer-events:none;background:var(--l1);border:1px solid var(--bd);border-radius:var(--rs);box-shadow:0 6px 16px rgba(0,0,0,.08);padding:8px 12px;font-size:13px;line-height:18px;white-space:nowrap;color:var(--tx)}
 .vtip b{font-weight:600}.vtip span{color:var(--tx2)}
 
+/* API access */
+.ackpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:24px}
+@media (max-width:1180px){.ackpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ackpi .acgw{display:flex;align-items:center;justify-content:space-between;gap:8px}.ackpi .acgw span{font-size:inherit;color:inherit;letter-spacing:0;min-width:0}.ackpi .acgw .btn{margin:-6px 0;flex:none}
+.view[data-view=access]>.dt,.view[data-view=access]>.hgrid{margin-bottom:24px}
+#aptab tbody tr:not(.nohit),#astab tbody tr[data-acjob]{cursor:pointer}
+#aptab td,#astab td:not(.jidc),#acchg td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#astab td.jidc{overflow:visible}
+#aptab .sb,#astab .sb{overflow:hidden;text-overflow:ellipsis}
+dialog#acbox{height:fit-content!important;min-height:0}#acbox .dlgbody{flex:0 1 auto}#acbox .dlg-foot:has(#acgo[hidden]){display:none}
+#acbox .srow{margin-bottom:16px}#acbox .acnum .srow{margin-bottom:0}#acbox .acnum{margin-bottom:16px}
+.acconn{padding:16px 24px 20px;min-height:216px}.acconn dl{margin:0;display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px 12px;font-size:14px}.acconn dt{color:var(--tx3)}.acconn dd{margin:0;overflow-wrap:anywhere}
+.acconn pre,#acbox pre{margin:0;padding:12px;background:var(--l2);border-radius:var(--rs);font:13px/1.55 var(--mono);overflow-x:auto;white-space:pre}
+.acconn .accopy{margin-top:12px}.acconn p{margin:12px 0 0;font-size:14px;color:var(--tx2)}
+.ackey{display:flex;gap:8px;align-items:center}.ackey input{flex:1;min-width:0;font:14px var(--mono)!important}
+.ackeyrow{padding:12px 0;border-bottom:1px solid var(--bd)}.ackeyrow:last-child{border-bottom:0}
+.ackeyrow .h{display:flex;align-items:center;gap:8px}.ackeyrow .h b{font-weight:600;font-size:14px}.ackeyrow .h code{font:13px var(--mono);color:var(--tx2)}.ackeyrow .h .g{margin-left:auto;display:flex;gap:6px}
+.ackeyrow .d{font-size:13px;color:var(--tx3);margin-top:4px}
+.acwarn{margin:0 0 24px;padding:10px 16px;border-left:3px solid var(--warn);background:var(--l1);font-size:14px;box-shadow:var(--sh)}
+.acnum{display:grid;grid-template-columns:1fr 1fr;gap:16px 22px}.acnum input{width:100%!important;box-sizing:border-box}
+
 /* Home: three columns, the first an "At a glance" list (not the tile strip of the Jobs page) */
 .hgrid.h3{grid-template-columns:minmax(280px,.85fr) minmax(0,1fr) minmax(0,1fr)}
 @media (max-width:1400px){.hgrid.h3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.hgrid.h3>:first-child{grid-column:1/-1}.hgrid.h3 .glance{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}}
@@ -1538,6 +1560,7 @@ table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!i
  <symbol id="i-train" viewBox="0 0 16 16"><path d="M2 13.5h12M3 11l3-4 3 2 4-5.5"/><path d="M10 3.5h3v3"/></symbol>
  <symbol id="i-eval" viewBox="0 0 16 16"><path d="M3 13.5V8M6.5 13.5V4M10 13.5V9.5M13.5 13.5V6"/></symbol>
  <symbol id="i-deploy" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="4.5"/><rect x="2" y="9" width="12" height="4.5"/><path d="M4.5 4.75h1M4.5 11.25h1"/></symbol>
+ <symbol id="i-key" viewBox="0 0 16 16"><circle cx="5" cy="11" r="3"/><path d="M7.2 8.8L13.5 2.5M10.5 5.5l2 2M12.2 3.8l1.6 1.6"/></symbol>
  <symbol id="i-agent" viewBox="0 0 16 16"><rect x="3" y="5" width="10" height="8"/><path d="M8 2.5V5M6 9h.01M10 9h.01M1.5 8.5v2M14.5 8.5v2"/></symbol>
  <symbol id="i-reg" viewBox="0 0 16 16"><path d="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7zM2.5 4.5L8 7.5l5.5-3M8 7.5v7"/></symbol>
  <symbol id="i-mon" viewBox="0 0 16 16"><path d="M1.5 8.5h3l2-4 3 8 2-4h3"/></symbol>
@@ -1587,6 +1610,7 @@ table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!i
   <button type="button" class="ni topi" data-go="train" data-nav="train"><svg class="ic"><use href="#i-train"/></svg><span class="nl">Training</span></button>
   <button type="button" class="ni topi" data-go="evaluate" data-nav="evaluate"><svg class="ic"><use href="#i-eval"/></svg><span class="nl">Evaluation</span></button>
   <button type="button" class="ni topi" data-go="serve" data-nav="serve"><svg class="ic"><use href="#i-deploy"/></svg><span class="nl">Inference</span></button>
+  <button type="button" class="ni topi" data-go="access" data-nav="access"><svg class="ic"><use href="#i-key"/></svg><span class="nl">API access</span></button>
   <div class="nsep"></div>
   <button type="button" class="ni topi" data-go="cluster" data-nav="cluster"><svg class="ic"><use href="#i-mon"/></svg><span class="nl">Cluster</span></button>
   <button type="button" class="ni topi" data-go="mlflow" data-nav="mlflow"><svg class="ic"><use href="#i-chart"/></svg><span class="nl">MLflow</span></button>
@@ -1737,6 +1761,40 @@ table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!i
     </table></div><div id="pg-ready"></div>
   </section>
   </div>
+  <div class="view" data-view="access" hidden>
+    <div class="phead phbtn"><div><h1>API access</h1><p>Let other people and programs use your models, each with their own key.</p></div><div class="phact"><button class="btn" type="button" id="ac-share">Share a model</button><button class="xbtn" type="button" id="ac-add">Add person</button></div></div>
+    <section class="ackpi" aria-label="Summary">
+      <div class="kpi"><span>Gateway</span><b id="ac-gw">–</b><div class="sub acgw"><span id="ac-gw-s"></span><button type="button" class="btn small" id="ac-gwb" hidden></button></div></div>
+      <div class="kpi"><span>Shared models</span><b id="ac-m">–</b><div class="sub" id="ac-m-s"></div></div>
+      <div class="kpi"><span>Requests today</span><b id="ac-r">–</b><div class="sub" id="ac-r-s"></div></div>
+      <div class="kpi"><span>Tokens today</span><b id="ac-t">–</b><div class="sub" id="ac-t-s"></div></div>
+    </section>
+    <section class="dt" aria-labelledby="ap-h">
+      <div class="dth"><h2 id="ap-h">People</h2><span>Select a person to see their keys and limits</span></div>
+      <div class="tb" id="aptb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="apq" type="search" placeholder="Filter by name, key or label" autocomplete="off"></label></div>
+      <div class="tw"><table class="mtab" id="aptab">
+        <colgroup><col style="width:22%"><col style="width:12%"><col style="width:14%"><col><col style="width:13%"><col style="width:14%"><col style="width:56px"></colgroup>
+        <thead><tr><th class="sortable" data-sk="ap:name">Name<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Access</th><th>Keys</th><th>Models</th><th class="num sortable" data-sk="ap:n"><svg class="ic sa"><use href="#i-sort"/></svg>Requests today</th><th class="num sortable" data-sk="ap:size"><svg class="ic sa"><use href="#i-sort"/></svg>Tokens today</th><th><span class="vh">Actions</span></th></tr></thead>
+        <tbody id="aprows"></tbody>
+      </table></div><div id="pg-ap"></div>
+    </section>
+    <section class="dt" aria-labelledby="as-h">
+      <div class="dth"><h2 id="as-h">Shared models</h2><span>Chat servers that answer for each name</span></div>
+      <div class="tw"><table class="mtab" id="astab">
+        <colgroup><col style="width:22%"><col style="width:12%"><col><col style="width:14%"><col style="width:13%"><col style="width:16%"></colgroup>
+        <thead><tr><th>Name</th><th>Status</th><th>Model</th><th class="num">Answering now</th><th>Ends</th><th class="c-jid">Job ID</th></tr></thead>
+        <tbody id="asrows"></tbody>
+      </table></div>
+    </section>
+    <div class="hgrid acgrid">
+      <section class="hcard vcard"><div class="hch"><div><h2>Use</h2><span class="vsub">Tokens per day, last 30 days</span></div><span class="vnum" id="v-use-n"></span></div><div class="vbody" id="v-use"></div></section>
+      <section class="hcard"><div class="hch"><h2>Connect</h2><div class="tabs" id="actabs" role="tablist" aria-label="How to connect"></div></div><div class="acconn" id="acconn"></div></section>
+    </div>
+    <section class="dt" id="acchg" aria-labelledby="ag-h" hidden>
+      <div class="dth"><h2 id="ag-h">Recent changes</h2><span>Who changed access, and when</span></div>
+      <div class="tw"><table class="mtab"><colgroup><col style="width:22%"><col style="width:16%"><col style="width:20%"><col></colgroup><thead><tr><th>When</th><th>By</th><th>Change</th><th>Details</th></tr></thead><tbody id="agrows"></tbody></table></div><div id="pg-ag"></div>
+    </section>
+  </div>
   <div class="view" data-view="evaluate" hidden>
     <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="btn" type="button" data-menu="eval-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
   <section class="dt" id="evjobsec" aria-labelledby="ej-h" hidden>
@@ -1839,6 +1897,11 @@ table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!i
 <dialog id="anabox">
   <div class="dlg-head"><b id="anatitle">Analysis</b><span class="spacer" style="flex:1"></span><button class="btn" id="anaclose" type="button">Close</button></div>
   <div class="dlgbody" id="anabody" style="padding:16px 22px 20px"></div>
+</dialog>
+<dialog id="acbox" class="small">
+  <div class="dlg-head"><b id="actitle"></b><span class="spacer" style="flex:1"></span><button class="btn" id="acclose" type="button">Close</button></div>
+  <div class="dlgbody" id="acbody" style="padding:16px 22px 18px"></div>
+  <div class="dlg-foot"><button class="btn primary" id="acgo" type="button"></button></div>
 </dialog>
 <dialog id="databox" class="small">
   <div class="dlg-head"><b>Register dataset</b><span class="spacer" style="flex:1"></span><button class="btn" id="dataclose" type="button">Close</button></div>
@@ -2676,7 +2739,7 @@ document.addEventListener("click",function(e){
   sideOpenKey(k);
 });
 function sideOpenKey(k){
-  var p=k.split("|"); if(p[0]==="data") analyseData(p[1],p[2]); else if(p[0]==="model") analyseModel(p[1],p[2]); else if(p[0]==="run") runDetails(p[1]); else if(p[0]==="eval") evDetails(p[1]); else modelDetails(p[1]);
+  var p=k.split("|"); if(p[0]==="data") analyseData(p[1],p[2]); else if(p[0]==="model") analyseModel(p[1],p[2]); else if(p[0]==="run") runDetails(p[1]); else if(p[0]==="eval") evDetails(p[1]); else if(p[0]==="person") personDetails(k.slice(7)); else modelDetails(p[1]);
 }
 document.addEventListener("keydown",function(e){ if(e.key==="Escape"&&RS&&!document.querySelector("dialog[open]")&&!popFor) sideClose(); });
 function openAna(title,html){ $("#anatitle").textContent=title; $("#anabody").innerHTML=html; if(!$("#anabox").open) $("#anabox").showModal(); $("#anabody").scrollTop=0; }
@@ -2718,7 +2781,7 @@ document.addEventListener("click",function(e){
   b.disabled=true; postLaunch({kind:"download",action:"cancel",id:b.getAttribute("data-dl-cancel")}).then(function(){ watchTask(); });
 });
 /* ---- pages of 25 rows under the Datasets, Models and Training tables, like the Jobs list ---- */
-var PG={}, PGS=25, PG_SIZES=[5,10,25,50,100], PG_DEF={hr:5,ha:5}, PG_FIX={ev:10,ej:5,dep:5,ready:10};
+var PG={}, PGS=25, PG_SIZES=[5,10,25,50,100], PG_DEF={hr:5,ha:5}, PG_FIX={ev:10,ej:5,dep:5,ready:10,ap:10,ag:5};
 var PG_AUTO={};   /* rows that fit the screen, per list, until the user picks a size */
 function pgChosen(k){ var n=0; try{ n=+localStorage.getItem("exa-pgs2-"+k)||0; }catch(e){} return PG_SIZES.indexOf(n)>=0?n:0; }
 function pgSize(k){ return PG_DEF[k]||pgChosen(k)||PG_FIX[k]||PG_AUTO[k]||PGS; }   /* Home cards: always 5, no picker */
@@ -2748,9 +2811,10 @@ if(window.ResizeObserver) window.addEventListener("DOMContentLoaded",function(){
 window.addEventListener("xroute",function(){ pgFitNow.n=0; setTimeout(pgFit,60); });
 function pgSel(k){ var z=pgSize(k); return '<label class="pgz">'+(PG_DEF[k]?'<span class="vh">Items per page</span>':'Items per page')+'<select data-pgs="'+k+'" aria-label="Items per page">'+(PG_SIZES.indexOf(z)<0?PG_SIZES.concat(z).sort(function(a,b){return a-b}):PG_SIZES).map(function(n){ return '<option'+(n===z?" selected":"")+'>'+n+'</option>'; }).join("")+'</select></label>'; }
 document.addEventListener("change",function(e){ var k=e.target.getAttribute&&e.target.getAttribute("data-pgs"); if(!k) return; try{ localStorage.setItem("exa-pgs2-"+k,e.target.value); }catch(x){} if(k==="j"){ JS.page=0; drawJobs(true); } else { PG[k]=0; PG_DRAW[k](); } });
-var PG_DRAW={ej:function(){ renderEvJobs(); },dep:function(){ renderDeploy(); },ready:function(){ renderDeploy(); },hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
+var PG_DRAW={ap:function(){ renderAccess(); },ag:function(){ renderAccess(); },ej:function(){ renderEvJobs(); },dep:function(){ renderDeploy(); },ready:function(){ renderDeploy(); },hr:function(){ renderMenus(); },ha:function(){ renderMenus(); },d:function(){ renderData(); },mt:function(){ renderModels(); },mf:function(){ renderModels(); },r:function(){ renderRuns(); },ev:function(){ renderCompare(); }};
 /* ---- the same pieces on every list: sortable headers, row icons with a menu, the Job ID cell ---- */
 var SORTS={}, SORTF={
+  ap:{name:function(p){ return p.name.toLowerCase(); },n:function(p){ return p.today.requests||0; },size:function(p){ return p.today.tokens||0; }},
   r:{status:function(x){return x.status},name:function(x){return String(x.name||"").toLowerCase()},started:function(x){return x.started},secs:function(x){return x.duration_s},loss:function(x){return x.eval_loss},kwh:function(x){return x.energy_kwh}},
   ev:{name:function(x){return String(x.name||"").toLowerCase()},n:function(x){return evStats(x).n},avg:function(x){return evStats(x).avg},started:function(x){return x.started}},
   ej:{st:function(x){return x.st},name:function(x){return String(x.name||"").toLowerCase()},kind:function(x){return x.kind},id:function(x){return Number(x.id)}},
@@ -3128,7 +3192,7 @@ function renderModels(){
 }
 
 /* ---- pages: Home, Train, Serve, Evaluate, Monitor (the address after # chooses one) ---- */
-var PAGES={home:"Jobs",overview:"Home",train:"Training",datasets:"Datasets",evaluate:"Evaluation",serve:"Inference",registry:"Models",cluster:"Cluster",mlflow:"MLflow"}, pendingScroll=null;
+var PAGES={home:"Jobs",overview:"Home",train:"Training",datasets:"Datasets",evaluate:"Evaluation",serve:"Inference",access:"API access",registry:"Models",cluster:"Cluster",mlflow:"MLflow"}, pendingScroll=null;
 function routeName(){ return XROUTE(); }
 function setTitle(){ document.title="ExaAI"; }
 /* Magnetic page buttons: the buttons at the top right of a page lean a little toward the mouse when it comes near. */
@@ -3175,7 +3239,7 @@ function route(){
     if(vw) skelOn(vw, ph?ph.offsetTop+ph.offsetHeight:0, SK_PAGE, function(){ return !!state; }); }
   Array.prototype.forEach.call(document.querySelectorAll("#sidenav .ni"),function(g){ var on=g.getAttribute("data-nav")===r; g.classList.toggle("on",on); if(on) g.setAttribute("aria-current","page"); else g.removeAttribute("aria-current"); });
   if(r!=="home"&&JS.sel!=null) jselect(null);
-  closePop(); document.body.classList.remove("nav"); if(RS&&({data:"datasets",run:"train",model:"registry",mdir:"registry",eval:"evaluate"})[RS.key.split("|")[0]]!==r) sideClose();
+  closePop(); document.body.classList.remove("nav"); if(RS&&({data:"datasets",run:"train",model:"registry",mdir:"registry",eval:"evaluate",person:"access"})[RS.key.split("|")[0]]!==r) sideClose();
   var ng=$("#ngrid"); if(ng&&ng.children.length) fitNodes(ng.children.length);
   setTitle();
   var sc=pendingScroll, t; pendingScroll=null; t=sc&&document.querySelector(sc);
@@ -3670,7 +3734,7 @@ function copyCmd(text,btn){
   (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(done).catch(function(){ window.prompt("Copy this command:",text); });
 }
 /* the Inference page under the chat: endpoints of the last day, and the models that can be deployed now */
-var ENGINES={vllm:"vLLM",sglang:"SGLang",ray:"Ray Serve"};
+var ENGINES={vllm:"vLLM",sglang:"SGLang",ray:"Ray Serve",transformers:"Transformers"};
 var DPF={q:"",tab:"all"}, RDF={q:"",tab:"all"};
 document.addEventListener("input",function(e){ if(e.target.id==="depq"){ DPF.q=e.target.value; PG.dep=0; renderDeploy(); } else if(e.target.id==="readyq"){ RDF.q=e.target.value; PG.ready=0; renderDeploy(); } });
 document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#deptabs [data-dept],#readytabs [data-rdyt]"); if(!b) return; if(b.hasAttribute("data-dept")){ DPF.tab=b.getAttribute("data-dept"); PG.dep=0; } else { RDF.tab=b.getAttribute("data-rdyt"); PG.ready=0; } renderDeploy(); });
@@ -3705,6 +3769,157 @@ document.addEventListener("click",function(e){
   if(t.closest("#deprows [data-restart],#deprows [data-jcp],#deprows summary,#deprows details")&&!t.closest("[data-depopen]")) return;
   if((b=t.closest("#deprows tr[data-dep]"))){ go("home"); jselect(Number(b.getAttribute("data-dep"))); }
 });
+/* ---- API access: people, their keys and limits, the shared models and the gateway (api/share) ---- */
+var AC=null, ACF={q:"",tab:"app"}, ACARM={k:"",until:0}, ACD=null, ACBUSY=false;
+function acApi(form){ return api("api/share",form?{method:"POST",headers:{"Content-Type":"application/json","X-Requested-With":"bhaskera"},body:JSON.stringify(form)}:{cache:"no-store"}); }
+function acLoad(){ return acApi().then(function(r){ if(r.ok){ AC=r.j; renderAccess(); } }).catch(function(){}); }
+function acShown(){ return routeName()==="access"; }
+setInterval(function(){ if(acShown()&&!document.hidden) acLoad(); },8000);
+window.addEventListener("xroute",function(){ if(acShown()) acLoad(); });
+function acDate(t){ var d=new Date(t*1000); return vDay(d)+(d.getFullYear()!==new Date().getFullYear()?", "+d.getFullYear():""); }
+function acTokens(u){ return (u.in||0)+(u.out||0); }
+function acPerson(n){ return ((AC&&AC.people)||[]).filter(function(p){ return p.name===n; })[0]; }
+function acSt(ok,label){ return '<span class="st">'+stIcon(ok)+esc(label)+'</span>'; }
+function acLive(p){ return p.keys.filter(function(k){ return !k.state; }); }
+function acDaysLeft(k){ return k.expires?Math.ceil((k.expires-Date.now()/1000)/86400):null; }
+function acArm(k,label,attrs,cls){ var on=ACARM.k===k&&Date.now()<ACARM.until; return '<button type="button" class="'+cls+(on?" confirm":"")+'" data-acarm="'+esc(k)+'" '+attrs+'>'+(on?confirmText(label):label)+'</button>'; }
+function acBase(){ var g=AC&&AC.gateway; return g?(g.tls?"https":"http")+"://"+(g.private?"127.0.0.1":g.node)+":"+g.port+"/v1":"http://127.0.0.1:8443/v1"; }
+function renderAccess(){
+  if(!AC||!acShown()) return; var g=AC.gateway, today=AC.days.length?AC.days[AC.days.length-1]:{requests:0,in:0,out:0,errors:0}, people=AC.people;
+  $("#ac-gw").textContent=g?"Running":"Stopped";
+  $("#ac-gw-s").textContent=g?(g.private?"Private to "+g.node:"Open on "+g.node+", port "+g.port):"Nobody can use the models";
+  var gb=$("#ac-gwb"); gb.hidden=!!g&&!g.here; gb.disabled=ACBUSY;
+  gb.textContent=ACBUSY?"Working …":!g?"Start":(ACARM.k==="gw"&&Date.now()<ACARM.until?"Confirm stop":"Stop"); gb.classList.toggle("confirm",!ACBUSY&&!!g&&ACARM.k==="gw"&&Date.now()<ACARM.until);
+  var servers=AC.models.reduce(function(a,m){ return a+m.servers.length; },0);
+  $("#ac-m").textContent=AC.models.length; $("#ac-m-s").textContent=servers?servers+(servers===1?" chat server":" chat servers"):"None running";
+  $("#ac-r").textContent=big(today.requests); $("#ac-r-s").textContent=today.errors?today.errors+" failed":today.requests?"None failed":"No requests yet";
+  $("#ac-t").textContent=big(acTokens(today)); $("#ac-t-s").textContent=big(today.in)+" question, "+big(today.out)+" answer";
+  /* people */
+  $("#aptb").hidden=people.length<2; var q=ACF.q.toLowerCase();
+  var list=people.filter(function(p){ return !q||(p.name+" "+p.keys.map(function(k){ return k.label+" "+k.id+" "+k.hint; }).join(" ")).toLowerCase().indexOf(q)>=0; });
+  if(!people.length) $("#aprows").innerHTML='<tr class="nohit"><td colspan="7" class="xempty"><b>Nobody has access yet</b>Use Add person to give someone an API key. The models are private until then.</td></tr>', $("#pg-ap").innerHTML="";
+  else if(!list.length) $("#aprows").innerHTML='<tr class="nohit"><td colspan="7" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>', $("#pg-ap").innerHTML="";
+  else $("#aprows").innerHTML=pageOf("ap",list).map(function(p){ var live=acLive(p), soon=live.map(acDaysLeft).filter(function(d){ return d!=null&&d<=14; }).sort(function(a,b){ return a-b; })[0];
+    return '<tr data-side="person|'+esc(p.name)+'"><td><b style="font-weight:500">'+esc(p.name)+'</b></td><td>'+(!p.enabled?acSt("cancelled","Off"):live.length?acSt("running","On"):acSt("failed","No key"))+'</td><td>'+live.length+(soon!=null?'<span class="sb">one expires in '+soon+(soon===1?" day":" days")+'</span>':'')+'</td><td class="muted" title="'+esc(p.models.join(", "))+'">'+esc(p.models.join(", ")||"All")+'</td><td class="num">'+big(p.today.requests||0)+'</td><td class="num">'+big(p.today.tokens||0)+(p.limits.tokens_per_day?'<span class="sb">of '+big(p.limits.tokens_per_day)+'</span>':'')+'</td><td class="dact">'+rowActs([riaBtn("eye","Open details",'data-ropen="1"')],"",[])+'</td></tr>'; }).join("");
+  /* shared models */
+  $("#asrows").innerHTML=AC.models.length?AC.models.map(function(m){ return m.servers.map(function(s,i){
+      var st=s.up===true?acSt("running","Ready"):s.up===false?acSt("failed","Not answering"):acSt("queued",g?"Checking":"Gateway off");
+      return '<tr'+(/^\d+$/.test(s.job)?' data-acjob="'+esc(s.job)+'"':"")+'><td>'+(i?'<span class="muted">'+esc(m.name)+'</span>':'<b style="font-weight:500">'+esc(m.name)+'</b>')+'</td><td>'+st+'</td><td>'+esc(s.model||"–")+'<span class="sb">'+esc([s.adapter,ENGINES[s.engine]||s.engine,s.context?big(s.context)+" tokens of context":""].filter(Boolean).join(" · "))+'</span></td><td class="num">'+(s.active||0)+'</td><td class="muted">'+(s.ends?acEnds(s.ends):"–")+'</td>'+(/^\d+$/.test(s.job)?jidCell(s.job):'<td class="muted">'+esc(s.node)+'</td>')+'</tr>'; }).join(""); }).join("")
+    :'<tr class="nohit"><td colspan="6" class="xempty"><b>No model is shared</b>Use Share a model to start one under a name. Start it twice to serve more people.</td></tr>';
+  var mixed=AC.models.filter(function(m){ return m.mixed; }), w=$("#acwarn"); if(w) w.remove();
+  if(mixed.length) document.querySelector('.view[data-view=access] .ackpi').insertAdjacentHTML("afterend",'<div class="acwarn" id="acwarn" role="alert">'+esc(mixed.map(function(m){ return m.name; }).join(", "))+' is answered by different models. Stop one of them, or give it another name.</div>');
+  /* changes */
+  $("#acchg").hidden=!AC.changes.length;
+  $("#agrows").innerHTML=pageOf("ag",AC.changes).map(function(c){ return '<tr><td class="muted" title="'+esc(new Date(c.t*1000).toLocaleString())+'">'+ago(c.t)+'</td><td>'+esc(c.by)+'</td><td>'+esc(c.action.charAt(0).toUpperCase()+c.action.slice(1))+'</td><td class="muted" title="'+esc(acChange(c))+'">'+esc(acChange(c))+'</td></tr>'; }).join("");
+  acConnect(); drawUse(); if(RS&&RS.key.indexOf("person|")===0&&!RS.editing){ var n=RS.key.slice(7); if(acPerson(n)) personDetails(n,true); else sideClose(); } else sideMark();
+}
+function acEnds(t){ var s=t-Date.now()/1000; return s<=0?"now":s<5400?"in "+Math.max(1,Math.round(s/60))+" min":s<172800?"in "+Math.round(s/3600)+" h":acDate(t); }
+var ACW={user:"",key:"",new_key:"new key",label:"label",models:"models",networks:"from",rpm:"requests a minute",tpm:"tokens a minute",tokens_per_day:"tokens a day",concurrent:"at the same time",grace_hours:"hours of overlap",enabled:""};
+function acChange(c){ return Object.keys(c).filter(function(k){ return ["t","by","action"].indexOf(k)<0; }).map(function(k){ var v=c[k];
+  if(k==="enabled") return v?"switched on":"switched off"; if(Array.isArray(v)) v=v.join(", ")||"all"; if(v===0&&/rpm|tpm|tokens|concurrent/.test(k)) v="no limit on"; return /rpm|tpm|tokens|concurrent|grace/.test(k)?v+" "+ACW[k]:(ACW[k]?ACW[k]+" ":"")+v; }).join(" · "); }
+function acConnect(){
+  var m=(AC.models[0]||{}).name||"<shared name>", b=acBase(), g=AC.gateway, t=ACF.tab;
+  $("#actabs").innerHTML=[["app","Any app"],["py","Python"],["curl","curl"]].map(function(x){ return '<button role="tab" data-actab="'+x[0]+'" aria-selected="'+(t===x[0])+'" class="'+(t===x[0]?"on":"")+'">'+x[1]+'</button>'; }).join("");
+  var code=t==="py"?'import os\nfrom openai import OpenAI\n\nclient = OpenAI(base_url="'+b+'",\n                api_key=os.environ["EXAAI_API_KEY"])\nanswer = client.chat.completions.create(\n    model="'+m+'",\n    messages=[{"role": "user", "content": "Hello"}])\nprint(answer.choices[0].message.content)'
+    :'curl '+b+'/chat/completions \\\n  -H "Authorization: Bearer $EXAAI_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"model": "'+m+'", "messages": [{"role": "user", "content": "Hello"}]}\'';
+  var h=t==="app"?'<dl><dt>Address</dt><dd class="mono">'+esc(b)+'</dd><dt>API key</dt><dd>The key you gave the person</dd><dt>Model</dt><dd class="mono">'+esc(m)+'</dd></dl><p>Works with programs that accept an OpenAI address and key.</p>':'<pre>'+esc(code)+'</pre><button type="button" class="btn small accopy" data-accopy="1">Copy</button>';
+  if(!g) h+='<p>The gateway is stopped. Start it to use this address.</p>'; else if(g.private) h+='<p>This address works only on '+esc(g.node)+'. Opening it to others needs a certificate: see Sharing a model in the documentation.</p>';
+  if($("#acconn")._h!==h){ $("#acconn").innerHTML=h; $("#acconn")._h=h; $("#acconn")._code=code; }
+}
+function drawUse(){
+  var el=$("#v-use"); if(!el||!el.clientWidth||!AC) return; var days=AC.days, total=days.reduce(function(a,x){ return a+acTokens(x); },0);
+  $("#v-use-n").innerHTML=big(total)+'<small>tokens</small>';
+  if(!total){ el.innerHTML='<div class="empty">No requests in the last 30 days.</div>'; el.onmousemove=null; return; }
+  var W=el.clientWidth-48, H=vH(el), L=44, B=22, T=8, pw=W-L, ph=H-B-T, max=vNice(Math.max.apply(null,days.map(acTokens))), n=days.length, band=pw/n, bw=Math.max(2,Math.min(16,band-2)), y=function(v){ return T+ph-ph*v/max; };
+  var dt=function(x){ var p=x.day.split("-"); return new Date(+p[0],p[1]-1,+p[2]); };
+  el.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" height="'+H+'" role="img" aria-label="Tokens per day over the last 30 days, '+big(total)+' in all">'+[0,max/2,max].map(function(v){ return '<line class="grid" x1="'+L+'" x2="'+W+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text class="axis" x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+big(v)+'</text>'; }).join("")+
+    days.map(function(x,i){ var v=acTokens(x), cx=L+band*i+band/2; return '<g data-i="'+i+'"><rect class="hit" x="'+(L+band*i)+'" y="'+T+'" width="'+band+'" height="'+ph+'"/>'+(v?'<path class="bar" d="'+vBarPath(cx-bw/2,y(v),bw,ph*v/max)+'"/>':'')+'</g>'; }).join("")+
+    days.map(function(x,i){ return (i%7===2||i===n-1)?'<text class="axis" x="'+(L+band*i+band/2)+'" y="'+(H-4)+'" text-anchor="middle">'+(i===n-1?"Today":vDay(dt(x)))+'</text>':''; }).join("")+'</svg>'+
+    '<table class="vh"><caption>Tokens per day</caption><tr><th>Day</th><th>Requests</th><th>Question tokens</th><th>Answer tokens</th></tr>'+days.filter(function(x){ return x.requests; }).map(function(x){ return '<tr><td>'+vDay(dt(x))+'</td><td>'+x.requests+'</td><td>'+x.in+'</td><td>'+x.out+'</td></tr>'; }).join("")+'</table>';
+  el.onmousemove=function(e){ var gg=e.target.closest&&e.target.closest("g[data-i]"), card=el.closest(".vcard"); el.querySelectorAll("g.on").forEach(function(o){ o.classList.remove("on"); });
+    if(!gg){ vTip(card,null); return; } gg.classList.add("on"); var x=days[+gg.getAttribute("data-i")], rc=card.getBoundingClientRect(), br=gg.getBoundingClientRect();
+    vTip(card,'<b>'+vDay(dt(x))+'</b><br>'+big(acTokens(x))+' tokens<br><span>'+x.requests+(x.requests===1?" request":" requests")+' · '+big(x.in)+' question · '+big(x.out)+' answer</span>',br.left-rc.left+br.width/2,br.top-rc.top+20); };
+  el.onmouseleave=function(){ el.querySelectorAll("g.on").forEach(function(o){ o.classList.remove("on"); }); vTip(el.closest(".vcard"),null); };
+}
+window.addEventListener("resize",function(){ if(acShown()) drawUse(); });
+/* one person, in the side panel */
+function personDetails(n,keep){
+  var p=acPerson(n); if(!p) return; var L=p.limits, lim=function(v,t){ return v?big(v)+" "+t:"No limit"; }, now=Date.now()/1000;
+  var keys=p.keys.map(function(k){ var d=acDaysLeft(k);
+    return '<div class="ackeyrow"><div class="h"><b>'+esc(k.label)+'</b><code>'+esc(k.hint)+'</code>'+(k.state?'<span class="muted">'+(k.state==="revoked"?"Revoked":"Expired")+'</span>':'<span class="g">'+acArm("rot|"+k.id,"Rotate",'title="Make a new key. The old one works for '+AC.defaults.grace_hours+' more hours."',"btn small")+acArm("rev|"+k.id,"Revoke",'title="The key stops working at once"',"btn small")+'</span>')+'</div>'+
+      '<div class="d">'+[k.state?"":k.expires?(d<=1&&k.expires-now<86400?"Expires in "+Math.max(1,Math.round((k.expires-now)/3600))+" h":"Expires "+acDate(k.expires)):"Never expires","last used "+(k.used?ago(k.used):"never"),k.models.length?"only "+k.models.join(", "):"",k.networks.length?"from "+k.networks.join(", "):""].filter(Boolean).map(esc).join(" · ")+'</div></div>'; }).join("");
+  var h=analysisCard("Keys",keys||'<span class="muted">No keys. Use New key to make one.</span>')+
+    analysisCard("Limits",'<table>'+kv("Requests",lim(L.rpm,"a minute"))+kv("At the same time",L.concurrent?String(L.concurrent):"No limit")+kv("Tokens",lim(L.tpm,"a minute"))+kv("Tokens a day",L.tokens_per_day?big(L.tokens_per_day):"No limit")+kv("Models",esc(p.models.join(", ")||"All"))+'</table>')+
+    analysisCard("Use",'<table><thead><tr><th style="text-align:left"></th><th class="num">Requests</th><th class="num">Question tokens</th><th class="num">Answer tokens</th></tr></thead><tbody>'+[["Today",p.today],["Last 30 days",p.month]].map(function(x){ return '<tr><td>'+x[0]+'</td><td class="num">'+big(x[1].requests||0)+'</td><td class="num">'+big(x[1].in||0)+'</td><td class="num">'+big(x[1].out||0)+'</td></tr>'; }).join("")+'</tbody></table>');
+  var a='data-acn="'+esc(n)+'"';
+  sideOpen({key:"person|"+n,sub:"API access"+(p.enabled?"":" · switched off"),title:n,html:h,keep:keep,actions:[xb("",a+' data-acdo="newkey"',"New key"),xb("x2",a+' data-acdo="edit"',"Edit limits"),
+    p.enabled?acArm("off|"+n,"Switch off",'title="All keys of this person stop working until you switch them on again"',"xbtn x2"):xb("x2",a+' data-acdo="on"',"Switch on"),acArm("del|"+n,"Remove",'title="Remove this person and all their keys"',"xbtn danger")]});
+}
+function acField(id,label,input,sub){ return '<div class="srow"><label class="lbl" for="'+id+'">'+label+'</label>'+input+(sub?'<div class="sub">'+sub+'</div>':'')+'</div>'; }
+function acLimitFields(L,models){
+  var n=function(id,k){ return '<input id="'+id+'" type="number" min="0" step="1" value="'+(L[k]||"")+'" placeholder="No limit">'; };
+  return '<div class="acnum">'+acField("ac-rpm","Requests a minute",n("ac-rpm","rpm"))+acField("ac-con","At the same time",n("ac-con","concurrent"))+
+    acField("ac-tpm","Tokens a minute",n("ac-tpm","tpm"),"Question and answer together.")+acField("ac-tpd","Tokens a day",n("ac-tpd","tokens_per_day"),"Starts again at midnight.")+'</div>'+
+    acField("ac-models","Models",'<input id="ac-models" type="text" value="'+esc(models.join(", "))+'" placeholder="All shared models" spellcheck="false" autocomplete="off">',"Shared names this person may use, with commas between them. Leave empty for all.");
+}
+function acList(id){ return $("#"+id).value.split(",").map(function(x){ return x.trim(); }).filter(Boolean); }
+function acLimitData(){ return {rpm:$("#ac-rpm").value||0,concurrent:$("#ac-con").value||0,tpm:$("#ac-tpm").value||0,tokens_per_day:$("#ac-tpd").value||0,models:acList("ac-models")}; }
+function personEdit(n){
+  var p=acPerson(n); if(!p) return;
+  sideOpen({key:"person|"+n,sub:"Edit limits",title:n,editing:true,html:'<div class="pedit">'+acLimitFields(p.limits,p.models)+'<div id="ac-msg" class="sub" style="color:var(--bad)" role="alert"></div></div>',actions:[xb("",'data-acdo="save" data-acn="'+esc(n)+'"',"Save"),xb("x2",'data-acdo="back" data-acn="'+esc(n)+'"',"Cancel")]});
+  tipify($("#rpbody"));
+}
+/* the dialog: a new person, a new key, and the key itself, which is shown once */
+function acDays(){ return '<select id="ac-days">'+[[30,"30 days"],[90,"90 days"],[180,"180 days"],[365,"1 year"],[0,"Never"]].map(function(x){ return '<option value="'+x[0]+'"'+(x[0]===AC.defaults.days?" selected":"")+'>'+x[1]+'</option>'; }).join("")+'</select>'; }
+function acOpen(kind,name){
+  ACD={kind:kind,name:name||""}; $("#actitle").textContent=kind==="add"?"Add person":"New key for "+name; $("#acgo").textContent=kind==="add"?"Add and create key":"Create key"; $("#acgo").hidden=false; $("#acgo").disabled=false; $("#acclose").textContent="Close";
+  $("#acbody").innerHTML=(kind==="add"?acField("ac-name","Name",'<input id="ac-name" type="text" maxlength="64" placeholder="asha" spellcheck="false" autocomplete="off">',"A person or a program. Letters, digits and . _ @ -"):"")+
+    '<div class="acnum">'+acField("ac-label","Key label",'<input id="ac-label" type="text" maxlength="64" value="'+(kind==="add"?"default":"")+'" placeholder="laptop" spellcheck="false" autocomplete="off">',"What the key is for. Give every laptop or program its own key, so one can be stopped without the others.")+acField("ac-days","Expires after",acDays(),"The key stops working then. Rotate it before that.")+'</div>'+
+    (kind==="add"?'<div class="srow"><details><summary>Limits</summary><div style="margin-top:12px">'+acLimitFields(AC.defaults,[])+'</div></details></div>':
+      acField("ac-kmodels","Only these models",'<input id="ac-kmodels" type="text" placeholder="All this person may use" spellcheck="false" autocomplete="off">',"Shared names, with commas between them.")+acField("ac-net","Only from",'<input id="ac-net" type="text" placeholder="Anywhere" spellcheck="false" autocomplete="off">',"Addresses or networks the key may be used from, such as 10.0.0.0/8."))+
+    '<div id="ac-msg" class="sub" style="color:var(--bad);margin-top:12px" role="alert"></div>';
+  tipify($("#acbody")); if(!$("#acbox").open) $("#acbox").showModal(); setTimeout(function(){ var e=$(kind==="add"?"#ac-name":"#ac-label"); if(e) e.focus(); },60);
+}
+function acShowKey(name,key){
+  ACD=null; $("#actitle").textContent="API key for "+name; $("#acgo").hidden=true; $("#acclose").textContent="Done";
+  $("#acbody").innerHTML='<p style="margin:0 0 12px">Copy the key now and send it privately. It is not shown again.</p><div class="ackey"><input id="ac-key" type="text" readonly aria-label="API key"><button type="button" class="btn primary" id="ac-keycopy">Copy</button></div><p class="muted" style="margin:16px 0 0;font-size:14px">If it is lost or leaked, revoke it and make a new one.</p>';
+  $("#ac-key").value=key; if(!$("#acbox").open) $("#acbox").showModal(); $("#ac-key").select();
+}
+$("#acclose").addEventListener("click",function(){ $("#acbox").close(); });
+$("#acbox").addEventListener("close",function(){ $("#acbody").innerHTML=""; ACD=null; });
+$("#acbox").addEventListener("keydown",function(e){ if(e.key==="Enter"&&e.target.tagName==="INPUT"&&ACD&&!$("#acgo").disabled){ e.preventDefault(); $("#acgo").click(); } });
+$("#acgo").addEventListener("click",function(){
+  if(!ACD) return; var f={action:ACD.kind==="add"?"add":"key",name:ACD.kind==="add"?$("#ac-name").value.trim():ACD.name,label:$("#ac-label").value.trim(),days:$("#ac-days").value};
+  if(!f.name){ $("#ac-msg").textContent="Give a name."; $("#ac-name").focus(); return; } if(!f.label){ $("#ac-msg").textContent="Give the key a label."; $("#ac-label").focus(); return; }
+  if(ACD.kind==="add") Object.assign(f,acLimitData()); else { f.models=acList("ac-kmodels"); f.networks=acList("ac-net"); }
+  $("#acgo").disabled=true; $("#ac-msg").textContent="";
+  acApi(f).then(function(r){ if(!r.ok){ $("#acgo").disabled=false; $("#ac-msg").textContent=r.j.error||"That did not work."; return; } acShowKey(f.name,r.j.key); acLoad(); })
+    .catch(function(){ $("#acgo").disabled=false; $("#ac-msg").textContent="The page could not reach the hub."; });
+});
+function acDo(form,said){ return acApi(form).then(function(r){ if(!r.ok) toast(r.j.error||"That did not work."); else if(r.j.key) acShowKey((RS&&RS.key.slice(7))||form.name||"",r.j.key); else if(said) toast(said,{check:true}); return acLoad().then(function(){ return r.ok; }); }).catch(function(){ toast("The page could not reach the hub."); }); }
+document.addEventListener("input",function(e){ if(e.target.id==="apq"){ ACF.q=e.target.value; PG.ap=0; renderAccess(); } });
+document.addEventListener("click",function(e){
+  var t=e.target, b; if(!t.closest) return;
+  if(t.closest("#ac-add")){ if(AC) acOpen("add"); return; }
+  if(t.closest("#ac-share")){ launchForm.hours=""; openStart("serve"); setTimeout(function(){ var s=$("#f-share"); if(s) s.scrollIntoView({block:"center"}); },400); return; }
+  if((b=t.closest("[data-actab]"))){ ACF.tab=b.getAttribute("data-actab"); acConnect(); return; }
+  if((b=t.closest("[data-accopy]"))){ copyText($("#acconn")._code,"Copied.",b); return; }
+  if((b=t.closest("#ac-keycopy"))){ copyText($("#ac-key").value,"Key copied.",b); return; }
+  if((b=t.closest("#ac-gwb"))){ if(ACBUSY||!AC) return; var on=!!AC.gateway;
+    if(on&&!(ACARM.k==="gw"&&Date.now()<ACARM.until)){ ACARM={k:"gw",until:Date.now()+5000}; renderAccess(); setTimeout(renderAccess,5100); return; }
+    ACBUSY=true; ACARM={k:"",until:0}; renderAccess(); acDo({action:on?"stop":"start"},on?"Gateway stopped.":"Gateway started. It answers only on this machine.").then(function(){ ACBUSY=false; renderAccess(); }); return; }
+  if((b=t.closest("[data-acarm]"))){ var k=b.getAttribute("data-acarm"), p=k.split("|"), v=k.slice(p[0].length+1);
+    if(!(ACARM.k===k&&Date.now()<ACARM.until)){ ACARM={k:k,until:Date.now()+5000}; renderAccess(); setTimeout(renderAccess,5100); return; }
+    ACARM={k:"",until:0};
+    if(p[0]==="rot") acDo({action:"rotate",key:v}); else if(p[0]==="rev") acDo({action:"revoke",key:v},"Key revoked."); else if(p[0]==="off") acDo({action:"off",name:v},v+" is switched off."); else if(p[0]==="del") acDo({action:"remove",name:v},v+" was removed.");
+    return; }
+  if((b=t.closest("[data-acdo]"))){ var n=b.getAttribute("data-acn"), what=b.getAttribute("data-acdo");
+    if(what==="newkey") acOpen("key",n); else if(what==="edit") personEdit(n); else if(what==="back"){ RS.editing=false; personDetails(n); } else if(what==="on") acDo({action:"on",name:n},n+" is switched on.");
+    else if(what==="save"){ b.disabled=true; acApi(Object.assign({action:"limits",name:n},acLimitData())).then(function(r){ b.disabled=false; if(!r.ok){ $("#ac-msg").textContent=r.j.error; return; } RS.editing=false; toast("Limits saved.",{check:true}); acLoad().then(function(){ personDetails(n); }); }).catch(function(){ b.disabled=false; $("#ac-msg").textContent="The page could not reach the hub."; }); }
+    return; }
+  if((b=t.closest("#asrows tr[data-acjob]"))&&!t.closest("[data-jcp]")){ go("home"); jselect(Number(b.getAttribute("data-acjob"))); }
+});
+if(acShown()) acLoad();
 /* ---- Home charts, drawn as plain SVG from the runs the page already has ---- */
 var MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 function vDay(d){ return MON[d.getMonth()]+" "+d.getDate(); }
@@ -4114,6 +4329,7 @@ function serveRows(o,ckpt){
     row("f-engine","Inference engine",'<select id="f-engine" class="svin">'+opt("","Ray Serve")+opt("vllm","vLLM"+(o.vllm?"":" (not installed)"),!o.vllm)+opt("sglang","SGLang"+(o.sglang?"":" (not installed)"),!o.sglang)+opt("transformers","Transformers")+opt("auto","Auto")+'</select>',
       ray?"One replica of the model per GPU. Supports images, video and audio.":eng==="vllm"?"High throughput for text. Splits a large model over GPUs and nodes.":eng==="sglang"?"High throughput for text. Reuses a shared prompt prefix.":eng==="transformers"?"One replica, one request at a time. Use it to check a model loads.":"Chooses the engine from the model, max context length and concurrent users.")+
     row("f-snodes","Nodes",numIn("f-snodes",sv.nodes,"1",1,64),big?"Number of nodes. More than one splits the model over them.":"Number of nodes. More than one spreads the replicas over them.")+placementRows(o)+
+    row("f-share","Share as",'<input id="f-share" class="svin" type="text" maxlength="64" value="'+esc(sv.share||"")+'" placeholder="Not shared" spellcheck="false" autocomplete="off">',"Lets people with an API key use this model under this name. Leave it empty to keep the model to yourself. Start it again with the same name to serve more people. Tool calls need vLLM.")+
     '<div class="srow"><details id="sv-adv"'+(launchForm.svOpen?" open":"")+'><summary>Advanced settings</summary>'+
     row("f-replicas","Replicas",eng==="transformers"?'<input id="f-replicas" type="number" value="1" disabled style="width:160px">':numIn("f-replicas",sv.replicas,ray?"one per GPU":"1",1,256),
       eng==="transformers"?"Transformers runs one replica. Choose Ray Serve for more.":ray?"Copies of the model that answer requests in parallel.":"Data parallel copies of the model on one node.")+
@@ -4125,7 +4341,7 @@ function serveRows(o,ckpt){
     (auto?row("f-users","Concurrent users",numIn("f-users",sv.users,"1",1,100000),"Requests expected at the same time.")+row("f-prefix","Shared prefix",'<label><input id="f-prefix" class="svin" type="checkbox"'+(sv.prefix?" checked":"")+'> Requests start with the same long text</label>',"Favours an engine that caches the shared prefix."):"")+
     row("f-trust","Trust remote code",'<label><input id="f-trust" class="svin" type="checkbox"'+(sv.trust?" checked":"")+'> Allow the model\'s own Python code</label>',"Needed only for models that ship custom code.")+'</details></div>';
 }
-function svRead(el){ var sv=launchForm.sv; if(!sv) return; var k={"f-engine":"engine","f-snodes":"nodes","f-replicas":"replicas","f-tp":"tp","f-dtype":"dtype","f-sctx":"ctx","f-cap":"cap","f-users":"users","f-prefix":"prefix","f-trust":"trust","f-4bit":"four"}[el.id]; if(k) sv[k]=el.type==="checkbox"?el.checked:el.value.trim(); }
+function svRead(el){ var sv=launchForm.sv; if(!sv) return; var k={"f-engine":"engine","f-snodes":"nodes","f-replicas":"replicas","f-tp":"tp","f-dtype":"dtype","f-sctx":"ctx","f-cap":"cap","f-users":"users","f-prefix":"prefix","f-trust":"trust","f-4bit":"four","f-share":"share"}[el.id]; if(k) sv[k]=el.type==="checkbox"?el.checked:el.value.trim(); }
 function hoursRow(opts,def){
   var cur=launchForm.hours===""?def:launchForm.hours;
   var inChips=opts.some(function(h){ return String(h)===String(cur); });
@@ -4690,7 +4906,7 @@ function formData(action){
     else if(t.tool==="split"){ f.input=val("f-tinput"); t.val=val("f-tval"); t.test=$("#f-ttest")?val("f-ttest"):0; t.seed=val("f-tseed"); f.val=t.val; f.test=t.test; f.seed=t.seed; if(val("f-tname")) f.name=val("f-tname"); }
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
-  else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=!!($("#f-4bit")&&$("#f-4bit").checked); if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&launchForm.sv){ var sv=launchForm.sv; f.engine=sv.engine||"ray"; f.four_bit=!!sv.four; if(parseInt(sv.nodes,10)>1) f.nodes=sv.nodes; if(sv.replicas&&f.engine!=="transformers") f.replicas=sv.replicas; if(sv.tp) f.tensor_parallel=sv.tp; if(sv.dtype&&sv.dtype!=="bfloat16") f.dtype=sv.dtype; if(sv.ctx) f.context_len=sv.ctx; if(sv.cap) f.max_answer=sv.cap; if(sv.users) f.users=sv.users; if(sv.prefix) f.shared_prefix=true; if(sv.trust) f.trust_remote_code=true; }
+  else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=!!($("#f-4bit")&&$("#f-4bit").checked); if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&launchForm.sv){ var sv=launchForm.sv; f.engine=sv.engine||"ray"; if((sv.share||"").trim()) f.share=sv.share.trim(); f.four_bit=!!sv.four; if(parseInt(sv.nodes,10)>1) f.nodes=sv.nodes; if(sv.replicas&&f.engine!=="transformers") f.replicas=sv.replicas; if(sv.tp) f.tensor_parallel=sv.tp; if(sv.dtype&&sv.dtype!=="bfloat16") f.dtype=sv.dtype; if(sv.ctx) f.context_len=sv.ctx; if(sv.cap) f.max_answer=sv.cap; if(sv.users) f.users=sv.users; if(sv.prefix) f.shared_prefix=true; if(sv.trust) f.trust_remote_code=true; }
     if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.limitOwn?String(launchForm.limitOwn):(launchForm.quick?"200":""); f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); var X=launchForm.evx||{}; if(X.bs) f.batch_size=X.bs; if(X.dt&&X.dt!=="bfloat16") f.dtype=X.dt; if(parseInt(X.gp,10)>1) f.gpus=X.gp; if(X.td) f.tasks_dir=X.td; if(parseInt(X.nd,10)>1) f.nodes=X.nd; }
     if(launchForm.kind==="eval"||launchForm.kind==="serve"){ if(launchForm.gpu) f.gpu=launchForm.gpu; if(launchForm.part) f.partition=launchForm.part; if(nodeNames().length) f.nodelist=nodeNames().join(","); } }
   return f;
@@ -4733,7 +4949,7 @@ function missingField(){
   if(k==="register"){ if(!v("f-run")) return ["Choose a trained model.","f-runsel"]; if(!v("f-name")) return ["Give the registry name.","f-name"]; return null; }
   if(k==="resume") return launchForm.run?null:["Choose a stopped run.","f-runsel"];
   if(k==="eval"){ if(!launchForm.evalSel.length) return ["Choose a model to benchmark.","f-runadd"]; if(!tasksValue()) return ["Choose at least one test.",""]; return null; }
-  if(k==="serve"){ if(!launchForm.pick) return ["Choose a model.","f-pick"]; if(launchForm.pick==="custom"&&!v("f-mpath")) return ["Give the model folder.","f-mpath"]; return null; }
+  if(k==="serve"){ if(!launchForm.pick) return ["Choose a model.","f-pick"]; if(launchForm.pick==="custom"&&!v("f-mpath")) return ["Give the model folder.","f-mpath"]; if(launchForm.sv&&(launchForm.sv.share||"").trim()&&(launchForm.serveMore||[]).length) return ["Share one model at a time: each model needs its own name.","f-share"]; return null; }
   if(k==="tools"){
     if(t.tool==="recommend") return v("f-tmodel")?null:["Give a model.","f-tmodel"];
     if(t.tool==="export") return v("f-run")?null:["Choose a trained model.","f-runsel"];
@@ -4914,7 +5130,7 @@ $("#startback").addEventListener("click",function(){ var t=launchForm.trail||[];
 $("#startbox").addEventListener("close",function(){ launchForm.trail=[]; launchForm.flow={}; $("#startback").hidden=true; });
 document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#f-newrecipe"); if(!b) return; startGo("recipe"); launchForm.step=0; renderStart(); });
 function openStart(kind,run){
-  if(!$("#startbox").open){ launchForm.part=""; launchForm.nodelist=""; NP.open=false; launchForm.trail=[];
+  if(!$("#startbox").open){ launchForm.part=""; launchForm.nodelist=""; NP.open=false; launchForm.trail=[]; if(launchForm.sv) launchForm.sv.share="";   /* sharing is chosen each time */
     launchForm.flowOn=!((kind||launchForm.kind)==="recipe"&&launchForm.rc.prepOnly); }   /* Tokenize data opened from Datasets stands alone: no step bar */
   startGo(kind||launchForm.kind); if(run){ launchForm.run=run; launchForm.pick=run; launchForm.evalSel=[run]; }
   var cached=launchForm.opts||pathOpts;

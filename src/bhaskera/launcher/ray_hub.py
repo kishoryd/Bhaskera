@@ -277,7 +277,7 @@ def _query_args(query: str) -> dict:
 
 
 # The page's sections, which it shows at their own address (/training, /models ...). Keep in step with XSLUG in hub_ui.
-PAGE_PATHS = frozenset("/" + p for p in ("home", "jobs", "datasets", "models", "training", "evaluation", "inference", "cluster", "mlflow"))
+PAGE_PATHS = frozenset("/" + p for p in ("home", "jobs", "datasets", "models", "training", "evaluation", "inference", "access", "cluster", "mlflow"))
 
 
 class HubRequestHandler(http.server.BaseHTTPRequestHandler):
@@ -472,6 +472,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._json(gpu_availability())
         if path == "/api/launch":
             return self._api_launch()
+        if path == "/api/share":
+            return self._api_share()
         if path == "/api/logout":
             return self._api_logout()
         if path == "/api/resume":
@@ -621,22 +623,42 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._json({"error": "not available"}, 404)
         if self.command == "GET":
             return self._launch_options(launcher)
-        if self.command != "POST":
-            return self._json({"error": "use POST"}, 405)
-        if not self._comes_from_our_page():
-            return self._json({"error": "this request does not come from the ExaAI page"}, 403)
-        length = self._body_length()
-        if length > hub_guard.MAX_FORM_BODY:
-            return self._json({"error": "request too large"}, 413)
-        try:
-            form = json.loads(self._read(length) or b"{}")
-            if not isinstance(form, dict):
-                raise ValueError
-        except ValueError:
-            return self._json({"error": "the form could not be read"}, 400)
+        form = self._posted_form()
+        if form is None:
+            return
         try:
             self._json(launcher.launch(form))
         except launch.LaunchError as e:
+            self._json({"error": str(e)}, 400)
+
+    def _posted_form(self) -> Optional[dict]:
+        """The small form the page sent, or None after an error answer has been sent."""
+        if self.command != "POST":
+            self._json({"error": "use POST"}, 405)
+        elif not self._comes_from_our_page():
+            self._json({"error": "this request does not come from the ExaAI page"}, 403)
+        elif (length := self._body_length()) > hub_guard.MAX_FORM_BODY:
+            self._json({"error": "request too large"}, 413)
+        else:
+            try:
+                form = json.loads(self._read(length) or b"{}")
+                if isinstance(form, dict):
+                    return form
+            except ValueError:
+                pass
+            self._json({"error": "the form could not be read"}, 400)
+        return None
+
+    def _api_share(self) -> None:
+        """/api/share: GET shows who may use the shared models and how much they do; POST changes it (see share_page.py)."""
+        from . import share, share_page
+        try:
+            if self.command == "GET":
+                return self._json(share_page.state())
+            form = self._posted_form()
+            if form is not None:
+                self._json(share_page.act(form))
+        except (share.ShareError, OSError) as e:
             self._json({"error": str(e)}, 400)
 
     def _launch_options(self, launcher) -> None:

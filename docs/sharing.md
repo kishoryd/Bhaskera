@@ -37,6 +37,18 @@ people and programs ──HTTPS + API key──▶ gateway ──▶ chat server
 Run the gateway as the user who starts the models, on a machine that can reach the compute nodes. Run one gateway at a time,
 because it counts the limits in its own memory.
 
+## From the dashboard
+
+The same steps are on the dashboard:
+
+1. **Inference → Start inference:** fill in **Share as** with the name people will use, for example `helpdesk`.
+2. **API access → Add person:** give a name, and change the limits if you need to. Copy the key now, because it is shown once.
+3. **API access → Gateway → Start:** this gateway answers only programs on the machine it runs on, so you can try the model
+   before anyone else uses it. To open it to others, use the command in step 4 above.
+
+Select a person to change their limits, switch them off, or create, replace and revoke their keys. The page also shows which
+servers are answering, how much each person has used, example code for connecting, and recent changes.
+
 ## Use it
 
 ```python

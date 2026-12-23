@@ -16,8 +16,10 @@ import http.server
 import ipaddress
 import json
 import math
+import os
 import secrets
 import signal
+import socket
 import ssl
 import sys
 import threading
@@ -148,9 +150,9 @@ class People:
             if tpm and expected > tpm:
                 raise Refused(429, "tokens_per_minute_exceeded", f"this request needs about {expected} tokens, more than your {tpm} a minute; shorten it or lower max_tokens")
             if tpm and use.minute() + expected > tpm:
-                raise Refused(429, "tokens_per_minute_exceeded", f"more than {tpm} tokens in a minute", 60 - (now - use.tokens[0][0]) if use.tokens else 5)
+                raise Refused(429, "tokens_per_minute_exceeded", f"your limit of {tpm} tokens a minute is reached", 60 - (now - use.tokens[0][0]) if use.tokens else 5)
             if rpm and len(use.requests) >= rpm:
-                raise Refused(429, "requests_per_minute_exceeded", f"more than {rpm} requests in a minute", 60 - (now - use.requests[0]))
+                raise Refused(429, "requests_per_minute_exceeded", f"your limit of {rpm} requests a minute is reached", 60 - (now - use.requests[0]))
             if user["concurrent"] and use.active >= user["concurrent"]:
                 raise Refused(429, "concurrent_requests_exceeded", f"already answering {user['concurrent']} of your requests", 2)
             use.requests.append(now)
@@ -593,11 +595,20 @@ def run(host: str, port: int, cert: str = "", key: str = "", per_endpoint: int =
         tls.load_cert_chain(cert, key)
     elif host not in ("127.0.0.1", "localhost") and not allow_http:
         raise share.ShareError("API keys would cross the network unencrypted: give --cert and --key, or --allow-http when a web server in front adds HTTPS")
+    running = share.gateway_state()
+    if running and running["pid"] != os.getpid():
+        raise share.ShareError(f"a gateway already runs on {running['node']}, port {running['port']} (process {running['pid']}); stop it first, because the limits are counted in one place")
     pool = Pool(share.gateway_secret(), per_endpoint)
     pool.refresh()
     people = People()
     srv = Server((host, port), people, pool, tls, share._networks(proxies))
-    threading.Thread(target=pool.watch, args=(people.save,), daemon=True).start()
+    record = {"pid": os.getpid(), "node": socket.gethostname(), "host": host, "port": srv.server_port, "tls": bool(tls), "started": time.time()}
+
+    def note():
+        people.save()
+        share.save_gateway({**record, "servers": pool.state()})
+    note()
+    threading.Thread(target=pool.watch, args=(note,), daemon=True).start()
 
     def stop(*_):
         threading.Thread(target=srv.shutdown, daemon=True).start()
@@ -610,6 +621,7 @@ def run(host: str, port: int, cert: str = "", key: str = "", per_endpoint: int =
         pool.stop()
         srv.server_close()
         people.save()
+        share.forget_gateway(os.getpid())
     return 0
 
 

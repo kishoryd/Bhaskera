@@ -136,6 +136,7 @@ def test_errors_of_the_engine_keep_their_message(vllm):
     vllm.error = True
     status, d = ask(vllm)
     assert status == 400 and "longer than the model's context" in d["error"]["message"]
+    wait(lambda: share.usage().get("asha", {}).get("requests") == 1)
     assert share.usage()["asha"]["tokens"] == 0
 
 

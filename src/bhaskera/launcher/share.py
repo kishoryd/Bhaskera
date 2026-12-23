@@ -6,6 +6,7 @@ Everything is kept in one private folder (``~/.bhaskera/share``, or ``$BHASKERA_
 * ``audit.jsonl``: every change to people and keys: when, by which login, what.
 * ``last_used.json``: when each key was last used.
 * ``secret``: proves to a chat server that a request comes from the gateway.
+* ``gateway.json``: where the running gateway listens and which servers it sees, refreshed every few seconds.
 * ``endpoints/<job>.json``: written by each chat server started with ``--share NAME``, removed when it stops.
 * ``usage/<day>.jsonl``: one line per request: who, which model, how many tokens in and out. Questions and answers are not stored.
 """
@@ -20,6 +21,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import tempfile
 import threading
 import time
@@ -35,14 +37,19 @@ GRACE_HOURS = 24                                                  # how long the
 GATEWAY_HEADER = "X-Bhaskera-Gateway"
 STALE_S = 90                                                      # an endpoint file not refreshed for this long is ignored
 BEAT_S = 20
+GATEWAY_STALE_S = 60
 
 
 class ShareError(Exception):
     pass
 
 
+def folder() -> Path:
+    return Path(os.environ.get("BHASKERA_SHARE_DIR") or os.path.expanduser("~/.bhaskera/share"))
+
+
 def root() -> Path:
-    d = Path(os.environ.get("BHASKERA_SHARE_DIR") or os.path.expanduser("~/.bhaskera/share"))
+    d = folder()
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     st = d.stat()
     if st.st_uid != os.getuid():
@@ -222,6 +229,10 @@ def add_user(name: str, **settings) -> None:
 
 
 def change_user(name: str, **settings) -> None:
+    before = _known(load_users(), name)
+    settings = {k: v for k, v in settings.items() if v is not None and before.get(k) != (_models(v) if k == "models" else v)}
+    if not settings:
+        return
     with _edit_users("user changed", user=name, **settings) as users:
         _settings(_known(users, name), settings)
 
@@ -293,7 +304,7 @@ class Announcement:
         self.path.parent.mkdir(mode=0o700, exist_ok=True)
         end = os.environ.get("SLURM_JOB_END_TIME", "")
         self.record = {"id": self.path.stem, "share": share, "host": host, "port": port, "model": info.get("model"), "adapter": info.get("adapter"),
-                       "engine": info.get("engine", "ray"), "context": info.get("context"), "started": time.time(), "ends": float(end) if end.isdigit() else None}
+                       "engine": info.get("engine", "transformers"), "context": info.get("context"), "started": time.time(), "ends": float(end) if end.isdigit() else None}
         self._stop = threading.Event()
 
     def _beat(self) -> None:
@@ -332,6 +343,37 @@ def endpoints(now: Optional[float] = None) -> list[dict]:
     return out
 
 
+# ---- the gateway ----
+
+def _runs_here(pid: int) -> bool:
+    """Whether this process is a gateway on this machine (a process number can be used again by something else)."""
+    try:
+        return b"launcher.gateway" in (args := Path(f"/proc/{int(pid)}/cmdline").read_bytes()) or b"bhaskera-gateway" in args
+    except (OSError, ValueError):
+        return False
+
+
+def save_gateway(record: dict) -> None:
+    _write(root() / "gateway.json", json.dumps({**record, "seen": time.time()}))
+
+
+def gateway_state(now: Optional[float] = None) -> Optional[dict]:
+    """The running gateway, or None. ``here`` says it runs on this machine."""
+    try:
+        g = json.loads((folder() / "gateway.json").read_text())
+        g["here"] = g["node"] == socket.gethostname()
+        alive = _runs_here(g["pid"]) if g["here"] else (time.time() if now is None else now) - g["seen"] < GATEWAY_STALE_S
+        return g if alive else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def forget_gateway(pid: int) -> None:
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        if json.loads((root() / "gateway.json").read_text())["pid"] == pid:
+            (root() / "gateway.json").unlink()
+
+
 # ---- usage ----
 
 def _day(t: float) -> str:
@@ -348,25 +390,47 @@ def record_use(user: str, key: str, model: str, tokens_in: int, tokens_out: int,
         f.write(line + "\n")
 
 
+_READ: dict = {}                                                  # {file: (size, totals)}: a past day is read once
+
+
+def _read_day(day: str) -> dict:
+    """{user: {requests, in, out, tokens, errors}} of one day."""
+    path = folder() / "usage" / f"{day}.jsonl"
+    try:
+        size = path.stat().st_size
+        if _READ.get(path, (None,))[0] == size:
+            return _READ[path][1]
+        lines = path.read_text().splitlines()
+    except OSError:
+        return {}
+    out: dict = {}
+    for line in lines:
+        try:
+            r = json.loads(line)
+            u = out.setdefault(r["user"], {"requests": 0, "in": 0, "out": 0, "tokens": 0, "errors": 0})
+            u["requests"] += 1
+            u["in"] += r["in"]
+            u["out"] += r["out"]
+            u["tokens"] += r["in"] + r["out"]
+            u["errors"] += r["status"] >= 500
+        except (ValueError, KeyError, TypeError):
+            continue
+    _READ[path] = (size, out)
+    return out
+
+
+def history(days: int = 30, now: Optional[float] = None) -> list[tuple[str, dict]]:
+    """(day, totals per person) for the last ``days`` calendar days, oldest first."""
+    now = time.time() if now is None else now
+    return [(d, _read_day(d)) for d in (_day(now - 86400 * i) for i in reversed(range(days)))]
+
+
 def usage(days: int = 1, now: Optional[float] = None) -> dict:
     """{user: {requests, in, out, tokens, errors}} over the last ``days`` calendar days."""
-    now = time.time() if now is None else now
     out: dict = {}
-    for i in range(days):
-        path = root() / "usage" / f"{_day(now - 86400 * i)}.jsonl"
-        try:
-            lines = path.read_text().splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            try:
-                r = json.loads(line)
-                u = out.setdefault(r["user"], {"requests": 0, "in": 0, "out": 0, "tokens": 0, "errors": 0})
-                u["requests"] += 1
-                u["in"] += r["in"]
-                u["out"] += r["out"]
-                u["tokens"] += r["in"] + r["out"]
-                u["errors"] += r["status"] >= 500
-            except (ValueError, KeyError, TypeError):
-                continue
+    for _, people in history(days, now):
+        for name, u in people.items():
+            total = out.setdefault(name, dict.fromkeys(u, 0))
+            for k, v in u.items():
+                total[k] += v
     return out

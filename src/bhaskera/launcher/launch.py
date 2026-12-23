@@ -1521,6 +1521,12 @@ class Launcher:
             if not serve_sglang.available(self._env):
                 raise LaunchError(serve_sglang.install_hint())
         args = ["--engine", engine] if given else []
+        if form.get("share"):
+            from . import share
+            try:
+                args += ["--share", share.check_name(form["share"] if isinstance(form["share"], str) else "", "shared name")]
+            except share.ShareError as e:
+                raise LaunchError(str(e))
         nodes = _int(form.get("nodes"), "nodes", 1, 64, required=False)
         if nodes and nodes > 1:
             args += ["--nodes", str(nodes)]
