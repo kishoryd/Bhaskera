@@ -4,7 +4,7 @@
 
 ```bash
 module load bhaskera/1.0.0          # on a cluster with the shared install
-git clone https://github.com/kishoryd/Bhaskera.git && cd Bhaskera
+git clone https://github.com/CDACIndia/ExaAI.git && cd ExaAI
 export PYTHONPATH=$PWD/src
 ```
 

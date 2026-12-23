@@ -1956,7 +1956,7 @@ var esc = function(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c)
 var PROXY=false;
 var PORT = location.port || "8265";
 var MLFLOW = PROXY ? "mlflow/" : "http://mlflow.localhost:"+PORT+"/";
-var GITHUB = "https://github.com/kishoryd/Bhaskera";
+var GITHUB = "https://github.com/CDACIndia/ExaAI";
 var svg = function(d){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>'};
 var ICON = {
   ray:svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'),
@@ -3298,7 +3298,7 @@ function menuItem(o){
 }
 function menuColumn(title,items){ return '<div class="mcol">'+(title?'<div class="mh">'+esc(title)+'</div>':"")+(Array.isArray(items)?items.map(menuItem).join(""):items)+'</div>'; }
 function cards(list){ return list.map(function(o){ return menuItem(Object.assign({cls:"acard"},o)); }).join(""); }
-var DOCS_SOURCE="https://github.com/kishoryd/Bhaskera";
+var DOCS_SOURCE="https://github.com/CDACIndia/ExaAI";
 function offer(){
   var s=state||{}, o=pathOpts||{}, pl=s.portal||{}, jobs=s.jobs||[], offers={};
   var ready=(o.recipes||[]).filter(function(r){return r.ready||r.shared}).length;

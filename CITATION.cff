@@ -6,7 +6,7 @@ authors:
   - name: "C-DAC"
 version: 1.0.0
 date-released: 2026-12-21
-repository-code: "https://github.com/kishoryd/Bhaskera"
+repository-code: "https://github.com/CDACIndia/ExaAI"
 references:
   - type: software
     title: "Bhaskera"
