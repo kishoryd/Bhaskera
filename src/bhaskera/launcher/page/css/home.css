@@ -1,24 +1,110 @@
 /* Home charts: one series each in the accent colour, thin marks, quiet grid, a tooltip on hover */
-:root{--viz:#1677ff}:root[data-theme=dark]{--viz:#3c89e8}
-.hgrid.h2c{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-top:24px}
-@media (max-width:1100px){.hgrid.h2c{grid-template-columns:1fr}}
-.vcard{position:relative}
-.vcard .hch h2{margin:0}
-.vsub{display:block;font-size:13px;color:var(--tx3);margin-top:2px}
-.vnum{font:400 21px/29px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
-.vnum small{font-size:13px;color:var(--tx3);margin-left:4px}
-.vbody{padding:8px 24px 16px;min-height:200px}
-.vbody svg{display:block;width:100%;overflow:visible}
-.vbody .grid{stroke:var(--bd);stroke-width:1}
-.vbody .axis{fill:var(--tx3);font:12px var(--sans)}
-.vbody .bar{fill:var(--viz)}
-.vbody .hit{fill:transparent;cursor:default}
-.vbody .hit:hover+.bar,.vbody g.on .bar{opacity:.75}
-.vbody .best{fill:none;stroke:var(--tx3);stroke-width:2}
-.vbody .dot{fill:var(--viz);stroke:var(--l1);stroke-width:2}
-.vbody g.on .dot{r:6}
-.vbody .lbl{fill:var(--tx2);font:13px var(--sans)}
-.vbody .empty{display:grid;place-items:center;height:180px;color:var(--tx3);font-size:14px}
-.vtip{position:absolute;z-index:5;pointer-events:none;background:var(--l1);border:1px solid var(--bd);border-radius:var(--rs);box-shadow:0 6px 16px rgba(0,0,0,.08);padding:8px 12px;font-size:13px;line-height:18px;white-space:nowrap;color:var(--tx)}
-.vtip b{font-weight:600}.vtip span{color:var(--tx2)}
-
+:root {
+  --viz: #1677ff;
+}
+:root[data-theme="dark"] {
+  --viz: #3c89e8;
+}
+.hgrid.h2c {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin-top: 24px;
+}
+@media (max-width: 1100px) {
+  .hgrid.h2c {
+    grid-template-columns: 1fr;
+  }
+}
+.vcard {
+  position: relative;
+}
+.vcard .hch h2 {
+  margin: 0;
+}
+.vsub {
+  display: block;
+  font-size: 13px;
+  color: var(--tx3);
+  margin-top: 2px;
+}
+.vnum {
+  font: 400 21px/29px var(--sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vnum small {
+  font-size: 13px;
+  color: var(--tx3);
+  margin-left: 4px;
+}
+.vbody {
+  padding: 8px 24px 16px;
+  min-height: 200px;
+}
+.vbody svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.vbody .grid {
+  stroke: var(--bd);
+  stroke-width: 1;
+}
+.vbody .axis {
+  fill: var(--tx3);
+  font: 12px var(--sans);
+}
+.vbody .bar {
+  fill: var(--viz);
+}
+.vbody .hit {
+  fill: transparent;
+  cursor: default;
+}
+.vbody .hit:hover + .bar,
+.vbody g.on .bar {
+  opacity: 0.75;
+}
+.vbody .best {
+  fill: none;
+  stroke: var(--tx3);
+  stroke-width: 2;
+}
+.vbody .dot {
+  fill: var(--viz);
+  stroke: var(--l1);
+  stroke-width: 2;
+}
+.vbody g.on .dot {
+  r: 6;
+}
+.vbody .lbl {
+  fill: var(--tx2);
+  font: 13px var(--sans);
+}
+.vbody .empty {
+  display: grid;
+  place-items: center;
+  height: 180px;
+  color: var(--tx3);
+  font-size: 14px;
+}
+.vtip {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  background: var(--l1);
+  border: 1px solid var(--bd);
+  border-radius: var(--rs);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  color: var(--tx);
+}
+.vtip b {
+  font-weight: 600;
+}
+.vtip span {
+  color: var(--tx2);
+}
