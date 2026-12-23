@@ -23,8 +23,8 @@ A feature is done when a user of the shared install can reach it from the dashbo
 
 ## Ship
 - [ ] Update the module help in `slurm/modulefiles/bhaskera/1.0.0.lua`.
-- [ ] `python scripts/release.py check` passes, then push to `main`.
-- [ ] Update the shared install with `bash scripts/update_central.sh`, then try the feature as an ordinary user.
+- [ ] Add a line under `### Next` in `CHANGELOG.md`.
+- [ ] Make a release and update the shared install ([CONTRIBUTING.md](../CONTRIBUTING.md)), then try the feature as an ordinary user.
 
 ## Habits
 - Get the Slurm account from `launcher/account.py` and ports from `launcher/ports.py`. Never assume either.

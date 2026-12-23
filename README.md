@@ -4,7 +4,7 @@
 
 Fine-tune language and multimodal models on Slurm GPU clusters. Built on [Bhaskera](https://github.com/dcll-iiitd/Bhaskera).
 
-[![Version](https://img.shields.io/badge/version-1.0.0-0f62fe?labelColor=161616)](https://github.com/CDACIndia/ExaAI/releases/tag/v1.0.0-2026-12-21)
+[![Version](https://img.shields.io/badge/version-1.0.0-0f62fe?labelColor=161616)](https://github.com/CDACIndia/ExaAI/releases/latest)
 [![Python](https://img.shields.io/badge/python-3.11-0f62fe?labelColor=161616)](#installation)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.8-0f62fe?labelColor=161616)](#installation)
 [![transformers](https://img.shields.io/badge/transformers-5.25-0f62fe?labelColor=161616)](#models)

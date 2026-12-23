@@ -1,5 +1,41 @@
 # Changelog
 
-## [1.0.0] - 2026-12-21
+What changed for people who use ExaAI. The version stays 1.0.0, and each release of it is named by its date.
+
+## [1.0.0]
+
+### 2026-12-24
+
+**Training**
+
+- Train one run on several datasets, each with its own share of the rows (`data.mix`).
+- Recipes for Sarvam-1, Sarvam-M, Sarvam-30B and Sarvam-105B.
+- Param2 and Sarvam mixture-of-experts models train faster: Sarvam-30B takes 10.5 seconds per step instead of 39.7.
+- Models trained with full fine-tuning can be chatted with, benchmarked, exported and registered from their run.
+- `recommend` suggests DDP or QLoRA for mixture-of-experts models that fit on one GPU.
+- Pipeline runs save checkpoints as often as the recipe says and keep only the newest ones. Before, they saved every step
+  and kept everything.
+- Resuming from an earlier step works for pipeline runs, and they continue with the recipe's learning-rate schedule.
+
+**Serving**
+
+- Share a model with other people through a gateway, each person with their own API key and limits. Programs use it like the
+  OpenAI chat API, with streaming, tool calls and structured answers. See [Sharing a model](docs/sharing.md).
+- Choose the nodes, GPUs and number of servers when starting a model, and restart it automatically after a crash.
+- The start form suggests an engine, nodes and GPUs for the model you pick.
+
+**Dashboard**
+
+- New API access page for shared models, people, keys and limits. The gateway can be started and stopped there.
+- One command on your laptop opens both the dashboard and the API.
+- People who share a cluster account share one dashboard.
+- Evaluation and Inference have the same layout as Jobs.
+
+**Project**
+
+- ExaAI is released under the Apache 2.0 license.
+- Running `setup.sh` again reuses the environment instead of stopping.
+
+### 2026-12-21
 
 First release.

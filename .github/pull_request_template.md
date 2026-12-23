@@ -9,5 +9,5 @@
 
 ## For people who use ExaAI
 
-- [ ] `CHANGELOG.md` has a line, or nothing changes for them
+- [ ] `CHANGELOG.md` has a line under Next, or nothing changes for them
 - [ ] The docs and the i-help say the same as the code
