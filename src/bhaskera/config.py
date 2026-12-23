@@ -95,6 +95,9 @@ class DataConfig:
     num_workers: int = 4    # Ray CPU workers that tokenise the data
 
     tokenized_path: Optional[str] = None    # a ready tokenised cache to train on (written by bhaskera-tokenize); skips tokenising
+    # Several tokenised folders instead of tokenized_path: a list of {path, weight}. The weights are shares of the training rows;
+    # leave all of them out to read every row once.
+    mix: list = field(default_factory=list)
     cache_dir: Optional[str] = None    # where tokenised caches are written (one folder per data + tokenizer + settings)
     overwrite_cache: bool = False    # tokenise again even when a matching cache exists
     tokenize_batch_size: int = 128    # rows tokenised per batch by each worker
@@ -367,7 +370,8 @@ def _multimodal_defaults(model_raw: dict, data_raw: dict) -> tuple[dict, dict]:
     # Filled in place, not copied: the sections are tracked to report keys that do nothing, and every key set here is read below.
     media: dict = {}
     seq_len = None
-    path = data_raw.get("tokenized_path")
+    from bhaskera import datamix
+    path = next(iter(datamix.train_paths(data_raw)), None)
     if isinstance(path, str) and path:
         try:
             with open(os.path.join(path, "metadata.json")) as f:
@@ -440,12 +444,19 @@ def _model_config(model_raw) -> ModelConfig:
 
 def _data_config(data_raw) -> DataConfig:
     """The training data and how it is read."""
+    from bhaskera import datamix
+    mix = datamix.entries(data_raw.get("mix"))
+    if mix and data_raw.get("tokenized_path"):
+        raise ValueError("data.mix and data.tokenized_path are both set: put every training folder in data.mix")
+    if mix and data_raw.get("column_map"):
+        raise ValueError("data.column_map works with data.tokenized_path only, not with data.mix")
     return DataConfig(
         name=data_raw.get("name", "ultrachat"),
         seq_len=int(data_raw.get("seq_len", 2048)),
         num_workers=int(data_raw.get("num_workers", 4)),
 
         tokenized_path=data_raw.get("tokenized_path"),
+        mix=mix,
         cache_dir=data_raw.get("cache_dir"),
         overwrite_cache=bool(data_raw.get("overwrite_cache", False)),
         tokenize_batch_size=int(data_raw.get("tokenize_batch_size", 128)),

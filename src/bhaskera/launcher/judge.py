@@ -3,6 +3,7 @@
     python -m bhaskera.launcher.judge run --prompts questions.jsonl --url http://localhost:8000 \\
            --judge-url http://localhost:8001 --out judged/
     python -m bhaskera.launcher.judge run --prompts questions.jsonl --answers answers.jsonl --judge-url ... --rubric
+    python -m bhaskera.launcher.judge answers --prompts questions.jsonl --url ... --side tuned --out answers.jsonl      # one model at a time
 
 * Questions: any file the data tools read (JSONL, JSON, CSV, Parquet, ...). A row has ``prompt`` (or ``question``, ``instruction``, or
   chat ``messages``) and optionally ``reference`` (a good answer the judge may use).
@@ -60,7 +61,7 @@ def load_questions(path: str, limit: int = 0) -> list[dict]:
         q = question_of(row)
         if q:
             out.append({"prompt": q, "reference": str(row.get("reference") or row.get("answer") or row.get("output") or "").strip() or None,
-                        **({"base": row["base"], "tuned": row["tuned"]} if "base" in row and "tuned" in row else {})})
+                        **{side: row[side] for side in ("base", "tuned") if row.get(side) is not None}})
         if limit and len(out) >= limit:
             break
     if not out:
@@ -234,6 +235,19 @@ def write_outputs(result: dict, out: str | Path) -> list[str]:
     return ["judged.jsonl", "summary.json", "report.md"]
 
 
+def write_answers(a) -> int:
+    try:
+        questions = load_questions(a.prompts, a.limit)
+        for i, q in enumerate(questions):
+            q[a.side] = llm_client.chat(a.url, [{"role": "user", "content": q["prompt"]}], max_tokens=a.max_tokens)
+            print(f"answers {i + 1}/{len(questions)}", flush=True)
+    except (JudgeError, llm_client.ClientError, rows_io.RowsError) as e:
+        print(f"error: {e}")
+        return 1
+    Path(a.out).write_text("".join(json.dumps(q, ensure_ascii=False) + "\n" for q in questions))
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     p = argparse.ArgumentParser(description="Model-as-judge evaluation.", formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="action", required=True)
@@ -253,7 +267,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     r.add_argument("--max-tokens", type=int, default=512, help="length of the answers asked for")
     r.add_argument("--out", default="judged", help="folder for the report (default judged)")
     r.add_argument("--mlflow-run", help="log the result with this training run")
+    w = sub.add_parser("answers", help="write one model's answers to a file, to judge later with run --answers")
+    w.add_argument("--prompts", required=True, help="JSONL file of questions, or a file this command wrote for the other model")
+    w.add_argument("--url", required=True, help="chat server of the model")
+    w.add_argument("--side", required=True, choices=("tuned", "base"), help="which of the two models this is")
+    w.add_argument("--limit", type=int, default=0, help="only the first N questions")
+    w.add_argument("--max-tokens", type=int, default=512, help="length of the answers asked for")
+    w.add_argument("--out", required=True, help="JSONL file to write")
     a = p.parse_args(argv)
+    if a.action == "answers":
+        return write_answers(a)
     try:
         questions = load_questions(a.answers or a.prompts, a.limit)
         if a.answers:

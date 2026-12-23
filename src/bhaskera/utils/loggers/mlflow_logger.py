@@ -228,6 +228,9 @@ class MLflowLogger(BaseLogger):
             tags.update(dataversions.run_tags(cfg))
         except Exception:
             pass
+        ckpt = getattr(cfg, "checkpoint", None)
+        if getattr(ckpt, "enabled", False) and getattr(ckpt, "save_dir", None):      # the full path: a recipe's may be relative
+            tags["checkpoint_dir"] = os.path.abspath(ckpt.save_dir)
         resumed = os.environ.get("BHASKERA_RESUME_OF")          # set by `submit.sh resume`: the run this one continues
         if resumed:
             tags["resumed_from"] = resumed
@@ -391,19 +394,32 @@ class MLflowLogger(BaseLogger):
             return None
         if not register_as:
             return None
+        return self._register(client, register_as, f"{client.get_run(self._run_id).info.artifact_uri}/adapter", "peft-lora", tags)
+
+    def log_full_model(self, checkpoint, register_as, tags=None):
+        """Register the last checkpoint of a run that trained every weight. Returns the version, or None."""
+        if not self._available or self._run_id is None:
+            return None
+        if not os.path.exists(os.path.join(str(checkpoint), ".complete")):
+            logger.warning(f"MLflowLogger: {register_as} is not registered: there is no complete checkpoint at {checkpoint}")
+            return None
+        uri = self._mlflow.get_tracking_uri()
+        client = self._mlflow.tracking.MlflowClient(tracking_uri=uri, registry_uri=uri)
+        return self._register(client, register_as, os.path.abspath(str(checkpoint)), "full-model", tags)
+
+    def _register(self, client, register_as, source, kind, tags):
         try:
             try:
-                client.create_registered_model(register_as, description="LoRA adapters trained with ExaAI (built on Bhaskera)")
+                client.create_registered_model(register_as, description="Models trained with ExaAI (built on Bhaskera)")
             except Exception:
                 pass                                   # it exists already: this run adds a version
-            source = f"{client.get_run(self._run_id).info.artifact_uri}/adapter"
             version = client.create_model_version(
                 register_as, source=source, run_id=self._run_id,
-                tags={"framework": "bhaskera", "format": "peft-lora", **{str(k): str(v) for k, v in (tags or {}).items()}})
+                tags={"framework": "bhaskera", "format": kind, **{str(k): str(v) for k, v in (tags or {}).items()}})
             logger.info(f"MLflowLogger: registered {register_as} version {version.version}")
             return str(version.version)
         except Exception as e:
-            logger.warning(f"MLflowLogger: could not register the adapter as {register_as!r}: {e}")
+            logger.warning(f"MLflowLogger: could not register the model as {register_as!r}: {e}")
             return None
 
     def _pump(self) -> None:

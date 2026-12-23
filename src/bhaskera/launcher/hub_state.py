@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .. import diskguard, paths
+from . import fullmodel
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 RAY_PREFIX = re.compile(r"^\((?:RayTrainWorker|TrainController|raylet|PlacementGroupCleaner)[^)]*\)\s*")
@@ -485,7 +486,7 @@ def recent_runs(store: str | Path, limit: int = 40, now: Optional[float] = None)
         energy = _energy_kwh(power if power.is_file() else metrics / "cluster_gpu_power_w_sum")
         runs.append({
             "energy_kwh": round(energy[0], 3) if energy else None, "avg_kw": round(energy[1], 2) if energy else None,
-            "has_adapter": adapter, "lm_eval": _lm_eval_deltas(metrics), "lm_scores": _lm_eval_scores(metrics),
+            "has_adapter": adapter, "has_model": adapter or (status != "RUNNING" and bool(fullmodel.steps(run))), "lm_eval": _lm_eval_deltas(metrics), "lm_scores": _lm_eval_scores(metrics),
             "run_id": run.name, "experiment_id": run.parent.name, "name": info["run_name"], "status": status,
             "started": started, "duration_s": int((ended or now) - started) if started else None, "stale": stale,
             "job": _tag(run, "slurm_job"), "group": _tag(run, "group"), "model": _base_model(run),

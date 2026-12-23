@@ -86,7 +86,7 @@ def train(recipe: Path) -> dict:
                    "qlora": quant in ("qlora", "nf4", "4bit"), "experts": bool(lo.get("include_experts")),
                    "targets": [str(x) for x in (lo.get("target_modules") or ["auto"])], "encoders": [str(x) for x in (lo.get("encoders") or [])],
                    "freeze_router": bool(lo.get("freeze_router", _sec(raw, "moe").get("freeze_router", True)))},
-        "data": {"name": Path(str(d.get("tokenized_path") or d.get("train_path") or d.get("name") or "")).name,
+        "data": {"name": " + ".join(Path(p).name for p in _train_folders(d)) or Path(str(d.get("train_path") or d.get("name") or "")).name,
                  "seq_len": d.get("seq_len", 2048), "packing": bool(d.get("runtime_packing") or d.get("pack_sequences")),
                  "val": bool(d.get("val_tokenized_path") or d.get("val_path")), "modalities": [str(x) for x in (d.get("modalities") or ["text"])],
                  "loss_on": str(d.get("loss_on") or "assistant")},
@@ -102,6 +102,14 @@ def train(recipe: Path) -> dict:
         "log": {"tracker": str(lg.get("tracker") or "mlflow"), "adapter": bool(lg.get("mlflow_log_adapter", True))},
     }
     return out
+
+
+def _train_folders(d: dict) -> list:
+    from bhaskera import datamix
+    try:
+        return datamix.train_paths(d)
+    except datamix.MixError:
+        return []
 
 
 def tokenize(recipe: Path) -> dict:

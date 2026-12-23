@@ -211,6 +211,8 @@ def cmd_media(args) -> int:
     rows = read_rows(args.data, args.limit)
     base_dir = Path(os.path.expanduser(args.media_root)) if args.media_root else Path(os.path.expanduser(args.data)).parent
     opts = json.loads(args.format_options) if args.format_options else {}
+    from bhaskera.launcher import fullmodel
+    original = "" if adapter or not args.run else fullmodel.original(model)      # every weight was trained: compare with the base model's folder
     host = ModelHost(model, adapter)
     if not getattr(host, "media", None):
         raise MediaEvalError(f"{model} reads only text: use 'evaluate run' with text benchmarks instead")
@@ -218,6 +220,19 @@ def cmd_media(args) -> int:
     name = Path(args.data).stem
     result = evaluate(host, rows, name=name, fmt=args.format, opts=opts, base_dir=base_dir, has_adapter=bool(adapter),
                       max_tokens=args.max_tokens, skip_base=args.skip_base, keep=keep)
+    if original:
+        result["tuned"] = result.pop("base")
+        for k in keep:
+            k["side"] = "tuned"
+        if not args.skip_base:
+            del host
+            ev.free_gpu()
+            before: list = []
+            first = evaluate(ModelHost(original, None), rows, name=name, fmt=args.format, opts=opts, base_dir=base_dir, has_adapter=False,
+                             max_tokens=args.max_tokens, keep=before)
+            keep[:0] = before
+            result["base"] = first["base"]
+            result["comparison"] = ev.compare(result["base"], result["tuned"])
     print()
     print(ev.table(result["comparison"]) if "comparison" in result else
           "\n".join(f"{t}: {r['value']:.4f}" for side in ("base", "tuned") for t, r in (result.get(side) or {}).items()))

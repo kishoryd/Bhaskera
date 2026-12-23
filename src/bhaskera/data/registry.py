@@ -122,6 +122,10 @@ def build_ray_dataset(cfg, world_size: int = 1) -> ray.data.Dataset:
     fix #10: world_size is now propagated to the builder so partitioning
              is world-size-aware (prevents empty or unequal shards).
     """
+    if getattr(cfg.data, "mix", None):
+        from .mixing import load_mix
+        logger.info(f"Building Ray dataset: a mix of {len(cfg.data.mix)} (world_size={world_size})")
+        return load_mix(cfg, world_size=world_size)
     name = cfg.data.name
     if name not in REGISTRY:
         raise ValueError(

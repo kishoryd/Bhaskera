@@ -455,6 +455,18 @@ def run_tags(cfg) -> dict:
     """Run tags for the data a training config reads (tokenised training data, and validation data when it is registered)."""
     tags: dict[str, str] = {}
     data = getattr(cfg, "data", None)
+    mix = (getattr(data, "mix", None) or []) if data is not None else []
+    if mix:
+        from bhaskera import datamix
+        found = [for_path(e["path"]) for e in mix]
+        names = [f"{v['name']} v{v['version']}" if v else Path(e["path"]).name for v, e in zip(found, mix)]
+        shares = [f" {s['share']:.0%}" for s in datamix.plan(mix)]
+        tags["dataset.mix"] = ", ".join(n + s for n, s in zip(names, shares))
+        if any(found):
+            tags["dataset.name"] = " + ".join(v["name"] if v else Path(e["path"]).name for v, e in zip(found, mix))
+            tags["dataset.version"] = " + ".join(str(v["version"]) if v else "?" for v in found)
+            tags["dataset.hash"] = " + ".join(v["hash"][:12] if v else "?" for v in found)
+            tags["dataset.status"] = next((v["status"] for v in found if v and v["status"] != "ok"), "ok")
     for field, prefix in (("tokenized_path", "dataset"), ("val_tokenized_path", "dataset_val")):
         p = getattr(data, field, None) if data is not None else None
         if not p:

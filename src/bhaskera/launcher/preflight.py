@@ -204,8 +204,19 @@ def _check_kernels(cfg, rep: _Report) -> None:
 def _check_caches(cfg, rep: _Report) -> None:
     from bhaskera.cache_meta import validate_tokenized_cache as _validate_tokenized_cache
 
-    for field in ("tokenized_path", "val_tokenized_path"):
-        path = getattr(cfg.data, field, None)
+    from bhaskera import datamix
+    mix = getattr(cfg.data, "mix", None) or []
+    fields = [(f"mix {i}", e["path"]) for i, e in enumerate(mix, 1)] or [("tokenized_path", getattr(cfg.data, "tokenized_path", None))]
+    if mix:
+        try:
+            datamix.check_together([e["path"] for e in mix])
+            steps = datamix.plan(mix)
+            often = [s for s in steps if s["times"] > datamix.REPEAT_NOTE]
+            rep.add("WARN" if often else "PASS", "data.mix", "; ".join(datamix.describe(steps)) +
+                    ("; a dataset read this often is learnt by heart: lower its weight or add data" if often else ""))
+        except (ValueError, OSError) as e:
+            rep.add("FAIL", "data.mix", str(e)[:260])
+    for field, path in [*fields, ("val_tokenized_path", getattr(cfg.data, "val_tokenized_path", None))]:
         if not path:
             rep.add("INFO", field, "not set")
             continue

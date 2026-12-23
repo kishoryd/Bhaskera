@@ -63,9 +63,6 @@ def _run_pipeline(cfg, dataset, val_dataset, rank, local_rank, world_size, devic
     from bhaskera.trainer.pipeline_loop import train_pipeline
 
     tracker = build_logger(cfg, rank=rank, world_size=world_size)
-    if rank == 0 and (cfg.logging.mlflow_log_adapter or cfg.logging.mlflow_register_model):
-        logger.warning("exporting the adapter is not available for the pipeline strategy yet; "
-                       "the run is recorded without it")
     with _close_tracker_on_failure(tracker):
         watchdog.phase("build_model")
         stage, info = build_stage(cfg, rank, world_size, device)

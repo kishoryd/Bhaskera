@@ -47,7 +47,7 @@ def check_multimodal_settings(cfg) -> None:
         problems.append("data.runtime_packing is text-only; set it to false for multimodal data")
     if str(getattr(cfg.model, "quantization", "none")).lower() != "none":
         problems.append("model.quantization (QLoRA) is not supported for multimodal models yet")
-    if non_text and not getattr(cfg.data, "tokenized_path", None) and not getattr(cfg.data, "cache_dir", None):
+    if non_text and not getattr(cfg.data, "tokenized_path", None) and not getattr(cfg.data, "mix", None) and not getattr(cfg.data, "cache_dir", None):
         # live tokenisation works but re-decodes every image / audio file on every run
         logger.warning("multimodal data without data.tokenized_path decodes every media file at start-up; "
                        "run bhaskera-tokenize first")

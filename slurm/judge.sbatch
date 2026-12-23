@@ -63,9 +63,14 @@ if [[ $? -ne 0 || -z "$FOUND" ]]; then
 fi
 read -r BASE_MODEL ADAPTER RUN_ID <<< "$FOUND"      # the run id is the real one even when you gave a registered name
 
-if [[ "$ADAPTER" == "-" ]]; then
-    echo "Run $RUN has no saved adapter, so there is nothing to test."
-    exit 1
+TUNED_MODEL=""
+if [[ "$ADAPTER" == "-" ]]; then     # every weight was trained: the run's model and its base are two folders, answered one after the other
+    TUNED_MODEL="$BASE_MODEL"
+    BASE_MODEL="$(python -c 'import sys; from bhaskera.launcher import fullmodel; print(fullmodel.original(sys.argv[1]))' "$TUNED_MODEL")"
+    if [[ -z "$BASE_MODEL" ]]; then
+        echo "Run $RUN has no saved model, so there is nothing to test."
+        exit 1
+    fi
 fi
 
 ENGINE="transformers"
@@ -116,8 +121,8 @@ wait_until_ready() {
 }
 
 echo "Testing run $RUN"
-echo "  model:     $BASE_MODEL"
-echo "  adapter:   $ADAPTER"
+echo "  model:     ${TUNED_MODEL:-$BASE_MODEL}"
+[[ -z "$TUNED_MODEL" ]] && echo "  adapter:   $ADAPTER"
 echo "  mode:      $MODE"
 echo "  questions: $QUESTIONS"
 echo "  engine:    $ENGINE"
@@ -126,7 +131,12 @@ ANSWER_GPU=1
 if [[ "$GPU_COUNT" -lt 2 ]]; then
     ANSWER_GPU=0
 fi
-start_server "$ANSWER_GPU" "$ANSWER_PORT" answers_server.log --model "$BASE_MODEL" --adapter "$ADAPTER" --max-model-len 4096
+if [[ -n "$TUNED_MODEL" ]]; then
+    start_server "$ANSWER_GPU" "$ANSWER_PORT" answers_server.log --model "$TUNED_MODEL" --max-model-len 4096
+else
+    start_server "$ANSWER_GPU" "$ANSWER_PORT" answers_server.log --model "$BASE_MODEL" --adapter "$ADAPTER" --max-model-len 4096
+fi
+TUNED_SERVER="${SERVER_PIDS[-1]}"
 
 if [[ "$MODE" != "code" ]]; then
     start_server 0 "$JUDGE_PORT" judge_server.log --model "$JUDGE_MODEL" --max-model-len 8192
@@ -148,13 +158,33 @@ if [[ -n "$LIMIT" ]]; then
     LIMIT_OPTION=(--limit "$LIMIT")
 fi
 
+ANSWERS=(--url "http://127.0.0.1:$ANSWER_PORT")
+if [[ -n "$TUNED_MODEL" && "$MODE" != "code" ]]; then
+    python -m bhaskera.launcher.judge answers --prompts "$QUESTIONS" "${LIMIT_OPTION[@]}" --side tuned \
+        --url "http://127.0.0.1:$ANSWER_PORT" --out "$RESULTS/answers_tuned.jsonl" || exit 1
+    kill -TERM -- "-$TUNED_SERVER" 2>/dev/null
+    for attempt in $(seq 1 60); do       # its GPU memory has to be free before the next model loads
+        kill -0 -- "-$TUNED_SERVER" 2>/dev/null || break
+        sleep 2
+    done
+    start_server "$ANSWER_GPU" "$ANSWER_PORT" base_server.log --model "$BASE_MODEL" --max-model-len 4096
+    if ! wait_until_ready "$ANSWER_PORT"; then
+        echo "The base model did not start. The end of its log:"
+        tail -20 "$RESULTS/base_server.log"
+        exit 1
+    fi
+    python -m bhaskera.launcher.judge answers --prompts "$RESULTS/answers_tuned.jsonl" --side base \
+        --url "http://127.0.0.1:$ANSWER_PORT" --out "$RESULTS/answers.jsonl" || exit 1
+    ANSWERS=(--answers "$RESULTS/answers.jsonl")
+fi
+
 if [[ "$MODE" == "pairwise" ]]; then
     python -m bhaskera.launcher.judge run --prompts "$QUESTIONS" "${LIMIT_OPTION[@]}" \
-        --url "http://127.0.0.1:$ANSWER_PORT" --judge-url "http://127.0.0.1:$JUDGE_PORT" \
+        "${ANSWERS[@]}" --judge-url "http://127.0.0.1:$JUDGE_PORT" \
         --out "$RESULTS/verdicts" --mlflow-run "$RUN_ID"
 elif [[ "$MODE" == "rubric" ]]; then
     python -m bhaskera.launcher.judge run --prompts "$QUESTIONS" "${LIMIT_OPTION[@]}" --rubric \
-        --url "http://127.0.0.1:$ANSWER_PORT" --judge-url "http://127.0.0.1:$JUDGE_PORT" \
+        "${ANSWERS[@]}" --judge-url "http://127.0.0.1:$JUDGE_PORT" \
         --out "$RESULTS/verdicts" --mlflow-run "$RUN_ID"
 else
     python -m bhaskera.launcher.codetests run --tasks "$QUESTIONS" "${LIMIT_OPTION[@]}" --allow-run-code \

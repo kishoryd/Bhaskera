@@ -2234,7 +2234,7 @@ function renderRuns(){
   var shown=pageOf("r",rows);
   $("#runs").innerHTML = rows.length ? shown.map(function(r){
     var ic2=[];
-    if(r.has_adapter&&r.status!=="RUNNING"){ ic2.push(riaBtn("chat","Chat with it",'data-start="serve" data-run="'+esc(r.run_id)+'"'),riaBtn("eval","Benchmark it",'data-start="eval" data-run="'+esc(r.run_id)+'"')); }
+    if(r.has_model&&r.status!=="RUNNING"){ ic2.push(riaBtn("chat","Chat with it",'data-start="serve" data-run="'+esc(r.run_id)+'"'),riaBtn("eval","Benchmark it",'data-start="eval" data-run="'+esc(r.run_id)+'"')); }
     if(r.status!=="RUNNING"||r.stale) ic2.push(riaBtn("trash","Remove from the list",'data-rm="'+esc(r.run_id)+'"',"rdel"));
     var act=rowActs(ic2,"r|"+r.run_id);
     return '<tr data-side="run|'+esc(r.run_id)+'"><td>'+runBadge(r)+'</td><td>'+(PROXY&&!(state.portal&&state.portal.mlflow)?'<span class="run">'+esc(r.name)+'</span>':'<a class="run" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>')+(r.group?' <span class="chip">'+esc(r.group)+'</span>':"")+(r.dataset?' <span class="chip" title="The data this run trained on'+(r.dataset.status==="changed"?" (the files differed from the registered version when it started)":"")+'">'+esc(r.dataset.name)+' v'+esc(r.dataset.version)+(r.dataset.status==="changed"?" ⚠":"")+'</span>':"")+'</td>'+
@@ -2651,8 +2651,8 @@ function analyseModel(name,ver,keep){
     }).join("")+'</tbody></table>');
   var acts=[], full=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(d){ return d.source==="merged"&&d.run===ref.run_id; });
   if(full.length) h=analysisCard("Saved as full model",'<table>'+full.map(function(d){ return kv(d.name,'<span class="mono" style="word-break:break-all">'+esc(d.path)+'</span>'); }).join("")+'</table>')+h;
-  if(r&&r.has_adapter){ acts.push(xb("",'data-start="serve" data-run="'+esc(ref.run_id)+'"',"Chat"),xb("x2",'data-start="eval" data-run="'+esc(ref.run_id)+'"',"Benchmark")); }
-  if(r&&r.has_adapter&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+esc(ref.run_id)+'"',"Save as full model"));
+  if(r&&r.has_model){ acts.push(xb("",'data-start="serve" data-run="'+esc(ref.run_id)+'"',"Chat"),xb("x2",'data-start="eval" data-run="'+esc(ref.run_id)+'"',"Benchmark")); }
+  if(r&&r.has_model&&(r.eval_loss!=null||(r.lm_scores&&Object.keys(r.lm_scores).length))) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+esc(ref.run_id)+'"',"Save as full model"));
   acts.push(xb("danger",'data-rv="remove" data-n="'+esc(name)+'" data-v="'+esc(ref.version)+'" title="Take this version off the list. MLflow keeps it and its adapter files."',"Remove"));
   sideOpen({key:"model|"+name+"|"+ref.version,sub:"Trained model · v"+ref.version,title:name,tags:(ref.aliases||[]).map(function(a){ return '<span class="chip">'+esc(a)+'</span>'; }).join(" "),note:ref.note,html:h,actions:acts,keep:keep});
 }
@@ -2712,10 +2712,10 @@ function runDetails(id,keep){
   var full=((pathOpts&&pathOpts.model_dirs)||[]).filter(function(d){ return d.source==="merged"&&d.run===r.run_id; });
   h+=analysisCard("Saved as",(saved.length||full.length)?'<table>'+(saved.length?kv("Registered",saved.map(function(n){ return '<span class="chip">'+esc(n)+'</span>'; }).join(" ")):"")+(full.length?kv("Full model",full.map(function(d){ return '<span class="mono" title="'+esc(d.path)+'">'+esc(d.name)+'</span>'; }).join(", ")):"")+'</table>':'<span class="muted">Not registered or saved as a full model yet.</span>');
   var rid=esc(r.run_id), acts=[], done=r.status!=="RUNNING";
-  if(r.has_adapter&&done) acts.push(xb("",'data-start="serve" data-run="'+rid+'"',"Chat"),xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark"));
+  if(r.has_model&&done) acts.push(xb("",'data-start="serve" data-run="'+rid+'"',"Chat"),xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark"));
   else if((r.status==="FAILED"||r.status==="KILLED"||r.stale)&&r.job&&inStopped(r.run_id)) acts.push(xb("",'data-start="resume" data-run="'+rid+'"',"Resume"));
-  if(r.has_adapter&&done&&!saved.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'" title="Register this run as a model"',"Register"));
-  if(r.has_adapter&&done&&(r.eval_loss!=null||keys.length)) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+rid+'"',"Save as full model"));
+  if(r.has_model&&done&&!saved.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'" title="Register this run as a model"',"Register"));
+  if(r.has_model&&done&&(r.eval_loss!=null||keys.length)) acts.push(xb("x2",'data-start="tools" data-tool="export" data-run="'+rid+'"',"Save as full model"));
   if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2 xic" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow" aria-label="Open this run in MLflow">'+ic("ext")+'</a>');
   if(!done?r.stale:true) acts.push(xb("danger xic",'data-rm="'+rid+'" title="Remove from the list" aria-label="Remove from the list"',ic("trash")));
   sideOpen({key:"run|"+r.run_id,sub:"Training run"+(r.job?" · #"+r.job:""),title:r.name,tags:r.group?'<span class="chip">'+esc(r.group)+'</span>':"",html:h,actions:acts,keep:keep});
@@ -2730,8 +2730,8 @@ function evDetails(id,keep){
   h+=analysisCard("Training",'<table>'+kv("Final training loss",formatNumber(r.loss,3))+kv("Best eval loss",formatNumber(r.eval_loss,3))+(r.dataset?kv("Data",esc(r.dataset.name)+" v"+esc(r.dataset.version)):"")+'</table>');
   var rid=esc(r.run_id), on=!!compareSelection[r.run_id], acts=[];
   acts.push(xb(on?"x2":"",'data-cmp="'+rid+'" title="'+(on?"Take it out of the comparison":"Add it to the comparison")+'"',on?"Stop comparing":"Compare"));
-  if(r.has_adapter) acts.push(xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark again"),xb("x2",'data-start="serve" data-run="'+rid+'"',"Chat"));
-  if(r.has_adapter&&!reg.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'" title="Register this run as a model"',"Register"));
+  if(r.has_model) acts.push(xb("x2",'data-start="eval" data-run="'+rid+'"',"Benchmark again"),xb("x2",'data-start="serve" data-run="'+rid+'"',"Chat"));
+  if(r.has_model&&!reg.length) acts.push(xb("x2",'data-start="register" data-run="'+rid+'" title="Register this run as a model"',"Register"));
   if(!(PROXY&&!(state.portal&&state.portal.mlflow))) acts.push('<a class="xbtn x2 xic" href="'+esc(runUrl(r))+'" target="_blank" rel="noopener" title="Open this run in MLflow" aria-label="Open this run in MLflow">'+ic("ext")+'</a>');
   sideOpen({key:"eval|"+r.run_id,sub:"Benchmark results",title:r.name,html:h,actions:acts,keep:keep});
 }
@@ -3520,8 +3520,8 @@ function evChange(v){ return v==null?'<span class="muted">–</span>':'<span cla
 function evItems(r,reg){
   var rid=esc(r.run_id), on=!!compareSelection[r.run_id], it=[], b=function(a,l){ return '<button class="btn small" '+a+'>'+l+'</button>'; };
   it.push(b('data-cmp="'+rid+'" title="'+(on?"Take it out of the comparison":"Add it to the comparison")+'"',on?"Stop comparing":"Compare"));
-  if(r.has_adapter) it.push(b('data-start="eval" data-run="'+rid+'"',"Benchmark again"),b('data-start="serve" data-run="'+rid+'"',"Chat"));
-  if(r.has_adapter&&!reg.length) it.push(b('data-start="register" data-run="'+rid+'"',"Register model"));
+  if(r.has_model) it.push(b('data-start="eval" data-run="'+rid+'"',"Benchmark again"),b('data-start="serve" data-run="'+rid+'"',"Chat"));
+  if(r.has_model&&!reg.length) it.push(b('data-start="register" data-run="'+rid+'"',"Register model"));
   return it;
 }
 var EJF={q:"",tab:"all"};
@@ -4632,6 +4632,31 @@ function cacheOptions(list,sel,none,other,model){
   return (none?'<option value="">none (no evaluation during training)</option>':(!sel&&!other?'<option value="" selected disabled>Choose the training data …</option>':''))+(sh.length&&mine.length?group(sh,"Shared on this cluster")+group(mine,"Yours"):list.map(function(c){ return '<option value="'+esc(c.path)+'"'+(!other&&c.path===sel?" selected":"")+'>'+esc(cacheLabel(c))+'</option>'; }).join(""))+
     '<option value="__other"'+(other?" selected":"")+'>Another folder (type its path) …</option>';
 }
+/* More training data beside the first: each with its share of the training. r.mix = [{path, other, typed, weight}] */
+function mixPath(m){ return m.other?(m.typed||"").trim():m.path; }
+function mixName(p){ var c=((launchForm.opts||{}).caches||[]).filter(function(x){return x.path===p})[0]; return c&&c.name?c.name:String(p||"").split("/").filter(Boolean).pop()||"…"; }
+function mixAll(r){ return [{path:r.trainOther?r.trainPath:r.train,weight:r.trainWeight}].concat((r.mix||[]).map(function(m){ return {path:mixPath(m),weight:m.weight}; })); }
+function mixSay(r){
+  var all=mixAll(r), given=all.filter(function(m){return String(m.weight||"").trim()!==""});
+  if(all.some(function(m){return !m.path})) return "Choose the added data.";
+  if(!given.length) return "Every row is read once an epoch, so a larger dataset counts for more. Fill in the shares to decide it yourself.";
+  if(given.length<all.length) return "Give every dataset a share, or leave them all empty.";
+  if(all.some(function(m){return !(parseFloat(m.weight)>0)})) return "A share is a number above 0.";
+  var sum=all.reduce(function(a,m){return a+parseFloat(m.weight)},0);
+  return "The model learns from "+all.map(function(m){ return Math.round(1000*parseFloat(m.weight)/sum)/10+"% "+mixName(m.path); }).join(", ")+". A small dataset is read again as often as its share needs.";
+}
+function mixRows(r,tr){
+  var more=r.mix||[], add='<button class="btn small" type="button" data-mixadd="1">Add another dataset</button>';
+  if(!more.length) return '<div class="srow">'+add+'</div>';
+  var box=function(id,v,what){ return '<input id="'+id+'" type="text" inputmode="decimal" value="'+esc(v||"")+'" placeholder="share" aria-label="Share of '+esc(what)+'" style="width:84px;flex:none;height:32px;min-height:0;padding-top:0;padding-bottom:0">'; };
+  return '<div class="srow"><label class="lbl">Mixed training data</label>'+
+    '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(mixName(r.trainOther?r.trainPath:r.train))+'</div>'+box("f-mixw",r.trainWeight,"the first dataset")+'<span style="width:72px;flex:none"></span></div>'+
+    more.map(function(m,i){ var oth=m.other||!tr.length;
+      return '<div style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px"><div style="flex:1;min-width:0">'+(tr.length?'<select id="f-mix'+i+'" data-mixsel="'+i+'" aria-label="Added dataset '+(i+1)+'">'+cacheOptions(tr,m.path,false,oth,r.model)+'</select>':"")+
+        (oth?'<input id="f-mixp'+i+'" data-mixtyped="'+i+'" data-path="dir" type="text" value="'+esc(m.typed||"")+'" placeholder="/path/to/the/tokenised/training/folder"'+(tr.length?' style="margin-top:8px"':"")+'>':"")+'</div>'+
+        box("f-mixw"+i,m.weight,"added dataset "+(i+1))+'<button class="btn small" type="button" data-mixdel="'+i+'" style="width:72px;flex:none">Remove</button></div>'; }).join("")+
+    '<div class="sub keep" id="f-mixsay">'+esc(mixSay(r))+'</div><div class="sub">Train on several datasets in one run. All of them must be tokenised for this model with the same sequence length. The shares are relative: 70 and 30 mean the same as 7 and 3.</div>'+add+'</div>';
+}
 function modelOptions(cat,sel,other){
   var none=(!sel&&!other)?'<option value="" selected disabled>Choose a model …</option>':'';
   var item=function(m){ return '<option value="'+esc(m.path)+'"'+(!other&&m.path===sel?" selected":"")+'>'+esc(m.name+" · "+(m.kind==="multimodal"?"multimodal":"text")+(m.size_gb?" · "+m.size_gb+" GB":"")+(m.custom_code?" · own code":""))+'</option>'; };
@@ -4705,7 +4730,7 @@ function recipeForm(o){
       h+='<div class="srow half"><label class="lbl req" for="f-rtrain">Training data</label>'+(tr.length?'<select id="f-rtrain">'+cacheOptions(tr,r.train,false,trOther,r.model)+'</select>':"")+
          (trOther?'<input id="f-rtrain-path" data-path="dir" type="text" value="'+esc(r.trainPath)+'" placeholder="/path/to/the/tokenised/training/folder"'+(tr.length?' style="margin-top:8px"':"")+'>':"")+
          (trSel&&!sameFamily(trSel.model,r.model)?'<div class="sub keep" style="color:var(--warn)">Made for '+esc(trSel.model)+'. It does not fit this model if the tokenizers differ.</div>':"")+
-         '<div class="sub">The examples the model learns from, already turned into numbers.'+(tr.length?"":" None was found in the usual places: type the folder, or prepare your files first.")+'</div></div>'+
+         '<div class="sub">The examples the model learns from, already turned into numbers.'+(tr.length?"":" None was found in the usual places: type the folder, or prepare your files first.")+'</div></div>'+mixRows(r,tr)+
          '<div class="srow half"><label class="lbl" for="f-rval">Validation data</label><select id="f-rval">'+cacheOptions(va,r.val,true,vaOther,r.model)+'</select>'+
          (vaOther?'<input id="f-rval-path" data-path="dir" type="text" value="'+esc(r.valPath)+'" placeholder="/path/to/the/tokenised/validation/folder" style="margin-top:8px">':"")+
          '<div class="sub">Examples kept aside to check progress. The model never learns from them, so a better score here means it is really improving. Optional.</div></div>'+
@@ -4885,6 +4910,7 @@ function showSum(){
   if(launchForm.kind==="recipe"){
     var rc=launchForm.rc; el.className="ssum"; var lab=[(o.methods&&o.methods[rc.method]?o.methods[rc.method].label:""),(rc.kind==="multimodal"?"multimodal":""),(rc.tuning==="full"?"all weights":"")].filter(Boolean).join(", ");
     var tc=(o.caches||[]).filter(function(c){return c.path===rc.train})[0], mname=(rc.model||"").split("/").filter(Boolean).pop()||"the model";
+    if((rc.mix||[]).length) tc=mixAll(rc).reduce(function(a,m){ var c=(o.caches||[]).filter(function(x){return x.path===m.path})[0]; return a&&c&&c.rows!=null?{rows:a.rows+c.rows}:null; },{rows:0});
     el.textContent=rc.method==="custom"?"Saves the recipe exactly as you wrote it. Nothing runs until you start it with Train from a saved recipe.":"Saves a recipe that teaches "+mname+(tc&&tc.rows!=null?" with "+Number(tc.rows).toLocaleString()+" examples":"")+" for "+rc.steps+" steps"+(lab?" ("+lab+")":"")+". Nothing runs yet: start it with Train from a saved recipe."; return;
   }
   if(launchForm.kind==="sweep"){
@@ -4924,7 +4950,7 @@ function formData(action){
     f.settings=r.settings; if(r.method==="ddp"&&r.tuning!=="full"){ if(r.ep&&r.ep!=="1") f.expert_parallel=r.ep; if(r.cp&&r.cp!=="1") f.context_parallel=r.cp; }
     if(r.method==="custom"){ f.yaml=r.yaml; f.copy=r.copy; }
     else {
-      f.model=r.model; f.train_cache=r.trainOther?r.trainPath:r.train; f.val_cache=r.valOther?r.valPath:r.val; f.steps=r.steps; f.lr=r.lr; f.rank=r.rank; f.tuning=r.tuning;
+      f.model=r.model; f.train_cache=r.trainOther?r.trainPath:r.train; if((r.mix||[]).length){ f.train_weight=String(r.trainWeight||"").trim(); f.mix=r.mix.map(function(m){ return {path:mixPath(m),weight:String(m.weight||"").trim()}; }); } f.val_cache=r.valOther?r.valPath:r.val; f.steps=r.steps; f.lr=r.lr; f.rank=r.rank; f.tuning=r.tuning;
       if(r.batch) f.batch_size=r.batch; if(r.accum) f.grad_accum=r.accum; if(r.every) f.save_every_steps=r.every; f.checkpoints=r.tuning==="full"?true:r.ckpt!=="off"; if(r.keep!=="") f.keep_last_n=r.keep; if(r.ckdir.trim()) f.checkpoint_dir=r.ckdir.trim(); if((r.save||"").trim()) f.save_name=r.save.trim(); if(r.evals!=="") f.eval_steps=r.evals;
       if(r.method==="hsdp"&&r.hsdp!=="") f.hsdp_shard_size=r.hsdp; if(r.method==="pipeline"){ if(r.stages) f.stages=r.stages; if(r.micro) f.microbatches=r.micro; }
     }
@@ -4976,6 +5002,7 @@ function missingField(){
     if(r.kind==="multimodal"&&!r.mods.length) return ["Choose what the data holds besides text: image, video or audio.",""];
     if(!r.method) return ["Choose a method.",""];
     if(!(r.trainOther?r.trainPath:r.train)) return ["Choose the training data.",r.trainOther?"f-rtrain-path":"f-rtrain"];
+    if((r.mix||[]).length){ var say=mixSay(r); if(!/^(Every row|The model learns)/.test(say)) return [say,(r.mix.map(function(m,i){return mixPath(m)?"":(m.other?"f-mixp":"f-mix")+i}).filter(Boolean)[0])||"f-mixw"]; }
     return null;
   }
   if(k==="train"||k==="sweep"){ if(!v("f-recipe")) return ["Choose a recipe.","f-recipe"];
@@ -5222,6 +5249,8 @@ $("#startfields").addEventListener("click", function(e){
     if(rl&&["chatml","alpaca","sharegpt","prompt_completion","dolly","qa","scored_response","tool_calling","reasoning"].indexOf(rl)>=0) launchForm.rc.raw.format=rl; renderStart(); if(!rp&&$("#f-rawtrain")) $("#f-rawtrain").focus(); }
   else if(b.hasAttribute("data-fmt")){ launchForm.rc.raw.format=b.getAttribute("data-fmt"); renderStart(); }
   else if(b.id==="f-rawgo"){ prepareData(); }
+  else if(b.hasAttribute("data-mixadd")){ var mr=launchForm.rc; mr.mix=(mr.mix||[]).concat([{path:"",other:false,typed:"",weight:""}]); renderStart(); }
+  else if(b.hasAttribute("data-mixdel")){ var md=launchForm.rc; md.mix.splice(+b.getAttribute("data-mixdel"),1); if(!md.mix.length) md.trainWeight=""; renderStart(); }
   else if(b.hasAttribute("data-prepnew")){ launchForm.rc.prepOnly=true; renderStart(); }
   else if(b.hasAttribute("data-name")){ launchForm.regname=b.getAttribute("data-name"); launchForm.regnameFor=launchForm.run; renderStart(); }
   else if(b.hasAttribute("data-step")){ launchForm.step=parseInt(b.getAttribute("data-step"),10); showResume(); }
@@ -5279,6 +5308,12 @@ $("#startfields").addEventListener("input", function(e){
   else if(e.target.id==="f-rtrain"){ if(e.target.value==="__other"){ launchForm.rc.trainOther=true; } else { launchForm.rc.trainOther=false; launchForm.rc.train=e.target.value; launchForm.rc.trainPicked=true; } renderStart(); }
   else if(e.target.id==="f-rval"){ launchForm.rcValTouched=true; if(e.target.value==="__other"){ launchForm.rc.valOther=true; } else { launchForm.rc.valOther=false; launchForm.rc.val=e.target.value; } renderStart(); }
   else if(e.target.id==="f-rtrain-path"){ launchForm.rc.trainPath=e.target.value.trim(); }
+  else if(/^f-mix[wp]\d*$/.test(e.target.id)){
+    var mi=e.target.id.slice(6), mt=e.target.value.trim(), mf=launchForm.rc;
+    if(mi==="") mf.trainWeight=mt; else if(e.target.id.charAt(5)==="w") mf.mix[+mi].weight=mt; else mf.mix[+mi].typed=mt;
+    var ms=$("#f-mixsay"); if(ms) ms.textContent=mixSay(mf);
+  }
+  else if(e.target.hasAttribute&&e.target.hasAttribute("data-mixsel")){ var mx=launchForm.rc.mix[+e.target.getAttribute("data-mixsel")]; if(e.target.value==="__other") mx.other=true; else { mx.other=false; mx.path=e.target.value; } renderStart(); }
   else if(e.target.id==="f-rval-path"){ launchForm.rc.valPath=e.target.value.trim(); }
   else if(e.target.id==="f-rsteps"){ if(e.target.value.trim()) launchForm.rc.steps=e.target.value.trim(); }
   else if(e.target.id==="f-rlr"){ if(e.target.value.trim()) launchForm.rc.lr=e.target.value.trim(); }

@@ -300,9 +300,10 @@ def evaluate_pair(model: str, adapter: Optional[str], tasks: list[str], *, limit
                   num_fewshot: Optional[int] = None, batch_size: str = "auto", dtype: str = "bfloat16", four_bit: bool = False,
                   device: Optional[str] = None, skip_base: bool = False, evaluator=None, task_manager=None,
                   gpus: int = 1, samples_dir: Optional[str] = None, log: Callable[[str], None] = lambda s: print(s, flush=True),
-                  api: Optional[str] = None) -> dict:
+                  api: Optional[str] = None, side: str = "base") -> dict:
     """The base model and the tuned model on the same tasks. Returns everything that is saved.
-    ``api``: the address of a vLLM server that serves them (several nodes); the model is then not loaded here."""
+    ``api``: the address of a vLLM server that serves them (several nodes); the model is then not loaded here.
+    ``side``: what a model without an adapter is called in the result (evaluate_two)."""
     if evaluator is None:
         evaluator, _ = load_harness()
     out: dict[str, Any] = {"model": model, "adapter": adapter, "tasks": tasks, "limit": limit, "num_fewshot": num_fewshot}
@@ -314,12 +315,12 @@ def evaluate_pair(model: str, adapter: Optional[str], tasks: list[str], *, limit
         batch_size = "16"                         # questions per request to the server; it batches them across requests as well
     margs = (lambda ad: api_args("tuned" if ad else "base", api, model)) if api else (lambda ad: model_args(model, ad, dtype, four_bit, spread))
     if not skip_base:
-        log(f"== base model: {model}")
+        log(f"== {side} model: {model}")
         base = evaluate_model(evaluator, margs(None), tasks, limit, num_fewshot, batch_size, device,
                               task_manager, bool(samples_dir), backend)
-        out["base"] = flatten(base.get("results"))
+        out[side] = flatten(base.get("results"))
         if samples_dir:
-            save_samples("base", base, out["base"], samples_dir)
+            save_samples(side, base, out[side], samples_dir)
         free_gpu()
     if adapter:
         log(f"== tuned model: {model} + {adapter}")
@@ -330,6 +331,18 @@ def evaluate_pair(model: str, adapter: Optional[str], tasks: list[str], *, limit
             save_samples("tuned", tuned, out["tuned"], samples_dir)
         free_gpu()
     if "base" in out and "tuned" in out:
+        out["comparison"] = compare(out["base"], out["tuned"])
+    return out
+
+
+def evaluate_two(run_on: Callable, base: str, tuned: str, skip_base: bool = False) -> dict:
+    """The base model and a model with every weight trained: two folders, one after the other. Same result as evaluate_pair."""
+    out: dict[str, Any] = {}
+    if not skip_base:
+        out = run_on(base, None, skip_base=False)
+    second = run_on(tuned, None, skip_base=False, side="tuned")
+    out = {**second, **out, "model": base, "adapter": None, "tuned_model": tuned, "tuned": second["tuned"]}
+    if "base" in out:
         out["comparison"] = compare(out["base"], out["tuned"])
     return out
 
@@ -513,7 +526,8 @@ def resolve_run(store: str | Path, ref: str) -> str:
 
 
 def from_run(store: str | Path, run_id: str) -> tuple[str, Optional[str]]:
-    """(base model path, adapter folder) of a training run in an MLflow file store."""
+    """(base model folder, adapter folder) of a training run in an MLflow file store. A run that trained every weight gives
+    (its own model folder, None); fullmodel.original() names the base model of such a folder."""
     store = Path(store)
     hits = list(store.glob(f"*/{run_id}/meta.yaml"))
     if not hits:                                    # not a run id: maybe a name in the model registry (name, name:3, name@champion)
@@ -534,6 +548,12 @@ def from_run(store: str | Path, run_id: str) -> tuple[str, Optional[str]]:
     if not model:
         raise EvalError(f"run {run_id} has no model.name parameter; give --model")
     if not (adapter / "adapter_config.json").exists():
+        from . import fullmodel
+        if fullmodel.trains_everything(run):          # no adapter: the trained model itself
+            try:
+                return fullmodel.folder(run), None
+            except fullmodel.FullModelError as e:
+                raise EvalError(f"run {run_id}: {e}")
         raise EvalError(f"run {run_id} has no stored adapter; train with logging.mlflow_log_adapter: true, or give --adapter")
     return model, str(adapter)
 
@@ -592,7 +612,9 @@ def cmd_run(args) -> int:
         model, adapter = model or m, adapter or a
     if not model:
         raise EvalError("give --model <base model folder>, or --run <mlflow run id>")
-    if not adapter and not args.skip_base:
+    from . import fullmodel
+    trained = model if args.run and not adapter and fullmodel.original(model) else ""      # every weight was trained: two whole models to compare
+    if not adapter and not trained and not args.skip_base:
         print("no adapter given: only the base model is evaluated")
     include = tasks_dir(args.tasks_dir)
     check_tasks(tasks, include=include)
@@ -608,11 +630,15 @@ def cmd_run(args) -> int:
         need = api_ready()
         if need:
             raise EvalError(need)
-        with VllmForEval(model, adapter, nodes=nodes, gpus_per_node=_gpus_per_node(), dtype=args.dtype) as server:
-            result = evaluate_pair(model, adapter, tasks, api=server.url, **pair)
+        def run_on(m, a, **kw):
+            with VllmForEval(m, a, nodes=nodes, gpus_per_node=_gpus_per_node(), dtype=args.dtype) as server:
+                return evaluate_pair(m, a, tasks, api=server.url, **{**pair, **kw})
+        result = evaluate_two(run_on, fullmodel.original(trained), trained, args.skip_base) if trained else run_on(model, adapter)
         result["nodes"] = nodes
     else:
-        result = evaluate_pair(model, adapter, tasks, **pair)
+        def run_on(m, a, **kw):
+            return evaluate_pair(m, a, tasks, **{**pair, **kw})
+        result = evaluate_two(run_on, fullmodel.original(trained), trained, args.skip_base) if trained else run_on(model, adapter)
     print()
     print(table(result.get("comparison", [])) if "comparison" in result else
           "\n".join(f"{t}: {r['metric']} = {r['value']:.4f}" for side in ("base", "tuned") for t, r in (result.get(side) or {}).items()))

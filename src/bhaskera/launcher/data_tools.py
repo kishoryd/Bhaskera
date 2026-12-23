@@ -447,6 +447,29 @@ def _tokenizer(path: Optional[str]) -> Any:
     return AutoTokenizer.from_pretrained(path, trust_remote_code=False)
 
 
+def mix_command(folders: list[str]) -> int:
+    from bhaskera import datamix
+    rows = []
+    for f in folders:
+        path, eq, weight = f.rpartition("=")
+        rows.append({"path": str(Path(path if eq else f).expanduser().resolve()), **({"weight": weight} if eq else {})})
+    try:
+        mix = datamix.entries(rows)
+        datamix.check_together([m["path"] for m in mix])
+        steps = datamix.plan(mix)
+    except (datamix.MixError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print("\n".join(datamix.describe(steps)))
+    for s in steps:
+        if s["times"] > datamix.REPEAT_NOTE:
+            print(f"note: {Path(s['path']).name} is read {s['times']:.0f} times an epoch; the model may learn it by heart. Lower its weight or add data.")
+    print("\nIn the recipe, instead of data.tokenized_path:\n\ndata:\n  mix:")
+    for m in mix:
+        print(f"    - {{path: {json.dumps(m['path'])}" + (f", weight: {m['weight']:g}" if m["weight"] is not None else "") + "}")
+    return 0
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     p = argparse.ArgumentParser(prog="bhaskera-data", description="Inspect, clean, convert and split a training file of any type (JSONL, JSON, CSV, TSV, Parquet, Arrow, text; .gz too).")
     sub = p.add_subparsers(dest="action", required=True)
@@ -471,6 +494,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     c.add_argument("--keep-without-answer", action="store_true", help="keep rows that have no assistant reply")
     c.add_argument("--keep-duplicates", action="store_true", help="keep repeated rows")
     c.add_argument("--register", metavar="NAME", help="register the cleaned file as a dataset under this name (its next version if the name exists)")
+    mx = sub.add_parser("mix", help="what training on several tokenised folders at once would read, and the lines for the recipe")
+    mx.add_argument("folders", nargs="+", metavar="FOLDER[=WEIGHT]", help="tokenised training folders; give every one a weight, or none")
     cv = sub.add_parser("convert", help="any file type into one JSONL file")
     cv.add_argument("input", help="data file, folder or pattern (JSONL, JSON, CSV, TSV, Parquet, Arrow, text, .gz)")
     cv.add_argument("output", help="file to write (JSONL)")
@@ -491,6 +516,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     s.add_argument("--test-out", help="test file (default <input>.test.jsonl)")
     s.add_argument("--register", metavar="NAME", help="register the three files as a dataset under this name (its next version if the name exists)")
     args = p.parse_args(argv)
+    if args.action == "mix":
+        return mix_command(args.folders)
 
     try:
         for attr in ("output", "train_out", "val_out", "test_out"):          # the folder of an output file is made when it is missing

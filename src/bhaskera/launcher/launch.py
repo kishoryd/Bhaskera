@@ -240,7 +240,7 @@ class Launcher:
         for r in recipes:
             if not r["ready"] and not r.get("tokenize"):
                 r["shared"] = self._shared_fill(Path(r["folder"]) / r["file"], catalog, caches) is not None
-        runs = [{"run_id": r["run_id"], "name": r["name"], "status": r["status"], "steps": self._steps(r["run_id"])} for r in self._runs() if r.get("has_adapter")]
+        runs = [{"run_id": r["run_id"], "name": r["name"], "status": r["status"], "steps": self._steps(r["run_id"])} for r in self._runs() if r.get("has_model", r.get("has_adapter"))]
         return {"enabled": not reason, "reason": reason, "recipes": recipes, "runs": runs, "stopped": self._stopped(), "models": self._models(),
                 "caches": caches, "model_folders": self._model_folders(), "model_catalog": catalog, "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
                 "starters": self._starters(), "schema": self._schema(), "own_tests": self._own_tests(),
@@ -837,9 +837,14 @@ class Launcher:
             model = str((doc.get("model") or {}).get("name") or "")
         except Exception:
             return
-        from bhaskera import vocab
-        for field in ("tokenized_path", "val_tokenized_path"):
-            p = data.get(field)
+        from bhaskera import datamix, vocab
+        try:
+            folders = datamix.train_paths(data)
+            if data.get("mix"):
+                datamix.check_together(folders)
+        except datamix.MixError as e:
+            raise LaunchError(str(e))
+        for p in [*folders, data.get("val_tokenized_path")]:
             # data prepared for a model with another vocabulary: refused before the queue, not found on the GPU after it
             meta = Path(p) / "metadata.json" if isinstance(p, str) and "<" not in p else None
             if meta is not None and model and meta.is_file():
@@ -1303,8 +1308,8 @@ class Launcher:
     def _run_id(self, value) -> str:
         if not isinstance(value, str) or not RUN_ID.match(value):
             raise LaunchError("pick a trained run from the list")
-        if value not in {r["run_id"] for r in self._runs() if r.get("has_adapter")}:
-            raise LaunchError("that run has no saved adapter to use")
+        if value not in {r["run_id"] for r in self._runs() if r.get("has_model", r.get("has_adapter"))}:
+            raise LaunchError("that run has no saved model to use")
         return value
 
     def build(self, form: dict) -> tuple[list[str], dict]:

@@ -45,6 +45,15 @@ class MultiLogger(BaseLogger):
             except Exception as e:
                 logger.debug(f"{type(child).__name__}.finish raised: {e}")
 
+    def log_full_model(self, checkpoint, register_as, tags=None):
+        version = None
+        for child in self._children:
+            try:
+                version = version or child.log_full_model(checkpoint, register_as=register_as, tags=tags)
+            except Exception as e:
+                logger.warning(f"{type(child).__name__}.log_full_model raised: {e}")
+        return version
+
     def log_adapter(self, path, register_as=None, tags=None):
         version = None
         for child in self._children:

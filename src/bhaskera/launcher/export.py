@@ -3,7 +3,8 @@
     python -m bhaskera.launcher.export merge   --run <run id | name@alias> --out <folder>      # LoRA / QLoRA: adapter merged into the base model
     python -m bhaskera.launcher.export merge   --model <base model folder> --adapter <adapter folder> --out <folder>
     python -m bhaskera.launcher.export adapter --checkpoint <save_dir | step_N> --config <training yaml> --out <adapter folder>
-    python -m bhaskera.launcher.export full    --checkpoint <save_dir | step_N> --config <training yaml> --out <folder>   # full fine-tuning
+    python -m bhaskera.launcher.export full    --run <run id | name@alias> --out <folder>      # full fine-tuning
+    python -m bhaskera.launcher.export full    --checkpoint <save_dir | step_N> --config <training yaml> --out <folder>
 
 ``merge`` adds the adapter's change to every adapted weight (W + alpha/r x B A) one weight file at a time, so it needs memory for one
 file (a few GB), not for the model, and works for a 235 B model on a login node. The result has the same files, names and
@@ -13,7 +14,7 @@ the 4-bit model by the (small) quantisation error: ``--check`` compares the answ
 
 ``full`` turns the sharded checkpoint of a full fine-tuning run into the same kind of folder: every tensor the checkpoint holds replaces
 the base model's, in groups so that memory stays bounded; tensors the checkpoint lacks (frozen parts) are copied from the base.
-``adapter`` writes the LoRA tensors of a sharded checkpoint as a standard PEFT adapter folder.
+``adapter`` writes the LoRA tensors of a sharded checkpoint, or of a pipeline checkpoint, as a standard PEFT adapter folder.
 """
 from __future__ import annotations
 
@@ -245,6 +246,28 @@ def read_lora_tensors(model_dir: str) -> dict:
     return {(k[len("model."):] if k.startswith("model.") else k): v for k, v in state.items()}
 
 
+def read_pipeline_lora(ckpt: str, stages: int = 0) -> dict:
+    """The LoRA tensors of a pipeline checkpoint: one file per stage, already under the whole model's names."""
+    import torch
+    files = sorted(Path(ckpt).glob("lora_stage*.pt"), key=lambda p: int(re.search(r"(\d+)", p.stem).group(1)))
+    numbers = [int(re.search(r"(\d+)", p.stem).group(1)) for p in files]
+    if numbers != list(range(stages or len(files))):
+        raise ExportError(f"{ckpt} lacks the file of a stage (found stages {', '.join(map(str, numbers))})")
+    state: dict = {}
+    for f in files:
+        state.update(torch.load(f, map_location="cpu", weights_only=True))
+    lora = {f"base_model.model.{k}": v for k, v in state.items() if "lora_" in k}
+    if not lora:
+        raise ExportError(f"no LoRA tensors in {ckpt}")
+    if len(lora) < len(state):
+        raise ExportError("this run also trained the router of a mixture-of-experts model (lora.freeze_router: false), which an adapter cannot hold")
+    return lora
+
+
+def is_pipeline(ckpt: str) -> bool:
+    return any(Path(ckpt).glob("lora_stage*.pt"))
+
+
 def to_peft_keys(state: dict) -> dict:
     """model-state-dict names -> PEFT adapter-file names (the adapter name is dropped, wrappers removed)."""
     out = {}
@@ -265,16 +288,25 @@ def target_module_paths(peft_state: dict) -> list[str]:
 
 
 def export_adapter(checkpoint: str, config_yaml: str, out: str, progress=print) -> dict:
-    import torch
     import yaml
-    from safetensors.torch import save_file
     cfg = yaml.safe_load(open(config_yaml))
     lora, base = cfg.get("lora", {}), cfg["model"]["name"]
     ckpt = latest_checkpoint(checkpoint)
     meta_path = os.path.join(ckpt, "meta.json")
-    step = json.load(open(meta_path))["step"] if os.path.exists(meta_path) else -1
+    step = json.load(open(meta_path))["step"] if os.path.exists(meta_path) else int(_STEP.search(ckpt.rstrip("/")).group(1))
     progress(f"checkpoint {ckpt} (step {step})")
-    state = to_peft_keys(read_lora_tensors(os.path.join(ckpt, "model")))
+    state = to_peft_keys(read_pipeline_lora(ckpt) if is_pipeline(ckpt) else read_lora_tensors(os.path.join(ckpt, "model")))
+    info = write_adapter(state, out, base, lora, step)
+    info["checkpoint"] = ckpt
+    with open(os.path.join(out, "export_info.json"), "w") as f:
+        json.dump(info, f, indent=1)
+    return info
+
+
+def write_adapter(state: dict, out: str, base: str, lora: dict, step: int) -> dict:
+    """A PEFT adapter folder from LoRA tensors under PEFT's names. ``lora``: r, alpha and dropout of the recipe."""
+    import torch
+    from safetensors.torch import save_file
     targets = target_module_paths(state)
     n_params = sum(v.numel() for v in state.values())
     bad = [k for k, v in state.items() if not torch.isfinite(v.float()).all()]
@@ -285,9 +317,7 @@ def export_adapter(checkpoint: str, config_yaml: str, out: str, progress=print) 
     save_file({k: v.to(torch.bfloat16) if v.dtype == torch.float32 else v for k, v in state.items()}, os.path.join(out, "adapter_model.safetensors"))
     LoraConfig(r=int(lora.get("r", 16)), lora_alpha=int(lora.get("alpha", 32)), lora_dropout=float(lora.get("dropout", 0.0)), bias="none",
                target_modules=targets, base_model_name_or_path=base).save_pretrained(out)
-    info = {"step": step, "checkpoint": ckpt, "tensors": len(state), "parameters": n_params, "modules": len(targets)}
-    json.dump(info, open(os.path.join(out, "export_info.json"), "w"), indent=1)
-    return info
+    return {"step": step, "tensors": len(state), "parameters": n_params, "modules": len(targets)}
 
 
 def export_full(checkpoint: str, model_dir: str | Path, out_dir: str | Path, progress=print, group_bytes: int = GROUP_BYTES) -> dict:
@@ -300,13 +330,18 @@ def export_full(checkpoint: str, model_dir: str | Path, out_dir: str | Path, pro
     if out_dir.resolve() == model_dir.resolve():
         raise ExportError("--out must be a new folder, not the base model's")
     ckpt = latest_checkpoint(checkpoint)
+    if is_pipeline(ckpt):
+        raise ExportError("the pipeline method trains an adapter, not the whole model: use `export adapter`, then `export merge`")
     reader, meta = _dcp_meta(os.path.join(ckpt, "model"))
     normal: dict[str, str] = {}
     for key in meta:
         k = key[len("model."):] if key.startswith("model.") else key
         normal[_norm(k)] = key
     files = _weight_files(model_dir)
+    if any("lora_" in k for k in normal):
+        raise ExportError("this checkpoint holds an adapter, not the whole model: use `export adapter`, then `export merge`")
     out_dir.mkdir(parents=True, exist_ok=True)
+    experts = _StackedExperts(normal, meta, reader)
     used: set[str] = set()
     from_ckpt = from_base = 0
     for n, f in enumerate(files, 1):
@@ -341,6 +376,13 @@ def export_full(checkpoint: str, model_dir: str | Path, out_dir: str | Path, pro
                         flush()
                     batch.append(nm)
                     size += nbytes
+                elif experts.holds(nm):
+                    ref = sf.get_slice(nm)
+                    t = experts.get(nm)
+                    if tuple(t.shape) != tuple(ref.get_shape()):
+                        raise ExportError(f"{nm}: checkpoint shape {tuple(t.shape)} differs from the base model's {tuple(ref.get_shape())}: wrong base model?")
+                    tensors[nm] = t.to(_DTYPES.get(ref.get_dtype(), t.dtype)).clone().contiguous()
+                    from_ckpt += 1
                 else:
                     tensors[nm] = sf.get_tensor(nm).contiguous()
                     from_base += 1
@@ -349,14 +391,62 @@ def export_full(checkpoint: str, model_dir: str | Path, out_dir: str | Path, pro
         save_file(tensors, str(out_dir / f.name), metadata={"format": "pt", **{k: v for k, v in fmeta.items() if k != "format"}})
         progress(f"  {n}/{len(files)} {f.name}")
         del tensors
-    unused = sorted(k for k in normal if k not in used and "lora_" not in k)
+    unused = sorted(k for k in normal if k not in used and k not in experts.used)
     if from_ckpt == 0:
-        raise ExportError("no tensor of the checkpoint matches the base model's names: wrong base model, or a pipeline-parallel checkpoint (not supported yet)")
+        raise ExportError("no tensor of the checkpoint matches the base model's names: wrong base model?")
+    lost = [k for k in unused if not (k == "lm_head.weight" and _tied(model_dir))]
+    if lost:                                   # a model with some weights trained and some not would look fine and answer badly
+        raise ExportError(f"{len(lost)} trained weights have no place in the base model's files (e.g. {lost[0]}): wrong base model, or a model type "
+                          "the export does not know yet")
     copied = copy_support_files(model_dir, out_dir)
     info = {"base_model": str(model_dir), "checkpoint": ckpt, "from_checkpoint": from_ckpt, "from_base": from_base,
             "checkpoint_tensors_not_in_base": unused[:10], "files_copied": copied}
     (out_dir / "export_info.json").write_text(json.dumps(info, indent=1))
     return info
+
+
+def _tied(model_dir: Path) -> bool:
+    """Whether the model uses its input embedding as output layer too, so its files have no lm_head."""
+    try:
+        cfg = json.loads((model_dir / "config.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return bool(cfg.get("tie_word_embeddings", (cfg.get("text_config") or {}).get("tie_word_embeddings", False)))
+
+
+class _StackedExperts:
+    """transformers 5 trains the experts of a layer as one stacked tensor (gate and up joined), while model files keep them one by one."""
+
+    _ONE = re.compile(r"(.+\.experts)\.(\d+)\.(gate_proj|up_proj|down_proj)\.weight$")
+
+    def __init__(self, normal: dict, meta: dict, reader):
+        self.normal, self.meta, self.reader = normal, meta, reader
+        self.used: set[str] = set()
+        self._name, self._tensor = "", None
+
+    def _place(self, name: str):
+        m = self._ONE.match(name)
+        if not m:
+            return None
+        stacked = f"{m.group(1)}.{'down_proj' if m.group(3) == 'down_proj' else 'gate_up_proj'}"
+        return (stacked, int(m.group(2)), m.group(3)) if stacked in self.normal else None
+
+    def holds(self, name: str) -> bool:
+        return self._place(name) is not None
+
+    def get(self, name: str):
+        import torch
+        import torch.distributed.checkpoint as dcp
+        stacked, e, part = self._place(name)
+        if stacked != self._name:                       # the experts of a layer follow each other: keep one layer in memory
+            key = self.normal[stacked]
+            state = {key: torch.empty(self.meta[key].size, dtype=self.meta[key].properties.dtype)}
+            dcp.load(state, storage_reader=self.reader)
+            self._name, self._tensor = stacked, state[key]
+            self.used.add(stacked)
+        t = self._tensor[e]
+        half = t.shape[0] // 2
+        return t if part == "down_proj" else t[:half] if part == "gate_proj" else t[half:]
 
 
 def _dtype_table() -> dict:
@@ -390,7 +480,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     a.add_argument("--out", required=True, help="folder to write")
     a.add_argument("--all", action="store_true", help="every completed checkpoint, each into <out>/step_N (default: the newest)")
     f = sub.add_parser("full", help="full fine-tuning checkpoint as a Hugging Face folder")
-    f.add_argument("--checkpoint", required=True, help="the run's checkpoint folder (checkpoint.save_dir)")
+    f.add_argument("--run", help="an MLflow run id or a registry name (instead of --checkpoint)")
+    f.add_argument("--store", help="MLflow store (default: the usual one)")
+    f.add_argument("--checkpoint", help="the run's checkpoint folder (checkpoint.save_dir)")
     f.add_argument("--config", help="the training yaml (names the base model)")
     f.add_argument("--model", help="base model folder (instead of --config)")
     f.add_argument("--out", required=True, help="folder to write")
@@ -398,6 +490,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = p.parse_args(argv)
     try:
         if args.action == "merge":
+            whole = _full_run(args)
+            if whole:                                      # every weight was trained: nothing to merge, the model is written as it is
+                return _export_run(whole, args)
             model, adapter = resolve_source(args)
             print(f"merging {adapter} into {model}")
             info = merge(model, adapter, args.out)
@@ -419,6 +514,13 @@ def main(argv: Optional[list[str]] = None) -> int:
                 info = export_adapter(ck, args.config, out)
                 print(f"wrote {out}: {info['tensors']} tensors, {info['parameters']:,} parameters, {info['modules']} adapted modules (step {info['step']})")
         else:
+            if args.run:
+                whole = _full_run(args)
+                if not whole:
+                    raise ExportError("this run trained an adapter: use `export merge --run`")
+                return _export_run(whole, args)
+            if not args.checkpoint:
+                raise ExportError("give --run <run id or name@alias>, or --checkpoint <checkpoint folder>")
             model = args.model or (base_model_of(args.config) if args.config else None)
             if not model:
                 raise ExportError("give --config <training yaml> or --model <base model folder>")
@@ -428,6 +530,37 @@ def main(argv: Optional[list[str]] = None) -> int:
     except ExportError as e:
         print(f"error: {e}")
         return 1
+    return 0
+
+
+def _full_run(args) -> Optional[Path]:
+    """The MLflow folder of --run when that run trained every weight, else None."""
+    if not getattr(args, "run", None):
+        return None
+    from . import fullmodel
+    from .evaluate import EvalError, resolve_run
+    store = args.store or paths.mlflow_store()
+    try:
+        run_id = resolve_run(store, args.run)
+    except EvalError as e:
+        raise ExportError(str(e))
+    hit = next(iter(Path(store).glob(f"*/{run_id}/meta.yaml")), None)
+    if hit is None or (hit.parent / "artifacts" / "adapter" / "adapter_config.json").exists() or not fullmodel.trains_everything(hit.parent):
+        return None
+    return hit.parent
+
+
+def _export_run(run_dir: Path, args) -> int:
+    from . import fullmodel
+    steps = fullmodel.steps(run_dir)
+    if not steps:
+        raise ExportError(f"this run trained the whole model, and its checkpoint is not in {fullmodel.save_dir(run_dir) or 'any folder'} any more")
+    root = fullmodel.save_dir(run_dir)
+    for n in (steps if getattr(args, "all", False) else steps[-1:]):
+        out = os.path.join(args.out, f"step_{n}") if getattr(args, "all", False) else args.out
+        info = export_full(str(fullmodel.step_folder(root, n)), getattr(args, "model", None) or fullmodel.base_model(run_dir), out)
+        (Path(out) / "export_info.json").write_text(json.dumps({**info, "run": run_dir.name, "step": n}, indent=1))
+        print(f"wrote {out}: {info['from_checkpoint']} tensors from the checkpoint (step {n}), {info['from_base']} from the base model")
     return 0
 
 

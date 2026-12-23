@@ -126,9 +126,10 @@ def cache_folders(kit: Optional[Path], recipe_files: list[Path], extra: Optional
             d = (yaml.safe_load(f.read_text()) or {}).get("data") or {}
         except Exception:
             continue
-        for key in ("tokenized_path", "val_tokenized_path"):
-            if isinstance(d.get(key), str) and "<" not in d[key]:
-                add(Path(d[key]).parent)
+        used = [e.get("path") for e in (d.get("mix") if isinstance(d.get("mix"), list) else []) if isinstance(e, dict)]
+        for p in [d.get("tokenized_path"), d.get("val_tokenized_path"), *used]:
+            if isinstance(p, str) and "<" not in p:
+                add(Path(p).parent)
         if isinstance(d.get("cache_dir"), str) and "<" not in d["cache_dir"]:
             add(d["cache_dir"])
     return found
@@ -149,13 +150,16 @@ def items_in_shared_folder(folder: Path) -> list[Path]:
 
 
 def find_caches(folders: list[Path]) -> list[dict]:
-    out = []
+    out, seen = [], set()
     for folder in folders:
         try:
             children = items_in_shared_folder(folder)
         except OSError:
             continue
         for p in children:
+            if p.resolve() in seen:                  # a shared folder and the ``text`` folder in it can both be searched
+                continue
+            seen.add(p.resolve())
             info = cache_info(p)
             if info:
                 out.append(info)
@@ -313,6 +317,33 @@ def _data_folders(form: dict, model: str, multimodal: bool) -> tuple[str, Option
     return train, val, seq_len
 
 
+def _mixed_data(form: dict, train: str, model: str, seq_len: int) -> list[dict]:
+    """data.mix of the recipe when the form adds more training data to the first folder, else []."""
+    from bhaskera import datamix
+    more = form.get("mix") or []
+    if not more:
+        return []
+    if not isinstance(more, list) or not all(isinstance(m, dict) for m in more):
+        raise RecipeError("more training data is a list of folders with their shares")
+    rows = [{"path": train, "weight": form.get("train_weight")}, *({"path": m.get("path") or "", "weight": m.get("weight")} for m in more)]
+    rows = [{"path": r["path"], **({"weight": r["weight"]} if r["weight"] not in (None, "") else {})} for r in rows]
+    for r in rows[1:]:
+        r["path"] = _folder(r["path"], "the added training data")
+        info = cache_info(Path(r["path"]))
+        if info is None:
+            raise RecipeError(f"the added training data {r['path']} is not a tokenised cache (tokenise it first with 'Prepare data' or ./submit.sh tokenize)")
+        if info["seq_len"] and int(info["seq_len"]) != seq_len:
+            raise RecipeError(f"{Path(r['path']).name} was tokenised with sequence length {info['seq_len']}, not {seq_len}: data that is mixed must have the same one")
+        _check_vocabulary(r["path"], model)
+    try:
+        mix = datamix.entries(rows)
+        datamix.check_together([m["path"] for m in mix])
+    except datamix.MixError as e:
+        raise RecipeError(str(e).replace("data.mix: ", ""))
+    whole = lambda w: int(w) if w == int(w) else w
+    return [{"path": m["path"], **({"weight": whole(m["weight"])} if m["weight"] is not None else {})} for m in mix]
+
+
 def _check_vocabulary(cache_folder: str, model: str) -> None:
     """The data must have been tokenised with a vocabulary that fits the model."""
     from bhaskera import vocab
@@ -358,8 +389,8 @@ def _check_parallelism(key: str, full: bool, multimodal: bool, seq_len: int, exp
         raise RecipeError(f"context parallelism over {context} GPUs needs a sequence length that divides by {context}; it is {seq_len}")
 
 
-def _data_section(train: str, val: Optional[str], seq_len: int, multimodal: bool, modalities: list[str]) -> dict:
-    data: dict[str, Any] = {"name": "local", "seq_len": seq_len, "tokenized_path": train}
+def _data_section(train: str, val: Optional[str], seq_len: int, multimodal: bool, modalities: list[str], mix: Optional[list] = None) -> dict:
+    data: dict[str, Any] = {"name": "local", "seq_len": seq_len, **({"mix": mix} if mix else {"tokenized_path": train})}
     if val:
         data["val_tokenized_path"] = val
     if multimodal:
@@ -413,7 +444,7 @@ def build(form: dict, workdir: Path) -> dict:
 
     recipe: dict[str, Any] = {
         "model": _model_section(model, method, multimodal),
-        "data": _data_section(train, val, seq_len, multimodal, modalities),
+        "data": _data_section(train, val, seq_len, multimodal, modalities, _mixed_data(form, train, model, seq_len)),
         "lora": _lora_section(full, rank),
         "training": {"batch_size": batch, "grad_accum": accum, "lr": lr, "weight_decay": 0.0, "max_steps": steps, "num_epochs": 100,
                      "warmup_steps": max(1, min(100, steps // 20)), "grad_clip": 1.0, "eval_steps": eval_steps,

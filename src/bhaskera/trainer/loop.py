@@ -300,6 +300,12 @@ def _publish_adapter(model, cfg, tracker, rank: int, step: int) -> None:
     adapter in the standard PEFT format next to the checkpoints and attach it to the MLflow run.
     Every rank must call this (a sharded model is gathered first). A failure here never fails a finished run."""
     log_cfg = cfg.logging
+    if not getattr(getattr(cfg, "lora", None), "enabled", True):      # every weight was trained: the last checkpoint is the model
+        name = getattr(log_cfg, "mlflow_register_model", None)
+        if name and tracker is not None and rank == 0:
+            tracker.log_full_model(os.path.join(cfg.checkpoint.save_dir, f"step_{step:07d}"), register_as=name,
+                                   tags={"base_model": cfg.model.name, "steps": step})
+        return
     if not (getattr(log_cfg, "mlflow_log_adapter", False) or getattr(log_cfg, "mlflow_register_model", None)):
         return
     try:

@@ -40,10 +40,10 @@ def test_a_checkpoint_is_exported_once_and_named_after_the_run_and_step(tmp_path
         serve.checkpoint_adapter(store, RUN, 300, cache=str(tmp_path / "cache"))
 
 
-def test_a_full_fine_tune_checkpoint_is_refused_with_the_way_out(tmp_path):
+def test_a_full_fine_tune_checkpoint_is_not_taken_for_an_adapter(tmp_path):
     store, _ = _run_store(tmp_path, lora=False)
     from bhaskera.launcher import export
-    with pytest.raises(export.ExportError, match="export full"):
+    with pytest.raises(export.ExportError, match="a model, not an adapter"):
         serve.checkpoint_adapter(store, RUN, 100, cache=str(tmp_path / "cache"))
 
 

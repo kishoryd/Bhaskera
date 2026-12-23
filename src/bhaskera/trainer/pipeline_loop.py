@@ -29,6 +29,7 @@ import logging
 import math
 import os
 import re
+import shutil
 import time
 
 import torch
@@ -109,6 +110,37 @@ def _save_lora(stage: Stage, info: PipelineInfo, save_dir: str, step: int, rank:
     if rank == 0:
         open(os.path.join(out, ".complete"), "w").close()
         logger.info(f"saved LoRA weights for {info.stages} stages to {out}")
+
+
+def _publish_adapter(stage: Stage, info: PipelineInfo, cfg, tracker, step: int, rank: int) -> None:
+    """The trained adapter as one PEFT folder, stored with the MLflow run. Every rank calls it: the first copy of each stage writes its
+    part, rank 0 joins them. A failure here never fails a finished run."""
+    log_cfg = cfg.logging
+    if not (getattr(log_cfg, "mlflow_log_adapter", False) or getattr(log_cfg, "mlflow_register_model", None)):
+        return
+    out = os.path.join(cfg.checkpoint.save_dir, "adapter")
+    parts = os.path.join(out, ".parts")
+    try:
+        if info.copy == 0:
+            os.makedirs(parts, exist_ok=True)
+            torch.save({canonical_name(n, info.layer_ids): p.detach().float().cpu() for n, p in stage.named_parameters() if p.requires_grad},
+                       os.path.join(parts, f"lora_stage{info.stage}.pt"))
+    except Exception as e:
+        logger.warning(f"[rank {rank}] adapter export failed (training itself finished): {e}")
+    dist.barrier()
+    if rank != 0:
+        return
+    try:
+        from bhaskera.launcher import export
+        lora = {"r": cfg.lora.r, "alpha": cfg.lora.alpha, "dropout": cfg.lora.dropout}
+        state = export.read_pipeline_lora(parts, stages=info.stages)
+        export.write_adapter(export.to_peft_keys(state), out, cfg.model.name, lora, step)
+        shutil.rmtree(parts, ignore_errors=True)
+        if tracker is not None:
+            tracker.log_adapter(out, register_as=getattr(log_cfg, "mlflow_register_model", None), tags={"base_model": cfg.model.name, "steps": step})
+            logger.info("adapter stored with the MLflow run")
+    except Exception as e:
+        logger.warning(f"adapter export failed (training itself finished): {e}")
 
 
 def _latest_checkpoint(save_dir: str) -> tuple[int, str] | None:
@@ -488,4 +520,5 @@ def train_pipeline(*, stage: Stage, info: PipelineInfo, dataset, cfg, val_datase
     if ckpt.enabled:
         with phase_span(tracker if rank == 0 else None, "checkpoint", step=step):
             _save_lora(stage, info, ckpt.save_dir, step, rank, optimizer, scheduler)
+    _publish_adapter(stage, info, cfg, tracker, step, rank)
     dist.barrier()

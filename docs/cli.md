@@ -88,7 +88,7 @@ One-shot tokenization CLI. Tokenizes a dataset once and writes to disk. Subseque
 Check, clean, convert and mask personal data in data files.
 
 ```
-bhaskera-data [-h] {inspect,clean,convert,dedupe,filter,split} ...
+bhaskera-data [-h] {inspect,clean,mix,convert,dedupe,filter,split} ...
 ```
 
 Inspect, clean, convert and split a training file of any type (JSONL, JSON, CSV, TSV, Parquet, Arrow, text; .gz too).
@@ -126,6 +126,20 @@ bhaskera-data clean [-h] [--format FORMAT] [--text-split {file,paragraphs,lines}
 | `--mask-pii` | replace e-mail addresses, phone numbers, card numbers, IP addresses and secret keys |
 | `--keep-without-answer` | keep rows that have no assistant reply |
 | `--keep-duplicates` | keep repeated rows |
+
+#### bhaskera-data mix
+
+Shows what training on several tokenised folders at once would read, and prints the lines for the recipe.
+
+```
+bhaskera-data mix [-h] FOLDER[=WEIGHT] [FOLDER[=WEIGHT] ...]
+```
+
+| Option | Meaning |
+|---|---|
+| `FOLDER[=WEIGHT]` | tokenised training folders; give every one a weight, or none |
+
+Example: `bhaskera-data mix cache/chat_train=70 cache/medical_train=30`
 
 #### bhaskera-data convert
 
@@ -779,7 +793,8 @@ Write a merged Hugging Face folder (adapter added in) or a full fine-tune's fold
 export.py [-h] {merge,adapter,full} ...
 ```
 
-Export a trained model as a Hugging Face model folder.
+Export a trained model as a Hugging Face model folder. `merge --run` takes any trained run: for a run that trained every weight,
+it writes that model as it is. `adapter` also reads the checkpoints of the pipeline method.
 
 #### python -m bhaskera.launcher.export merge
 
@@ -812,11 +827,13 @@ export.py adapter [-h] --checkpoint CHECKPOINT --config CONFIG --out OUT [--all]
 #### python -m bhaskera.launcher.export full
 
 ```
-export.py full [-h] --checkpoint CHECKPOINT [--config CONFIG] [--model MODEL] --out OUT [--all]
+export.py full [-h] [--run RUN] [--store STORE] [--checkpoint CHECKPOINT] [--config CONFIG] [--model MODEL] --out OUT [--all]
 ```
 
 | Option | Meaning |
 |---|---|
+| `--run RUN` | an MLflow run id or a registry name (instead of --checkpoint) |
+| `--store STORE` | MLflow store (default: the usual one) |
 | `--checkpoint CHECKPOINT` | the run's checkpoint folder (checkpoint.save_dir) |
 | `--config CONFIG` | the training yaml (names the base model) |
 | `--model MODEL` | base model folder (instead of --config) |
@@ -1183,6 +1200,7 @@ The same keys are under **All settings** in the dashboard's Create recipe dialog
 | `seq_len` | int | `2048` | tokens per training row; longer rows are cut |
 | `num_workers` | int | `4` | Ray CPU workers that tokenise the data |
 | `tokenized_path` | str | – | a ready tokenised cache to train on (written by bhaskera-tokenize); skips tokenising |
+| `mix` | list | `[]` | several tokenised folders instead of `tokenized_path`: a list of `{path, weight}`. The weights are shares of the training rows; leave all of them out to read every row once |
 | `cache_dir` | str | – | where tokenised caches are written (one folder per data + tokenizer + settings) |
 | `overwrite_cache` | bool | false | tokenise again even when a matching cache exists |
 | `tokenize_batch_size` | int | `128` | rows tokenised per batch by each worker |

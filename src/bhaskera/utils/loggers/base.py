@@ -43,6 +43,10 @@ class BaseLogger:
     def finish(self, failed: bool = False) -> None:  # pragma: no cover
         ...
 
+    def log_full_model(self, checkpoint, register_as, tags=None):  # pragma: no cover
+        """Register the last checkpoint of a run that trained every weight. Trackers without a registry do nothing."""
+        return None
+
     def log_adapter(self, path, register_as=None, tags=None):  # pragma: no cover
         """Store the exported LoRA adapter with the run; return the registered model version, or None."""
         return None

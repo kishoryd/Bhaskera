@@ -73,14 +73,32 @@ def base_model(run_dir: str | Path) -> str:
     return _read(Path(run_dir) / "params" / "model.name")
 
 
+def _written(run_dir: Path, root: Path) -> dict[int, Path]:
+    """{step: model folder} already written for this run: by ``folder`` or by checkpoint.export_hf when the training ended."""
+    ours = [p for p in (root.iterdir() if root.is_dir() else []) if re.search(r"-step\d+$", p.name) and not p.name.startswith(".")]
+    out = {}
+    chosen = _read(run_dir / "params" / "checkpoint.export_hf_dir")
+    for p in [Path(chosen) if chosen not in ("", "None", "null") else root / "hf_final", *ours]:
+        m = re.search(r"step_(\d+)/*$", _checkpoint_of(p))
+        if m and (p / "config.json").is_file():
+            out[int(m.group(1))] = p
+    return out
+
+
+def _checkpoint_of(model: Path) -> str:
+    try:
+        return str(json.loads((model / "export_info.json").read_text()).get("checkpoint") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def folder(run_dir: str | Path, step: int = 0, progress: Optional[Callable] = None) -> str:
     """The run's model as a Hugging Face folder, written now if it is not there yet. ``step``: an earlier checkpoint."""
     from . import export
     run_dir = Path(run_dir)
     say = progress or (lambda m: print(m, file=sys.stderr, flush=True))
     have, base, root = steps(run_dir), base_model(run_dir), Path(save_dir(run_dir))
-    made = {int(m.group(1)): p for p in (root.iterdir() if root.is_dir() else []) if (m := re.search(r"-step(\d+)$", p.name))
-            and (p / "export_info.json").is_file() and (p / "config.json").is_file()}
+    made = _written(run_dir, root)
     step = step or max([*have, *made], default=0)
     if step in made:
         return str(made[step])

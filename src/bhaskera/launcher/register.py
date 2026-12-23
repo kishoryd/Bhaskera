@@ -45,7 +45,25 @@ def make_client(store: str):
     except ImportError as e:
         raise RegisterError("MLflow is not installed in this Python environment") from e
     uri = store if "://" in store else f"file://{Path(store).resolve()}"
+    _default_store(uri)
     return MlflowClient(tracking_uri=uri, registry_uri=uri)
+
+
+_ours = ""
+
+
+def _default_store(uri: str) -> None:
+    """MLflow's file registry opens a second client on the default store when it reads a model version. Unset, that default is a new
+    ``mlflow.db`` in the current folder. The environment stays as it was, so jobs started from here choose their own store."""
+    global _ours
+    import mlflow
+    if mlflow.is_tracking_uri_set() and mlflow.get_tracking_uri() != _ours:
+        return
+    before = os.environ.get("MLFLOW_TRACKING_URI")
+    mlflow.set_tracking_uri(uri)
+    _ours = mlflow.get_tracking_uri()
+    if before is None:
+        os.environ.pop("MLFLOW_TRACKING_URI", None)
 
 
 def _truncate(v: Any, n: int = 250) -> str:
@@ -85,8 +103,9 @@ def model_card(run, run_id: str, note: str = "") -> str:
                                   f"sequence length {got('data.seq_len')}" if got("data.seq_len") else "") if x)
     if train:
         lines.append("Training: " + train)
-    if got("data.tokenized_path"):
-        lines.append("Data: " + got("data.tokenized_path"))
+    mixed = (getattr(run.data, "tags", None) or {}).get("dataset.mix")
+    if mixed or got("data.tokenized_path"):
+        lines.append("Data: " + (mixed or got("data.tokenized_path")))
     res = [f"{k.replace('_', ' ')} {m[k]:.4f}" for k in ("eval_loss", "eval_accuracy") if k in m]
     res += [f"{k[len('lmeval_'):-len('_tuned')].replace('_', ' ')} {m[k]:.3f}" for k in sorted(m) if k.startswith("lmeval_") and k.endswith("_tuned")][:8]
     lines.append("Results: " + ("; ".join(res) if res else "not evaluated yet"))
@@ -94,7 +113,7 @@ def model_card(run, run_id: str, note: str = "") -> str:
 
 
 def add(client, run_id: str, name: str, alias: Optional[str] = None, note: str = "") -> dict:
-    """Register the adapter stored with a run as a new version of ``name``; point ``alias`` at it when given."""
+    """Register the adapter stored with a run (or the model, when the run trained every weight) as a new version of ``name``; point ``alias`` at it when given."""
     if not RUN_ID.match(run_id or ""):
         raise RegisterError("give the 32-character MLflow run id (the dashboard lists it, and `evaluate`/`serve` use the same id)")
     if not NAME.match(name or ""):
@@ -105,18 +124,32 @@ def add(client, run_id: str, name: str, alias: Optional[str] = None, note: str =
         run = client.get_run(run_id)
     except Exception as e:
         raise RegisterError(f"there is no run {run_id} in this MLflow store") from e
+    source, tags = f"{run.info.artifact_uri}/adapter", run_tags(client, run_id)
     if not any(a.path.endswith("adapter_config.json") for a in client.list_artifacts(run_id, "adapter")):
-        raise RegisterError(f"run {run_id} has no stored adapter; train with logging.mlflow_log_adapter: true")
+        whole = _whole_model(run)
+        if whole:
+            source, tags = whole, {**tags, "format": "full-model"}
+        else:
+            raise RegisterError(f"run {run_id} has no stored adapter; train with logging.mlflow_log_adapter: true")
     try:
-        client.create_registered_model(name, description="LoRA adapters trained with ExaAI (built on Bhaskera)")
+        client.create_registered_model(name, description="Models trained with ExaAI (built on Bhaskera)")
     except Exception:
         pass                                              # it exists already: this adds a version
-    version = client.create_model_version(name, source=f"{run.info.artifact_uri}/adapter", run_id=run_id, tags=run_tags(client, run_id),
+    version = client.create_model_version(name, source=source, run_id=run_id, tags=tags,
                                           description=model_card(run, run_id, note))
     v = str(version.version)
     if alias:
         client.set_registered_model_alias(name, alias, v)
     return {"name": name, "version": v, "alias": alias or "", "run_id": run_id}
+
+
+def _whole_model(run) -> str:
+    """The checkpoint a run that trained every weight ended with, or ""."""
+    from . import fullmodel
+    where = run.info.artifact_uri.split("file://")[-1]
+    run_dir = Path(where).parent
+    done = fullmodel.steps(run_dir)
+    return str(fullmodel.step_folder(fullmodel.save_dir(run_dir), done[-1])) if done else ""
 
 
 def listing(client) -> list[dict]:
