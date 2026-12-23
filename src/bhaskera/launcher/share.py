@@ -35,9 +35,9 @@ LIMITS = {"rpm": 60, "concurrent": 4, "tpm": 0, "tokens_per_day": 0}      # for 
 KEY_DAYS = 90                                                     # a new key stops working after this many days unless told otherwise
 GRACE_HOURS = 24                                                  # how long the old key still works after a rotation
 GATEWAY_HEADER = "X-Bhaskera-Gateway"
-STALE_S = 90                                                      # an endpoint file not refreshed for this long is ignored
+STALE_S = 600                                                     # an endpoint file not refreshed for this long is ignored; long, because the clocks of two nodes can differ (health checks notice a dead server)
 BEAT_S = 20
-GATEWAY_STALE_S = 60
+GATEWAY_STALE_S = 180
 
 
 class ShareError(Exception):

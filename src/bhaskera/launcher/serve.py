@@ -642,13 +642,12 @@ def checkpoint_adapter(store: str, run_id: str, step: int, cache: Optional[str] 
     The folder name is what the chat window shows next to the model, so two checkpoints of one run can be told apart."""
     import tempfile
     import yaml
-    from . import export, resume
+    from . import export, fullmodel, resume
     rec = resume.run_record(store, run_id)
     params = Path(rec["run_dir"]) / "params"
     read = lambda k, d="": (params / k).read_text().strip() if (params / k).exists() else d
     if read("lora.enabled", "True").lower() in ("false", "0"):
-        raise export.ExportError("this run trained the whole model, so a checkpoint is not an adapter; export it with "
-                                 "python -m bhaskera.launcher.export full and serve the folder with --model")
+        raise export.ExportError("this run trained the whole model, so a checkpoint is a model, not an adapter")
     if step not in resume.checkpoint_steps(rec["save_dir"]):
         raise export.ExportError(f"run {rec['name'] or run_id} has no complete checkpoint at step {step} in {rec['save_dir']}")
     root = Path(cache or os.path.expanduser("~/.cache/bhaskera/adapters")) / run_id
@@ -662,7 +661,7 @@ def checkpoint_adapter(store: str, run_id: str, step: int, cache: Optional[str] 
         yaml.safe_dump(cfg, f)
     try:
         tmp = root / (out.name + ".part")
-        export.export_adapter(os.path.join(rec["save_dir"], f"step_{step:07d}"), f.name, str(tmp), progress=lambda m: print(m, flush=True))
+        export.export_adapter(str(fullmodel.step_folder(rec["save_dir"], step)), f.name, str(tmp), progress=lambda m: print(m, flush=True))
         os.replace(tmp, out)
     finally:
         os.unlink(f.name)
@@ -719,7 +718,13 @@ def _model_and_adapter(args) -> tuple:
         model, adapter = model or run_model, adapter or run_adapter
         if args.checkpoint:
             try:
-                adapter = checkpoint_adapter(args.store, args.run, args.checkpoint)
+                if run_adapter:
+                    adapter = checkpoint_adapter(args.store, args.run, args.checkpoint)
+                else:                                     # every weight was trained: the checkpoint is a model of its own
+                    from . import fullmodel, resume
+                    from .evaluate import resolve_run
+                    run_dir = resume.run_record(args.store, resolve_run(args.store, args.run))["run_dir"]
+                    model = args.model or fullmodel.folder(run_dir, args.checkpoint)
             except Exception as e:                        # ExportError, ResumeError, a missing file: one line for the job log
                 raise _UsageError(e)
     elif args.checkpoint:
@@ -881,4 +886,6 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # The engines import this file by its name; run that copy too, or the settings made here (the shared name) stay unknown to them.
+    from bhaskera.launcher.serve import main as run_main
+    sys.exit(run_main())
