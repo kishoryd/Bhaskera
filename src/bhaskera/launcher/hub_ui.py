@@ -190,27 +190,24 @@ dialog::backdrop{background:rgba(31,28,23,.5);}
 #logtext{margin:0;padding:14px 18px;background:#14120d;color:#d9d2c0;font:13px/1.55 var(--mono);height:62vh;overflow:auto;white-space:pre-wrap;word-break:break-word}
 .skeleton{height:90px;background:var(--surface-2)}
 /* chat */
-.chat-head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--border)}
+.chat-head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:12px 24px;border-bottom:1px solid var(--border)}
 .chat-controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
 .chat-controls select,.chat-controls input[type=range]{accent-color:var(--accent)}
 .chat-controls select{border:1px solid var(--border);background:transparent;color:var(--text);border-radius:var(--radius-sm);padding:4px 6px;font:inherit}
 .chat-controls label{display:flex;align-items:center;gap:6px;font-size:13.5px}
-.msgs{padding:16px 0;min-height:160px;max-height:460px;overflow:auto;display:flex;flex-direction:column;gap:16px}
+.msgs{padding:20px 24px;overflow:auto;display:flex;flex-direction:column;gap:20px}
 .msg{max-width:78ch;white-space:pre-wrap;word-break:break-word;line-height:1.6}
-.msg.user{align-self:flex-end;background:var(--ink);color:var(--paper);padding:8px 13px;border-radius:var(--radius-sm)}
-.msg.bot{align-self:flex-start;border-left:3px solid var(--border);padding:2px 0 2px 14px}
+.msg.user{align-self:flex-end;background:var(--acs);color:var(--tx);padding:8px 14px;border-radius:var(--r)}
+.msg.bot{align-self:flex-start}
 .msg.bot:empty::after{content:"thinking…";color:var(--muted)}
-.pair{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-self:stretch}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-self:stretch}
 .pair.n3{grid-template-columns:1fr 1fr 1fr}.pair.n4{grid-template-columns:1fr 1fr 1fr 1fr}
-#chat-withlist label{display:block;white-space:nowrap}
 @media (max-width:760px){.pair{grid-template-columns:1fr}}
-.pair .col{border-left:3px solid var(--border);padding:2px 0 2px 14px}
-.pair .col.tuned{border-left-color:var(--accent)}
-.pair .col small{display:block;font-size:12px;text-transform:none;letter-spacing:.08em;font-weight:650;margin-bottom:4px;color:var(--muted)}
-.pair .col.tuned small{color:var(--accent-ink)}
+.pair .col{border:1px solid var(--bd);border-radius:var(--rs);padding:12px 16px;min-width:0}
+.pair .col small{display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--tx2)}
 .pair .col .txt{white-space:pre-wrap;word-break:break-word;line-height:1.6}
 .pair .col .txt:empty::after{content:"thinking…";color:var(--muted)}
-.composer{display:flex;gap:10px;padding:14px 0 16px;border-top:1px solid var(--border);align-items:flex-end}
+.composer{display:flex;gap:10px;padding:16px 24px;border-top:1px solid var(--border);align-items:flex-end}
 .composer textarea{flex:1;resize:vertical;min-height:44px;max-height:180px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:var(--radius-sm);padding:9px 11px;font:inherit}
 .composer textarea:focus{outline:0;border-color:var(--ink)}
 .cmds td,.cmds th{padding:9px 12px 9px 0}
@@ -763,7 +760,7 @@ body.ropen #rpanel{transform:none;visibility:visible;box-shadow:-6px 0 16px rgba
 #rpanel .dlcard td.muted:first-child{width:140px}
 #rpanel .pnote{margin:12px 24px 0;padding:8px 12px;background:var(--l2);border-left:3px solid var(--bds);font-size:14px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto}
 .mtab tbody tr[data-side],#datarows tr[data-side],#runs tr[data-side]{cursor:pointer}
-#evsec{margin-bottom:24px}.evup{color:var(--okc)}.evdown{color:var(--badc)}
+.evup{color:var(--okc)}.evdown{color:var(--badc)}
 .mtab tbody tr.on td,#datarows tr.on td,#runs tr.on td{background:var(--sel)}
 /* details panel */
 #panel{position:absolute;top:0;right:0;bottom:0;width:var(--panw,520px);max-width:100%;background:var(--l1);border-left:1px solid var(--bd);display:flex;flex-direction:column;z-index:12;
@@ -1149,15 +1146,23 @@ th.num{font-weight:600}
 .chat-controls .seg button:first-child{border-left:0}
 .chat-controls .seg button:hover{background:var(--l2)}
 .chat-controls .seg button[aria-pressed=true]{background:var(--accent);color:#fff;font-weight:400;border-bottom:0}
-.chat-controls .opt>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);font-size:14px}
-.chat-controls .opt>summary::-webkit-details-marker{display:none}
-.chat-controls .opt>summary::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
-.chat-controls .opt[open]>summary::after{transform:translateY(1px) rotate(-135deg)}
-.chat-controls .opt>summary:hover{background:var(--l2)}
 .chat-controls .btn.small{min-height:32px;padding:0 12px;font-size:14px}
-.chat-controls .opt>div{min-width:300px}.chat-controls .optk{font-size:13px;font-weight:600;color:var(--tx);margin-bottom:-2px}#chat-with{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--bdi)}#chat-with[hidden]{display:none}
-.chat-controls .csep{width:1px;height:20px;background:var(--bdi);margin:0 4px}
-#chat-close{color:#da1e28;border-color:#da1e28}#chat-close:hover{background:#da1e28;color:#fff}.evres label{display:inline-flex;align-items:center;gap:6px;margin-right:16px}.evres label .tip{margin:0}#depsec,#readysec{margin-top:24px}#readyrows td.r{text-align:right}
+#chat-close{color:#da1e28;border-color:#da1e28}#chat-close:hover{background:#da1e28;color:#fff}.evres label{display:inline-flex;align-items:center;gap:6px;margin-right:16px}.evres label .tip{margin:0}#depsec,#readysec,#evsec,#cmpsec{margin-top:24px}#evjobsec{margin-bottom:24px}#evjobsec+#evsec,#evjobsec[hidden]+#evsec{margin-top:0}
+:is(#depsec,#readysec,#evsec,#evjobsec,#cmpsec) td.num{font:inherit;font-variant-numeric:tabular-nums;text-align:right}:is(#depsec,#readysec,#evsec,#evjobsec,#cmpsec) th.num{text-align:right}
+:is(#depsec,#readysec,#evsec,#evjobsec) tbody tr:last-child td{border-bottom:0}:is(#depsec,#readysec,#evsec,#evjobsec) th:first-child:not(.cb),:is(#depsec,#readysec,#evsec,#evjobsec) td:first-child:not(.cb){padding-left:24px}
+.mtab td .two{display:block;overflow:hidden;text-overflow:ellipsis}#evsec td{height:64px}#evsec td.cb{padding-left:24px}#evsec th.cb{padding-left:24px}.dt:is(#evjobsec,#depsec) :is(th.c-jid,td.jidc){padding-left:16px!important;width:auto}.dt:is(#evjobsec,#depsec) td.jidc .jcp{margin-left:6px}.evn{display:inline-block;min-width:44px;font-variant-numeric:tabular-nums}div.xempty{padding:48px 24px!important}#evjobsec:not([hidden])~#cmpempty{margin-top:24px}.evhint{margin-left:auto;align-self:center;color:var(--tx3)}
+.cmpkey{margin-left:auto;display:inline-flex;align-items:center;gap:6px}.cmpkey i{display:inline-block}.cmpkey .k1{width:18px;height:8px;border-radius:2px;background:var(--viz)}.cmpkey .k2{width:2px;height:14px;background:var(--tx);margin-left:12px}
+#cmpsec table{table-layout:fixed;min-width:var(--cmpw,0)}#cmpsec th{height:auto;padding:12px 16px;white-space:normal;vertical-align:bottom}#cmpsec th small{display:block;font-weight:400;color:var(--tx3);font-size:13px}#cmpsec tr>:first-child{padding-left:24px}#cmpsec tr>:last-child{padding-right:24px}#cmpsec tbody tr{cursor:default}#cmpsec tbody tr:last-child td{border-bottom:0}
+.cbar{display:grid;grid-template-columns:minmax(60px,1fr) 44px 48px;align-items:center;gap:10px;font-variant-numeric:tabular-nums}.cbar .t{position:relative;height:10px;border-radius:2px;background:var(--l3)}.cbar .t i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--viz)}.cbar .t u{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--tx)}.cbar b{font-weight:400;text-align:right}.cbar b.hi{font-weight:600}.cbar>span:last-child{text-align:right;font-size:13px}
+.play{display:grid;grid-template-columns:304px minmax(0,1fr);height:clamp(480px,calc(100vh - 190px),760px)}.play[hidden]{display:none}
+.pside{border-right:1px solid var(--bd);padding:16px 0;overflow:auto;display:flex;flex-direction:column}.pside h2{font:600 15px/23px var(--sans);margin:0 0 8px;padding:0 24px}.pside h2:not(:first-child){margin-top:20px;padding-top:16px;border-top:1px solid var(--bd)}
+.epi{display:flex;align-items:center;gap:8px;padding:0 24px 0 0;border-left:2px solid transparent}.epi.on{background:var(--sel);border-left-color:#1677ff}.epi:not(.on):hover{background:var(--hov)}.epi>button{all:unset;flex:1;min-width:0;padding:10px 0 10px 22px;cursor:pointer;line-height:20px}.epi>button:focus-visible{outline:2px solid var(--ac);outline-offset:-2px}.epi>button:disabled{cursor:default}.epi b,.epi span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.epi b{font-weight:500}.epi button span{font-size:13px;color:var(--tx3)}.epi label{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--tx2);cursor:pointer;flex:none}
+.pstart{padding:12px 24px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.pstart .sub{grid-column:1/-1;margin:0}.pside select{height:32px;min-width:0;width:100%;border:1px solid var(--bdi);border-radius:var(--rs);background:var(--l1);color:var(--tx);padding:0 8px;font:inherit;font-size:14px}.pstart .btn{min-height:32px}
+.pset{padding:0 24px;display:grid;gap:6px}.pset label{display:flex;justify-content:space-between;color:var(--tx2);font-size:14px}.pset input[type=range]{width:100%;margin:0 0 10px;accent-color:#1677ff}
+.pmain{display:flex;flex-direction:column;min-width:0;min-height:0}.pmain .msgs{flex:1;min-height:0}.msgs:empty::before{content:"Ask a question to try the model.";margin:auto;color:var(--tx3)}.ptitle{min-width:0;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.ptitle b{font:600 17px/25px var(--sans)}
+.pstats{display:flex;flex-wrap:wrap;gap:4px 28px;margin:0;padding:10px 24px;border-bottom:1px solid var(--bd);font-size:14px}.pstats:empty{display:none}.pstats div{display:flex;gap:6px}.pstats dt{color:var(--tx3)}.pstats dd{margin:0;color:var(--tx);font-variant-numeric:tabular-nums}
+@media (max-width:1180px){.play{grid-template-columns:256px minmax(0,1fr)}}
+#readyrows td.r{text-align:right}
 /* uploads from this computer */
 .upchk{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px;font-size:14px}.upchk li{display:flex;gap:8px;align-items:center}
 .upchk .ic{width:14px;height:14px;flex:none}.upchk .ok .ic{color:var(--ok)}.upchk .no .ic{color:var(--bad)}.upchk .warn .ic{color:var(--tx3)}
@@ -1362,7 +1367,6 @@ odo-s{display:block;transition:transform .6s cubic-bezier(.2,0,.38,.9)}odo-s>i{d
 .mbig .mbody{padding:16px;display:flex;flex-direction:column;align-items:center;gap:8px;overflow:auto;min-height:80px;justify-content:center}
 .mbig .mbody img{max-width:100%;max-height:70vh;object-fit:contain}.mbig .mbody audio{width:420px;max-width:100%}.mbig .mbody video{max-width:100%;max-height:70vh;background:#000}
 .mbig .mcap{font-size:13px;color:var(--tx3)}.mbig .note-card{max-width:520px}
-.cmpstart{display:flex;align-items:center;justify-content:space-between;gap:24px;text-align:left}.cmpstart b{font-size:17px;font-weight:600}.cmpstart p{margin:6px 0 0;color:var(--tx2);max-width:760px;line-height:1.45}.cmpstart .xbtn{flex:none}
 dialog#startbox{transition:width .2s ease}#startbox.withnodes{width:min(1400px,98vw)}#startbox.withnodes .dlgbody{display:grid;grid-template-columns:minmax(0,1fr) 400px;column-gap:24px;align-items:start}
 #startbox.withnodes .dlgbody>*{grid-column:1}#startbox.withnodes #nodepane{grid-column:2;grid-row:1/span 9;position:sticky;top:0;animation:npin .2s ease}
 @keyframes npin{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:none}}
@@ -1677,79 +1681,87 @@ table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!i
   </div>
   <div class="view" data-view="serve" hidden>
     <div class="phead phbtn"><div><h1>Inference</h1><p>Serve one or more models and compare their answers side by side.</p></div><div class="phact"><button class="xbtn" type="button" data-open="serve">Start inference</button></div></div>
-    <div class="agrid" id="ag-serve"></div>
   <div id="chat">
-    <div id="chat-info" class="card note-card" hidden></div>
-    <div id="chat-live" class="card chat" hidden>
-      <div class="chat-head">
-        <div><b id="chat-model"></b> <span class="muted" id="chat-adapter"></span> <span class="chip mono" id="chat-job"></span></div>
-        <div class="chat-controls">
-          <select id="chat-jobsel" hidden aria-label="Which endpoint"></select>
-          <div class="seg" id="chat-mode" role="group" aria-label="Which model answers">
-            <button data-m="tuned" aria-pressed="true">Tuned</button><button data-m="base" aria-pressed="false">Base</button><button data-m="both" aria-pressed="false" title="Ask the tuned and the base model the same question">Both</button>
-          </div>
-          <details class="opt" id="chat-opts"><summary>Options</summary><div>
-            <div id="chat-with" hidden><div class="optk">Compare with other endpoints</div><div id="chat-withlist"></div></div>
-            <div class="optk">Answers</div>
-            <label class="muted" title="Higher gives more varied answers">Creativity <input id="chat-temp" type="range" min="0" max="1.5" step="0.1" value="0.7"></label>
-            <label class="muted">Longest answer <select id="chat-max" aria-label="Longest answer in tokens"><option>128</option><option selected>256</option><option>512</option><option>1024</option></select></label></div></details>
-          <button class="btn small" id="chat-clear" type="button">Clear</button>
-          <span class="csep" aria-hidden="true"></span><button class="btn small" id="chat-close" type="button" title="Stops the endpoint and frees its GPU node">Stop endpoint</button>
+    <section class="dt" id="chat-info" aria-label="Chat" hidden></section>
+    <section class="dt play" id="chat-live" aria-label="Chat" hidden>
+      <aside class="pside">
+        <h2>Endpoints</h2>
+        <div id="chat-withlist"></div>
+        <h2>Answers</h2>
+        <div class="pset">
+          <label for="chat-temp">Creativity<output id="chat-tempv">0.7</output></label>
+          <input id="chat-temp" type="range" min="0" max="1.5" step="0.1" value="0.7" title="Higher gives more varied answers">
+          <label for="chat-max">Longest answer</label>
+          <select id="chat-max" aria-label="Longest answer in tokens"><option value="128">128 tokens</option><option value="256" selected>256 tokens</option><option value="512">512 tokens</option><option value="1024">1024 tokens</option></select>
         </div>
+      </aside>
+      <div class="pmain">
+        <div class="chat-head">
+          <div class="ptitle"><b id="chat-model"></b><span class="muted" id="chat-adapter"></span></div>
+          <div class="chat-controls">
+            <div class="seg" id="chat-mode" role="group" aria-label="Which model answers">
+              <button data-m="tuned" aria-pressed="true">Tuned</button><button data-m="base" aria-pressed="false">Base</button><button data-m="both" aria-pressed="false" title="Ask the tuned and the base model the same question">Both</button>
+            </div>
+            <button class="btn small" id="chat-clear" type="button">Clear</button>
+            <button class="btn small" id="chat-close" type="button" title="Stops the endpoint and frees its GPU node">Stop endpoint</button>
+          </div>
+        </div>
+        <dl class="pstats" id="chat-stats"></dl>
+        <div class="msgs" id="chat-msgs" aria-live="polite"></div>
+        <div class="attached" id="chat-files" hidden></div>
+        <form class="composer" id="chat-form">
+          <button class="btn" id="chat-attachbtn" type="button" hidden title="Attach an image, a video or an audio file">Attach</button>
+          <input id="chat-file" type="file" multiple hidden>
+          <textarea id="chat-input" rows="2" placeholder="Ask a question. Enter sends, Shift+Enter starts a new line." aria-label="Your message"></textarea>
+          <button class="btn primary" id="chat-send" type="submit">Send</button><button class="btn" id="chat-stop" type="button" hidden>Stop</button>
+        </form>
       </div>
-      <div class="msgs" id="chat-msgs" aria-live="polite"></div>
-      <div class="attached" id="chat-files" hidden></div>
-      <form class="composer" id="chat-form">
-        <button class="btn" id="chat-attachbtn" type="button" hidden title="Attach an image, a video or an audio file">Attach</button>
-        <input id="chat-file" type="file" multiple hidden>
-        <textarea id="chat-input" rows="2" placeholder="Ask the model something … (Enter sends, Shift+Enter starts a new line)" aria-label="Your message"></textarea>
-        <button class="btn primary" id="chat-send" type="submit">Send</button><button class="btn" id="chat-stop" type="button" hidden>Stop</button>
-      </form>
-    </div>
+    </section>
   </div>
-  <section id="depsec" hidden>
-    <h2>Endpoints <span class="count" id="depcount">0</span></h2>
-    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="depq" type="search" placeholder="Filter by model or job ID" autocomplete="off"></label><div class="tabs" id="deptabs" role="tablist" aria-label="Filter by status"></div></div></div>
-    <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:15%"><col style="width:31%"><col style="width:19%"><col style="width:12%"><col style="width:150px"><col style="width:96px"></colgroup>
+  <section class="dt" id="depsec" aria-labelledby="dep-h" hidden>
+    <div class="dth"><h2 id="dep-h">All endpoints</h2><span>Running now and recently ended</span></div>
+    <div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="depq" type="search" placeholder="Filter by model or job ID" autocomplete="off"></label><div class="tabs" id="deptabs" role="tablist" aria-label="Filter by status"></div></div>
+    <div class="tw"><table class="mtab">
+      <colgroup><col style="width:15%"><col style="width:33%"><col style="width:19%"><col style="width:12%"><col><col style="width:96px"></colgroup>
       <thead><tr><th class="sortable" data-sk="dep:st">Status<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="dep:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Where</th><th class="num sortable" data-sk="dep:secs"><svg class="ic sa"><use href="#i-sort"/></svg>Elapsed</th><th class="sortable c-jid" data-sk="dep:id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th><th><span class="vh">Actions</span></th></tr></thead>
       <tbody id="deprows"></tbody>
-    </table></div><div id="pg-dep"></div></div>
+    </table></div><div id="pg-dep"></div>
   </section>
-  <section id="readysec" hidden>
-    <h2>Ready to serve <span class="count" id="readycount">0</span></h2>
-    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="readyq" type="search" placeholder="Filter by name" autocomplete="off"></label><div class="tabs" id="readytabs" role="tablist" aria-label="Filter by kind"></div></div></div>
-    <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:30%"><col style="width:34%"><col style="width:18%"><col style="width:18%"></colgroup>
+  <section class="dt" id="readysec" aria-labelledby="ready-h" hidden>
+    <div class="dth"><h2 id="ready-h">Ready to serve</h2><span>Models you can start an endpoint for</span></div>
+    <div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="readyq" type="search" placeholder="Filter by name" autocomplete="off"></label><div class="tabs" id="readytabs" role="tablist" aria-label="Filter by kind"></div></div>
+    <div class="tw"><table class="mtab">
+      <colgroup><col style="width:32%"><col style="width:38%"><col style="width:18%"><col style="width:12%"></colgroup>
       <thead><tr><th class="sortable" data-sk="ready:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th>What it is</th><th class="sortable" data-sk="ready:t">Added<svg class="ic sa"><use href="#i-sort"/></svg></th><th><span class="vh">Actions</span></th></tr></thead>
       <tbody id="readyrows"></tbody>
-    </table></div><div id="pg-ready"></div></div>
+    </table></div><div id="pg-ready"></div>
   </section>
   </div>
   <div class="view" data-view="evaluate" hidden>
     <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="btn" type="button" data-menu="eval-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
-  <h3 class="subhead">Scores</h3>
-  <section id="evsec" hidden>
-    <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:25%"><col style="width:18%"><col style="width:9%"><col style="width:15%"><col style="width:18%"><col style="width:11%"><col style="width:56px"></colgroup>
-      <thead><tr><th class="sortable" data-sk="ev:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Registered as</th><th class="num sortable" data-sk="ev:n"><svg class="ic sa"><use href="#i-sort"/></svg>Tests</th><th class="num sortable" data-sk="ev:avg"><svg class="ic sa"><use href="#i-sort"/></svg>Change vs base</th><th>Best test</th><th class="sortable" data-sk="ev:started">Trained<svg class="ic sa"><use href="#i-sort"/></svg></th><th><span class="vh">Actions</span></th></tr></thead>
-      <tbody id="evrows"></tbody>
-    </table></div><div id="pg-ev"></div></div>
-  </section>
-  <section id="cmpsec" hidden>
-    <h2>Compare models</h2>
-    <div class="card" id="cmp" style="padding:14px 16px"></div>
-  </section>
-    <div id="cmpempty" class="card note-card">No scores yet. A model appears here when its benchmark finishes.</div>
-  <section id="evjobsec" hidden>
-    <h3 class="subhead">Evaluation jobs</h3>
-    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="ejq" type="search" placeholder="Filter by name or job ID" autocomplete="off"></label><div class="tabs" id="ejtabs" role="tablist" aria-label="Filter by status"></div></div></div>
-    <div class="card tablebox"><div class="scroll"><table class="mtab">
-      <colgroup><col style="width:16%"><col style="width:28%"><col style="width:14%"><col><col style="width:150px"></colgroup>
+  <section class="dt" id="evjobsec" aria-labelledby="ej-h" hidden>
+    <div class="dth"><h2 id="ej-h">Evaluation jobs</h2><span id="ej-sub"></span></div>
+    <div class="tb" id="ejtb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="ejq" type="search" placeholder="Filter by name or job ID" autocomplete="off"></label><div class="tabs" id="ejtabs" role="tablist" aria-label="Filter by status"></div></div>
+    <div class="tw"><table class="mtab">
+      <colgroup><col style="width:15%"><col style="width:26%"><col style="width:14%"><col><col style="width:150px"></colgroup>
       <thead><tr><th class="sortable" data-sk="ej:st">Status<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="ej:name">Evaluation<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="ej:kind">Kind<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Details</th><th class="sortable c-jid" data-sk="ej:id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th></tr></thead>
       <tbody id="evjobs"></tbody>
-    </table></div></div>
+    </table></div><div id="pg-ej"></div>
   </section>
+  <section class="dt" id="evsec" aria-labelledby="ev-h" hidden>
+    <div class="dth"><h2 id="ev-h">Scores</h2><span>Change from the base model, in percentage points</span></div>
+    <div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="evq" type="search" placeholder="Filter by model or base model" autocomplete="off"></label><span class="evhint" id="evhint"></span></div>
+    <div class="tw"><table class="mtab">
+      <colgroup><col style="width:52px"><col><col style="width:8%"><col style="width:10%"><col style="width:21%"><col style="width:21%"><col style="width:10%"><col style="width:56px"></colgroup>
+      <thead><tr><th class="cb"><span class="vh">Compare</span></th><th class="sortable" data-sk="ev:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="num sortable" data-sk="ev:n"><svg class="ic sa"><use href="#i-sort"/></svg>Tests</th><th class="num sortable" data-sk="ev:avg"><svg class="ic sa"><use href="#i-sort"/></svg>Average</th><th>Best test</th><th>Weakest test</th><th class="sortable" data-sk="ev:started">Trained<svg class="ic sa"><use href="#i-sort"/></svg></th><th><span class="vh">Actions</span></th></tr></thead>
+      <tbody id="evrows"></tbody>
+    </table></div><div id="pg-ev"></div>
+  </section>
+  <section class="dt" id="cmpsec" aria-labelledby="cmp-h" hidden>
+    <div class="dth"><h2 id="cmp-h">Comparison</h2><span>Percent correct on each test</span><span class="cmpkey" aria-hidden="true"><i class="k1"></i>Tuned<i class="k2"></i>Base</span></div>
+    <div id="cmp"></div>
+  </section>
+  <section class="dt" id="cmpempty" aria-labelledby="ce-h"><div class="dth"><h2 id="ce-h">Scores</h2><span>Change from the base model, in percentage points</span></div><div class="xempty"><b>No scores yet</b>Use New evaluation to benchmark a model. Its scores appear here when the job finishes.</div></section>
   </div>
   <div class="view" data-view="registry" hidden>
     <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or saved as full models.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="model-add" aria-haspopup="menu">Add model<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
@@ -2706,10 +2718,10 @@ document.addEventListener("click",function(e){
   b.disabled=true; postLaunch({kind:"download",action:"cancel",id:b.getAttribute("data-dl-cancel")}).then(function(){ watchTask(); });
 });
 /* ---- pages of 25 rows under the Datasets, Models and Training tables, like the Jobs list ---- */
-var PG={}, PGS=25, PG_SIZES=[5,10,25,50,100], PG_DEF={hr:5,ha:5};
+var PG={}, PGS=25, PG_SIZES=[5,10,25,50,100], PG_DEF={hr:5,ha:5}, PG_FIX={ev:10,ej:5,dep:5,ready:10};
 var PG_AUTO={};   /* rows that fit the screen, per list, until the user picks a size */
 function pgChosen(k){ var n=0; try{ n=+localStorage.getItem("exa-pgs2-"+k)||0; }catch(e){} return PG_SIZES.indexOf(n)>=0?n:0; }
-function pgSize(k){ return PG_DEF[k]||pgChosen(k)||PG_AUTO[k]||PGS; }   /* Home cards: always 5, no picker */
+function pgSize(k){ return PG_DEF[k]||pgChosen(k)||PG_FIX[k]||PG_AUTO[k]||PGS; }   /* Home cards: always 5, no picker */
 function pgFit(){ clearTimeout(pgFit.t); pgFit.t=setTimeout(pgFitNow,40); }
 function pgFitNow(){
   var c=$("#content"), inner=c&&c.querySelector(".inner"); if(!inner||!c.clientHeight) return;
@@ -2717,7 +2729,7 @@ function pgFitNow(){
   clearTimeout(pgFitNow.r); pgFitNow.r=setTimeout(function(){ pgFitNow.n=0; },800);
   var free=c.clientHeight-inner.offsetHeight, MIN=3, todo=[];
   Object.keys(PG_DRAW).concat("j").forEach(function(k){
-    if(PG_DEF[k]||pgChosen(k)) return;
+    if(PG_DEF[k]||PG_FIX[k]||pgChosen(k)) return;
     var el=k==="j"?$("#pgz"):document.getElementById("pg-"+k); if(!el) return; var box=k==="j"?$("#rows"):el.parentNode; if(!box||!box.offsetParent) return;
     var tb=k==="j"?$("#rows"):box.querySelector("tbody"); if(!tb) return;
     var rows=tb.querySelectorAll("tr[data-id],tr[data-side],tr:not(:only-child)"), cur=rows.length; if(!cur) return;
@@ -3228,7 +3240,6 @@ function offer(){
   offers.sweep={ic:"list",t:"Hyperparameter sweep",d:"One run per learning rate or rank, compared side by side",attrs:'data-open="sweep"'};
   offers.resume={ic:"resume",t:"Resume from checkpoint",d:"Continue a stopped run where it left off",attrs:'data-open="resume"'};
   var chatReady=jobs.some(function(j){return j.kind==="serve"&&j.state==="RUNNING"&&j.serve&&j.serve.ready});   /* an endpoint is up: its chat; else start one */
-  offers.serving=jobs.filter(function(j){return j.kind==="serve"&&j.state==="RUNNING"}).map(function(j){ return {ic:"chat",t:"Endpoint #"+j.id,d:"Running now: open the chat",attrs:'data-go="serve" data-scroll="#chat-live"'}; });
   offers.saved=refs.slice(0,5).map(function(x){
     var base=(x.v.base_model||"").split("/").filter(Boolean).pop()||"", al=(x.v.aliases||[]).join(", ");
     return {ic:"box",t:x.m+":"+x.v.version,d:[base,al].filter(Boolean).join(" · ")||"saved model",attrs:'data-open="serve" data-run="'+esc(x.v.run_id)+'"'};
@@ -3320,7 +3331,6 @@ function renderMenus(){
     folders+(folders?"<hr>":"")+settingsHtml()+"<hr>"+
     urow("save","Hugging Face access","Your key, for private and gated repositories",'data-act="dl-access"')+
     urow("logout","Log out",PROXY?"Sign out of the portal":"Stop this page; your jobs keep running",'data-act="logout"')+'</div>';
-  $("#ag-serve").innerHTML=cards(offers.serving);
   var groupHeading=function(t){ return '<div class="agh">'+esc(t)+'</div>'; };
   $("#ag-monitor").innerHTML=(offers.mlpages.length?cards(offers.mlpages):'<p class="muted">MLflow is not available in this session.</p>')+
     (offers.files||offers.active?groupHeading("Portal")+cards(ok([offers.files,offers.active])):"");
@@ -3372,7 +3382,7 @@ var MENUS={docs:"",user:""};
 function closeMenus(){ closePop(); }
 $("#brand").addEventListener("click",function(e){ e.preventDefault(); closeMenus(); go("home"); });
 document.addEventListener("click",function(e){
-  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.phact [data-open],.cmpstart [data-open],.ni,.xmi,.hstrip [data-go],.glance [data-go],.hlist [data-go],.hmore [data-go]"); if(!it||it.classList.contains("off")) return;
+  var it=e.target.closest(".mi,.sumtile,.h2row [data-open],.phact [data-open],.ni,.xmi,.hstrip [data-go],.glance [data-go],.hlist [data-go],.hmore [data-go]"); if(!it||it.classList.contains("off")) return;
   if(it.getAttribute("data-act")==="wd-copy"){ var wp=it.getAttribute("data-path")||"";      /* the menu stays open; the row says it worked */
     (navigator.clipboard?navigator.clipboard.writeText(wp):Promise.reject()).then(function(){ rowCopied(it); }).catch(function(){ window.prompt("Copy this:",wp); });
     return; }
@@ -3432,9 +3442,9 @@ $("#bye-ok").addEventListener("click",function(){
 /* ---- compare benchmarked models ---- */
 var compareSelection={};
 function evStats(r){
-  var sc=r.lm_scores||{}, ks=Object.keys(sc), d=[], best=null;
-  ks.forEach(function(k){ var x=sc[k]; if(x&&x.tuned!=null&&x.base!=null){ d.push(x.tuned-x.base); if(!best||x.tuned-x.base>best.d) best={k:k,d:x.tuned-x.base}; } });
-  return {n:ks.length,avg:d.length?d.reduce(function(a,b){return a+b},0)/d.length:null,best:best};
+  var sc=r.lm_scores||{}, ks=Object.keys(sc), d=[], best=null, worst=null;
+  ks.forEach(function(k){ var x=sc[k]; if(x&&x.tuned!=null&&x.base!=null){ d.push(x.tuned-x.base); if(!best||x.tuned-x.base>best.d) best={k:k,d:x.tuned-x.base}; if(!worst||x.tuned-x.base<worst.d) worst={k:k,d:x.tuned-x.base}; } });
+  return {n:ks.length,avg:d.length?d.reduce(function(a,b){return a+b},0)/d.length:null,best:best,worst:d.length>1?worst:null};
 }
 function evChange(v){ return v==null?'<span class="muted">–</span>':'<span class="'+(v>0.005?"evup":v<-0.005?"evdown":"muted")+'">'+(v>=0?"+":"")+(100*v).toFixed(1)+'</span>'; }
 /* the Evaluation row's menu: the same actions as its side panel */
@@ -3457,41 +3467,51 @@ function renderEvJobs(){
       det:wait?(j.reason?"Waiting: "+waitText(j.reason):"Waiting for nodes"):"Running for "+hms(j.elapsed_s||0)+(j.node_list?" on "+j.node_list:"")}); });
   (s.ended||[]).filter(isEv).forEach(function(j){ if(seen[j.id]||j.state==="COMPLETED") return; var c=j.state==="CANCELLED";
     rows.push({id:j.id,name:jobLabel(j),kind:/judge/.test(j.kind+j.name)?"LLM judge":"Benchmark",st:c?"cancelled":"failed",label:c?"Cancelled":"Failed",
-      det:(c?"Cancelled":"Stopped with exit code "+String(j.exit_code||"").split(":")[0])+(j.elapsed_s?" after "+hms(j.elapsed_s):"")+". Open the job for its log."}); });
-  $("#evjobsec").hidden=!rows.length;
+      det:(c?"Cancelled":"Stopped with exit code "+String(j.exit_code||"").split(":")[0])+(j.elapsed_s?" after "+hms(j.elapsed_s):"")}); });
+  $("#evjobsec").hidden=!rows.length; $("#ejtb").hidden=rows.length<=5&&!EJF.q&&EJF.tab==="all";
   var cnt={all:rows.length}; rows.forEach(function(r){ cnt[r.st]=(cnt[r.st]||0)+1; });
+  $("#ej-sub").textContent=["running","queued","failed","cancelled"].filter(function(k){return cnt[k]}).map(function(k){return cnt[k]+" "+k}).join(", ");
   $("#ejtabs").innerHTML=[["all","All"],["running","Running"],["queued","Queued"],["failed","Failed"],["cancelled","Cancelled"]].map(function(t){ return '<button role="tab" data-ejt="'+t[0]+'" aria-selected="'+(EJF.tab===t[0])+'" class="'+(EJF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(cnt[t[0]]||0)+'</span></button>'; }).join("");
   var q=EJF.q.toLowerCase();
-  rows=sortList("ej",rows.filter(function(r){ return (EJF.tab==="all"||r.st===EJF.tab)&&(!q||(r.name+" "+r.id+" "+r.kind).toLowerCase().indexOf(q)>=0); }));
-  $("#evjobs").innerHTML=(rows.length?"":'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>')+rows.map(function(r){ return '<tr data-evjob="'+esc(r.id)+'" style="cursor:pointer" title="Open this job"><td><span class="st">'+stIcon(r.st)+r.label+'</span></td><td><b>'+esc(r.name)+'</b></td><td>'+r.kind+'</td><td class="muted ell" title="'+esc(r.det)+'">'+esc(r.det)+'</td>'+jidCell(r.id)+'</tr>'; }).join("");
+  rows=pageOf("ej",rows.filter(function(r){ return (EJF.tab==="all"||r.st===EJF.tab)&&(!q||(r.name+" "+r.id+" "+r.kind).toLowerCase().indexOf(q)>=0); }));
+  $("#evjobs").innerHTML=(rows.length?"":'<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>')+rows.map(function(r){ return '<tr data-evjob="'+esc(r.id)+'" style="cursor:pointer" title="Open this job"><td><span class="st">'+stIcon(r.st)+r.label+'</span></td><td><b style="font-weight:500">'+esc(r.name)+'</b></td><td>'+r.kind+'</td><td class="muted ell" title="'+esc(r.det)+'">'+esc(r.det)+'</td>'+jidCell(r.id)+'</tr>'; }).join("");
 }
 document.addEventListener("click",function(e){ var t=e.target.closest&&e.target.closest("[data-evjob]"); if(!t||e.target.closest("[data-jcp],summary,details")) return; var id=Number(t.getAttribute("data-evjob")); go("home"); setTimeout(function(){ jselect(id); },0); });
+/* two models from the start, so the comparison is never an empty box; after that the ticks are the user's */
+var CMP_MAX=4, cmpTouched=false, EVQ="";
+document.addEventListener("input",function(e){ if(e.target.id==="evq"){ EVQ=e.target.value; PG.ev=0; renderCompare(); } });
+function testName(k){ return esc(k.replace(/_/g," ")); }
+function setHtml(el,h){ if(el._h!==h){ el._h=h; el.innerHTML=h; } }     /* the page redraws every few seconds: leave what has not changed */
 function renderCompare(){
   renderEvJobs();
-  var runs=(state.runs||[]).filter(function(r){return r.lm_scores&&Object.keys(r.lm_scores).length});
-  $("#evsec").hidden=!runs.length;
+  var runs=(state.runs||[]).filter(function(r){return r.lm_scores&&Object.keys(r.lm_scores).length}).sort(function(a,b){ return (b.started||0)-(a.started||0); });
+  $("#evsec").hidden=!runs.length; $("#cmpempty").hidden=runs.length>0;
+  if(!runs.length){ $("#cmpsec").hidden=true; return; }
+  if(!cmpTouched) runs.forEach(function(r,i){ compareSelection[r.run_id]=i<2; });
   var reg={}; (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ (reg[v.run_id]=reg[v.run_id]||[]).push(m.name+" v"+v.version); }); });
-  $("#evrows").innerHTML=pageOf("ev",runs.slice().sort(function(a,b){ return (b.started||0)-(a.started||0); })).map(function(r){ var st=evStats(r);
-    return '<tr data-side="eval|'+esc(r.run_id)+'"><td><b>'+esc(r.name)+'</b></td><td class="muted">'+esc((reg[r.run_id]||[]).join(", ")||"–")+'</td><td class="num">'+st.n+'</td><td class="num">'+evChange(st.avg)+'</td><td class="muted">'+(st.best?esc(st.best.k.replace(/_/g," "))+" "+evChange(st.best.d):"–")+'</td><td class="muted">'+(r.started?ago(r.started):"")+'</td><td class="dact">'+rowActs([riaBtn("eye","Open the scores",'data-ropen="1"')],"",[])+'</td></tr>'; }).join("");
+  var q=EVQ.toLowerCase(), base=function(r){ return String(r.model||"").split("/").filter(Boolean).pop()||""; };
+  var hit=runs.filter(function(r){ return !q||(r.name+" "+base(r)+" "+(reg[r.run_id]||[]).join(" ")).toLowerCase().indexOf(q)>=0; });
+  var one=function(x){ return x?'<span class="evn">'+evChange(x.d)+"</span>"+testName(x.k):'<span class="muted">–</span>'; };
+  setHtml($("#evrows"),pageOf("ev",hit).map(function(r){ var st=evStats(r), rid=esc(r.run_id), sub=[base(r),(reg[r.run_id]||[]).join(", ")].filter(Boolean).join(" · ");
+    return '<tr data-side="eval|'+rid+'"><td class="cb"><input type="checkbox" data-cmp="'+rid+'"'+(compareSelection[r.run_id]?" checked":"")+' aria-label="Compare '+esc(r.name)+'"></td><td><span class="two" style="font-weight:500">'+esc(r.name)+'</span>'+(sub?'<span class="sb" title="'+esc(sub)+'">'+esc(sub)+'</span>':'')+'</td><td class="num">'+st.n+'</td><td class="num">'+evChange(st.avg)+'</td><td class="ell">'+one(st.best)+'</td><td class="ell">'+one(st.worst)+'</td><td>'+(r.started?ago(r.started):"–")+'</td><td class="dact">'+rowActs([riaBtn("eye","Open the scores",'data-ropen="1"')],"",[])+'</td></tr>'; }).join("")||
+    '<tr><td colspan="8" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>');
   sideMark(); if(RS&&RS.key.indexOf("eval|")===0) sideRefresh();
-  $("#cmpsec").hidden=!runs.length; $("#cmpempty").hidden=runs.length>0; if(!runs.length) return;
   var chosen=runs.filter(function(r){return compareSelection[r.run_id]});
+  $("#evhint").textContent=chosen.length?chosen.length+" of up to "+CMP_MAX+" compared below":"Tick models to compare them";
+  $("#cmpsec").hidden=!chosen.length; if(!chosen.length) return;
   var keys=[]; chosen.forEach(function(r){ Object.keys(r.lm_scores).forEach(function(k){ if(keys.indexOf(k)<0) keys.push(k); }); }); keys.sort();
-  var h='<div class="chips">'+runs.map(function(r){ return '<button type="button" class="chipb" data-cmp="'+esc(r.run_id)+'" aria-pressed="'+(compareSelection[r.run_id]?"true":"false")+'">'+esc(r.name)+'</button>'; }).join("")+'</div>';
-  if(!chosen.length) h+='<div class="sub" style="margin-top:8px">Pick the models to put side by side. Each was benchmarked on its own with Benchmark; the score of the base model it started from is shown next to its own.</div>';
-  else {
-    var pct=function(v){ return v==null?"–":(100*v).toFixed(1); };
-    h+='<div class="scroll" style="margin-top:10px"><table><thead><tr><th>Test</th>'+chosen.map(function(r){return '<th class="num">'+esc(r.name)+'<div class="muted" style="font-weight:400">tuned (base)</div></th>'}).join("")+'</tr></thead><tbody>'+
-      keys.map(function(k){
-        var best=-1, vals=chosen.map(function(r){ var x=r.lm_scores[k]; return x&&x.tuned!=null?x.tuned:null; });
-        vals.forEach(function(v){ if(v!=null&&v>best) best=v; });
-        return '<tr><td>'+esc(k.replace(/_/g," "))+'</td>'+chosen.map(function(r,i){ var x=r.lm_scores[k]||{}; var top=vals[i]!=null&&vals[i]===best&&chosen.length>1;
-          return '<td class="num"'+(top?' style="font-weight:600"':"")+'>'+pct(x.tuned)+' <span class="muted">('+pct(x.base)+')</span></td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table></div>'+
-      '<div class="sub" style="margin-top:6px">Scores are percent. The best tuned score in each row is bold. Models with different base models are comparable only on the same test and the same number of examples.</div>';
-  }
-  $("#cmp").innerHTML=h;
+  var pct=function(v){ return (100*v).toFixed(1); }, w=function(v){ return Math.max(0,Math.min(100,100*v)).toFixed(1)+"%"; };
+  $("#cmpsec").style.setProperty("--cmpw",(200+chosen.length*230)+"px");
+  setHtml($("#cmp"),'<div class="tw"><table><colgroup><col style="width:200px">'+chosen.map(function(){return "<col>"}).join("")+'</colgroup><thead><tr><th>Test</th>'+chosen.map(function(r){return '<th>'+esc(r.name)+'<small>'+(base(r)?"Base: "+esc(base(r)):"&nbsp;")+'</small></th>'}).join("")+'</tr></thead><tbody>'+
+    keys.map(function(k){
+      var best=-1; chosen.forEach(function(r){ var x=r.lm_scores[k]; if(x&&x.tuned!=null&&x.tuned>best) best=x.tuned; });
+      return '<tr><td>'+testName(k)+'</td>'+chosen.map(function(r){ var x=r.lm_scores[k]||{}; if(x.tuned==null) return '<td class="muted">Not tested</td>';
+        return '<td><div class="cbar" title="'+esc(r.name)+": "+pct(x.tuned)+(x.base!=null?", base "+pct(x.base):"")+'"><div class="t"><i style="width:'+w(x.tuned)+'"></i>'+(x.base!=null?'<u style="left:'+w(x.base)+'"></u>':'')+'</div><b'+(chosen.length>1&&x.tuned===best?' class="hi"':'')+'>'+pct(x.tuned)+'</b>'+(x.base!=null?evChange(x.tuned-x.base):'<span></span>')+'</div></td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table></div>');
 }
-document.addEventListener("click", function(e){ var b=e.target.closest&&e.target.closest("[data-cmp]"); if(!b||!b.closest("#cmp,#rpanel,#evrows")) return; closeRowMenus(); var id=b.getAttribute("data-cmp"); compareSelection[id]=!compareSelection[id]; renderCompare(); if(b.closest("#rpanel")) evDetails(id,true); });
+document.addEventListener("click", function(e){ var b=e.target.closest&&e.target.closest("[data-cmp]"); if(!b||!b.closest("#rpanel,#evrows")) return; closeRowMenus(); var id=b.getAttribute("data-cmp"), panel=!!b.closest("#rpanel");
+  cmpTouched=true;
+  if(!compareSelection[id]&&Object.keys(compareSelection).filter(function(k){return compareSelection[k]}).length>=CMP_MAX){ if(b.type==="checkbox") b.checked=false; toast("Up to "+CMP_MAX+" models at once. Untick one first."); return; }
+  compareSelection[id]=!compareSelection[id]; renderCompare(); if(panel) evDetails(id,true); else { var n=document.querySelector('#evrows [data-cmp="'+CSS.escape(id)+'"]'); if(n) n.focus(); } });
 
 /* ---- side panel ---- */
 function renderSide(){
@@ -3650,25 +3670,26 @@ function copyCmd(text,btn){
   (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(done).catch(function(){ window.prompt("Copy this command:",text); });
 }
 /* the Inference page under the chat: endpoints of the last day, and the models that can be deployed now */
+var ENGINES={vllm:"vLLM",sglang:"SGLang",ray:"Ray Serve"};
 var DPF={q:"",tab:"all"}, RDF={q:"",tab:"all"};
 document.addEventListener("input",function(e){ if(e.target.id==="depq"){ DPF.q=e.target.value; PG.dep=0; renderDeploy(); } else if(e.target.id==="readyq"){ RDF.q=e.target.value; PG.ready=0; renderDeploy(); } });
 document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#deptabs [data-dept],#readytabs [data-rdyt]"); if(!b) return; if(b.hasAttribute("data-dept")){ DPF.tab=b.getAttribute("data-dept"); PG.dep=0; } else { RDF.tab=b.getAttribute("data-rdyt"); PG.ready=0; } renderDeploy(); });
 function renderDeploy(){
-  var eps=jrows().filter(function(r){ return r.k==="serve"; }).sort(function(a,b){ return b.id-a.id; });
-  $("#depsec").hidden=!eps.length; $("#depcount").textContent=eps.length;
+  var eps=jrows().filter(function(r){ return r.k==="serve"; }).map(function(r){ return r.st==="serving"&&!(r.j.serve&&r.j.serve.ready)?Object.assign({},r,{st:"running"}):r; }).sort(function(a,b){ return b.id-a.id; });   /* up, but still loading its model */
+  $("#depsec").hidden=!eps.length;
   var dc={all:eps.length}; eps.forEach(function(r){ dc[r.st]=(dc[r.st]||0)+1; });
-  $("#deptabs").innerHTML=[["all","All"],["serving","Serving"],["running","Starting"],["queued","Queued"],["completed","Completed"],["failed","Failed"],["cancelled","Cancelled"]].filter(function(t){ return t[0]==="all"||dc[t[0]]; }).map(function(t){ return '<button role="tab" data-dept="'+t[0]+'" aria-selected="'+(DPF.tab===t[0])+'" class="'+(DPF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(dc[t[0]]||0)+'</span></button>'; }).join("");
+  $("#deptabs").innerHTML=[["all","All"],["serving","Serving"],["running","Loading"],["queued","Queued"],["completed","Completed"],["failed","Failed"],["cancelled","Cancelled"]].filter(function(t){ return t[0]==="all"||dc[t[0]]; }).map(function(t){ return '<button role="tab" data-dept="'+t[0]+'" aria-selected="'+(DPF.tab===t[0])+'" class="'+(DPF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(dc[t[0]]||0)+'</span></button>'; }).join("");
   var dq=DPF.q.toLowerCase();
   eps=eps.filter(function(r){ var sv=(r.j&&r.j.serve)||{}; return (DPF.tab==="all"||r.st===DPF.tab)&&(!dq||(String(sv.model||"")+" "+((r.run&&r.run.name)||r.name)+" "+r.id).toLowerCase().indexOf(dq)>=0); });
   if(!eps.length&&dc.all) $("#deprows").innerHTML='<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>'; else
   $("#deprows").innerHTML=pageOf("dep",eps).map(function(r){ var sv=(r.j&&r.j.serve)||{};
     var model=sv.model||((r.run&&r.run.name)||r.name);
     var t=r.secs!=null?(r.ended||r.st==="queued"?hms(r.secs):liveHms(r.secs,r.j&&r.j.limit_s)):"–";
-    return '<tr data-dep="'+r.id+'"><td>'+stTag(r.st)+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.engine?'<span class="sb" style="display:block" >'+esc(sv.engine)+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+t+'</td>'+jidCell(r.id)+'<td class="dact">'+rowActs([riaBtn("eye","Open the job",'data-depopen="1"')],"dep|"+r.id,/failed|cancelled|completed/.test(r.st)?['<button class="btn small" type="button" data-restart="'+r.id+'" title="Start the same endpoint again: same model, settings, partition and time limit.">Restart</button>']:[])+'</td></tr>'; }).join("");
+    return '<tr data-dep="'+r.id+'"><td>'+(r.st==="running"?'<span class="st">'+stIcon("queued")+'Loading</span>':stTag(r.st))+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.adapter||sv.engine?'<span class="sb">'+esc([sv.adapter,ENGINES[sv.engine]||sv.engine].filter(Boolean).join(" · "))+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+t+'</td>'+jidCell(r.id)+'<td class="dact">'+rowActs([riaBtn("eye","Open the job",'data-depopen="1"')],"dep|"+r.id,/failed|cancelled|completed/.test(r.st)?['<button class="btn small" type="button" data-restart="'+r.id+'" title="Start the same endpoint again: same model, settings, partition and time limit.">Restart</button>']:[])+'</td></tr>'; }).join("");
   var ready=[];
   (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ ready.push({t:Number(v.created||0)/1000||0,name:m.name,k:"adapter",n:m.name+" "+(v.run_name||""),h:'<tr data-side="model|'+esc(m.name)+'|'+esc(v.version)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b> <span class="muted">v'+esc(v.version)+'</span></td><td class="muted">Trained'+(v.run_name?" in "+esc(v.run_name):"")+(v.eval_loss?" · eval loss "+esc(v.eval_loss):"")+'</td><td class="muted">–</td><td class="dact">'+rowActs([riaBtn("eye","Open details",'data-ropen="1"'),riaBtn("deploy","Start inference",'data-open="serve" data-run="'+esc(v.run_id)+'"')],"",[])+'</td></tr>'}); }); });
   ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ ready.push({t:m.date||0,name:m.name,k:m.source==="merged"?"full":(m.source==="folder"||m.source==="upload")?"added":"downloaded",n:m.name+" "+(m.base||"")+" "+(m.repo||""),h:'<tr data-side="mdir|'+esc(m.path)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b></td><td class="muted">'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</td><td class="muted">'+(m.date?ago(m.date):"–")+'</td><td class="dact">'+rowActs([riaBtn("eye","Open details",'data-ropen="1"'),riaBtn("deploy","Start inference",'data-dep-path="'+esc(m.path)+'"')],"",[])+'</td></tr>'}); });
-  $("#readysec").hidden=!ready.length; $("#readycount").textContent=ready.length;
+  $("#readysec").hidden=!ready.length;
   var rc={all:ready.length}; ready.forEach(function(x){ rc[x.k]=(rc[x.k]||0)+1; });
   $("#readytabs").innerHTML=[["all","All"],["adapter","Trained adapters"],["full","Full models"],["downloaded","Downloaded"],["added","Added"]].filter(function(t){ return t[0]==="all"||rc[t[0]]; }).map(function(t){ return '<button role="tab" data-rdyt="'+t[0]+'" aria-selected="'+(RDF.tab===t[0])+'" class="'+(RDF.tab===t[0]?"on":"")+'">'+t[1]+'<span class="n">'+(rc[t[0]]||0)+'</span></button>'; }).join("");
   var rq=RDF.q.toLowerCase();
@@ -3763,8 +3784,8 @@ function renderChat(){
   var info=$("#chat-info"), live=$("#chat-live");
   if(!ready.length){
     live.hidden=true; info.hidden=false; chat.loading=chat.loading||{}; sj.forEach(function(j){ chat.loading[j.id]=true; });
-    info.innerHTML=sj.length?'Loading the model for chat (job #'+esc(sj[0].id)+'). This takes a few minutes; the chat opens here by itself.':
-      '<div class="cmpstart"><div><b>Compare models side by side</b><p>Pick the models to put next to each other: adapters you trained, full models or base models. Each gets its own endpoint, and one question goes to all of them. An adapter can also be compared with its own base model.</p></div><button class="xbtn" type="button" data-open="serve">Choose models</button></div>';
+    setHtml(info,'<div class="dth"><h2>Chat</h2><span>Ask one or more models a question</span></div><div class="xempty">'+(sj.length?'<b>Loading '+esc(sj.map(jobLabel).join(", "))+'</b>Job #'+esc(sj.map(function(j){return j.id}).join(", #"))+'. Loading takes a few minutes; the chat opens here by itself.':
+      '<b>No endpoint is running</b>Use Start inference to load a model. The chat opens here when it is ready.')+'</div>');
     renderDeploy(); return;
   }
   info.hidden=true; live.hidden=false; loadCompareOpts();
@@ -3772,10 +3793,8 @@ function renderChat(){
   chat.job=cur.id;
   if(chat.loading&&chat.loading[cur.id]&&!(chat.announced||{})[cur.id]){ (chat.announced=chat.announced||{})[cur.id]=true; if(routeName()!=="serve"){ toast("The chat for job #"+cur.id+" is ready."); go("serve","#chat-live"); } }
   $("#chat-model").textContent=cur.serve.model||cur.name;
-  $("#chat-adapter").textContent=cur.serve.adapter?"+ adapter "+cur.serve.adapter:"(no adapter: the base model only)";
-  $("#chat-job").textContent="#"+cur.id;
-  var sel=$("#chat-jobsel"); sel.hidden=ready.length<2;
-  if(ready.length>1){ sel.innerHTML=ready.map(function(j){return '<option value="'+esc(j.id)+'"'+(j.id===chat.job?" selected":"")+'>#'+esc(j.id)+' '+esc(jobLabel(j))+'</option>'}).join(""); }
+  $("#chat-adapter").textContent=cur.serve.adapter?"with "+cur.serve.adapter:"without an adapter";
+  setHtml($("#chat-stats"),chatStats(cur));
   chat.media=(cur.serve.modalities||[]).filter(function(m){return m!=="text"});
   $("#chat-attachbtn").hidden=!chat.media.length;
   $("#chat-file").accept=chat.media.map(function(m){return m+"/*"}).join(",");
@@ -3783,26 +3802,39 @@ function renderChat(){
   var others=ready.filter(function(j){return j.id!==cur.id}), okIds={};
   others.forEach(function(j){ okIds[j.id]=1; }); Object.keys(chat.with).forEach(function(id){ if(!okIds[id]) delete chat.with[id]; });
   others.forEach(function(j){ if(chat.autoWith[j.id]&&chat.with[j.id]===undefined) chat.with[j.id]=true; });   /* one started from here joins the comparison */
-  $("#chat-with").hidden=false;
-  var wl=(others.length?others.map(function(j){ return '<label><input type="checkbox" data-with="'+esc(j.id)+'"'+(chat.with[j.id]?" checked":"")+'> '+esc(serverLabel(j))+'</label>'; }).join("")+
-    (others.length>3?'<div class="sub">Up to three at once.</div>':''):'<div class="sub">No other endpoint is running.</div>')+compareStarter();
-  if(wl!==chat.withHtml){ chat.withHtml=wl; $("#chat-withlist").innerHTML=wl; }          /* rebuilt only when it changes: a list being picked from stays open */
+  var wl=sj.map(function(j){ var on=j.id===cur.id, up=j.serve&&j.serve.ready;
+    var name=up?String(j.serve.model||j.name).split("/").filter(Boolean).pop():jobLabel(j);
+    var sub=up?[j.serve.adapter,"#"+j.id].filter(Boolean).join(" · "):"Loading · #"+j.id;
+    return '<div class="epi'+(on?" on":"")+'"><button type="button" data-ep="'+esc(j.id)+'"'+(on?' aria-current="true"':'')+(up?"":" disabled")+' title="'+esc(name+" · "+sub)+'"><b>'+esc(name)+'</b><span>'+esc(sub)+'</span></button>'+
+      (up&&!on?'<label title="Send each question to this one too"><input type="checkbox" data-with="'+esc(j.id)+'"'+(chat.with[j.id]?" checked":"")+'>Compare</label>':'')+'</div>'; }).join("")+compareStarter();
+  if(wl!==chat.withHtml&&document.activeElement!==$("#chat-cmpsel")){ chat.withHtml=wl; $("#chat-withlist").innerHTML=wl; }   /* a list being picked from stays open */
   var hasAdapter=!!cur.serve.adapter;
   $("#chat-mode").hidden=!hasAdapter;            /* a base model alone has nothing to switch between */
   if(!hasAdapter) setMode("tuned");
 }
+function chatStats(j){                            /* one line of live numbers from the server */
+  var m=(j.serve&&j.serve.metrics)||{}, left=j.limit_s&&j.elapsed_s!=null?Math.max(0,j.limit_s-j.elapsed_s):null, out=[];
+  var sec=function(v){ return (v<10?v.toFixed(1):Math.round(v))+" s"; }, add=function(k,v){ out.push('<div><dt>'+k+'</dt><dd>'+esc(v)+'</dd></div>'); };
+  if(j.serve&&j.serve.engine) add("Engine",ENGINES[j.serve.engine]||j.serve.engine);
+  if(m.requests!=null) add("Requests",m.requests);
+  if(m.avg_first_token_s!=null) add("First token",sec(m.avg_first_token_s));
+  if(m.tokens_per_s!=null) add("Speed",m.tokens_per_s+" tokens/s");
+  if(m.errors) add("Errors",m.errors);
+  if(left!=null){ var h=Math.floor(left/3600), mi=Math.floor(left%3600/60); add("Time left",(h?h+" h ":"")+mi+" min"); }
+  return out.join("");
+}
 var compareOpts=null;                             /* what can be started to compare: the shared base models and your trained runs */
 function compareStarter(){
-  if(!compareOpts) return '<div class="sub" style="margin-top:8px">Loading the models you can start …</div>';
+  if(!compareOpts) return '<div class="pstart"><div class="sub">Loading the models you can start …</div></div>';
   var cat=compareOpts.model_catalog||[], rs=compareOpts.runs||[];
   if(!cat.length&&!rs.length) return "";
   var opt=function(v,l){ return '<option value="'+esc(v)+'"'+(chat.cmpPick===v?" selected":"")+'>'+esc(l)+'</option>'; };
   var starting=Object.keys(chat.autoWith).filter(function(id){ return !(state.jobs||[]).some(function(j){return j.id===id&&j.serve&&j.serve.ready}); });
-  return '<div class="sub" style="margin-top:10px">Start another model to compare with</div><div class="chips" style="margin-top:4px"><select id="chat-cmpsel" aria-label="Model to start">'+
+  return '<div class="pstart"><div class="sub">Start another model</div><select id="chat-cmpsel" aria-label="Model to start">'+
     (rs.length?'<optgroup label="Your trained runs">'+rs.map(function(r){return opt("run:"+r.run_id,r.name||r.run_id)}).join("")+'</optgroup>':"")+
     (cat.length?'<optgroup label="Shared base models">'+cat.map(function(m){return opt("model:"+m.path,(m.path||"").split("/").filter(Boolean).pop())}).join("")+'</optgroup>':"")+
-    '</select><button class="btn small" id="chat-cmpgo" type="button">Start</button></div>'+
-    (starting.length?'<div class="sub">Starting: job #'+starting.map(esc).join(", #")+'. It joins the comparison when its model is loaded.</div>':'');
+    '</select><button class="btn small" id="chat-cmpgo" type="button">Start</button>'+
+    (starting.length?'<div class="sub">Starting: job #'+starting.map(esc).join(", #")+'. It joins the comparison when its model is loaded.</div>':'')+'</div>';
 }
 function loadCompareOpts(){
   if(compareOpts) return;
@@ -3879,9 +3911,9 @@ function ask(text){
   var done, withIds=Object.keys(chat.with).filter(function(id){return chat.with[id]}).slice(0,3);
   if(withIds.length){
     var byId={}; serveJobs().forEach(function(j){ byId[j.id]=j; });
-    var cols=[{job:chat.job,adapter:chat.mode!=="base"}].concat(withIds.filter(function(id){return byId[id]}).map(function(id){ return {job:id,adapter:!!byId[id].serve.adapter}; }));
+    var cols=(chat.mode==="both"?[{job:chat.job,adapter:true},{job:chat.job,adapter:false}]:[{job:chat.job,adapter:chat.mode!=="base"}]).concat(withIds.filter(function(id){return byId[id]}).map(function(id){ return {job:id,adapter:!!byId[id].serve.adapter}; })).slice(0,4);
     var p=document.createElement("div"); p.className="pair n"+cols.length;
-    p.innerHTML=cols.map(function(c,i){ var j=byId[c.job]; var lab=j?serverLabel(j):"#"+c.job; if(i===0&&j&&j.serve.adapter&&!c.adapter) lab=(j.serve.model||j.name)+" (base) · #"+j.id;
+    p.innerHTML=cols.map(function(c,i){ var j=byId[c.job]; var lab=j?serverLabel(j):"#"+c.job; if(j&&j.serve.adapter&&!c.adapter) lab=(j.serve.model||j.name)+" (base) · #"+j.id;
       return '<div class="col'+(i===0?" tuned":"")+'"><small>'+esc(lab)+'</small><div class="txt"></div></div>'; }).join("");
     $("#chat-msgs").appendChild(p);
     var tx=p.querySelectorAll(".txt");
@@ -3906,7 +3938,6 @@ $("#chat-input").addEventListener("keydown", function(e){ if(e.key==="Enter"&&!e
 $("#chat-stop").addEventListener("click", stopAll);
 $("#chat-withlist").addEventListener("change", function(e){ if(e.target.id==="chat-cmpsel") chat.cmpPick=e.target.value; });
 $("#chat-withlist").addEventListener("click", function(e){ if(e.target.id==="chat-cmpgo") startCompare(); });
-$("#chat-opts").addEventListener("toggle", function(){ if($("#chat-opts").open) loadCompareOpts(); });
 $("#chat-withlist").addEventListener("change", function(e){ var b=e.target.closest("[data-with]"); if(!b) return;
   var n=Object.keys(chat.with).filter(function(id){return chat.with[id]}).length;
   if(b.checked&&n>=3){ b.checked=false; toast("Compare with at most three other servers."); return; }
@@ -3916,7 +3947,9 @@ $("#chat-attachbtn").addEventListener("click", function(){ $("#chat-file").click
 $("#chat-file").addEventListener("change", function(e){ attachFiles(e.target.files); e.target.value=""; });
 $("#chat-files").addEventListener("click", function(e){ var b=e.target.closest("[data-rm]"); if(b){ chat.pending.splice(parseInt(b.getAttribute("data-rm"),10),1); renderAttached(); } });
 $("#chat-mode").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b&&!b.disabled) setMode(b.getAttribute("data-m")); });
-$("#chat-jobsel").addEventListener("change", function(e){ chat.job=e.target.value; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
+$("#chat-withlist").addEventListener("click", function(e){ var b=e.target.closest("[data-ep]"), id=b&&b.getAttribute("data-ep"); if(!b||b.disabled||id===String(chat.job)) return;
+  stopAll(); chat.job=id; delete chat.with[id]; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
+$("#chat-temp").addEventListener("input", function(){ $("#chat-tempv").textContent=Number(this.value).toFixed(1); });
 function evExtra(o){
   var ti=function(t){ return '<span class="tip" tabindex="0" role="button" aria-label="What this means"><b aria-hidden="true">i</b><span class="tipbox" role="tooltip"><span class="tp">'+t+'</span></span></span>'; };
   var X=launchForm.evx||{};
