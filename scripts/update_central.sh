@@ -52,7 +52,7 @@ git -C "$P/src" checkout -q "$COMMIT"
 
 echo "== 5. Job scripts, recipes, starter configs and cluster profiles (share/kit)"
 KIT="$WORK/slurm"
-cp "$KIT"/*.sbatch "$KIT"/submit.sh "$KIT"/make-quickstart.py "$KIT"/install-vllm.sh "$KIT"/install-sglang.sh "$P/share/kit/"
+cp "$KIT"/*.sbatch "$KIT"/submit.sh "$KIT"/make-quickstart.py "$KIT"/install-vllm.sh "$P/share/kit/"
 for old in "$P"/share/kit/recipes/*.yaml; do
     [[ -e "$old" && ! -e "$KIT/recipes/$(basename "$old")" ]] && head -1 "$old" | grep -q '^# ExaAI recipe:' && rm -f "$old"
 done

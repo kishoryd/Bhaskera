@@ -340,10 +340,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--peak-tflops", type=float, help="bf16 peak of one GPU (default: the cluster profile)")
     p.add_argument("--gpu", help="the GPU type to plan for, on a cluster with several (python -m bhaskera.launcher.cluster_profile gpus)")
     p.add_argument("--json", action="store_true", help="print the answer as JSON")
-    p.add_argument("--serve", action="store_true", help="recommend how to serve the model (Ray Serve, vLLM or SGLang, GPUs and nodes) instead of how to train it")
+    p.add_argument("--serve", action="store_true", help="recommend how to serve the model (Ray Serve or vLLM, GPUs and nodes) instead of how to train it")
     p.add_argument("--context", type=int, default=4096, help="--serve: the longest conversation in tokens")
     p.add_argument("--users", type=int, default=1, help="--serve: questions at the same time")
-    p.add_argument("--shared-prefix", action="store_true", help="--serve: many requests start with the same long text")
     a = p.parse_args(argv)
     if a.gpu:
         os.environ["BHASKERA_GPU"] = a.gpu
@@ -356,7 +355,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if a.serve:
         from . import serve_pick
         rest = [x for x in (a.model,) if x] + (["--params", str(a.params)] if a.params else []) + (["--moe"] if a.moe else []) + \
-               ["--context", str(a.context), "--users", str(a.users)] + (["--shared-prefix"] if a.shared_prefix else []) + (["--json"] if a.json else []) + \
+               ["--context", str(a.context), "--users", str(a.users)] + (["--json"] if a.json else []) + \
                (["--gpus-per-node", str(a.gpus_per_node)] if a.gpus_per_node else []) + (["--gpu-mem", str(a.gpu_mem)] if a.gpu_mem else [])
         return serve_pick.main(rest)
     try:

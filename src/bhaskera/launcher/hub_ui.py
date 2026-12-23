@@ -3743,7 +3743,7 @@ function copyCmd(text,btn){
   (navigator.clipboard?navigator.clipboard.writeText(text):Promise.reject()).then(done).catch(function(){ window.prompt("Copy this command:",text); });
 }
 /* the Inference page under the chat: endpoints of the last day, and the models that can be deployed now */
-var ENGINES={vllm:"vLLM",sglang:"SGLang",ray:"Ray Serve",transformers:"Transformers"};
+var ENGINES={vllm:"vLLM",ray:"Ray Serve",transformers:"Transformers"};
 var DPF={q:"",tab:"all"}, RDF={q:"",tab:"all"};
 document.addEventListener("input",function(e){ if(e.target.id==="depq"){ DPF.q=e.target.value; PG.dep=0; renderDeploy(); } else if(e.target.id==="readyq"){ RDF.q=e.target.value; PG.ready=0; renderDeploy(); } });
 document.addEventListener("click",function(e){ var b=e.target.closest&&e.target.closest("#deptabs [data-dept],#readytabs [data-rdyt]"); if(!b) return; if(b.hasAttribute("data-dept")){ DPF.tab=b.getAttribute("data-dept"); PG.dep=0; } else { RDF.tab=b.getAttribute("data-rdyt"); PG.ready=0; } renderDeploy(); });
@@ -4356,7 +4356,7 @@ function shareRow(o,sv){
 /* GPUs on each node and how one copy of the model uses them. Copies = GPUs / GPUs per copy; the job always reserves whole nodes. */
 function gpuPlan(o,sv){
   var eng=sv.engine||"ray", most=Math.max(1,parseInt(o.gpus_per_node,10)||8), nodes=Math.max(1,parseInt(sv.nodes,10)||1);
-  var split=eng==="transformers"||(nodes>1&&(eng==="vllm"||eng==="sglang")), def=eng!=="transformers"&&(eng==="ray"||split)?most:1;
+  var split=eng==="transformers"||(nodes>1&&eng==="vllm"), def=eng!=="transformers"&&(eng==="ray"||split)?most:1;
   var g=Math.min(most,parseInt(sv.gpus,10)||Math.max(def,parseInt(sv.tp,10)||1)), per=split?g:parseInt(sv.tp,10)||1; if(g%per) per=1;
   return {eng:eng,most:most,nodes:nodes,split:split,def:def,g:g,per:per,copies:split?1:g/per*(eng==="ray"?nodes:1)};
 }
@@ -4375,25 +4375,25 @@ function serveGpuRow(o,sv){
     '<div class="sub">More copies answer more people at the same time. More GPUs per copy fit a larger model.</div><div class="sub keep" id="sv-gpus">'+gpuSay(p)+'</div></div>';
 }
 function serveRows(o,ckpt){
-  var sv=launchForm.sv=launchForm.sv||{engine:"",nodes:"1",gpus:"",tp:"",dtype:"bfloat16",ctx:"",cap:"",users:"",prefix:false,trust:false,four:false};
+  var sv=launchForm.sv=launchForm.sv||{engine:"",nodes:"1",gpus:"",tp:"",dtype:"bfloat16",ctx:"",cap:"",users:"",trust:false,four:false};
   if(launchForm.shareOn) sv.engine="vllm";                       /* API keys: vLLM only */
-  var eng=sv.engine, ray=eng===""||eng==="ray", big=eng==="vllm"||eng==="sglang", auto=eng==="auto";
+  var eng=sv.engine, ray=eng===""||eng==="ray", big=eng==="vllm", auto=eng==="auto";
   function row(id,label,input,sub){ return '<div class="srow"><label class="lbl" for="'+id+'">'+label+'</label>'+input+'<div class="sub">'+sub+'</div></div>'; }
   function numIn(id,v,ph,min,max){ return '<input id="'+id+'" class="svin" type="number" min="'+min+'" max="'+max+'" step="1" value="'+esc(v)+'" placeholder="'+ph+'" style="width:160px">'; }
   function opt(v,t,dis){ return '<option value="'+v+'"'+(eng===v?" selected":"")+(dis?" disabled":"")+'>'+t+'</option>'; }
   return (ckpt?checkpointRow():'')+shareRow(o,sv)+
-    row("f-engine","Inference engine",'<select id="f-engine" class="svin">'+(launchForm.shareOn?opt("vllm","vLLM"):opt("","Ray Serve")+opt("vllm","vLLM"+(o.vllm?"":" (not installed)"),!o.vllm)+opt("sglang","SGLang"+(o.sglang?"":" (not installed)"),!o.sglang)+opt("transformers","Transformers")+opt("auto","Auto"))+'</select>',
-      ray?"One copy of the model per GPU. Supports images, video and audio.":launchForm.shareOn?"Models shared with API keys run on vLLM. It answers many people at once and supports tool calls and token counts.":eng==="vllm"?"High throughput for text. Splits a large model over GPUs and nodes.":eng==="sglang"?"High throughput for text. Reuses a shared prompt prefix.":eng==="transformers"?"One copy, one request at a time. Use it to check a model loads.":"Chooses the engine from the model, max context length and concurrent users.")+
+    row("f-engine","Inference engine",'<select id="f-engine" class="svin">'+(launchForm.shareOn?opt("vllm","vLLM"):opt("","Ray Serve")+opt("vllm","vLLM"+(o.vllm?"":" (not installed)"),!o.vllm)+opt("transformers","Transformers")+opt("auto","Auto"))+'</select>',
+      ray?"One copy of the model per GPU. Supports images, video and audio.":launchForm.shareOn?"Models shared with API keys run on vLLM. It answers many people at once and supports tool calls and token counts.":eng==="vllm"?"High throughput for text. Splits a large model over GPUs and nodes.":eng==="transformers"?"One copy, one request at a time. Use it to check a model loads.":"Chooses the engine from the model, max context length and concurrent users.")+
     row("f-snodes","Nodes",numIn("f-snodes",sv.nodes,"1",1,64),big?"Number of nodes. More than one splits the model over them.":"Number of nodes. More than one spreads the copies over them.")+serveGpuRow(o,sv)+placementRows(o)+
     '<div class="srow"><details id="sv-adv"'+(launchForm.svOpen?" open":"")+'><summary>Advanced settings</summary>'+
     row("f-dtype","Precision",'<select id="f-dtype" class="svin">'+["bfloat16","float16","float32"].map(function(d){return '<option'+(sv.dtype===d?" selected":"")+'>'+d+'</option>';}).join("")+'</select>',"Weight data type. bfloat16 is the default.")+
     row("f-4bit","Quantization",'<label><input id="f-4bit" class="svin" type="checkbox"'+(sv.four?" checked":"")+'> 4-bit</label>',"Less GPU memory, slightly lower accuracy. Uses bitsandbytes.")+
     row("f-sctx","Max context length",numIn("f-sctx",sv.ctx,auto?"4096":"model default",128,4000000),"Longest prompt plus answer, in tokens. Older turns are left out to fit.")+
     row("f-cap","Max output tokens",numIn("f-cap",sv.cap,"1024",16,32768),"Longest answer the server returns, in tokens.")+
-    (auto?row("f-users","Concurrent users",numIn("f-users",sv.users,"1",1,100000),"Requests expected at the same time.")+row("f-prefix","Shared prefix",'<label><input id="f-prefix" class="svin" type="checkbox"'+(sv.prefix?" checked":"")+'> Requests start with the same long text</label>',"Favours an engine that caches the shared prefix."):"")+
+    (auto?row("f-users","Concurrent users",numIn("f-users",sv.users,"1",1,100000),"Requests expected at the same time."):"")+
     row("f-trust","Trust remote code",'<label><input id="f-trust" class="svin" type="checkbox"'+(sv.trust?" checked":"")+'> Allow the model\'s own Python code</label>',"Needed only for models that ship custom code.")+'</details></div>';
 }
-function svRead(el){ var sv=launchForm.sv; if(!sv) return; var k={"f-engine":"engine","f-snodes":"nodes","f-gpus":"gpus","f-tp":"tp","f-dtype":"dtype","f-sctx":"ctx","f-cap":"cap","f-users":"users","f-prefix":"prefix","f-trust":"trust","f-4bit":"four","f-share":"share","f-servers":"servers","f-srestart":"restart"}[el.id]; if(k) sv[k]=el.type==="checkbox"?el.checked:el.value.trim(); }
+function svRead(el){ var sv=launchForm.sv; if(!sv) return; var k={"f-engine":"engine","f-snodes":"nodes","f-gpus":"gpus","f-tp":"tp","f-dtype":"dtype","f-sctx":"ctx","f-cap":"cap","f-users":"users","f-trust":"trust","f-4bit":"four","f-share":"share","f-servers":"servers","f-srestart":"restart"}[el.id]; if(k) sv[k]=el.type==="checkbox"?el.checked:el.value.trim(); }
 function hoursRow(opts,def){
   var cur=launchForm.hours===""?def:launchForm.hours;
   var inChips=opts.some(function(h){ return String(h)===String(cur); });
@@ -4984,7 +4984,7 @@ function formData(action){
     else if(t.tool==="split"){ f.input=val("f-tinput"); t.val=val("f-tval"); t.test=$("#f-ttest")?val("f-ttest"):0; t.seed=val("f-tseed"); f.val=t.val; f.test=t.test; f.seed=t.seed; if(val("f-tname")) f.name=val("f-tname"); }
     else { f.run=val("f-run"); f.mode=t.mode; if(t.mode!=="code") f.judge_model=val("f-tjudge"); if(val("f-tfile")) f.file=val("f-tfile"); if(val("f-tlimit")) f.limit=val("f-tlimit"); }
   }
-  else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=!!($("#f-4bit")&&$("#f-4bit").checked); if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&launchForm.sv){ var sv=launchForm.sv; f.engine=sv.engine||"ray"; if(launchForm.shareOn&&(sv.share||"").trim()) f.share=sv.share.trim(); if(sv.restart) f.auto_restart=true; f.four_bit=!!sv.four; if(parseInt(sv.nodes,10)>1) f.nodes=sv.nodes; if(f.engine!=="auto"&&(sv.gpus||sv.tp)){ var gp=gpuPlan(launchForm.opts,sv); f.gpus=gp.g; if(!gp.split&&gp.per>1) f.tensor_parallel=gp.per; } if(sv.dtype&&sv.dtype!=="bfloat16") f.dtype=sv.dtype; if(sv.ctx) f.context_len=sv.ctx; if(sv.cap) f.max_answer=sv.cap; if(sv.users) f.users=sv.users; if(sv.prefix) f.shared_prefix=true; if(sv.trust) f.trust_remote_code=true; }
+  else { var pk=launchForm.kind==="eval"?(launchForm.evalSel[0]||""):(launchForm.pick==="custom"?"m:"+val("f-mpath"):launchForm.pick||""); if(pk.indexOf("m:")===0) f.model=pk.slice(2); else f.run=pk||val("f-run"); f.hours=val("f-hours")||launchForm.hours||String(launchForm.opts.default_hours||2); f.four_bit=!!($("#f-4bit")&&$("#f-4bit").checked); if(launchForm.kind==="serve"&&$("#f-ckpt")&&$("#f-ckpt").value) f.checkpoint=parseInt($("#f-ckpt").value,10); if(launchForm.kind==="serve"&&launchForm.sv){ var sv=launchForm.sv; f.engine=sv.engine||"ray"; if(launchForm.shareOn&&(sv.share||"").trim()) f.share=sv.share.trim(); if(sv.restart) f.auto_restart=true; f.four_bit=!!sv.four; if(parseInt(sv.nodes,10)>1) f.nodes=sv.nodes; if(f.engine!=="auto"&&(sv.gpus||sv.tp)){ var gp=gpuPlan(launchForm.opts,sv); f.gpus=gp.g; if(!gp.split&&gp.per>1) f.tensor_parallel=gp.per; } if(sv.dtype&&sv.dtype!=="bfloat16") f.dtype=sv.dtype; if(sv.ctx) f.context_len=sv.ctx; if(sv.cap) f.max_answer=sv.cap; if(sv.users) f.users=sv.users; if(sv.trust) f.trust_remote_code=true; }
     if(launchForm.kind==="eval"){ f.tasks=tasksValue(); f.limit=launchForm.limitOwn?String(launchForm.limitOwn):(launchForm.quick?"200":""); f.samples=$("#f-samples").checked; f.skip_base=$("#f-skipbase").checked; if($("#f-shots").value.trim()!=="") f.num_fewshot=$("#f-shots").value.trim(); var X=launchForm.evx||{}; if(X.bs) f.batch_size=X.bs; if(X.dt&&X.dt!=="bfloat16") f.dtype=X.dt; if(parseInt(X.gp,10)>1) f.gpus=X.gp; if(X.td) f.tasks_dir=X.td; if(parseInt(X.nd,10)>1) f.nodes=X.nd; }
     if(launchForm.kind==="eval"||launchForm.kind==="serve"){ if(launchForm.gpu) f.gpu=launchForm.gpu; if(launchForm.part) f.partition=launchForm.part; if(nodeNames().length) f.nodelist=nodeNames().join(","); } }
   return f;
@@ -6158,9 +6158,9 @@ function flEval(d,r){
 }
 
 /* ---------- chat server ---------- */
-var FL_ENG={ray:"Ray Serve",vllm:"vLLM",sglang:"SGLang",transformers:"Transformers",auto:"engine picked at start"};
+var FL_ENG={ray:"Ray Serve",vllm:"vLLM",transformers:"Transformers",auto:"engine picked at start"};
 function flServe(d,r){
-  var m=d.model||{}, moe=flIsMoe(m), tp=Math.max(1,d.tp||1), rep=Math.max(1,d.replicas||1), paged=d.engine==="vllm"||d.engine==="sglang", s="";
+  var m=d.model||{}, moe=flIsMoe(m), tp=Math.max(1,d.tp||1), rep=Math.max(1,d.replicas||1), paged=d.engine==="vllm", s="";
   s+='<g transform="translate(40,70)"><path d="M0 0 H176 V52 H40 L24 68 L24 52 H0Z" class="fgr"/>'+flT(12,22,"How do I reset my","s")+flT(12,38,"password?","s")+flT(88,96,"Your question","t","middle")+flT(88,112,"chat window or API","s","middle")+'</g>';
   s+=flA("M232 100 H284");
   var showRep=Math.min(rep,2), showG=Math.min(tp,4), gw=Math.min(200,(420-(showG-1)*10)/showG), repH=92, bh=36+showRep*(repH+10)+(paged?70:10);

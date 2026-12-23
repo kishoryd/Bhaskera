@@ -138,7 +138,7 @@ def serve_or_eval(args: list) -> dict:
                     "cap": _opt(args, "--max-new-tokens-cap"), "checkpoint": _opt(args, "--checkpoint")})
         gpus = int(_opt(args, "--gpus", 0))
         if gpus:
-            split = out["engine"] == "transformers" or (out["nodes"] > 1 and out["engine"] in ("vllm", "sglang"))
+            split = out["engine"] == "transformers" or (out["nodes"] > 1 and out["engine"] == "vllm")
             out["tp"] = gpus if split else out["tp"]
             out["replicas"] = 1 if split else gpus // max(1, out["tp"]) * (out["nodes"] if out["engine"] == "ray" else 1)
     else:

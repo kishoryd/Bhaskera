@@ -68,7 +68,7 @@ def adapter_rank(adapter: str) -> int:
 
 def adapter_mismatch(model: str, adapter: Optional[str]) -> Optional[str]:
     """A sentence when the LoRA adapter was not trained for this model (its input width differs from the model's hidden size), else None. vLLM does not check
-    this (it answers with a garbled adapter) and SGLang crashes its whole server on the first tuned request, so it is checked before anything is started."""
+    this (it answers with a garbled adapter), so it is checked before anything is started."""
     if not adapter:
         return None
     try:
@@ -137,10 +137,9 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
 class VllmHost:
     """The part of ``ModelHost`` the chat server needs, answered by a vLLM server: ``generate(req)`` yields the pieces of one answer."""
 
-    def __init__(self, backend: str, has_adapter: bool, opener: Callable = urllib.request.urlopen, timeout: float = 600, tuned_model: str = TUNED_NAME,
+    def __init__(self, backend: str, has_adapter: bool, opener: Callable = urllib.request.urlopen, timeout: float = 600,
                  media: Optional[list] = None):
         self.backend, self.has_adapter, self._open, self.timeout = backend.rstrip("/"), has_adapter, opener, timeout
-        self.tuned_model = tuned_model                 # the model name that asks for the tuned answer (vLLM: tuned; SGLang: base:tuned)
         self.media: list[str] = list(media or [])     # image / video / audio: passed on as data URLs; empty: text only
 
     openai = False                                     # True in shared mode: requests from the gateway go to vLLM as they are (openai_api.py)
@@ -152,7 +151,7 @@ class VllmHost:
         host, _, port = self.backend.split("://", 1)[1].partition(":")
         conn = http.client.HTTPConnection(host, int(port), timeout=self.timeout)
         try:
-            conn.request("POST", "/v1/chat/completions", json.dumps({**request, "model": self.tuned_model if self.has_adapter else BASE_NAME}),
+            conn.request("POST", "/v1/chat/completions", json.dumps({**request, "model": TUNED_NAME if self.has_adapter else BASE_NAME}),
                          {"Content-Type": "application/json"})
             return conn, conn.getresponse()
         except BaseException:
@@ -187,7 +186,7 @@ class VllmHost:
 
     def body(self, req: dict) -> dict:
         tuned = bool(req["use_adapter"]) and self.has_adapter
-        body = {"model": self.tuned_model if tuned else BASE_NAME, "messages": [{"role": m["role"], "content": self._content(m["content"])} for m in req["messages"]],
+        body = {"model": TUNED_NAME if tuned else BASE_NAME, "messages": [{"role": m["role"], "content": self._content(m["content"])} for m in req["messages"]],
                 "max_tokens": req["max_tokens"], "temperature": req["temperature"], "top_p": req["top_p"], "stream": True}
         if "thinking" in req:
             body["chat_template_kwargs"] = {"enable_thinking": bool(req["thinking"])}

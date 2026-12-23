@@ -48,7 +48,7 @@ def hero(mode):
     p = PAL[mode]
     w, h, uid = 900, 250, "h"
     stages = [("Recipe", "YAML · recommend"), ("Check", "login-node preflight"), ("Train", "DDP · FSDP2 · Pipeline"),
-              ("Serve", "vLLM · SGLang · Ray")]
+              ("Serve", "vLLM · Ray")]
     bw, bh, y = 160, 62, 120
     xs = [60 + i * 205 for i in range(4)]
     parts = [card_frame(w, h, p, uid), dot_bg(w, h, p, "dt" + uid, opacity=".14" if mode == "light" else ".22"),

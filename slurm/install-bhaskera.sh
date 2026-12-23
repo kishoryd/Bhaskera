@@ -2,7 +2,7 @@
 # Central ExaAI install (run once, on a login node).
 #
 #     bash install-bhaskera.sh
-#     WITH_ENGINES=1 bash install-bhaskera.sh       # also vLLM and SGLang
+#     WITH_ENGINES=1 bash install-bhaskera.sh       # also vLLM
 #     PREFIX=/some/path bash install-bhaskera.sh
 #
 # Then install the modulefile bhaskera/1.0.0.lua into a MODULEPATH folder.
@@ -28,7 +28,7 @@ uv pip install "$FA_WHEEL"                   # prebuilt: no nvcc needed (there i
 uv pip install -r "$KIT/requirements-paramrudra.lock"
 
 mkdir -p "$PREFIX/share/kit/recipes"
-cp "$KIT"/train.sbatch "$KIT"/eval.sbatch "$KIT"/serve.sbatch "$KIT"/tokenize.sbatch "$KIT"/judge.sbatch "$KIT"/tool.sbatch "$KIT"/submit.sh "$KIT"/make-quickstart.py "$KIT"/install-vllm.sh "$KIT"/install-sglang.sh "$PREFIX/share/kit/"
+cp "$KIT"/train.sbatch "$KIT"/eval.sbatch "$KIT"/serve.sbatch "$KIT"/tokenize.sbatch "$KIT"/judge.sbatch "$KIT"/tool.sbatch "$KIT"/submit.sh "$KIT"/make-quickstart.py "$KIT"/install-vllm.sh "$PREFIX/share/kit/"
 cp "$KIT"/recipes/*.yaml "$PREFIX/share/kit/recipes/"
 rm -rf "$PREFIX/share/kit/configs" && cp -r "$PREFIX/src/configs" "$PREFIX/share/kit/configs"      # the text and multimodal starters (configs/multimodal/ddp.yaml ...)
 mkdir -p "$PREFIX/share/kit/clusters" && cp "$KIT"/clusters/*.yaml "$PREFIX/share/kit/clusters/"      # cluster profiles
@@ -47,7 +47,6 @@ fi
 
 if [[ "${WITH_ENGINES:-0}" == "1" ]]; then
     BHASKERA_HOME="$PREFIX" bash "$KIT/install-vllm.sh"
-    BHASKERA_HOME="$PREFIX" bash "$KIT/install-sglang.sh"
 fi
 
 chmod -R a+rX "$PREFIX"

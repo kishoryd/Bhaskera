@@ -16,7 +16,6 @@ A profile is a small YAML file. It is found, in this order, at ``$BHASKERA_CLUST
     runs_folder: /scratch/{home_tail}/bhaskera-runs   # optional: where a new user's run folder is made ({user}, {home_tail} = home without /home);
                                     # used only when its parent folder exists, and never for someone who already has ~/bhaskera-runs
     docs_url: https://example.org/bhaskera
-    cuda_home: /opt/cuda-12.8       # optional: CUDA toolkit with nvcc, for SGLang's kernels (match the CUDA version of its PyTorch)
     credits_command: ""             # optional: prints your allocation, {account} replaced; default: Slurm's GrpTRESMins (see credits.py)
     partitions:                     # smallest jobs first: a job of up to max_nodes nodes goes to that partition
       - {max_nodes: 4,   name: debug, max_hours: 1}
@@ -70,7 +69,7 @@ class PartitionRule:
 
 # Values a GPU type may set; anything it leaves out comes from the top level of the profile.
 _GPU_TYPE_KEYS = ("gpu_name", "gpus_per_node", "gpu_mem_gb", "peak_tflops", "cpus_per_node", "mem_per_node",
-                  "net_interface", "constraint", "gres_type", "cpu_arch", "venv", "cuda_home", "nvlink", "network")
+                  "net_interface", "constraint", "gres_type", "cpu_arch", "venv", "nvlink", "network")
 
 
 @dataclass
@@ -85,7 +84,6 @@ class ClusterProfile:
     net_interface: str = ""
     download_hosts: list = field(default_factory=list)
     docs_url: str = ""
-    cuda_home: str = ""                      # a CUDA toolkit with nvcc, for engines that compile kernels on first use (SGLang); matches PyTorch's CUDA
     credits_command: str = ""                # a site command that prints the allocation used and total (see credits.py)
     partitions: list[PartitionRule] = field(default_factory=list)
     source: str = ""
@@ -113,7 +111,7 @@ class ClusterProfile:
         for k, conv in (("gpus_per_node", int), ("cpus_per_node", int), ("gpu_mem_gb", float), ("peak_tflops", float)):
             if merged.get(k) not in (None, ""):
                 merged[k] = conv(merged[k])
-        for k in ("gpu_name", "mem_per_node", "net_interface", "constraint", "gres_type", "cpu_arch", "venv", "cuda_home", "network"):
+        for k in ("gpu_name", "mem_per_node", "net_interface", "constraint", "gres_type", "cpu_arch", "venv", "network"):
             merged[k] = str(merged.get(k) or "")
         merged["nvlink"] = _as_bool(merged.get("nvlink"))
         if raw.get("partitions"):
@@ -169,7 +167,7 @@ def _from_dict(raw: dict, source: str) -> ClusterProfile:
                           cpus_per_node=as_int(raw.get("cpus_per_node")), mem_per_node=str(raw.get("mem_per_node") or ""), gpu_mem_gb=(float(raw["gpu_mem_gb"]) if raw.get("gpu_mem_gb") not in (None, "") else None), gpu_name=str(raw.get("gpu_name") or ""),
                           peak_tflops=(float(raw["peak_tflops"]) if raw.get("peak_tflops") not in (None, "") else None),
                           net_interface=str(raw.get("net_interface") or ""), download_hosts=[str(h) for h in (raw.get("download_hosts") or [])], docs_url=str(raw.get("docs_url") or ""),
-                          cuda_home=str(raw.get("cuda_home") or ""), credits_command=str(raw.get("credits_command") or ""), partitions=rules, source=source,
+                          credits_command=str(raw.get("credits_command") or ""), partitions=rules, source=source,
                           constraint=str(raw.get("constraint") or ""), gres_type=str(raw.get("gres_type") or ""),
                           cpu_arch=str(raw.get("cpu_arch") or ""), venv=str(raw.get("venv") or ""),
                           nvlink=_as_bool(raw.get("nvlink")), network=str(raw.get("network") or ""),

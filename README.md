@@ -232,7 +232,7 @@ Every command, option, recipe setting and environment variable is in the [Comman
 ./submit.sh eval  --run <id> --tasks arc_easy,hellaswag --limit 200     # tuned vs base
 ./submit.sh judge --run <id> --judge-model <folder> --mode pairwise     # or rubric, code
 python -m bhaskera.launcher.register add --run <id> --name my-assistant --alias champion
-./submit.sh serve --run my-assistant@champion --engine vllm             # ray (default), vllm, sglang, auto
+./submit.sh serve --run my-assistant@champion --engine vllm             # ray (default), vllm, auto
 ./submit.sh tool export merge --run my-assistant@champion --out exports/my-assistant
 ```
 
@@ -281,7 +281,7 @@ records) stays in your run folder, the folder holding `submit.sh`.
 
 ## Known limits
 
-- SGLang serves text only; serve multimodal models with Ray Serve or vLLM 0.11+.
+- Serve multimodal models with Ray Serve or vLLM 0.11+.
 
 Common errors and fixes are in [Troubleshooting](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/troubleshooting/).
 
@@ -312,4 +312,4 @@ Common errors and fixes are in [Troubleshooting](https://kishoryd.github.io/Para
 © 2026 C-DAC. Licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) for credits. See also [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ExaAI is built on [Bhaskera](https://github.com/dcll-iiitd/Bhaskera) (Apache 2.0) and uses PyTorch, Hugging Face
-transformers and PEFT, Ray, MLflow, vLLM, SGLang and FlashAttention.
+transformers and PEFT, Ray, MLflow, vLLM and FlashAttention.

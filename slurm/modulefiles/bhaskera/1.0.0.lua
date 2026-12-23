@@ -30,11 +30,11 @@ on PARAM Rudra GPU nodes (2 x A100 80 GB per node), 1 to 128+ nodes.
 
   Includes: torch 2.8.0+cu128, flash-attn 2.8.3, bitsandbytes, transformers 5.25, ray, peft.
 
-  What it does: chat with a trained model on Ray Serve, vLLM or SGLang (./submit.sh serve ... --engine auto picks one), automatic
+  What it does: chat with a trained model on Ray Serve or vLLM (./submit.sh serve ... --engine auto picks one), automatic
   restart after a node fault, expert parallelism for mixture-of-experts models, export of a merged Hugging Face model, data cleaning,
   and judging a model with a stronger one. The dashboard has a Tools tab for these. ExaAI finds your Slurm account for you (set
-  SLURM_ACCOUNT to choose another), and the dashboard tunnel command lands on a login node with internet. vLLM and SGLang are
-  installed only if the maintainer asked for them; without them the chat uses Ray Serve.
+  SLURM_ACCOUNT to choose another), and the dashboard tunnel command lands on a login node with internet. vLLM is
+  installed only if the maintainer asked for it; without it the chat uses Ray Serve.
 
 Quick start (models, tokenised data and ready recipes are on shared storage; nothing to download):
 

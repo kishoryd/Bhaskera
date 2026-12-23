@@ -16,4 +16,3 @@ partitions:               # a job of up to max_nodes nodes goes to the first par
   - {max_nodes: 25,  name: gpu-small,   max_hours: 24}
   - {max_nodes: 100, name: gpu-large,   max_hours: 12}
   - {max_nodes: 200, name: gpu-massive, max_hours: 6}
-cuda_home: /home/apps/hpc_sdk/Linux_x86_64/25.11/cuda/13.0   # nvcc 13.0 on every node: SGLang (torch cu130) compiles its kernels with it

@@ -420,7 +420,7 @@ def test_serve_options_reach_the_job(kit, tmp_path, monkeypatch):
         assert " ".join(pair) in " ".join(args)
     assert "--trust-remote-code" in args
     assert "--max-model-len" not in args                              # no limit asked for
-    for engine in ("ray", "transformers"):                           # (vLLM and SGLang: test_serve_vllm / test_serve_pick)
+    for engine in ("ray", "transformers"):                           # (vLLM: test_serve_vllm)
         a = m.build({"kind": "serve", "model": str(own), "engine": engine, "four_bit": True, "context_len": "8192"})[0]
         assert "--4bit" in a and a[a.index("--max-model-len") + 1] == "8192"
     with pytest.raises(launch.LaunchError, match="one replica"):

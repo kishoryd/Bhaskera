@@ -231,28 +231,6 @@ def test_adapter_mismatch_names_both_widths(tmp_path):
     assert serve_vllm.adapter_mismatch(str(m), str(tmp_path / "nothing")) is None      # unknown layout: the engine decides
 
 
-def test_cxx_env_moves_headers_off_cpath(tmp_path, monkeypatch):
-    from bhaskera.launcher import serve_sglang
-    root = tmp_path / "sg"; (root / "bin").mkdir(parents=True)
-    (root / "c-include" / "c++" / "11").mkdir(parents=True)
-    monkeypatch.setattr(serve_sglang.Path, "exists", lambda self: False if str(self) == "/usr/include/c++" else True)
-    env = serve_sglang.cxx_env(str(root / "bin" / "python"), {"CPATH": str(root / "c-include")})
-    assert str(root / "c-include") in env["C_INCLUDE_PATH"]
-    assert str(root / "c-include") not in env.get("CPATH", "")
-    assert str(root / "c-include" / "c++" / "11") in env["CPLUS_INCLUDE_PATH"]
-
-
-def test_sglang_gets_the_clusters_cuda_toolkit_when_it_has_no_nvcc(tmp_path):
-    from bhaskera.launcher import serve_sglang
-    cuda = tmp_path / "cuda"; (cuda / "bin").mkdir(parents=True); (cuda / "bin" / "nvcc").write_text("")
-    py = tmp_path / "sg" / "bin" / "python"
-    env = serve_sglang.cxx_env(str(py), {"PATH": "/usr/bin", "BHASKERA_CUDA_HOME": str(cuda)})
-    assert env["CUDA_HOME"] == str(cuda) and env["PATH"].startswith(str(cuda / "bin"))
-    own = tmp_path / "own"; (own / "bin").mkdir(parents=True); (own / "bin" / "nvcc").write_text("")
-    kept = serve_sglang.cxx_env(str(py), {"PATH": "/usr/bin", "CUDA_HOME": str(own), "BHASKERA_CUDA_HOME": str(cuda)})
-    assert kept["CUDA_HOME"] == str(own)                                          # a working toolkit the user chose is kept
-
-
 def test_generation_stops_at_the_end_of_the_turn_not_only_end_of_text():
     class Tok:
         eos_token_id = 151643
@@ -266,33 +244,6 @@ def test_generation_stops_at_the_end_of_the_turn_not_only_end_of_text():
 
     assert serve.stop_token_ids(Tok(), Gen()) == [151643, 151645]
     assert serve.stop_token_ids(Tok(), None) == [151643, 151645]
-
-
-def test_sglang_head_is_the_first_node_of_the_step_not_of_the_job(tmp_path, monkeypatch):
-    """srun may put a 2-node step on nodes 3 and 4 of a 5-node job: the workers must connect to the node that runs rank 0."""
-    from bhaskera.launcher import serve_sglang
-    py = tmp_path / "sg" / "bin" / "python"
-    (py.parent).mkdir(parents=True)
-    py.write_text("")
-    py.chmod(0o755)
-    asked = []
-
-    def fake_run(argv, **kw):
-        asked.append(argv[-1])
-        return type("R", (), {"stdout": argv[-1].split(",")[0] + "\n", "returncode": 0})()
-
-    started = []
-
-    class Proc:
-        pid = 1
-        def wait(self, timeout=None): return 0
-        def terminate(self): pass
-
-    monkeypatch.setattr(serve_sglang.subprocess, "run", fake_run)
-    env = {"BHASKERA_SGLANG_PYTHON": str(py), "SLURM_PROCID": "1", "SLURM_JOB_ID": "7", "SLURM_JOB_NODELIST": "n1,n2,n3,n4,n5", "SLURM_STEP_NODELIST": "n4,n5"}
-    serve_sglang.run("/m/Q", None, 8000, tensor_parallel=4, nodes=2, env=env, spawn=lambda cmd, **kw: started.append(cmd) or Proc())
-    assert asked == ["n4,n5"]                                              # the step's nodes, not the job's
-    assert any("n4:" in part for part in started[0])
 
 
 def test_pictures_video_and_audio_go_to_vllm_as_data_urls():

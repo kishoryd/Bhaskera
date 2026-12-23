@@ -34,7 +34,7 @@ def test_every_job_script_is_copied_by_the_central_install():
 
 
 def test_every_helper_script_a_job_runs_is_copied_too():
-    for name in ("submit.sh", "make-quickstart.py", "install-vllm.sh", "install-sglang.sh"):
+    for name in ("submit.sh", "make-quickstart.py", "install-vllm.sh"):
         assert f'"$KIT"/{name}' in INSTALL, f"{name} is not copied by install-bhaskera.sh"
 
 
@@ -71,7 +71,7 @@ def test_the_commands_in_the_submit_header_exist():
 def test_every_cluster_profile_setting_is_documented_in_the_example():
     from bhaskera.launcher import cluster_profile
     example = (SLURM / "clusters" / "example.yaml").read_text()
-    for key in ("name", "gpus_per_node", "gpu_mem_gb", "peak_tflops", "cuda_home", "partitions"):
+    for key in ("name", "gpus_per_node", "gpu_mem_gb", "peak_tflops", "partitions"):
         assert key in example, f"the example cluster profile does not show '{key}'"
         assert hasattr(cluster_profile.ClusterProfile(), key), f"ClusterProfile has no '{key}'"
 

@@ -149,7 +149,7 @@ def test_the_share_name_is_read_from_the_command_that_started_the_job():
     from bhaskera.launcher import hub_state
     said = lambda text: lambda *a, **k: NS(stdout=text)
     assert hub_state.share_name("7", said("sbatch --comment=bhaskera-serve serve.sbatch --model /m/Qwen --share sample_API --gpus 2\n")) == "sample_API"
-    assert hub_state.share_name("7", said("sbatch serve.sbatch --model /m/x --shared-prefix\n")) == ""
+    assert hub_state.share_name("7", said("sbatch serve.sbatch --model /m/x --shared-other\n")) == ""
     assert hub_state.share_name("7", said("")) is None                  # not in the accounts yet
 
     def broken(*a, **k):

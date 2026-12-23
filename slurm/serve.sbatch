@@ -57,11 +57,6 @@ if (( NODES == 1 )); then
     finish $?
 fi
 
-if [[ "$ENGINE" == "sglang" ]]; then
-    srun --nodes="$NODES" --ntasks="$NODES" --ntasks-per-node=1 python -m bhaskera.launcher.serve "$@" --nodes "$NODES"
-    finish $?
-fi
-
 GPUS_PER_NODE="${SLURM_GPUS_ON_NODE:-$(python -m bhaskera.launcher.cluster_profile plan "${SLURM_NNODES:-1}" 2>/dev/null | awk '$3 != "-" {print $3}')}"
 if ! [[ "$GPUS_PER_NODE" =~ ^[1-9][0-9]*$ ]]; then
     echo "error: cannot tell how many GPUs each node has: ask Slurm for them (--gres=gpu:N) or set gpus_per_node in the cluster profile" >&2

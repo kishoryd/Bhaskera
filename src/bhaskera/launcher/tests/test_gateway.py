@@ -433,15 +433,12 @@ def test_owner_check_works_on_a_server_open_to_other_machines(setup, monkeypatch
     assert call(srv)[0] == 200
 
 
-def test_share_is_not_read_as_shared_prefix(monkeypatch, tmp_path):
-    seen = {}
-
-    def pick(model, adapter, context, users, shared_prefix):
-        seen["shared_prefix"] = shared_prefix
+def test_auto_engine_keeps_the_shared_name(monkeypatch, tmp_path):
+    def pick(model, adapter, context, users):
         return {"warnings": [], "fallback_from": None, "engine": "vllm", "nodes": 1, "tensor_parallel": 1}
     monkeypatch.setattr(serve_pick, "pick_for", pick)
     out = serve_pick.resolve_args(["--model", str(tmp_path), "--engine", "auto", "--share", "helpdesk"])
-    assert seen["shared_prefix"] is False and out[-4:] == ["--share", "helpdesk", "--engine", "vllm"]
+    assert out[-4:] == ["--share", "helpdesk", "--engine", "vllm"]
 
 
 # ---- TLS and the command ----

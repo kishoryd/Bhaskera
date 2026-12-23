@@ -32,7 +32,7 @@ This page lists every option ExaAI has: each command with every flag (the comman
 | train | `./submit.sh <recipe.yaml> <nodes> [hours]` | runs `bhaskera-preflight`, then the training job |
 | tokenize | `./submit.sh tokenize <tokenize.yaml>` | prepare data (1 node) |
 | resume | `./submit.sh resume --run <id> [--step N] [--nodes N] [--hours H]` | continue a stopped run from its last or an earlier checkpoint |
-| serve | `./submit.sh serve --run <id> [--engine ray\|vllm\|sglang\|auto] [--nodes N]` | chat server for a trained model |
+| serve | `./submit.sh serve --run <id> [--engine ray\|vllm\|auto] [--nodes N]` | chat server for a trained model |
 | eval | `./submit.sh eval --run <id> --tasks <list> [--limit N]` | benchmark the tuned model next to its base |
 | judge | `./submit.sh judge --run <id> --judge-model <folder> --mode pairwise\|rubric\|code` | judge or code-test a model (1 GPU node) |
 | tool | `./submit.sh tool export merge ...`, `./submit.sh tool data_tools clean ...` | CPU jobs: export, data cleaning |
@@ -861,7 +861,7 @@ export.py full [-h] [--run RUN] [--store STORE] [--checkpoint CHECKPOINT] [--con
 Advice: method, parallelism, nodes and the recipe to start from.
 
 ```
-recommend.py [-h] [--params PARAMS] [--active ACTIVE] [--moe] [--full] [--tokens TOKENS] [--hours HOURS] [--nodes NODES] [--gpu-mem GPU_MEM] [--gpus-per-node GPUS_PER_NODE] [--peak-tflops PEAK_TFLOPS] [--json] [--serve] [--context CONTEXT] [--users USERS] [--shared-prefix] [model]
+recommend.py [-h] [--params PARAMS] [--active ACTIVE] [--moe] [--full] [--tokens TOKENS] [--hours HOURS] [--nodes NODES] [--gpu-mem GPU_MEM] [--gpus-per-node GPUS_PER_NODE] [--peak-tflops PEAK_TFLOPS] [--json] [--serve] [--context CONTEXT] [--users USERS] [model]
 ```
 
 Recommend a way to fine-tune a model on this cluster.
@@ -880,17 +880,16 @@ Recommend a way to fine-tune a model on this cluster.
 | `--gpus-per-node GPUS_PER_NODE` | GPUs per node (default: from the cluster profile) |
 | `--peak-tflops PEAK_TFLOPS` | bf16 peak of one GPU (default: the cluster profile) |
 | `--json` | print the answer as JSON |
-| `--serve` | recommend how to serve the model (Ray Serve, vLLM or SGLang, GPUs and nodes) instead of how to train it |
+| `--serve` | recommend how to serve the model (Ray Serve or vLLM, GPUs and nodes) instead of how to train it |
 | `--context CONTEXT` | --serve: the longest conversation in tokens |
 | `--users USERS` | --serve: questions at the same time |
-| `--shared-prefix` | --serve: many requests start with the same long text |
 
 ### python -m bhaskera.launcher.serve
 
-A chat server for a trained model (Ray Serve, vLLM, SGLang or plain transformers).
+A chat server for a trained model (Ray Serve, vLLM or plain transformers).
 
 ```
-bhaskera-serve [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--store STORE] [--port PORT] [--dtype DTYPE] [--4bit] [--max-new-tokens-cap CAP] [--trust-remote-code] [--engine {ray,vllm,sglang,auto,transformers}] [--replicas REPLICAS] [--tensor-parallel TP] [--gpus GPUS] [--nodes NODES] [--max-model-len MAX_LEN] [--context-len CONTEXT_LEN] [--users USERS] [--auto-restart] [--share NAME] [--tool-parser PARSER] [--shared-prefix]
+bhaskera-serve [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--store STORE] [--port PORT] [--dtype DTYPE] [--4bit] [--max-new-tokens-cap CAP] [--trust-remote-code] [--engine {ray,vllm,auto,transformers}] [--replicas REPLICAS] [--tensor-parallel TP] [--gpus GPUS] [--nodes NODES] [--max-model-len MAX_LEN] [--context-len CONTEXT_LEN] [--users USERS] [--auto-restart] [--share NAME] [--tool-parser PARSER]
 ```
 
 Chat with a fine-tuned model.
@@ -906,28 +905,27 @@ Chat with a fine-tuned model.
 | `--4bit` | load the base model in 4 bits (less memory, a little less accurate) |
 | `--max-new-tokens-cap CAP` | longest answer the server allows, in tokens |
 | `--trust-remote-code` | allow the model's own Python code |
-| `--engine {ray,vllm,sglang,auto,transformers}` | ray (default): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm or sglang: batching and paged attention, text only, and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); transformers: one plain copy, one answer at a time |
+| `--engine {ray,vllm,auto,transformers}` | ray (default): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm: batching and paged attention, and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); transformers: one plain copy, one answer at a time |
 | `--replicas REPLICAS` | copies of the model (default: one per GPU with ray, one with the others) |
-| `--tensor-parallel TP` | GPUs one copy of the model uses (default: all GPUs of a node for sglang, 1 otherwise) |
+| `--tensor-parallel TP` | GPUs one copy of the model uses (default 1; all GPUs of a node for a model split over several nodes) |
 | `--gpus GPUS` | GPUs to use on each node: as many copies of the model as fit, `--tensor-parallel` GPUs each |
-| `--nodes NODES` | nodes of the job (the model is split over them with vllm or sglang; ray spreads copies over them) |
-| `--max-model-len MAX_LEN` | vllm, sglang: longest conversation in tokens (default: the model's) |
+| `--nodes NODES` | nodes of the job (the model is split over them with vllm; ray spreads copies over them) |
+| `--max-model-len MAX_LEN` | vllm: longest conversation in tokens (default: the model's) |
 | `--context-len CONTEXT_LEN` | auto: the longest conversation you need, in tokens |
 | `--users USERS` | auto: questions at the same time |
 | `--auto-restart` | start the server again, for the time it had left, if it crashes or its node fails |
 | `--share NAME` | let other people use this model under NAME, through `bhaskera-gateway` and their API keys (runs on vLLM) |
 | `--tool-parser PARSER` | with `--share` and vLLM: how the model writes tool calls, as a vLLM parser name, or `none` (default: read from the model) |
-| `--shared-prefix` | auto: many requests start with the same long text |
 
 ### python -m bhaskera.launcher.serve_pick
 
 Which serving engine and layout fit a model, a context length and a number of users.
 
 ```
-serve_pick.py [-h] [--params PARAMS] [--moe] [--multimodal] [--context CONTEXT] [--users USERS] [--shared-prefix] [--gpus-per-node GPUS_PER_NODE] [--gpu-mem GPU_MEM] [--json] [model]
+serve_pick.py [-h] [--params PARAMS] [--moe] [--multimodal] [--context CONTEXT] [--users USERS] [--gpus-per-node GPUS_PER_NODE] [--gpu-mem GPU_MEM] [--json] [model]
 ```
 
-Recommend a serving engine (Ray Serve, vLLM, SGLang) for a model and a conversation length.
+Recommend a serving engine (Ray Serve or vLLM) for a model and a conversation length.
 
 | Option | Meaning |
 |---|---|
@@ -937,7 +935,6 @@ Recommend a serving engine (Ray Serve, vLLM, SGLang) for a model and a conversat
 | `--multimodal` | the model reads images, video or audio |
 | `--context CONTEXT` | the longest conversation in tokens (default 4096) |
 | `--users USERS` | questions at the same time |
-| `--shared-prefix` | many requests start with the same long text |
 | `--gpus-per-node GPUS_PER_NODE` | GPUs per node (default: from the cluster profile) |
 | `--gpu-mem GPU_MEM` | memory of one GPU in GB (default: from the cluster profile) |
 | `--json` | print the answer as JSON |
@@ -1503,16 +1500,13 @@ Set these before `./submit.sh`, `bhaskera-dashboard` or a job script (`export NA
 | `BHASKERA_HUB_LAUNCH=0` | Turn off starting jobs from the dashboard (it then only shows them) |
 | `BHASKERA_DOCS_URL` | Address of this manual, for the dashboard's Docs menu |
 | `BHASKERA_VLLM_HOME`, `BHASKERA_VLLM_PYTHON`, `BHASKERA_VLLM_ARGS` | Where vLLM is installed (default `$BHASKERA_HOME/vllm`), the Python to use, extra arguments for the vLLM server |
-| `BHASKERA_SGLANG_HOME`, `BHASKERA_SGLANG_PYTHON`, `BHASKERA_SGLANG_ARGS` | The same for SGLang (default `$BHASKERA_HOME/sglang`) |
-| `BHASKERA_SGLANG_PORT`, `BHASKERA_SGLANG_DIST_PORT` | Ports SGLang uses on the nodes (chosen for you when unset) |
-| `BHASKERA_CUDA_HOME` | A CUDA toolkit with `nvcc`, for SGLang (normally `cuda_home:` in the cluster profile) |
 | `BHASKERA_CODETEST_ISOLATION=required` | Refuse to run model-written code unless the node can isolate it |
 | `BHASKERA_BACKEND=hf` | `bhaskera-infer`: use plain transformers instead of the built-in engine |
 | `BHASKERA_RAY_HARD_EXIT=0` | Ray Serve chat servers exit normally instead of at once on `scancel` |
 | `BHASKERA_PROFILE_OOM=1` | On an out-of-memory error, write a CUDA memory snapshot that shows where the memory went |
 | `BHASKERA_NSYS=1`, `BHASKERA_NSYS_START_STEP`, `BHASKERA_NSYS_STOP_STEP`, `BHASKERA_NSYS_FLUSH_SECONDS` | Nsight Systems capture of a few steps (default steps 12 to 14), for profiling |
 | `BHASKERA_OBSERVABILITY` | Folder of Prometheus and Grafana for the GPU charts (default `$BHASKERA_HOME/observability`) |
-| `BHASKERA_PYTHON` | Python used by `install-vllm.sh` and `install-sglang.sh` (default the ExaAI venv) |
+| `BHASKERA_PYTHON` | Python used by `install-vllm.sh` (default the ExaAI venv) |
 | `BHASKERA_VENV`, `BHASKERA_CUDA` | Install scripts: the venv folder and the CUDA version of PyTorch to install |
 
 Set by ExaAI itself, listed so you recognise them: BHASKERA_DIR, BHASKERA_HOME, BHASKERA_KIT, BHASKERA_MODULE, BHASKERA_QUICKSTART, BHASKERA_VERSION (set by `module load bhaskera`); BHASKERA_LOGIN_HOST, BHASKERA_LOGIN_PORT (the login address the module saves for the tunnel command); BHASKERA_HOPPED, BHASKERA_HUB_TOKEN, BHASKERA_EXTERNAL_PREFIX (the dashboard, between its own steps and behind a web portal); BHASKERA_RESUME_OF, BHASKERA_RESUME_STEP (set by `submit.sh resume`); BHASKERA_RESTARTS, BHASKERA_RESTART_CHAIN (the automatic restart, counting its restarts); BHASKERA_CACHE, BHASKERA_STATE_DIR, BHASKERA_CP_IMPL (internal paths and a test switch).

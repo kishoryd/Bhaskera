@@ -156,11 +156,6 @@ def _vllm_ready(env) -> bool:
     return serve_vllm.available(env)
 
 
-def _sglang_ready(env) -> bool:
-    from . import serve_sglang
-    return serve_sglang.available(env)
-
-
 def _context_parallel(recipe: Path) -> int:
     try:
         import yaml
@@ -245,7 +240,7 @@ class Launcher:
                 "caches": caches, "model_folders": self._model_folders(), "model_catalog": catalog, "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
                 "starters": self._starters(), "schema": self._schema(), "own_tests": self._own_tests(),
                 "datasets": self._datasets(), "downloaded": downloads.records(), "model_dirs": self._model_dirs(), "model_removed": [m for m in self._model_dirs(all_=True) if (self._model_marks().get(m["path"]) or {}).get("hidden")],
-                "partitions": rules, "starts_per_hour": STARTS_PER_HOUR, "vllm": _vllm_ready(self._env), "sglang": _sglang_ready(self._env),
+                "partitions": rules, "starts_per_hour": STARTS_PER_HOUR, "vllm": _vllm_ready(self._env),
                 "gpus_per_node": prof.gpus_per_node, "default_hours": 2, "max_nodes": MAX_NODES, "max_hours": MAX_HOURS,
                 "gpu_types": self._gpu_types(), "default_gpu": getattr(prof, "gpu", "")}
 
@@ -1515,16 +1510,12 @@ class Launcher:
         """--engine and the options that belong to it (nodes, copies, GPUs, conversation length, users)."""
         given = form.get("engine")
         engine = given or "ray"                                   # nothing chosen: the job's default, Ray Serve
-        if engine not in ("ray", "vllm", "sglang", "auto", "transformers"):
-            raise LaunchError("the chat engine is ray, vllm, sglang, auto or transformers")
+        if engine not in ("ray", "vllm", "auto", "transformers"):
+            raise LaunchError("the chat engine is ray, vllm, auto or transformers")
         if engine == "vllm":
             from . import serve_vllm
             if not serve_vllm.available(self._env):
                 raise LaunchError(serve_vllm.install_hint())
-        if engine == "sglang":
-            from . import serve_sglang
-            if not serve_sglang.available(self._env):
-                raise LaunchError(serve_sglang.install_hint())
         args = ["--engine", engine] if given else []
         if form.get("share"):
             from . import share
@@ -1576,8 +1567,6 @@ class Launcher:
             users = _int(form.get("users"), "users", 1, 100000, required=False)
             if users:
                 args += ["--users", str(users)]
-            if form.get("shared_prefix") is True:
-                args.append("--shared-prefix")
         return args
 
     def _eval_args(self, form: dict) -> list[str]:

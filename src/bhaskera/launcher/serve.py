@@ -684,21 +684,20 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--4bit", action="store_true", dest="four_bit", help="load the base model in 4 bits (less memory, a little less accurate)")
     p.add_argument("--max-new-tokens-cap", type=int, default=MAX_NEW_TOKENS_CAP, dest="cap", help="longest answer the server allows, in tokens")
     p.add_argument("--trust-remote-code", action="store_true", dest="trust", help="allow the model's own Python code")
-    p.add_argument("--engine", choices=("ray", "vllm", "sglang", "auto", "transformers"), default=None,
-                   help="ray (default; with --share: vllm): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm or sglang: batching and paged attention, "
-                        "text only, and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); "
+    p.add_argument("--engine", choices=("ray", "vllm", "auto", "transformers"), default=None,
+                   help="ray (default; with --share: vllm): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm: batching and paged attention, "
+                        "and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); "
                         "transformers: one plain copy, one answer at a time")
-    p.add_argument("--replicas", type=int, default=0, help="copies of the model: ray (default one per GPU of the Ray cluster), vllm and sglang (data parallel on one node)")
-    p.add_argument("--tensor-parallel", type=int, default=0, dest="tp", help="GPUs one copy of the model uses, for every engine (default: all GPUs of a node for sglang, 1 otherwise)")
+    p.add_argument("--replicas", type=int, default=0, help="copies of the model: ray (default one per GPU of the Ray cluster), vllm (data parallel on one node)")
+    p.add_argument("--tensor-parallel", type=int, default=0, dest="tp", help="GPUs one copy of the model uses, for every engine (default 1; all GPUs of a node for a model split over several nodes)")
     p.add_argument("--gpus", type=int, default=0, help="GPUs to use on each node: as many copies of the model as fit, --tensor-parallel GPUs each (default: all for ray, one copy for the others)")
-    p.add_argument("--nodes", type=int, default=1, help="nodes of the job (the model is split over them with vllm or sglang; ray spreads copies over them)")
+    p.add_argument("--nodes", type=int, default=1, help="nodes of the job (the model is split over them with vllm; ray spreads copies over them)")
     p.add_argument("--max-model-len", type=int, default=0, dest="max_len", help="longest prompt plus answer in tokens, for every engine (default: the model's); older turns are left out to fit")
     p.add_argument("--context-len", type=int, default=4096, dest="context_len", help="auto: the longest conversation you need, in tokens")
     p.add_argument("--users", type=int, default=1, help="auto: questions at the same time")
     p.add_argument("--auto-restart", action="store_true", dest="auto_restart", help="start the job again, for the time it had left, if the server crashes or its node fails (used by submit.sh and serve.sbatch)")
     p.add_argument("--share", default="", metavar="NAME", help="let other people use this model under NAME, through bhaskera-gateway and their API keys")
     p.add_argument("--tool-parser", default="auto", metavar="PARSER", help="with --share and vllm: how the model writes tool calls, as a vLLM parser name, or none (default: read from the model)")
-    p.add_argument("--shared-prefix", action="store_true", dest="shared_prefix", help="auto: many requests start with the same long text")
     return p
 
 
@@ -738,15 +737,6 @@ def _model_and_adapter(args) -> tuple:
     return model, adapter
 
 
-def _model_takes_media(model: str) -> bool:
-    """True when the model reads images, video or audio. A folder without a readable config counts as no."""
-    try:
-        from . import recommend
-        return bool(Path(model).is_dir() and recommend.read_model(model).get("multimodal"))
-    except Exception:
-        return False                                      # the engine will say what is wrong with the folder
-
-
 def _attention_heads(model: str) -> int:
     try:
         from . import recommend
@@ -755,16 +745,11 @@ def _attention_heads(model: str) -> int:
         return 0
 
 
-def _check_gpu_split(engine: str, model: str, tp: int, nodes: int) -> None:
-    """vLLM and SGLang split the attention heads over GPUs: refuse a GPU count that does not divide them."""
+def _check_gpu_split(model: str, tp: int, nodes: int) -> None:
+    """vLLM splits the attention heads over GPUs: refuse a GPU count that does not divide them."""
     from . import serve_pick
-    per_node = tp or _gpus_on_node()
-    if engine == "vllm":
-        total = per_node
-    else:
-        total = per_node * nodes if nodes > 1 else (tp or 1)
-    heads = _attention_heads(model)
-    problem = serve_pick.split_problem(heads, total if (engine == "sglang" or nodes > 1 or tp) else 1, engine)
+    per_copy = tp or (_gpus_on_node() if nodes > 1 else 1)
+    problem = serve_pick.split_problem(_attention_heads(model), per_copy)
     if problem:
         raise _UsageError(problem)
 
@@ -784,20 +769,11 @@ def _run_vllm(args, model, adapter, port, tp, nodes) -> int:
                           four_bit=args.four_bit, replicas=args.replicas, tool_parser=args.tool_parser)
 
 
-def _run_sglang(args, model, adapter, port, tp, nodes) -> int:
-    from . import serve_sglang
-    per_node = tp or _gpus_on_node()
-    _check_replicas(args.replicas, tp or 1, nodes)
-    return serve_sglang.run(model, adapter, port, tensor_parallel=per_node * nodes if nodes > 1 else (tp or 1), nodes=nodes,
-                            max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
-                            four_bit=args.four_bit, replicas=args.replicas)
-
-
 def _check_replicas(replicas: int, gpus_per_copy: int, nodes: int) -> None:
-    """vLLM and SGLang run replicas as data parallel copies on one node: they must fit on its GPUs."""
+    """vLLM runs replicas as data parallel copies on one node: they must fit on its GPUs."""
     if replicas and replicas > 1:
         if nodes > 1:
-            raise _UsageError("replicas with vLLM or SGLang run on one node; use --nodes 1, or Ray Serve to spread replicas over nodes")
+            raise _UsageError("replicas with vLLM run on one node; use --nodes 1, or Ray Serve to spread replicas over nodes")
         have = _gpus_on_node()
         if have and replicas * gpus_per_copy > have:
             raise _UsageError(f"{replicas} replicas of {gpus_per_copy} GPU each need {replicas * gpus_per_copy} GPUs; this node has {have}")
@@ -816,7 +792,7 @@ def _use_gpus(args) -> None:
     have = _gpus_on_node() if os.environ.get("SLURM_GPUS_ON_NODE") else 0
     if have and args.gpus > have:
         raise _UsageError(f"--gpus {args.gpus}: this node has {have}")
-    if args.engine == "transformers" or (args.nodes > 1 and args.engine in ("vllm", "sglang")):
+    if args.engine == "transformers" or (args.nodes > 1 and args.engine == "vllm"):
         if args.tp and args.tp != args.gpus:              # one copy, on all of them
             raise _UsageError("here one copy of the model uses all the GPUs; leave out --tensor-parallel")
         args.tp = args.gpus
@@ -852,22 +828,18 @@ def _serve(args) -> int:
     model, adapter = _model_and_adapter(args)
     port = args.port or port_for_job(os.environ.get("SLURM_JOB_ID", 0))
     engine, tp, nodes = args.engine, args.tp, args.nodes
-    if engine == "sglang" and _model_takes_media(model):  # vLLM reads pictures, video and audio; SGLang is text only here
-        raise _UsageError(f"this model takes images, video or audio, and {engine} serves text only here; use --engine ray (the default) or --engine auto")
     if engine == "auto":
         from . import serve_pick
-        choice = serve_pick.pick_for(model, adapter, args.context_len, args.users, args.shared_prefix)
+        choice = serve_pick.pick_for(model, adapter, args.context_len, args.users)
         print(serve_pick.render(choice, os.path.basename(model.rstrip("/"))), flush=True)
         engine, tp, nodes = choice["engine"], choice["tensor_parallel"], max(nodes, choice["nodes"])
         args.max_len = args.max_len or args.context_len
-    if engine in ("vllm", "sglang"):
-        _check_gpu_split(engine, model, tp, nodes)
+    if engine == "vllm":
+        _check_gpu_split(model, tp, nodes)
     if engine == "ray":
         return _run_ray(args, model, adapter, port, tp)
     if engine == "vllm":
         return _run_vllm(args, model, adapter, port, tp, nodes)
-    if engine == "sglang":
-        return _run_sglang(args, model, adapter, port, tp, nodes)
     return _run_plain_server(args, model, adapter, port)
 
 
