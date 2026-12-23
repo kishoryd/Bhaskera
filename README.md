@@ -9,7 +9,7 @@ Fine-tune language and multimodal models on Slurm GPU clusters. Built on [Bhaske
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.8-0f62fe?labelColor=161616)](#installation)
 [![transformers](https://img.shields.io/badge/transformers-5.25-0f62fe?labelColor=161616)](#models)
 
-[Quick start](#quick-start) · [Installation](#installation) · [Performance](#performance) · [Monitoring](#monitoring) · [Models](#models) ·
+[Quick start](#quick-start) · [Installation](#installation) · [Performance](#performance) · [Models](#models) · [Documentation](#documentation) ·
 [User guide](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/)
 
 </div>
@@ -25,6 +25,29 @@ and tested on H100. Partitions, GPUs and network settings live in a [cluster pro
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-exaai-dark.svg">
   <img alt="Recipe, check, train, serve. A node fault requeues the job without that node." src="docs/assets/hero-exaai-light.svg" width="100%">
 </picture>
+
+## How it works
+
+```mermaid
+flowchart LR
+    M[Model] --> T[Tokenise<br/>once, CPU]
+    D[Data] --> T
+    T --> R[Recipe<br/>YAML]
+    R --> P[Preflight<br/>checks]
+    P --> S[Train<br/>Slurm + Ray, GPUs]
+    S --> E[Evaluate]
+    E --> U[Register · Chat · Export]
+```
+
+| Stage | Command |
+|---|---|
+| Get a model and data | `python -m bhaskera.downloads get` |
+| Tokenise | `./submit.sh tokenize <recipe>` |
+| Train | `./submit.sh <recipe> <nodes> <hours>` |
+| Watch | `bhaskera-dashboard ray` |
+| Continue after a stop | `./submit.sh resume --run <id>` |
+| Measure | `./submit.sh eval --run <id> --tasks <list>` |
+| Keep and use | `register add`, `./submit.sh serve`, `export merge` |
 
 ## Quick start
 
@@ -47,10 +70,10 @@ Pick the case that matches your cluster. Each link is a step-by-step guide.
 
 | Situation | Guide |
 |---|---|
-| ExaAI is installed on your cluster | [Load the module](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-a-module-recommended) |
+| ExaAI is installed on your cluster | [Load the module](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-a-module) |
 | A shared install, but no `module` command | [Use the shared install without modules](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-a-without-modules) |
-| Slurm, but no shared install (no administrator needed) | [Install your own copy](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-b-your-own-installation) |
-| No Slurm: one GPU machine or several | [Run without Slurm](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-c-without-slurm) |
+| Slurm, but no shared install (no administrator needed) | [Install your own copy](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-b-own-install) |
+| No Slurm: one GPU machine or several | [Run without Slurm](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/#option-c-no-slurm) |
 | You run a cluster and want one install for all users | [Set up a shared install](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/new-cluster/) |
 
 Your own copy, in short (Linux x86-64, NVIDIA driver for CUDA 12):
@@ -101,7 +124,7 @@ QLoRA at 2,048 tokens).
 | Sarvam-30B (MoE) | FSDP | 4,870 | 109 s | 2.0% | 34 GiB |
 | Sarvam-105B (MoE) | QLoRA + DDP | 4,310 | 45 s | 5.9% | 68 GiB |
 
-## Choosing a strategy
+## Choosing a parallelism
 
 | Strategy | When |
 |---|---|
@@ -112,7 +135,7 @@ QLoRA at 2,048 tokens).
 
 `./submit.sh recommend <model>` picks one for your GPU. Under DDP, `training.distributed.expert_parallel: N` spreads MoE
 experts over N GPUs (Qwen3-30B-A3B: 34.6 GB instead of 61.6 GB per GPU, twice as fast). Context parallelism is
-experimental (`BHASKERA_EXPERIMENTAL=1`).
+experimental (`BHASKERA_EXPERIMENTAL=1`). More in [Choose a parallelism](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/parallelism/).
 
 ## Data
 
@@ -143,10 +166,16 @@ the training recipe. Models of the same family share tokenised data; a different
 | `reasoning` | `prompt`, `reasoning`, `answer` (or `messages` with a `reasoning_content` field) |
 | `scored_response` | `prompt`, `response`, `score`; only rows at or above `min_score` are trained on |
 
-Other column names are mapped with `data.format_options` (for example `messages_field: conversation`); see the [Data Format](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/data/) guide.
+Other column names are mapped with `data.format_options` (for example `messages_field: conversation`); see [Prepare data](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/data/).
 
 Files can be JSONL, JSON, CSV, TSV, Parquet, Arrow or plain text. Hugging Face names are downloaded by `submit.sh`
-before the job starts.
+before the job starts. Check, clean and split files before tokenising:
+
+```bash
+bhaskera-data inspect raw.jsonl --format chatml --seq-len 4096
+bhaskera-data clean   raw.jsonl clean.jsonl --format chatml --mask-pii --max-tokens 4096
+bhaskera-data split   clean.jsonl --val-fraction 0.02 --test-fraction 0.02
+```
 
 ### Data versions
 
@@ -158,6 +187,8 @@ python -m bhaskera.dataversions add --name support --path data/train.jsonl --not
 python -m bhaskera.dataversions list
 python -m bhaskera.dataversions verify support:1
 ```
+
+More in [Downloads and versions](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/downloads/).
 
 Registering changed files gives the next version; old versions are kept. A run on registered data that has changed since
 is refused until you register it again. In the dashboard, **Register data** does the same.
@@ -189,16 +220,27 @@ Ray Dashboard still lists every node. More in [Monitoring](https://kishoryd.gith
 | `bhaskera-nodes`, `bhaskera-diagnose` | Faulty nodes and failed jobs |
 | `python -m bhaskera.launcher.export merge` | Write a merged Hugging Face model folder |
 
-Every command, option, recipe setting and environment variable is in the [Command Reference](docs/cli.md).
+Every command, option, recipe setting and environment variable is in the [Command reference](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/cli/).
 
-## Serving, evaluation and recovery
+## Evaluate, register, serve
 
-- `./submit.sh serve --run <id>` starts a chat server (Ray Serve; `--engine vllm|sglang|transformers`).
-- `./submit.sh eval --run <id>` scores the tuned and the base model on standard tests; `judge` scores answers with a
-  stronger model or runs generated code in a sandbox.
-- `./submit.sh resume --run <id>` continues from the last checkpoint.
+```bash
+./submit.sh eval  --run <id> --tasks arc_easy,hellaswag --limit 200     # tuned vs base
+./submit.sh judge --run <id> --judge-model <folder> --mode pairwise     # or rubric, code
+python -m bhaskera.launcher.register add --run <id> --name my-assistant --alias champion
+./submit.sh serve --run my-assistant@champion --engine vllm             # ray (default), vllm, sglang, auto
+./submit.sh tool export merge --run my-assistant@champion --out exports/my-assistant
+```
+
+A registered name (`my-assistant`, `my-assistant:2`, `my-assistant@champion`) works wherever a run id does. More in
+[Evaluate, export and serve](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/export-and-serve/) and [Model registry](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/registry/).
+
+## Recovery
+
+- `./submit.sh resume --run <id>` continues from the last checkpoint; `--step N` rolls back to an earlier one.
+- A worker that dies on a healthy node is restarted inside the job from the newest checkpoint.
 - A job stopped by a faulty node requeues itself without that node and resumes, at most twice
-  (`BHASKERA_AUTO_RESTART=0` turns it off).
+  (`BHASKERA_AUTO_RESTART=0` turns it off). More in [Resume a run](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/resume/).
 
 ## Models
 
@@ -230,7 +272,7 @@ cp slurm/clusters/example.yaml .bhaskera/cluster.yaml    # partitions, GPUs per 
 python -m bhaskera.launcher.cluster_profile show
 ```
 
-Without a profile, `submit.sh` uses `$BHASKERA_PARTITION`. Everything a run creates (recipes, checkpoints, logs, MLflow
+Without a profile, `submit.sh` uses `$BHASKERA_PARTITION`. Administrators: [Set up another cluster](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/new-cluster/). Everything a run creates (recipes, checkpoints, logs, MLflow
 records) stays in your run folder, the folder holding `submit.sh`.
 
 ## Known limits
@@ -238,6 +280,16 @@ records) stays in your run folder, the folder holding `submit.sh`.
 - SGLang serves text only; serve multimodal models with Ray Serve or vLLM 0.11+.
 
 Common errors and fixes are in [Troubleshooting](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/troubleshooting/).
+
+## Documentation
+
+| Section | Pages |
+|---|---|
+| Get started | [Installation](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/installation/) · [Quickstart](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/start-here/) · [Tutorial](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/workflow/) |
+| Guides | [Prepare data](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/data/) · [Downloads and versions](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/downloads/) · [Recipes](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/recipes/) · [Choose a parallelism](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/parallelism/) · [Multimodal](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/multimodal/) · [Monitor a run](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/monitoring/) · [Resume a run](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/resume/) · [Model registry](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/registry/) · [Evaluate, export and serve](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/export-and-serve/) · [Dashboard](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/homepage/) |
+| Reference | [Command reference](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/cli/) · [Benchmarks](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/benchmarks/) · [Why ExaAI](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/why/) |
+| Administration | [Set up another cluster](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/new-cluster/) |
+| Help | [Troubleshooting](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/troubleshooting/) |
 
 ## Citation
 
