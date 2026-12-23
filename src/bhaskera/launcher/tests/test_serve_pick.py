@@ -137,3 +137,78 @@ def test_the_context_limit_keeps_the_newest_part_of_the_prompt():
     assert fit_context(100, 1024, 4096) == (100, 1024)             # fits
     assert fit_context(5000, 1024, 4096) == (3072, 1024)           # too long: the oldest 1928 tokens are left out
     assert fit_context(10, 9000, 4096) == (10, 4086)               # the answer is shortened to fit
+
+
+# ---- the suggestion in the Start inference form ----
+def _model(folder, arch, size_gb, code="", **config):
+    folder.mkdir()
+    (folder / "config.json").write_text(json.dumps({"architectures": [arch], "num_hidden_layers": 32, "num_attention_heads": 64, "num_key_value_heads": 8, "hidden_size": 4096,
+                                                    "torch_dtype": "bfloat16", **config}))
+    (folder / "model.safetensors.index.json").write_text(json.dumps({"metadata": {"total_size": int(size_gb * 1e9)}}))
+    if code:
+        (folder / "modeling_own.py").write_text(code)
+    return str(folder)
+
+
+@pytest.fixture
+def vllm_env(tmp_path, monkeypatch):
+    """An installed vLLM that lists two models of its own and whose transformers knows one more."""
+    home = tmp_path / "vllm"
+    packages = home / "lib" / "python3.11" / "site-packages"
+    (packages / "vllm/model_executor/models").mkdir(parents=True)
+    (packages / "transformers/models/auto").mkdir(parents=True)
+    (packages / "vllm/model_executor/models/registry.py").write_text('{"ListedForCausalLM": 1, "ListedMoeForCausalLM": 2}')
+    (packages / "transformers/models/auto/modeling_auto.py").write_text('("known", "KnownForCausalLM")')
+    (home / "bin").mkdir()
+    (home / "bin" / "python").write_text("#!/bin/sh\n")
+    (home / "bin" / "python").chmod(0o755)
+    monkeypatch.setenv("BHASKERA_VLLM_PYTHON", str(home / "bin" / "python"))
+    return home
+
+
+def _profile(gpus=2, mem=80):
+    from bhaskera.launcher.cluster_profile import ClusterProfile
+    return ClusterProfile(gpus_per_node=gpus, gpu_mem_gb=mem)
+
+
+def test_which_models_the_installed_vllm_can_run(tmp_path, vllm_env, monkeypatch):
+    own = {"auto_map": {"AutoModel": "modeling_own.OwnModel"}}
+    closed = "class Base(PreTrainedModel):\n    x = 1\nclass OwnModel(Base):\n    pass\n"
+    opened = "class Base(PreTrainedModel):\n    _supports_attention_backend = True\nclass OwnModel(Base):\n    pass\n"
+    elsewhere = "class OwnModel(LlamaModel):\n    pass\n"
+    problem = serve_vllm.model_problem
+    assert problem(_model(tmp_path / "a", "ListedForCausalLM", 10)) is None
+    assert problem(_model(tmp_path / "b", "KnownForCausalLM", 10)) is None                   # through transformers
+    assert "NewForCausalLM" in problem(_model(tmp_path / "c", "NewForCausalLM", 10))
+    assert "does not support" in problem(_model(tmp_path / "d", "OwnForCausalLM", 10, closed, **own))
+    assert problem(_model(tmp_path / "e", "OwnForCausalLM", 10, opened, **own)) is None
+    assert problem(_model(tmp_path / "f", "OwnForCausalLM", 10, elsewhere, **own)) is None   # cannot tell: no claim
+    assert problem(str(tmp_path / "nothing")) is None
+    monkeypatch.delenv("BHASKERA_VLLM_PYTHON")
+    assert problem(str(tmp_path / "c"), {}) is None
+
+
+def test_the_suggestion_for_small_large_and_impossible_models(tmp_path, vllm_env):
+    small = serve_pick.advise(_model(tmp_path / "s", "ListedForCausalLM", 30), prof=_profile())
+    assert small["use"] == {"engine": "ray", "four_bit": False, "nodes": 1, "gpus": 1} and small["vllm"] == {"nodes": 1, "gpus": 1}
+    assert serve_pick.advise(str(tmp_path / "s"), share=True, prof=_profile())["use"]["engine"] == "vllm"
+    two = serve_pick.advise(_model(tmp_path / "t", "ListedForCausalLM", 100), prof=_profile())
+    assert two["use"]["gpus"] == 2 and two["use"]["nodes"] == 1
+    large = serve_pick.advise(_model(tmp_path / "l", "ListedForCausalLM", 212), prof=_profile())
+    assert large["ray"] is None and large["use"] == {"engine": "vllm", "four_bit": False, "nodes": 2, "gpus": 2}
+    assert large["ray_4bit"] == {"nodes": 1, "gpus": 1}
+    assert serve_pick.advise(str(tmp_path / "l"), prof=_profile(gpus=4))["use"]["nodes"] == 1
+    # too large for a node and unknown to vLLM: 4-bit when the experts can be quantised, else nothing
+    dense = serve_pick.advise(_model(tmp_path / "n", "NewForCausalLM", 212), prof=_profile())
+    assert dense["use"]["four_bit"] and dense["use"]["engine"] == "ray" and "NewForCausalLM" in dense["vllm_problem"]
+    moe = serve_pick.advise(_model(tmp_path / "m", "NewMoeForCausalLM", 212, num_experts=128), prof=_profile())
+    assert moe["use"] is None and moe["vllm"] is None
+    assert serve_pick.advise(str(tmp_path / "n"), share=True, prof=_profile())["use"] is None
+
+
+def test_auto_does_not_choose_vllm_for_a_model_it_cannot_run(tmp_path, vllm_env):
+    model = _model(tmp_path / "m", "NewForCausalLM", 30)
+    r = serve_pick.pick_for(model, None, 64_000, 1)
+    assert r["engine"] == "ray" and any("does not support this model" in w for w in r["warnings"])
+    with pytest.raises(recommend.RecommendError, match="does not support this model"):
+        serve_pick.resolve_args(["--model", _model(tmp_path / "big", "NewForCausalLM", 400), "--engine", "auto"])

@@ -1632,6 +1632,8 @@ class Launcher:
         tool = form.get("tool")
         if tool not in TOOLS:
             raise LaunchError("choose a tool: " + ", ".join(TOOLS))
+        if tool == "recommend" and form.get("serve") is True:
+            return self._serve_advice(form)
         if tool == "recommend":
             return self._tool_recommend(form)
         if tool == "export":
@@ -1647,6 +1649,26 @@ class Launcher:
             self._guard(self._clock())
             return self._in_background(lambda: self._submit(args, False, extra))
         return self._submit(args, dry, extra)
+
+    def _serve_advice(self, form: dict) -> dict:
+        """The setup the Start inference form suggests for a run or a model folder (serve_pick.advise). Reads the model's config only."""
+        from . import recommend, serve_pick
+        from bhaskera import paths
+        from .evaluate import EvalError, from_run
+        adapter = None
+        if form.get("run"):
+            try:
+                model, adapter = from_run(self._store or paths.mlflow_store(), self._run_id(form.get("run")))
+            except EvalError as e:
+                raise LaunchError(str(e))
+        else:
+            model = self._path_arg(form.get("model"), "model", folder=True)
+        ctx = _int(form.get("context_len"), "max context length", 128, 4_000_000, required=False) or 4096
+        try:
+            data = serve_pick.advise(model, adapter, ctx, form.get("share") is True, self._profile_for(form))
+        except (recommend.RecommendError, OSError, ValueError) as e:
+            raise LaunchError(f"cannot suggest a setup for this model: {e}")
+        return {"ok": True, "job": None, "dry": True, "data": data, "output": ""}
 
     def _tool_recommend(self, form: dict) -> dict:
         """Answered here, without a job: which method and how many GPUs suit this model."""
@@ -1866,6 +1888,8 @@ class Launcher:
             raise LaunchError(f"{STARTS_PER_HOUR} jobs were started from this page in the last hour; use the terminal for more")
 
     def launch(self, form: dict) -> dict:
+        if form.get("tool") == "recommend":         # an answer only: nothing changes
+            return self._launch_form(form)
         try:
             return self._launch_form(form)
         finally:

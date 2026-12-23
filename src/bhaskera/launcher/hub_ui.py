@@ -708,6 +708,7 @@ tr:hover .jdel,.jdel:focus-visible{opacity:1}.jdel:not(.jcp):hover{color:var(--b
 .pg .grow{flex:1}
 .pg button{border:0;border-left:1px solid var(--bd);background:none;width:48px;justify-content:center;padding:0;color:var(--tx)}
 .pg button:disabled{color:var(--bdi);cursor:default}
+.advl{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .xempty{padding:48px 16px!important;color:var(--tx2);white-space:normal!important;cursor:default}
 .xempty b{display:block;font:400 21px/29px var(--sans);color:var(--tx);margin-bottom:4px}
 @container content (max-width:1000px){.c-kind{display:none}}
@@ -4188,19 +4189,16 @@ $("#chat-withlist").addEventListener("click", function(e){ var b=e.target.closes
   stopAll(); chat.job=id; delete chat.with[id]; chat.messages=[]; $("#chat-msgs").innerHTML=""; renderChat(); });
 $("#chat-temp").addEventListener("input", function(){ $("#chat-tempv").textContent=Number(this.value).toFixed(1); });
 function evExtra(o){
-  var ti=function(t){ return '<span class="tip" tabindex="0" role="button" aria-label="What this means"><b aria-hidden="true">i</b><span class="tipbox" role="tooltip"><span class="tp">'+t+'</span></span></span>'; };
   var X=launchForm.evx||{};
   return '<label>Questions per batch'+ti("How many questions go through the model at once. Auto finds the largest that fits in memory.")+' <input id="f-evbs" type="number" min="1" max="1024" value="'+esc(X.bs||"")+'" placeholder="auto" style="width:110px"></label>';
 }
 function evRes(o){
-  var ti=function(t){ return '<span class="tip" tabindex="0" role="button" aria-label="What this means"><b aria-hidden="true">i</b><span class="tipbox" role="tooltip"><span class="tp">'+t+'</span></span></span>'; };
   var X=launchForm.evx||{}, gpn=parseInt(o.gpus_per_node,10)||1, g=[], i;
   for(i=1;i<=gpn;i++) g.push('<option value="'+i+'"'+(String(X.gp||"1")===String(i)?" selected":"")+'>'+i+'</option>');
   var dt=["bfloat16","float16","float32"].map(function(d){return '<option'+((X.dt||"bfloat16")===d?" selected":"")+'>'+d+'</option>'}).join("");
   return '<div class="srow"><label class="lbl">Resources</label><div class="chips evres">'+'<label>Nodes'+ti("More than one node is for a model too big for one node: vLLM splits it over all the nodes and the same tests ask it. Needs vLLM; 4-bit is then not used.")+' <input id="f-evnd" type="number" min="1" max="'+(o.max_nodes||64)+'" value="'+esc(X.nd||"1")+'" style="width:80px"'+(o.vllm?'':' disabled title="Needs vLLM"')+'></label>'+'<label>GPUs'+ti("Spread the model over several GPUs of the node, for a model too big for one GPU. The job is always one node.")+' <select id="f-evgp" style="width:80px">'+g.join("")+'</select></label>'+'<label>Precision'+ti("Number format the model is loaded in. bfloat16 is what training used.")+' <select id="f-evdt" style="width:130px">'+dt+'</select></label>'+'</div></div>';
 }
 function evTd(o){
-  var ti=function(t){ return '<span class="tip" tabindex="0" role="button" aria-label="What this means"><b aria-hidden="true">i</b><span class="tipbox" role="tooltip"><span class="tp">'+t+'</span></span></span>'; };
   var X=launchForm.evx||{};
   return '<div class="evres" style="margin-top:8px">'+'<label>Tests folder'+ti("A folder of your own test definitions. Empty uses the usual tasks folder of your run folder.")+' <input id="f-evtd" data-path="data" type="text" value="'+esc(X.td||"")+'" placeholder="tasks folder of your run folder" style="width:340px"></label>'+'</div>';
 }
@@ -4374,6 +4372,59 @@ function serveGpuRow(o,sv){
     (p.split||p.g===1?'':'<label for="f-tp">GPUs per copy</label><select id="f-tp" class="svin">'+b.join("")+'</select>')+'</div>'+
     '<div class="sub">More copies answer more people at the same time. More GPUs per copy fit a larger model.</div><div class="sub keep" id="sv-gpus">'+gpuSay(p)+'</div></div>';
 }
+/* ---- the setup a model needs: worked out on the server from the model's size (serve_pick.advise), filled in once per model ---- */
+function adviceAsk(){
+  var p=launchForm.pick||"", m=p==="custom"?(launchForm.mpath||""):p.indexOf("m:")===0?p.slice(2):"";
+  if(!p||(p==="custom"&&m.charAt(0)!=="/")) return null;
+  var f={kind:"tool",tool:"recommend",serve:true,share:!!launchForm.shareOn}, ctx=(launchForm.sv||{}).ctx; if(m) f.model=m; else f.run=p; if(ctx) f.context_len=ctx; if(launchForm.gpu) f.gpu=launchForm.gpu;
+  return f;
+}
+function loadAdvice(){
+  var f=adviceAsk(), key=f?JSON.stringify(f):"", a=launchForm.advice;
+  if(!f){ launchForm.advice=null; return; }
+  if(a&&a.key===key) return;
+  var who=f.model||f.run; if(!a||a.who!==who) launchForm.svOwn=false;      /* another model: its own suggestion may be filled in */
+  a=launchForm.advice={key:key,who:who,busy:true};
+  postLaunch(f).then(function(x){ if(launchForm.advice!==a) return; a.busy=false; a.data=x.j&&x.j.ok?x.j.data:null; drawAdvice(a); })
+    .catch(function(){ if(launchForm.advice===a){ a.busy=false; drawAdvice(a); } });
+}
+function drawAdvice(a){                          /* it arrives while the form is in use: keep what is typed and where the cursor is */
+  if(launchForm.kind!=="serve"||!$("#startbox").open) return;
+  var at=document.activeElement, id=at&&at.id, pos=null; try{ pos=at.selectionStart; }catch(e){}
+  [].forEach.call(document.querySelectorAll("#startfields .svin"),svRead);
+  if(a.data&&!launchForm.svOwn) useAdvice(a.data.use||{engine:"ray",nodes:1,gpus:1});
+  renderStart();
+  var back=id&&$("#startfields #"+id); if(back){ back.focus(); try{ if(pos!=null) back.setSelectionRange(pos,pos); }catch(e){} }
+}
+function useAdvice(u){ var sv=launchForm.sv; sv.engine=u.engine==="ray"?"":u.engine; sv.nodes=String(u.nodes); sv.gpus=""; sv.tp=u.nodes>1||u.gpus<2?"":String(u.gpus); sv.four=!!u.four_bit; }
+function adviceSay(u,g){ return ENGINES[u.engine]+(u.four_bit?" in 4-bit":"")+" on "+u.nodes+(u.nodes===1?" node":" nodes")+(u.nodes>1?", "+(u.nodes*u.gpus)+" GPUs in all":u.gpus>1?", "+u.gpus+" GPUs for each copy":g>1?", 1 GPU for each copy":""); }
+/* What is wrong with the choices in the form, for this model: a sentence, or "" */
+function adviceWrong(d,sv){
+  var eng=launchForm.shareOn?"vllm":sv.engine||"ray", n=Math.max(1,parseInt(sv.nodes,10)||1), p=gpuPlan(launchForm.opts||{},sv), need;
+  if(eng==="auto") return d.use?"":"Nothing installed here can run it.";
+  if(eng==="vllm"){
+    if(!d.vllm) return d.vllm_problem.charAt(0).toUpperCase()+d.vllm_problem.slice(1)+".";
+    if(sv.four) return "";
+    need=d.vllm; return n*p.per<need.nodes*need.gpus?"The choices below are too small: vLLM needs "+need.nodes+(need.nodes===1?" node":" nodes")+" with "+need.gpus+(need.gpus===1?" GPU":" GPUs")+(need.nodes>1?" each":" for each copy")+".":"";
+  }
+  need=sv.four?d.ray_4bit||(d.ray&&{nodes:1,gpus:d.ray.gpus}):d.ray;
+  if(!need) return "The choices below do not fit: "+ENGINES[eng]+" keeps a whole copy of the model on one node.";
+  return p.per<need.gpus?"The choices below are too small: each copy needs "+need.gpus+" GPUs.":"";
+}
+function adviceRow(o,sv){
+  var a=launchForm.advice; if(!a) return "";
+  if(a.busy) return '<div class="srow"><label class="lbl">Suggested setup</label><div class="sub keep">Working out what this model needs …</div></div>';
+  var d=a.data, h; if(!d) return "";
+  var u=d.use, size="The model takes about "+d.weights_gb+" GB; one node holds "+d.node_gb+" GB.", wrong=adviceWrong(d,sv);
+  if(!u) h='<div class="sub keep" style="color:var(--warn)"><b>This model cannot be '+(launchForm.shareOn?"shared":"run")+' here.</b> '+esc(size)+(d.vllm_problem?" To "+(d.ray||d.ray_4bit?"share it":"split it over nodes")+" it needs vLLM, and "+esc(d.vllm_problem)+".":"")+'</div>';
+  else {
+    var eng=launchForm.shareOn?"vllm":sv.engine||"ray", p=gpuPlan(o,sv), same=eng===u.engine&&(parseInt(sv.nodes,10)||1)===u.nodes&&!!sv.four===!!u.four_bit&&p.per===u.gpus;
+    h='<div class="advl"><span><b>'+esc(adviceSay(u,d.gpus_per_node))+'</b></span>'+(same?'<span class="muted">Filled in below</span>':'<button type="button" class="btn small" id="f-advuse">Use it</button>')+'</div><div class="sub keep">'+esc(size)+
+      (u.engine==="vllm"&&u.nodes>1&&d.ray_4bit&&!launchForm.shareOn?" In 4-bit it fits on one node, with slightly lower accuracy.":"")+'</div>'+(wrong&&!same?'<div class="sub keep" id="f-advbad" style="color:var(--warn)">'+esc(wrong)+'</div>':'');
+  }
+  return '<div class="srow svadv"><label class="lbl">Suggested setup'+ti("Worked out from the size of the model and the memory of the GPUs here. It is an estimate: a long context or many people at once need more.")+'</label>'+h+
+    (d.own_code&&!sv.trust?'<div class="sub keep">This model runs its own Python code. If you trust it, tick Trust remote code under Advanced settings.</div>':'')+'</div>';
+}
 function serveRows(o,ckpt){
   var sv=launchForm.sv=launchForm.sv||{engine:"",nodes:"1",gpus:"",tp:"",dtype:"bfloat16",ctx:"",cap:"",users:"",trust:false,four:false};
   if(launchForm.shareOn) sv.engine="vllm";                       /* API keys: vLLM only */
@@ -4465,6 +4516,7 @@ document.addEventListener("keydown",function(e){
   else if(e.key==="Enter"&&pathSel>=0){ e.preventDefault(); pickPath(os[pathSel].getAttribute("data-pv")); }
   else if(e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); hidePaths(); }
 },true);
+function ti(t){ return '<span class="tip" tabindex="0" role="button" aria-label="What this means"><b aria-hidden="true">i</b><span class="tipbox" role="tooltip"><span class="tp">'+t+'</span></span></span>'; }
 function tipify(root){
   Array.prototype.forEach.call(root.querySelectorAll(".srow,.dlrow"), function(row){
     var lbl=row.querySelector(":scope > label.lbl, :scope > .lbl, :scope > label"); if(!lbl||lbl.querySelector(".tip")) return;
@@ -4599,7 +4651,7 @@ function renderStart(){
        '<div class="sub">Kept with the version in the registry, together with the base model, settings and scores that are filled in for you, so whoever picks it up knows what it is and how to use it.</div></div>';
   } else {
     var cat=(o.model_catalog||[]).filter(function(m){ return k!=="eval"||m.kind!=="multimodal"; }), mp=modelPicker(k,cat), base=mp.base, hasRuns=!base;
-    h+='<div class="srow"><label class="lbl req">'+(k==="eval"?"Models":"Model")+'</label>'+mp.html+'</div>';
+    h+='<div class="srow"><label class="lbl req">'+(k==="eval"?"Models":"Model")+'</label>'+mp.html+'</div>'+(k==="serve"?'<div id="advbox"></div>':'');
     if(k==="eval") h+='<div class="srow"><label class="lbl req">Tests</label><div class="chips">'+testChips(o)+'</div>'+
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>'+evTd(o)+
         (launchForm.own.open?'<div data-own="1" style="margin-top:12px"><div class="subhead">Add a test of your own</div><div><div class="sub">It becomes a test you can tick above and use on any model.</div>'+
@@ -4616,6 +4668,7 @@ function renderStart(){
     h+='<div class="srow"><label class="lbl">Stop after</label>'+hoursRow([1,2,4,8],o.default_hours||2)+'</div>'+(k==="eval"?evRes(o)+placementRows(o):"")+
        (k==="serve"?serveRows(o,hasRuns&&!base):'<div class="srow"><details open><summary>More options</summary><label><input id="f-samples" type="checkbox" checked> Keep every answer, to review the mistakes afterwards</label><label><input id="f-4bit" type="checkbox"> Load the model in 4-bit (as QLoRA trained it)</label><label><input id="f-skipbase" type="checkbox"'+(launchForm.skipBase?" checked":"")+'> Only the tuned model: skip the base model (quicker, but nothing to compare with)</label><label>Examples shown in each question <input id="f-shots" type="number" min="0" max="50" value="'+esc(launchForm.shots)+'" placeholder="test default" style="width:110px"></label>'+evExtra(o)+'</details></div>');
   }
+  if(k==="serve"&&launchForm.sv){ loadAdvice(); h=h.replace('<div id="advbox"></div>',function(){ return '<div id="advbox">'+adviceRow(o,launchForm.sv)+'</div>'; }); }
   $("#startfields").innerHTML=h; tipify($("#startfields")); fillInfo(); showSum(); drawNodePane();
   var none = k==="recipe" ? false : k==="tools" ? ((launchForm.tl.tool==="export"||launchForm.tl.tool==="judge")&&!(o.runs||[]).length) : k==="sweep" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="train" ? !(o.recipes||[]).some(function(r){return r.ready}) : k==="resume" ? !(o.stopped||[]).length : k==="eval" ? !launchForm.evalSel.length : k==="serve" ? !launchForm.pick : !(o.runs||[]).length;
   $("#startcheck").disabled=$("#startgo").disabled=!o.enabled||launchForm.busy||none;
@@ -5257,6 +5310,7 @@ $("#startfields").addEventListener("click", function(e){
   else if(b.hasAttribute("data-kind")){ launchForm.rc.kind=b.getAttribute("data-kind"); renderStart(); }
   else if(b.hasAttribute("data-mod")){ var mm=b.getAttribute("data-mod"), ix=launchForm.rc.mods.indexOf(mm); if(ix>=0) launchForm.rc.mods.splice(ix,1); else launchForm.rc.mods.push(mm); renderStart(); }
   else if(b.id==="f-rload"){ loadBase(); }
+  else if(b.id==="f-advuse"){ var ad=(launchForm.advice||{}).data; if(ad&&ad.use){ launchForm.svOwn=false; useAdvice(ad.use); renderStart(); } }
   else if(b.hasAttribute("data-steps")){ launchForm.rc.steps=b.getAttribute("data-steps"); renderStart(); }
   else if(b.hasAttribute("data-lr")){ launchForm.rc.lr=b.getAttribute("data-lr"); renderStart(); }
   else if(b.hasAttribute("data-rank")){ launchForm.rc.rank=b.getAttribute("data-rank"); renderStart(); }
@@ -5291,10 +5345,10 @@ $("#startfields").addEventListener("change", function(e){
   if(e.target.id==="f-runsel"){ launchForm.run=e.target.value; renderStart(); }
   else if(e.target.id==="f-ckpt"){ launchForm.ckpt=e.target.value; }
   else if(e.target.id==="f-runadd"&&e.target.value){ var v=e.target.value; if(v==="custom") launchForm.addCustom=true; else if(launchForm.evalSel.indexOf(v)<0) launchForm.evalSel.push(v); renderStart(); }
-  else if(e.target.classList.contains("svin")){ svRead(e.target); if(e.target.id==="f-gpus"&&launchForm.sv.tp&&launchForm.sv.gpus%launchForm.sv.tp) launchForm.sv.tp=""; if(/^f-(engine|gpus|tp|snodes|servers)$/.test(e.target.id)){ var fid=e.target.id; renderStart(); var fe=$("#"+fid); if(fe) fe.focus(); } }
+  else if(e.target.classList.contains("svin")){ svRead(e.target); if(e.target.id==="f-gpus"&&launchForm.sv.tp&&launchForm.sv.gpus%launchForm.sv.tp) launchForm.sv.tp=""; if(/^f-(engine|gpus|tp|snodes|4bit)$/.test(e.target.id)) launchForm.svOwn=true; if(/^f-(engine|gpus|tp|snodes|servers|4bit|sctx|trust)$/.test(e.target.id)){ var fid=e.target.id; renderStart(); var fe=$("#"+fid); if(fe) fe.focus(); } }
   else if(e.target.id==="f-pick"){ launchForm.pick=e.target.value; launchForm.ckpt=""; renderStart(); }
   else if(e.target.id==="f-smoreadd"&&e.target.value){ var sm=launchForm.serveMore=launchForm.serveMore||[]; if(sm.indexOf(e.target.value)<0&&sm.length<7) sm.push(e.target.value); renderStart(); }
-  else if(e.target.id==="f-mpath"){ launchForm.mpath=e.target.value.trim(); }
+  else if(e.target.id==="f-mpath"){ launchForm.mpath=e.target.value.trim(); if(launchForm.kind==="serve") renderStart(); }
 });
 $("#startfields").addEventListener("input", function(e){
   if(e.target.id==="f-mpath") launchForm.mpath=e.target.value.trim();
