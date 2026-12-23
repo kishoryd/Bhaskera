@@ -286,7 +286,7 @@ def _query_args(query: str) -> dict:
     return dict(part.split("=", 1) for part in query.split("&") if "=" in part)
 
 
-# The page's sections, which it shows at their own address (/training, /models ...). Keep in step with XSLUG in hub_ui.
+# The page's sections, which it shows at their own address (/training, /models ...). Keep in step with XSLUG in page/index.html.
 PAGE_PATHS = frozenset("/" + p for p in ("home", "jobs", "datasets", "models", "training", "evaluation", "inference", "access", "cluster", "mlflow"))
 
 

@@ -1,0 +1,27 @@
+/* How it runs: the job drawn from its settings, full width */
+.flbtn{display:flex;width:max-content;align-items:center;gap:6px;margin-top:12px;height:32px;padding:0 12px;border:1px solid var(--bds,#8d8d8d);background:transparent;color:var(--tx);font:inherit;font-size:14px;cursor:pointer}
+.flbtn:hover{background:var(--hov)}.flbtn .ic{width:16px;height:16px}
+.flowv{display:none}
+body.flowon .flowv{display:block}
+body.flowon #jobs>:not(.flowv){display:none!important}
+body.flowon #panel{display:none!important}
+body.flowon .content{padding-right:0!important}
+.flbar{display:flex;align-items:center;gap:16px;margin:4px 0 16px}.flbar h1{margin:0;font-size:24px;line-height:32px;font-weight:400}.flbar p{margin:0;color:var(--tx2)}
+#flback{display:inline-flex;align-items:center;gap:4px}
+.flcard{background:var(--l1);border:1px solid var(--bd);padding:16px 20px 12px;margin-bottom:16px;overflow-x:auto}
+.flh{display:flex;align-items:baseline;gap:12px;margin-bottom:8px;flex-wrap:wrap}.flh b{font-size:17px;font-weight:600}.flh span{color:var(--tx2);font-size:14px}
+.flnone{margin:0;color:var(--tx2)}
+svg.fl{display:block;width:100%;height:auto;min-width:1100px;--fbx:#fff;--fgr:#f4f4f4;--fln:#8d8d8d;--fln2:#c6c6c6;--fpu:#e8daff;--fpe:#be95ff;--fpl:#f6f2ff;--facs:#d0e2ff;--ftl0:#d9fbfb;--ftl2:#9ef0f0;--fgrs:#defbe6;--ftx:#161616;--ftx2:#525252;--fgr0:#e0e0e0}
+:root[data-theme=dark] svg.fl{--fbx:#262626;--fgr:#1f1f1f;--fln:#8d8d8d;--fln2:#525252;--fpu:#31135e;--fpe:#6929c4;--fpl:#1c0f30;--facs:#002d9c;--ftl0:#022b30;--ftl2:#005d5d;--fgrs:#044317;--ftx:#f4f4f4;--ftx2:#c6c6c6;--fgr0:#393939}
+svg.fl text{font-family:var(--sans);fill:var(--ftx)}
+svg.fl .t{font-size:13px;font-weight:600}svg.fl .s{font-size:11.5px;fill:var(--ftx2)}svg.fl .m,svg.fl .mono10 text{font-family:var(--mono,ui-monospace,monospace);font-size:11px;fill:var(--ftx2)}
+svg.fl .k{font-size:13px;font-weight:600;fill:var(--ftx2)}svg.fl text.w{fill:#fff}
+svg.fl .fbx{fill:var(--fbx);stroke:var(--fln)}svg.fl .fgr{fill:var(--fgr);stroke:var(--fln2)}svg.fl .fgr0{fill:var(--fgr0)}
+svg.fl .fpu{fill:var(--fpu);stroke:#8a3ffc;stroke-width:.6}svg.fl .fpd{fill:#8a3ffc}svg.fl .fpe{fill:var(--fpe)}svg.fl .fpl{fill:var(--fpl);stroke:var(--fpe);stroke-width:.6}
+svg.fl .facc{fill:#0f62fe}svg.fl .facs{fill:var(--facs)}svg.fl .facs0{fill:var(--facs);stroke:#0f62fe;stroke-width:.6}
+svg.fl .fteal{fill:#009d9a}svg.fl .fgrn{fill:#24a148}svg.fl .ftl{fill:var(--ftl0);stroke:#009d9a}svg.fl .ftl2{fill:var(--ftl2);stroke:#009d9a}svg.fl .ftl0{fill:var(--ftl0)}svg.fl .ftl0b{fill:var(--ftl0);stroke:#009d9a}svg.fl .ftll{stroke:#009d9a}
+svg.fl .fgrs{fill:var(--fgrs);stroke:#24a148}svg.fl .fgline{fill:none;stroke:#24a148;stroke-width:2}
+svg.fl .fa{stroke:var(--fln);stroke-width:1.4;fill:none}svg.fl .fa2{stroke:#0f62fe;stroke-width:1.5;fill:none}svg.fl .fpa path{stroke:#8a3ffc;stroke-width:1.2;fill:none}svg.fl .fteals{stroke:#009d9a;stroke-width:1.4;fill:none}
+svg.fl .fmk{fill:var(--fln)}svg.fl .fmk2{fill:#0f62fe}svg.fl .fln2{stroke:var(--fln2)}svg.fl .fpbx{fill:var(--fbx);stroke:#8a3ffc;stroke-width:1.2}
+svg.fl .fring0{fill:none;stroke:var(--facs);stroke-width:10}svg.fl .fring{fill:none;stroke:#0f62fe;stroke-width:10}svg.fl .fcurve{fill:none;stroke:#0f62fe;stroke-width:2}
+svg.fl .fhat{fill:url(#flhat)}svg.fl .fhb{fill:var(--fgr0)}svg.fl .fhl{stroke:var(--fln);stroke-width:2}

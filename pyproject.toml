@@ -64,7 +64,8 @@ bhaskera-gateway = "bhaskera.launcher.gateway:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"bhaskera.launcher" = ["mlflow_app/*/*"]   # names the cached MLflow app to `mlflow ui`
+"bhaskera.launcher" = ["mlflow_app/*/*",                     # names the cached MLflow app to `mlflow ui`
+                       "page/*.html", "page/css/*.css", "page/js/*.js"]
 
 [tool.ruff]
 line-length = 100

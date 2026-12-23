@@ -1,0 +1,26 @@
+/* Start inference: who can use it, GPUs */
+.svwho .svname,.svgpu{display:flex;align-items:center;gap:12px}.svwho .svname{margin-top:12px}.svwho .svname input{flex:1;min-width:0}.svname label,.svgpu label{font-size:14px;flex:none}.svgpu label{margin-left:12px}.svgpu select{width:120px}.svwho #f-servers{flex:none;width:88px}
+/* API access */
+.ackpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:24px}
+.acbar{display:flex;align-items:center;gap:16px;padding:16px 24px;margin-bottom:16px;background:var(--l1);border:1px solid var(--bd);border-left:4px solid var(--ok);border-radius:var(--rs)}.acbar[hidden]{display:none}
+.acbar.off{border-left-color:var(--warn);background:var(--warn-soft)}
+.acbi{display:flex;flex:none}.acbi svg{width:24px;height:24px}
+.acbt{flex:1;min-width:0}.acbt b{display:block;font-size:16px;line-height:24px;font-weight:600}.acbt span{display:block;font-size:14px;line-height:20px;color:var(--tx2);overflow-wrap:anywhere}
+.acbar>button{flex:none}
+.view[data-view=access]>.dt,.view[data-view=access]>.hgrid{margin-bottom:24px}
+#aptab tbody tr:not(.nohit),#astab tbody tr[data-acjob]{cursor:pointer}
+#aptab td,#astab td:not(.jidc),#acchg td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#astab td.jidc{overflow:visible}
+#aptab .sb,#astab .sb{overflow:hidden;text-overflow:ellipsis}
+dialog#acbox{height:fit-content!important;min-height:0}#acbox .dlgbody{flex:0 1 auto}#acbox .dlg-foot:has(#acgo[hidden]){display:none}
+#acbox .srow{margin-bottom:16px}#acbox .acnum .srow{margin-bottom:0}#acbox .acnum{margin-bottom:16px}
+.acconn{padding:16px 24px 20px;min-height:216px}.acconn dl{margin:0;display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px 12px;font-size:14px}.acconn dt{color:var(--tx3)}.acconn dd{margin:0;overflow-wrap:anywhere}
+.acconn pre,#acbox pre{margin:0;padding:12px;background:var(--l2);border-radius:var(--rs);font:13px/1.55 var(--mono);overflow-x:auto;white-space:pre}
+.acconn .accopy{margin-top:12px}.acconn p{margin:12px 0 0;font-size:14px;color:var(--tx2)}
+.ackey{display:flex;gap:8px;align-items:center}.ackey input{flex:1;min-width:0;font:14px var(--mono)!important}
+.ackeyrow{padding:12px 0;border-bottom:1px solid var(--bd)}.ackeyrow:last-child{border-bottom:0}
+.ackeyrow .h{display:flex;align-items:center;gap:8px}.ackeyrow .h b{font-weight:600;font-size:14px}.ackeyrow .h code{font:13px var(--mono);color:var(--tx2)}.ackeyrow .h .g{margin-left:auto;display:flex;gap:6px}
+.ackeyrow .d{font-size:13px;color:var(--tx3);margin-top:4px}
+.acwarn{margin:0 0 24px;padding:10px 16px;border-left:3px solid var(--warn);background:var(--l1);font-size:14px;box-shadow:var(--sh)}
+.acnum{display:grid;grid-template-columns:1fr 1fr;gap:16px 22px}.acnum input{width:100%!important;box-sizing:border-box}
+

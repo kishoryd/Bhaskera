@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ExaAI</title>
+<script>/* pick light or dark before the first paint, so a reload does not flash the other theme */
+(function(){ var t=null; try{ t=localStorage.getItem("bhaskera-theme"); }catch(e){} var q=(location.search.match(/[?&]theme=(light|dark)/)||[])[1];
+  document.documentElement.setAttribute("data-theme", q||t||(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")); })();</script>
+<script>/* show the page named in the address from the first paint (route() takes over once the page has loaded) */
+/* The address names the page as the menu does (#/training, #/models); the page code keeps its own short ids. Old addresses still work. */
+window.XSLUG={home:"jobs",overview:"home",train:"training",evaluate:"evaluation",serve:"inference",access:"access",registry:"models",datasets:"datasets",cluster:"cluster",mlflow:"mlflow"};
+/* The section is the last part of the address (/datasets); XBASE is what comes before it, so the page also works under a portal prefix. */
+window.XFROM=function(s){ if(!s) return "home"; for(var k in XSLUG) if(XSLUG[k]===s) return k; return XSLUG[s]?s:"home"; };
+(function(){ var parts=location.pathname.split("/"), last=parts[parts.length-1], known=false; for(var k in XSLUG) if(XSLUG[k]===last) known=true;
+  window.XBASE=known?parts.slice(0,-1).join("/")+"/":location.pathname.replace(/[^\/]*$/,"");
+  var h=/^#\/(\w*)/.exec(location.hash||"");               /* an old #/page address: show it at its new address */
+  if(h){ last=XSLUG[XFROM(h[1])]; known=true; try{ history.replaceState(null,"",XBASE+last+location.search); }catch(e){} }
+  window.XCUR=known?last:""; })();
+window.XROUTE=function(){ return XFROM(window.XCUR); };
+(function(){ var r=XROUTE();
+  document.write('<style id="preroute">.view:not([data-view="'+r+'"]){display:none!important}.view[data-view="'+r+'"]{display:block!important}</style>'); })();</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='40 195 345 365'%3E%3Cdefs%3E%3ClinearGradient id='g1' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0' stop-color='%230050FF'/%3E%3Cstop offset='1' stop-color='%2300C8FF'/%3E%3C/linearGradient%3E%0A%3ClinearGradient id='g2' x1='0' y1='1' x2='0.4' y2='0'%3E%3Cstop offset='0' stop-color='%230046F0'/%3E%3Cstop offset='1' stop-color='%231AA3FF'/%3E%3C/linearGradient%3E%0A%3ClinearGradient id='g3' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%2300C8FF'/%3E%3Cstop offset='1' stop-color='%230A6CFF'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpolygon fill='url%28%23g1%29' points='135,347 242,268 370,204 298,308'/%3E%3Cpolygon fill='url%28%23g2%29' points='298,308 370,204 370,438 298,501'/%3E%3Cpolygon fill='url%28%23g1%29' points='60,443 167,374 269,337 216,404'/%3E%3Cpolygon fill='url%28%23g2%29' points='216,404 269,337 269,482 216,531'/%3E%3Cpolygon fill='url%28%23g1%29' points='52,513 106,460 186,433 140,490'/%3E%3Cpolygon fill='url%28%23g2%29' points='140,490 186,433 186,508 140,551'/%3E%3C/svg%3E">
+<style>
+/* {styles} */
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="i-menu" viewBox="0 0 16 16"><path d="M2 4h12M2 8h12M2 12h12"/></symbol>
+ <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></symbol>
+ <symbol id="i-bell" viewBox="0 0 16 16"><path d="M4 11V7a4 4 0 018 0v4l1.5 1.5h-11zM6.5 14h3"/></symbol>
+ <symbol id="i-help" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M6.3 6.2A1.8 1.8 0 1 1 8 8.5V9.5M8 11.5v.5"/></symbol>
+ <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13 9.5A5.5 5.5 0 016.5 3a5.5 5.5 0 106.5 6.5z"/></symbol>
+ <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></symbol>
+ <symbol id="i-home" viewBox="0 0 16 16"><path d="M2 7.5L8 2.5l6 5M3.5 6.5V13.5h9V6.5"/></symbol>
+ <symbol id="i-jobs" viewBox="0 0 16 16"><path d="M2 3.5h12M2 8h12M2 12.5h12"/><path d="M5 2v3M9 6.5v3M7 11v3"/></symbol>
+ <symbol id="i-data" viewBox="0 0 16 16"><ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/></symbol>
+ <symbol id="i-train" viewBox="0 0 16 16"><path d="M2 13.5h12M3 11l3-4 3 2 4-5.5"/><path d="M10 3.5h3v3"/></symbol>
+ <symbol id="i-eval" viewBox="0 0 16 16"><path d="M3 13.5V8M6.5 13.5V4M10 13.5V9.5M13.5 13.5V6"/></symbol>
+ <symbol id="i-deploy" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="4.5"/><rect x="2" y="9" width="12" height="4.5"/><path d="M4.5 4.75h1M4.5 11.25h1"/></symbol>
+ <symbol id="i-key" viewBox="0 0 16 16"><circle cx="5" cy="11" r="3"/><path d="M7.2 8.8L13.5 2.5M10.5 5.5l2 2M12.2 3.8l1.6 1.6"/></symbol>
+ <symbol id="i-agent" viewBox="0 0 16 16"><rect x="3" y="5" width="10" height="8"/><path d="M8 2.5V5M6 9h.01M10 9h.01M1.5 8.5v2M14.5 8.5v2"/></symbol>
+ <symbol id="i-reg" viewBox="0 0 16 16"><path d="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7zM2.5 4.5L8 7.5l5.5-3M8 7.5v7"/></symbol>
+ <symbol id="i-mon" viewBox="0 0 16 16"><path d="M1.5 8.5h3l2-4 3 8 2-4h3"/></symbol>
+ <symbol id="i-chart" viewBox="0 0 16 16"><path d="M2 2v12h12M4.5 10.5l3-3.5 2.5 2 3.5-4.5"/></symbol>
+ <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+ <symbol id="i-chevl" viewBox="0 0 16 16"><path d="M10 4L6 8l4 4"/></symbol>
+ <symbol id="i-chevr" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+ <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M2.5 8h11M9 3.5L13.5 8 9 12.5"/></symbol>
+ <symbol id="i-close" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></symbol><symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></symbol><symbol id="i-pen" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3-8 8H2.5v-3z M9 4l3 3"/></symbol><symbol id="i-side" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11"/><path d="M6 2.5v11M3.6 5h1M3.6 7h1M3.6 9h1"/></symbol><symbol id="i-flow" viewBox="0 0 16 16"><rect x="1.5" y="6" width="3.5" height="4"/><rect x="11" y="2.5" width="3.5" height="4"/><rect x="11" y="9.5" width="3.5" height="4"/><path d="M5 8h3M8 4.5v7M8 4.5h3M8 11.5h3"/></symbol><symbol id="i-trash" viewBox="0 0 16 16"><path d="M2.5 4h11M6 4V2.5h4V4M3.8 4l.8 9.5h6.8l.8-9.5M6.6 6.5v4.8M9.4 6.5v4.8"/></symbol>
+ <symbol id="i-over" viewBox="0 0 16 16"><circle cx="8" cy="3.5" r="1"/><circle cx="8" cy="8" r="1"/><circle cx="8" cy="12.5" r="1"/></symbol>
+ <symbol id="i-sort" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"/></symbol>
+ <symbol id="i-filter" viewBox="0 0 16 16"><path d="M2 3h12L9.5 8.5V13l-3 1.5v-6z"/></symbol>
+ <symbol id="i-err" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="currentColor" stroke="none"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" stroke="#fff" stroke-width="1.5"/></symbol>
+ <symbol id="i-down" viewBox="0 0 16 16"><path d="M8 2v9M4 7.5L8 11.5l4-4M2.5 14h11"/></symbol>
+ <symbol id="i-up" viewBox="0 0 16 16"><path d="M8 11.5v-9M4 6l4-4 4 4M2.5 14h11"/></symbol>
+ <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9"/></symbol>
+ <symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11.5 9.5v4h-9v-9h4"/></symbol>
+ <symbol id="i-redo" viewBox="0 0 16 16"><path d="M13 3v4H9"/><path d="M12.6 7A5 5 0 103 9"/></symbol>
+ <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3h11v8H7l-3 2.5V11H2.5z"/></symbol>
+ <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5" y="5" width="8.5" height="8.5"/><path d="M11 5V2.5H2.5V11H5"/></symbol>
+ <symbol id="i-clean" viewBox="0 0 16 16"><path d="M10 2l-5 7M3 9h6l-1.5 5H2zM11 11h3M12 13.5h2"/></symbol>
+ <symbol id="i-distill" viewBox="0 0 16 16"><path d="M3 2.5h10L9.5 8v5.5l-3 1V8z"/></symbol>
+</svg>
+
+<header class="shell">
+  <button class="hbtn" id="navbtn" type="button" aria-label="Open the menu" aria-expanded="false"><svg class="ic"><use href="#i-menu"/></svg></button>
+  <a class="prod" href="#/" id="brand" aria-label="ExaAI, home"><svg class="xlogo" aria-hidden="true" focusable="false" viewBox="40 190 1463 375"><defs><linearGradient id="xlg1" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0050FF"/><stop offset="1" stop-color="#00C8FF"/></linearGradient>
+<linearGradient id="xlg2" x1="0" y1="1" x2="0.4" y2="0"><stop offset="0" stop-color="#0046F0"/><stop offset="1" stop-color="#1AA3FF"/></linearGradient>
+<linearGradient id="xlg3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#00C8FF"/><stop offset="1" stop-color="#0A6CFF"/></linearGradient></defs><polygon fill="url(#xlg1)" points="135,347 242,268 370,204 298,308"/><polygon fill="url(#xlg2)" points="298,308 370,204 370,438 298,501"/><polygon fill="url(#xlg1)" points="60,443 167,374 269,337 216,404"/><polygon fill="url(#xlg2)" points="216,404 269,337 269,482 216,531"/><polygon fill="url(#xlg1)" points="52,513 106,460 186,433 140,490"/><polygon fill="url(#xlg2)" points="140,490 186,433 186,508 140,551"/><path fill="#EA580C" d="M505.450770261219 258.0H657.1600803750837V300.49028801071665H561.6664434025452V341.08238446081714H651.4655056932351V383.57267247153385H561.6664434025452V433.50971198928335H660.372404554588V476.0H505.450770261219Z M748.7113194909577 392.3335565974548 689.7213663764232 312.463496316142H745.0609511051574L778.498325519089 360.9403884795713L812.3737441393168 312.463496316142H867.7133288680509L808.7233757535164 392.0415271265908L870.6336235766912 476.0H815.2940388479572L778.498325519089 424.3107836570663L742.1406563965171 476.0H686.8010716677829Z M973.5740120562625 402.40857334226394Q957.2203616878767 402.40857334226394 948.9705291359678 407.95713328868055Q940.7206965840589 413.5056932350971 940.7206965840589 424.3107836570663Q940.7206965840589 434.2397856664434 947.3643670462156 439.86135298057604Q954.0080375083724 445.48292029470866 965.8352310783656 445.48292029470866Q980.5827193569993 445.48292029470866 990.6577361018084 434.89685197588744Q1000.7327528466175 424.3107836570663 1000.7327528466175 408.39517749497656V402.40857334226394ZM1053.4440723375753 382.69658405894177V476.0H1000.7327528466175V451.76155391828536Q990.2196918955124 466.655056932351 977.0783657066308 473.44474212993975Q963.9370395177494 480.23442732752846 945.1011386470194 480.23442732752846Q919.6945746818486 480.23442732752846 903.8519758874749 465.41393168117884Q888.0093770931011 450.5934360348292 888.0093770931011 426.9390488948426Q888.0093770931011 398.17414601473547 907.7943737441392 384.74079035498994Q927.5793703951774 371.30743469524447 969.9236436704621 371.30743469524447H1000.7327528466175V367.21902210314806Q1000.7327528466175 354.8077695914267 990.9497655726724 349.04018754186205Q981.1667782987273 343.27260549229743 960.4326858673811 343.27260549229743Q943.6409912926993 343.27260549229743 929.1855324849296 346.63094440723376Q914.73007367716 349.98928332217014 902.3188211654386 356.70596115204285V316.8439383791025Q919.1105157401205 312.75552578700604 936.0482250502344 310.6383121232418Q952.9859343603482 308.52109845947757 969.9236436704621 308.52109845947757Q1014.166108506363 308.52109845947757 1033.8050904219692 325.9698593436035Q1053.4440723375753 343.41862022772943 1053.4440723375753 382.69658405894177Z"/><path fill="url(#xlg3)" d="M1250.6925653047556 436.28399196249165H1162.791694574682L1148.9202947086403 476.0H1092.4125920964502L1173.158740790355 258.0H1240.1795043536504L1320.9256530475552 476.0H1264.4179504353651ZM1176.8091091761553 395.8379102478232H1236.52913596785L1206.7421299397188 309.10515740120564Z M1349.8365706630946 258.0H1406.0522438044206V476.0H1349.8365706630946Z"/></svg></a>
+  <label class="search"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Search everything</span><input id="gsearch" placeholder="Search jobs, runs, models and datasets" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gres"><kbd>/</kbd></label>
+  <div class="hr">
+    <div class="gpuw"><button class="cstat" id="gpubtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Free GPUs on the cluster"><span class="gmeter" aria-hidden="true"><i id="gmfill"></i></span><span id="cfree">GPUs: asking…</span></button><div class="gpupop" id="gpupop" role="dialog" aria-label="Free GPUs" hidden></div></div>
+    <button class="hbtn" id="bellbtn" type="button" aria-label="Notifications" aria-haspopup="menu"><svg class="ic"><use href="#i-bell"/></svg><span class="badge-n" id="bell-n" hidden></span></button>
+    <button class="hbtn" id="helpbtn" type="button" aria-label="Help and documentation" aria-haspopup="menu" aria-expanded="false"><svg class="ic"><use href="#i-help"/></svg></button>
+    <button class="hbtn tsw" id="theme" type="button" role="switch" aria-checked="false" aria-label="Dark theme"></button>
+    <button class="hbtn" id="who" type="button" aria-label="Account" aria-haspopup="menu" aria-expanded="false"><span class="avatar" id="avatar">·</span></button>
+  </div>
+</header>
+
+<nav id="sidenav" aria-label="Sections">
+  <div class="nhome"><button type="button" class="ni topi" data-go="overview" data-nav="overview"><svg class="ic"><use href="#i-home"/></svg><span class="nl">Home</span></button><button class="nrail" id="railbtn" type="button" aria-label="Show icons only in the menu" aria-pressed="false" title="Icons only"><svg class="rico" viewBox="0 0 16 16" aria-hidden="true"><rect class="rfr" x="1.5" y="2.5" width="13" height="11"/><rect class="rpn" x="2.5" y="3.5" width="4" height="9"/></svg></button></div>
+  <button type="button" class="ni topi" data-go="home" data-nav="home"><svg class="ic"><use href="#i-jobs"/></svg><span class="nl">Jobs</span></button>
+  <div class="nsep"></div>
+  <button type="button" class="ni topi" data-go="datasets" data-nav="datasets"><svg class="ic"><use href="#i-data"/></svg><span class="nl">Datasets</span></button>
+  <button type="button" class="ni topi" data-go="registry" data-nav="registry"><svg class="ic"><use href="#i-reg"/></svg><span class="nl">Models</span></button>
+  <button type="button" class="ni topi" data-go="train" data-nav="train"><svg class="ic"><use href="#i-train"/></svg><span class="nl">Training</span></button>
+  <button type="button" class="ni topi" data-go="evaluate" data-nav="evaluate"><svg class="ic"><use href="#i-eval"/></svg><span class="nl">Evaluation</span></button>
+  <button type="button" class="ni topi" data-go="serve" data-nav="serve"><svg class="ic"><use href="#i-deploy"/></svg><span class="nl">Inference</span></button>
+  <button type="button" class="ni topi" data-go="access" data-nav="access"><svg class="ic"><use href="#i-key"/></svg><span class="nl">API access</span></button>
+  <div class="nsep"></div>
+  <button type="button" class="ni topi" data-go="cluster" data-nav="cluster"><svg class="ic"><use href="#i-mon"/></svg><span class="nl">Cluster</span></button>
+  <button type="button" class="ni topi" data-go="mlflow" data-nav="mlflow"><svg class="ic"><use href="#i-chart"/></svg><span class="nl">MLflow</span></button>
+  <div class="nfoot"><div class="live" title="The page refreshes by itself"><span class="dot" id="dot"></span><span id="updated">connecting…</span></div><span id="nver">ExaAI</span><br>Built on Bhaskera<br>© 2026 C-DAC · <a id="nav-docs" href="#" target="_blank" rel="noopener">Documentation</a></div>
+</nav>
+<script>(function(){ var n=document.getElementById("sidenav"), g=document.createElement("span"); g.className="nglide"; g.setAttribute("aria-hidden","true"); n.insertBefore(g,n.firstChild);
+  n.addEventListener("pointerover",function(e){ var b=e.target.closest(".ni:not([disabled])"); if(!b) return; var first=!n.classList.contains("glide");
+    if(first) g.style.transition="none"; g.style.transform="translateY("+b.offsetTop+"px)"; g.style.height=b.offsetHeight+"px"; if(first){ void g.offsetWidth; g.style.transition=""; } n.classList.add("glide"); });
+  n.addEventListener("pointerleave",function(){ n.classList.remove("glide"); });
+})();</script>
+<script>(function(){ var b=document.querySelector('#sidenav .ni[data-nav="'+XROUTE()+'"]'); if(b) b.classList.add("on"); })();</script>
+<div class="scrim" id="scrim"></div>
+
+<main>
+  <div class="content" id="content"><div class="inner">
+  <div class="view" data-view="home" id="jobs">
+    <div class="crumb"><a href="#/home">ExaAI</a><span>/</span><span>Jobs</span></div>
+    <div class="ph">
+      <div><h1>Jobs</h1></div>
+    </div>
+    <div class="warnbar" id="diskwarn" hidden></div>
+    <div class="xnote gone" id="fnote" role="status"><div><div class="box">
+      <svg class="ic"><use href="#i-err"/></svg>
+      <div class="t" id="fnote-t"></div>
+      <button class="xbtn ghost sm" id="fnote-v" type="button">View job</button>
+      <button class="ibtn" id="fnote-x" type="button" aria-label="Dismiss"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div></div></div>
+    <section class="overview" aria-label="Summary">
+      <div class="kpi"><span>Running</span><b id="k-run">–</b><div class="sub" id="k-run-s"></div></div>
+      <div class="kpi"><span>Queued</span><b id="k-q">–</b><div class="sub" id="k-q-s"></div></div>
+      <div class="kpi"><span>Failed, last 24 h</span><b id="k-f">–</b><div class="sub" id="k-f-s"></div></div>
+      <div class="kpi"><span id="k-a-l">Allocation</span><b id="k-a">–</b><div class="meter" id="k-a-m" role="meter" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div><div class="sub" id="k-a-s"></div></div>
+      <div class="cnodes">
+        <div class="hd"><span>Cluster now</span><b id="nhd">Updating…</b></div>
+        <div class="ngrid" id="ngrid" role="img"></div>
+        <div class="lg"><span><i style="background:var(--ac)"></i>Your jobs <b id="n-me">–</b></span><span title="Nodes running other users' jobs"><i style="background:var(--bds)"></i>Other <b id="n-ot">–</b></span><span><i style="box-shadow:inset 0 0 0 1px var(--bdi)"></i>Idle <b id="n-fr">–</b></span><span title="Held by a reservation for other users: you cannot start a job on them"><i style="box-shadow:inset 0 0 0 2px var(--bds)"></i>Reserved <b id="n-rs">–</b></span><span><i style="background:repeating-linear-gradient(135deg,var(--badc) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--badc)"></i>Down <b id="n-dn">–</b></span><span class="muted" id="n-per" style="margin-left:auto"></span></div>
+      </div>
+    </section>
+    <section class="dt" aria-labelledby="dt-h">
+      <div class="dth"><h2 id="dt-h">All jobs</h2><span>Data, training, evaluation and endpoints, running now and ended</span></div>
+      <div class="tb">
+        <label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter jobs</span><input id="jq" placeholder="Filter by name, kind, partition or job ID" autocomplete="off"></label>
+        <div class="tabs" id="stabs" role="tablist"></div>
+        <button class="ddb" id="b-kind" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="kind-l">All kinds</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="j" hidden>Clear filters</button>
+        <div class="batch" id="batch"><span class="cnt" id="bcnt"></span><button type="button" id="b-bcancel">Cancel jobs</button><button type="button" id="b-bhide">Remove from list</button><button type="button" id="b-blogs"><svg class="ic"><use href="#i-down"/></svg>Download logs</button><span class="sep"></span><button type="button" id="b-bclear">Clear</button></div>
+      </div>
+      <div class="tw"><table>
+        <thead><tr>
+          <th class="cb"><input type="checkbox" id="cball" aria-label="Select all"></th>
+          <th class="sortable c-status" data-k="state">Status<svg class="ic sa"><use href="#i-sort"/></svg></th>
+          <th class="sortable c-name" data-k="name">Name<svg class="ic sa"><use href="#i-sort"/></svg></th>
+          <th class="sortable c-kind" data-k="kind">Kind<svg class="ic sa"><use href="#i-sort"/></svg></th>
+          <th class="c-prog">Progress</th>
+          <th class="r sortable" data-k="secs"><svg class="ic sa"><use href="#i-sort"/></svg>Elapsed</th>
+          <th class="sortable c-jid" data-k="id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <div class="pg"><span id="pgz"></span><span class="grow" id="pgc"></span><span id="pgn"></span><button type="button" id="pgprev" disabled aria-label="Previous page"><svg class="ic"><use href="#i-chevl"/></svg></button><button type="button" id="pgnext" disabled aria-label="Next page"><svg class="ic"><use href="#i-chevr"/></svg></button></div>
+    </section>
+    <div id="flowv" class="flowv" aria-live="polite"></div>
+    <aside id="panel" aria-label="Job details"></aside>
+  </div>
+  <div class="view" data-view="overview" hidden>
+    <div class="phead phbtn"><div><h1 id="home-title">Home</h1><p id="home-meta"></p></div><label class="tgl"><input type="checkbox" id="home-charts" role="switch" checked><span class="tgl-t" aria-hidden="true"></span><span>Charts</span></label></div>
+    <div class="hgrid h3">
+      <section class="hcard"><div class="hch"><h2>At a glance</h2></div><div class="glance" id="sumrow"></div></section>
+      <section class="hcard"><div class="hch"><h2>Recent runs</h2><button type="button" class="mi hlink" data-go="train" data-scroll="#runsec">All runs</button></div><div id="home-runs"></div><div id="pg-hr"></div></section>
+      <section class="hcard"><div class="hch"><h2>Recently added</h2><span class="hlinks"><button type="button" class="mi hlink" data-go="datasets">Datasets</button><button type="button" class="mi hlink" data-go="registry">Models</button></span></div><div id="home-new"></div><div id="pg-ha"></div></section>
+    </div>
+    <div class="hgrid h2c" id="home-vis">
+      <section class="hcard vcard"><div class="hch"><div><h2>Training activity</h2><span class="vsub">Runs started per day, last 30 days</span></div><span class="vnum" id="v-act-n"></span></div><div class="vbody" id="v-act"></div></section>
+      <section class="hcard vcard"><div class="hch"><div><h2>Eval loss</h2><span class="vsub">Finished runs of one model, lower is better</span></div><span class="vhead"><select id="v-loss-m" class="vsel" aria-label="Model" hidden></select><span class="vnum" id="v-loss-n"></span></span></div><div class="vbody" id="v-loss"></div></section>
+    </div>
+  </div>
+  <div class="view" data-view="train" hidden>
+    <div class="phead phbtn"><div><h1>Training</h1><p>Training runs and their results.</p></div><div class="phact"><button class="btn" type="button" data-menu="train-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="train-new" aria-haspopup="menu">New training job<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+  <section id="runsec">
+    <h2>Runs <span class="count" id="runcount">0</span></h2>
+    <div class="card ftb" id="runtools" hidden><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="q" type="search" placeholder="Filter by name, job number or group" autocomplete="off"></label><div class="tabs" id="filter" role="tablist" aria-label="Filter by status">
+      <button role="tab" data-f="" aria-pressed="true" class="on">All<span class="n"></span></button><button role="tab" data-f="RUNNING" aria-pressed="false">Running<span class="n"></span></button><button role="tab" data-f="FINISHED" aria-pressed="false">Completed<span class="n"></span></button><button role="tab" data-f="FAILED" aria-pressed="false">Failed<span class="n"></span></button><button role="tab" data-f="KILLED" aria-pressed="false">Cancelled<span class="n"></span></button>
+    </div><button type="button" class="fclr" data-fclr="r" hidden>Clear filters</button></div></div>
+    <div class="card tablebox">
+      <div class="scroll"><table>
+        <thead id="runhead"></thead>
+        <tbody id="runs"></tbody>
+      </table></div>
+      <div id="pg-r"></div>
+      <div class="runfoot" id="runfoot" hidden></div>
+    </div>
+  </section>
+  </div>
+  <div class="view" data-view="serve" hidden>
+    <div class="phead phbtn"><div><h1>Inference</h1><p>Serve one or more models and compare their answers side by side.</p></div><div class="phact"><button class="xbtn" type="button" data-open="serve">Start inference</button></div></div>
+  <div id="chat">
+    <section class="dt" id="chat-info" aria-label="Chat" hidden></section>
+    <section class="dt play" id="chat-live" aria-label="Chat" hidden>
+      <aside class="pside">
+        <h2>Endpoints</h2>
+        <div id="chat-withlist"></div>
+        <h2>Answers</h2>
+        <div class="pset">
+          <label for="chat-temp">Creativity<output id="chat-tempv">0.7</output></label>
+          <input id="chat-temp" type="range" min="0" max="1.5" step="0.1" value="0.7" title="Higher gives more varied answers">
+          <label for="chat-max">Longest answer</label>
+          <select id="chat-max" aria-label="Longest answer in tokens"><option value="128">128 tokens</option><option value="256" selected>256 tokens</option><option value="512">512 tokens</option><option value="1024">1024 tokens</option></select>
+        </div>
+      </aside>
+      <div class="pmain">
+        <div class="chat-head">
+          <div class="ptitle"><b id="chat-model"></b><span class="muted" id="chat-adapter"></span></div>
+          <div class="chat-controls">
+            <div class="seg" id="chat-mode" role="group" aria-label="Which model answers">
+              <button data-m="tuned" aria-pressed="true">Tuned</button><button data-m="base" aria-pressed="false">Base</button><button data-m="both" aria-pressed="false" title="Ask the tuned and the base model the same question">Both</button>
+            </div>
+            <button class="btn small" id="chat-clear" type="button">Clear</button>
+            <button class="btn small" id="chat-hide" type="button" title="The endpoint keeps running">Close chat</button>
+            <button class="btn small" id="chat-close" type="button" title="Stops the endpoint and frees its GPU node">Stop endpoint</button>
+          </div>
+        </div>
+        <dl class="pstats" id="chat-stats"></dl>
+        <div class="msgs" id="chat-msgs" aria-live="polite"></div>
+        <div class="attached" id="chat-files" hidden></div>
+        <form class="composer" id="chat-form">
+          <button class="btn" id="chat-attachbtn" type="button" hidden title="Attach an image, a video or an audio file">Attach</button>
+          <input id="chat-file" type="file" multiple hidden>
+          <textarea id="chat-input" rows="2" placeholder="Ask a question. Enter sends, Shift+Enter starts a new line." aria-label="Your message"></textarea>
+          <button class="btn primary" id="chat-send" type="submit">Send</button><button class="btn" id="chat-stop" type="button" hidden>Stop</button>
+        </form>
+      </div>
+    </section>
+  </div>
+  <section class="dt" id="depsec" aria-labelledby="dep-h" hidden>
+    <div class="dth"><h2 id="dep-h">All endpoints</h2><span>Running now and recently ended</span></div>
+    <div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="depq" type="search" placeholder="Filter by model or job ID" autocomplete="off"></label><div class="tabs" id="deptabs" role="tablist" aria-label="Filter by status"></div></div>
+    <div class="tw"><table class="mtab">
+      <colgroup><col style="width:15%"><col style="width:33%"><col style="width:19%"><col style="width:12%"><col><col style="width:96px"></colgroup>
+      <thead><tr><th class="sortable" data-sk="dep:st">Status<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="dep:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Where</th><th class="num sortable" data-sk="dep:secs"><svg class="ic sa"><use href="#i-sort"/></svg>Elapsed</th><th class="sortable c-jid" data-sk="dep:id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th><th><span class="vh">Actions</span></th></tr></thead>
+      <tbody id="deprows"></tbody>
+    </table></div><div id="pg-dep"></div>
+  </section>
+  <section class="dt" id="readysec" aria-labelledby="ready-h" hidden>
+    <div class="dth"><h2 id="ready-h">Ready to serve</h2><span>Models you can start an endpoint for</span></div>
+    <div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="readyq" type="search" placeholder="Filter by name" autocomplete="off"></label><div class="tabs" id="readytabs" role="tablist" aria-label="Filter by kind"></div></div>
+    <div class="tw"><table class="mtab">
+      <colgroup><col style="width:32%"><col style="width:38%"><col style="width:18%"><col style="width:12%"></colgroup>
+      <thead><tr><th class="sortable" data-sk="ready:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th>What it is</th><th class="sortable" data-sk="ready:t">Added<svg class="ic sa"><use href="#i-sort"/></svg></th><th><span class="vh">Actions</span></th></tr></thead>
+      <tbody id="readyrows"></tbody>
+    </table></div><div id="pg-ready"></div>
+  </section>
+  </div>
+  <div class="view" data-view="access" hidden>
+    <div class="phead phbtn"><div><h1>API access</h1><p>Let other people and programs use your models, each with their own key.</p></div><div class="phact"><button class="btn" type="button" id="ac-share">Share a model</button><button class="xbtn" type="button" id="ac-add">Add person</button></div></div>
+    <section class="acbar" id="acbar" aria-label="Gateway" hidden><span class="acbi" id="ac-gwi"></span><div class="acbt" role="status"><b id="ac-gw"></b><span id="ac-gw-s"></span></div><button type="button" class="btn" id="ac-gwb" hidden></button></section>
+    <section class="ackpi" aria-label="Summary">
+      <div class="kpi"><span>Shared models</span><b id="ac-m">–</b><div class="sub" id="ac-m-s"></div></div>
+      <div class="kpi"><span>Requests today</span><b id="ac-r">–</b><div class="sub" id="ac-r-s"></div></div>
+      <div class="kpi"><span>Tokens today</span><b id="ac-t">–</b><div class="sub" id="ac-t-s"></div></div>
+    </section>
+    <section class="dt" aria-labelledby="ap-h">
+      <div class="dth"><h2 id="ap-h">People</h2><span>Select a person to see their keys and limits</span></div>
+      <div class="tb" id="aptb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="apq" type="search" placeholder="Filter by name, key or label" autocomplete="off"></label></div>
+      <div class="tw"><table class="mtab" id="aptab">
+        <colgroup><col style="width:22%"><col style="width:12%"><col style="width:14%"><col><col style="width:13%"><col style="width:14%"><col style="width:56px"></colgroup>
+        <thead><tr><th class="sortable" data-sk="ap:name">Name<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Access</th><th>Keys</th><th>Models</th><th class="num sortable" data-sk="ap:n"><svg class="ic sa"><use href="#i-sort"/></svg>Requests today</th><th class="num sortable" data-sk="ap:size"><svg class="ic sa"><use href="#i-sort"/></svg>Tokens today</th><th><span class="vh">Actions</span></th></tr></thead>
+        <tbody id="aprows"></tbody>
+      </table></div><div id="pg-ap"></div>
+    </section>
+    <section class="dt" aria-labelledby="as-h">
+      <div class="dth"><h2 id="as-h">Shared models</h2><span>Chat servers that answer for each name</span></div>
+      <div class="tw"><table class="mtab" id="astab">
+        <colgroup><col style="width:22%"><col style="width:12%"><col><col style="width:14%"><col style="width:13%"><col style="width:16%"></colgroup>
+        <thead><tr><th>Name</th><th>Status</th><th>Model</th><th class="num">Answering now</th><th>Ends</th><th class="c-jid">Job ID</th></tr></thead>
+        <tbody id="asrows"></tbody>
+      </table></div>
+    </section>
+    <div class="hgrid acgrid">
+      <section class="hcard vcard"><div class="hch"><div><h2>Use</h2><span class="vsub">Tokens per day, last 30 days</span></div><span class="vnum" id="v-use-n"></span></div><div class="vbody" id="v-use"></div></section>
+      <section class="hcard"><div class="hch"><h2>Connect</h2><div class="tabs" id="actabs" role="tablist" aria-label="How to connect"></div></div><div class="acconn" id="acconn"></div></section>
+    </div>
+    <section class="dt" id="acchg" aria-labelledby="ag-h" hidden>
+      <div class="dth"><h2 id="ag-h">Recent changes</h2><span>Who changed access, and when</span></div>
+      <div class="tw"><table class="mtab"><colgroup><col style="width:22%"><col style="width:16%"><col style="width:20%"><col></colgroup><thead><tr><th>When</th><th>By</th><th>Change</th><th>Details</th></tr></thead><tbody id="agrows"></tbody></table></div><div id="pg-ag"></div>
+    </section>
+  </div>
+  <div class="view" data-view="evaluate" hidden>
+    <div class="phead phbtn"><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div><div class="phact"><button class="btn" type="button" data-menu="eval-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="eval-new" aria-haspopup="menu">New evaluation<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+  <section class="dt" id="evjobsec" aria-labelledby="ej-h" hidden>
+    <div class="dth"><h2 id="ej-h">Evaluation jobs</h2><span id="ej-sub"></span></div>
+    <div class="tb" id="ejtb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="ejq" type="search" placeholder="Filter by name or job ID" autocomplete="off"></label><div class="tabs" id="ejtabs" role="tablist" aria-label="Filter by status"></div></div>
+    <div class="tw"><table class="mtab">
+      <colgroup><col style="width:15%"><col style="width:26%"><col style="width:14%"><col><col style="width:150px"></colgroup>
+      <thead><tr><th class="sortable" data-sk="ej:st">Status<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="ej:name">Evaluation<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="ej:kind">Kind<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Details</th><th class="sortable c-jid" data-sk="ej:id">Job ID<svg class="ic sa"><use href="#i-sort"/></svg></th></tr></thead>
+      <tbody id="evjobs"></tbody>
+    </table></div><div id="pg-ej"></div>
+  </section>
+  <section class="dt" id="evsec" aria-labelledby="ev-h" hidden>
+    <div class="dth"><h2 id="ev-h">Scores</h2><span>Change from the base model, in percentage points</span></div>
+    <div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="evq" type="search" placeholder="Filter by model or base model" autocomplete="off"></label><span class="evhint" id="evhint"></span></div>
+    <div class="tw"><table class="mtab">
+      <colgroup><col style="width:52px"><col><col style="width:8%"><col style="width:10%"><col style="width:21%"><col style="width:21%"><col style="width:10%"><col style="width:56px"></colgroup>
+      <thead><tr><th class="cb"><span class="vh">Compare</span></th><th class="sortable" data-sk="ev:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="num sortable" data-sk="ev:n"><svg class="ic sa"><use href="#i-sort"/></svg>Tests</th><th class="num sortable" data-sk="ev:avg"><svg class="ic sa"><use href="#i-sort"/></svg>Average</th><th>Best test</th><th>Weakest test</th><th class="sortable" data-sk="ev:started">Trained<svg class="ic sa"><use href="#i-sort"/></svg></th><th><span class="vh">Actions</span></th></tr></thead>
+      <tbody id="evrows"></tbody>
+    </table></div><div id="pg-ev"></div>
+  </section>
+  <section class="dt" id="cmpsec" aria-labelledby="cmp-h" hidden>
+    <div class="dth"><h2 id="cmp-h">Comparison</h2><span>Percent correct on each test</span><span class="cmpkey" aria-hidden="true"><i class="k1"></i>Tuned<i class="k2"></i>Base</span></div>
+    <div id="cmp"></div>
+  </section>
+  <section class="dt" id="cmpempty" aria-labelledby="ce-h"><div class="dth"><h2 id="ce-h">Scores</h2><span>Change from the base model, in percentage points</span></div><div class="xempty"><b>No scores yet</b>Use New evaluation to benchmark a model. Its scores appear here when the job finishes.</div></section>
+  </div>
+  <div class="view" data-view="registry" hidden>
+    <div class="phead phbtn"><div><h1>Models</h1><p>Models you trained, downloaded or saved as full models.</p></div><div class="phact"><button class="btn" type="button" data-menu="model-more" aria-haspopup="menu">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="model-add" aria-haspopup="menu">Add model<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+  <section id="modsec">
+    <span class="count" id="modcount" hidden>0</span>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="mq" data-fq="m" placeholder="Filter by name, base model, run or folder" autocomplete="off"></label><div class="tabs" id="mtabs" role="tablist"></div><button class="ddb" id="b-msrc" data-fsrc="m" hidden type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="msrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="m" hidden>Clear filters</button></div></div>
+    <div id="msec-t">
+    <div class="card tablebox"><div class="scroll"><table class="mtab">
+      <colgroup><col style="width:22%"><col style="width:11%"><col style="width:22%"><col style="width:11%"><col style="width:9%"><col style="width:10%"><col style="width:8%"><col style="width:112px"></colgroup>
+      <thead><tr><th class="sortable" data-sk="mt:name">Model<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="sortable" data-sk="mt:type">Type<svg class="ic sa"><use href="#i-sort"/></svg></th><th>From</th><th>Version</th><th class="num sortable" data-sk="mt:size"><svg class="ic sa"><use href="#i-sort"/></svg>Size</th><th class="sortable" data-sk="mt:t" style="padding-left:24px">Added<svg class="ic sa"><use href="#i-sort"/></svg></th><th class="num sortable" data-sk="mt:loss"><svg class="ic sa"><use href="#i-sort"/></svg>Eval loss</th><th><span class="vh">Actions</span></th></tr></thead>
+      <tbody id="modeldl"></tbody>
+      <tbody id="models"></tbody>
+    </table></div><div id="pg-mt"></div></div>
+    </div>
+  </section>
+  </div>
+  <div class="view" data-view="datasets" hidden>
+    <div class="phead phbtn"><div><h1>Datasets</h1><span id="data-prog" class="dprog"></span></div><div class="phact"><button class="btn" type="button" data-menu="data-process" aria-haspopup="menu" title="Prepare, clean and convert data">More<svg class="ic chev"><use href="#i-chev"/></svg></button><button class="xbtn" type="button" data-menu="data-add" aria-haspopup="menu">Add dataset<svg class="ic chev"><use href="#i-chev"/></svg></button></div></div>
+  <section id="datasec">
+    <span class="count" id="datacount" hidden>0</span>
+    <div class="card ftb"><div class="tb"><label class="sbox"><svg class="ic"><use href="#i-search"/></svg><span class="vh">Filter</span><input id="dq" data-fq="d" placeholder="Filter by name, version, note or folder" autocomplete="off"></label><div class="tabs" id="dtabs" role="tablist"></div><button class="ddb" id="b-dsrc" data-fsrc="d" type="button" aria-haspopup="true" aria-expanded="false"><svg class="ic"><use href="#i-filter"/></svg><span id="dsrc-l">All sources</span><svg class="ic chev"><use href="#i-chev"/></svg></button><button type="button" class="fclr" data-fclr="d" hidden>Clear filters</button></div></div>
+    <div class="card tablebox">
+      <div class="scroll"><table>
+        <thead><tr><th class="sortable" data-sk="d:name">Dataset<svg class="ic sa"><use href="#i-sort"/></svg></th><th>Version</th><th>Content</th><th>Source</th><th></th></tr></thead>
+        <tbody id="datadl"></tbody>
+        <tbody id="datarows"></tbody>
+      </table></div>
+      <div id="pg-d"></div>
+    </div>
+  </section>
+  </div>
+  <div class="view" data-view="cluster" hidden>
+    <div class="phead phbtn"><div><h1>Cluster</h1><p>Where a job can start now, your job slots, and nodes that are out of service.</p></div><div class="phact"><button class="btn" type="button" data-open="tools" data-tool="recommend">Estimate resources</button></div></div>
+  <div id="morebox"><div class="sumrow hstats" id="clstats"></div>
+    <section class="hcard"><div class="hch"><h2>Where a job can start</h2><span class="muted" id="clnote"></span></div><div id="cluster"></div></section>
+    <section class="hcard" style="margin-top:16px"><div class="hch"><h2>Faulty nodes</h2><span class="muted">New jobs skip them for 24 hours after the fault</span></div><div id="clbad"></div></section></div>
+  </div>
+  <div class="view" data-view="mlflow" hidden>
+    <div class="phead"><h1>MLflow</h1><p>Open MLflow at the page you need.</p></div>
+    <div class="agrid" id="ag-monitor"></div>
+  </div>
+  </div></div>
+<aside id="rpanel" aria-label="Details"></aside>
+<div id="gres" role="listbox" hidden></div>
+</main>
+<div class="pop" id="pop" role="menu"></div>
+
+<dialog id="startbox">
+  <div class="dlg-head"><button class="xbtn ghost" id="startback" style="margin-right:8px" type="button" hidden aria-label="Back"><svg class="ic" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Back</button><b id="starttitle">Start a job</b><span class="spacer" style="flex:1"></span><button class="btn" id="startclose" type="button">Close</button></div>
+  <ol class="steps" id="startsteps" aria-label="Training steps" hidden></ol>
+  <div class="choices" id="startkind" role="tablist" aria-label="What to start">
+    <button type="button" class="choice" data-k="recipe"><b>New training job</b><span>Describe a training run in a few choices, or write it yourself</span></button>
+    <button type="button" class="choice" data-k="train"><b>Train from a saved recipe</b><span>Fine-tune with one of your recipes</span></button>
+    <button type="button" class="choice" data-k="sweep"><b>Hyperparameter sweep</b><span>Try several values of a few options, one training job each, and compare the runs</span></button>
+    <button type="button" class="choice" data-k="resume"><b>Resume from checkpoint</b><span>Continue a stopped run from its last checkpoint</span></button>
+    <button type="button" class="choice" data-k="serve"><b>Start inference</b><span>Talk to the tuned model, the base model, or both</span></button>
+    <button type="button" class="choice" data-k="eval"><b>Benchmark</b><span>Test one or more models, with the standard tests or your own</span></button>
+    <button type="button" class="choice" data-k="register"><b>Register model</b><span>Keep a trained model under a name in the model registry</span></button>
+    <button type="button" class="choice" data-k="tools"><b>Tools</b><span>Estimate resources, save as full model, clean data, or run an LLM judge</span></button>
+  </div>
+  <div class="startdesc" id="startdesc"></div>
+  <div class="dlgbody">
+    <div id="startnote" class="startnote" hidden></div>
+    <div class="sfields" id="startfields"></div>
+    <pre class="result" id="startout" hidden></pre>
+    <aside id="nodepane" aria-label="Nodes on the cluster" hidden></aside>
+  </div>
+  <div class="dlg-foot"><div class="ssum" id="startsum"></div><button class="btn" id="startcheck" type="button" title="Runs the partition limits and the recipe check; submits nothing">Check first</button>
+    <button class="btn primary" id="startgo" type="button">Start</button></div>
+</dialog>
+<dialog id="dlbox">
+  <div class="dlg-head"><b id="dltitle">Download from Hugging Face</b><span class="spacer" style="flex:1"></span><button class="btn" id="dlclose" type="button">Close</button></div>
+  <div class="dlgbody" id="dlbody" style="padding:16px 22px 18px"></div>
+</dialog>
+<dialog id="anabox">
+  <div class="dlg-head"><b id="anatitle">Analysis</b><span class="spacer" style="flex:1"></span><button class="btn" id="anaclose" type="button">Close</button></div>
+  <div class="dlgbody" id="anabody" style="padding:16px 22px 20px"></div>
+</dialog>
+<dialog id="acbox" class="small">
+  <div class="dlg-head"><b id="actitle"></b><span class="spacer" style="flex:1"></span><button class="btn" id="acclose" type="button">Close</button></div>
+  <div class="dlgbody" id="acbody" style="padding:16px 22px 18px"></div>
+  <div class="dlg-foot"><button class="btn primary" id="acgo" type="button"></button></div>
+</dialog>
+<dialog id="databox" class="small">
+  <div class="dlg-head"><b>Register dataset</b><span class="spacer" style="flex:1"></span><button class="btn" id="dataclose" type="button">Close</button></div>
+  <div class="dlgbody" id="databody" style="padding:16px 22px 18px"></div>
+  <div class="dlg-foot"><button class="btn primary" id="datago" type="button">Register</button></div>
+</dialog>
+<dialog id="bye" class="small">
+  <div class="dlg-head"><b>Log out</b></div>
+  <div class="dlgbody" style="padding:14px 22px 6px"><p id="bye-text" style="margin:0 0 10px;line-height:1.6"></p></div>
+  <div class="dlg-foot"><button class="btn" id="bye-cancel" type="button">Stay</button><button class="btn primary" id="bye-ok" type="button">Log out</button></div>
+</dialog>
+<dialog id="guide" class="small">
+  <div class="dlg-head"><b>Glossary</b><span class="spacer" style="flex:1"></span><button class="btn" id="guideclose" type="button">Close</button></div>
+  <div class="dlgbody" style="padding:6px 22px 18px"><dl class="gloss">
+    <dt>Run</dt><dd>One training session. Each one is a row under Runs.</dd>
+    <dt>Recipe</dt><dd>The saved list of choices for one training run: which model, which examples, how long. Make one under Create recipe.</dd>
+    <dt>Fine-tuning</dt><dd>Teaching a model that already exists more about your subject or your style, instead of building one from nothing.</dd>
+    <dt>Tokenised data</dt><dd>Your examples turned into the numbers a model reads. It is done once, with Tokenization, and reused by every run.</dd>
+    <dt>LoRA and adapter</dt><dd>LoRA trains a small add-on instead of the whole model. That add-on is the adapter: it is what a run produces, and what you chat with, test and register.</dd>
+    <dt>QLoRA</dt><dd>LoRA with the original model squeezed to 4 bits, so it needs much less memory.</dd>
+    <dt>Method (DDP, FSDP2, HSDP, Pipeline)</dt><dd>How the model is spread over the GPUs. QLoRA is the usual start. The Create recipe page says when each of the others fits.</dd>
+    <dt>Step</dt><dd>One update of the model from one batch of examples. A run is a number of steps.</dd>
+    <dt>Validation data and eval loss</dt><dd>Examples kept aside to check progress. Eval loss is the score on them: lower is better.</dd>
+    <dt>Checkpoint</dt><dd>A snapshot saved during training. If a run stops, Resume continues from the last one.</dd>
+    <dt>Node and GPU</dt><dd>A node is one machine; a GPU is one of the chips in it that does the work.</dd>
+    <dt>Benchmark</dt><dd>A set of questions with known answers used to score a model, so you can compare it with its base model or with another one.</dd>
+    <dt>Registry and alias</dt><dd>The registry is a named, numbered list of your trained models. An alias is a label you choose for one version, such as the one you use.</dd>
+  </dl></div>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<dialog id="logbox">
+  <div class="dlg-head"><b id="logtitle">Log</b><span class="muted" id="logmeta"></span><span class="spacer" style="flex:1"></span>
+    <label class="muted" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="follow" checked> follow</label>
+    <button class="btn" id="copylog">Copy</button><button class="btn" id="closelog">Close</button></div>
+  <div class="logpath" id="logpath" hidden><span class="muted">Stored on the cluster at</span> <code id="logfile"></code><button class="btn" id="copypath" title="Copy the path">Copy path</button></div>
+  <pre id="logtext">loading…</pre>
+</dialog>
+
+<script>
+(function(){
+"use strict";
+/* {scripts} */
+})();
+</script>
+</body>
+</html>
