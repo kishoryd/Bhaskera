@@ -125,9 +125,14 @@ def serve_or_eval(args: list) -> dict:
     out = {"kind": kind, "run": _opt(args, "--run"), "model": model_shape(model) if model else {},
            "four_bit": "--4bit" in args, "dtype": _opt(args, "--dtype", "bfloat16")}
     if kind == "serve":
-        out.update({"engine": _opt(args, "--engine", "ray"), "nodes": int(_opt(args, "--nodes", 1)), "replicas": int(_opt(args, "--replicas", 1)),
+        out.update({"engine": _opt(args, "--engine", "vllm" if "--share" in args else "ray"), "nodes": int(_opt(args, "--nodes", 1)), "replicas": int(_opt(args, "--replicas", 1)),
                     "tp": int(_opt(args, "--tensor-parallel", 1)), "max_len": _opt(args, "--max-model-len") or _opt(args, "--context-len"),
                     "cap": _opt(args, "--max-new-tokens-cap"), "checkpoint": _opt(args, "--checkpoint")})
+        gpus = int(_opt(args, "--gpus", 0))
+        if gpus:
+            split = out["engine"] == "transformers" or (out["nodes"] > 1 and out["engine"] in ("vllm", "sglang"))
+            out["tp"] = gpus if split else out["tp"]
+            out["replicas"] = 1 if split else gpus // max(1, out["tp"]) * (out["nodes"] if out["engine"] == "ray" else 1)
     else:
         tasks = _opt(args, "--tasks", "")
         out.update({"tasks": [x for x in tasks.split(",") if x], "shots": _opt(args, "--num-fewshot"), "limit": _opt(args, "--limit"),

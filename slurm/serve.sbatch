@@ -15,9 +15,35 @@ set -uo pipefail
 export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 source "$BHASKERA_DIR/bhaskera-activate.sh"
 
+AUTO_RESTART=0
+for a in "$@"; do [[ "$a" == "--auto-restart" ]] && AUTO_RESTART=1; done
+
+finish() {      # <exit code>: say how it ended, and with --auto-restart start the server again after a crash
+    local status="$1" state left log action exclude new
+    echo "=== server stopped, exit code: $status ==="
+    if (( status != 0 && AUTO_RESTART )); then
+        sleep 3
+        state="$(scontrol show job "$SLURM_JOB_ID" 2>/dev/null | sed -n 's/.*JobState=\([A-Z_]*\).*/\1/p' | head -1)"
+        if [[ "$state" == "RUNNING" ]]; then        # not cancelled and not out of time
+            log="$(scontrol show job "$SLURM_JOB_ID" | sed -n 's/.*StdOut=//p' | head -1)"
+            left="$(squeue -h -j "$SLURM_JOB_ID" -o %L)"
+            read -r action exclude <<< "$(python -m bhaskera.launcher.autorestart decide --serve --log "$log" --job "$SLURM_JOB_ID" || echo 'stop -')"
+            if [[ "$action" == "requeue" ]]; then
+                if new="$(python -m bhaskera.launcher.autorestart resubmit --job "$SLURM_JOB_ID" --exclude "${exclude:--}" --time "$left" 2>&1)" && [[ "$new" =~ ^[0-9]+$ ]]; then
+                    echo "=== started again as job $new, for the $left that were left ==="
+                else
+                    echo "=== could not start it again: $new ==="
+                fi
+            fi
+        fi
+    fi
+    exit "$status"
+}
+
 echo "=== bhaskera serve: job $SLURM_JOB_ID on $(hostname): $* ==="
 
 ENGINE=ray
+[[ " $* " == *" --share "* ]] && ENGINE=vllm
 for ((i = 1; i <= $#; i++)); do
     if [[ "${!i}" == "--engine" ]]; then
         j=$((i + 1))
@@ -28,16 +54,12 @@ NODES="${SLURM_NNODES:-1}"
 
 if (( NODES == 1 )); then
     python -m bhaskera.launcher.serve "$@"
-    STATUS=$?
-    echo "=== server stopped, exit code: $STATUS ==="
-    exit $STATUS
+    finish $?
 fi
 
 if [[ "$ENGINE" == "sglang" ]]; then
     srun --nodes="$NODES" --ntasks="$NODES" --ntasks-per-node=1 python -m bhaskera.launcher.serve "$@" --nodes "$NODES"
-    STATUS=$?
-    echo "=== server stopped, exit code: $STATUS ==="
-    exit $STATUS
+    finish $?
 fi
 
 GPUS_PER_NODE="${SLURM_GPUS_ON_NODE:-$(python -m bhaskera.launcher.cluster_profile plan "${SLURM_NNODES:-1}" 2>/dev/null | awk '$3 != "-" {print $3}')}"
@@ -104,6 +126,4 @@ done
 echo "=== Ray cluster: $GPUS_FOUND of $GPUS_WANTED GPUs on $NODES nodes ==="
 
 python -m bhaskera.launcher.serve "$@" --nodes "$NODES"
-STATUS=$?
-echo "=== server stopped, exit code: $STATUS ==="
-exit $STATUS
+finish $?

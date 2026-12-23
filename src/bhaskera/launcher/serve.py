@@ -685,16 +685,18 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--4bit", action="store_true", dest="four_bit", help="load the base model in 4 bits (less memory, a little less accurate)")
     p.add_argument("--max-new-tokens-cap", type=int, default=MAX_NEW_TOKENS_CAP, dest="cap", help="longest answer the server allows, in tokens")
     p.add_argument("--trust-remote-code", action="store_true", dest="trust", help="allow the model's own Python code")
-    p.add_argument("--engine", choices=("ray", "vllm", "sglang", "auto", "transformers"), default="ray",
-                   help="ray (default): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm or sglang: batching and paged attention, "
+    p.add_argument("--engine", choices=("ray", "vllm", "sglang", "auto", "transformers"), default=None,
+                   help="ray (default; with --share: vllm): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm or sglang: batching and paged attention, "
                         "text only, and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); "
                         "transformers: one plain copy, one answer at a time")
     p.add_argument("--replicas", type=int, default=0, help="copies of the model: ray (default one per GPU of the Ray cluster), vllm and sglang (data parallel on one node)")
     p.add_argument("--tensor-parallel", type=int, default=0, dest="tp", help="GPUs one copy of the model uses, for every engine (default: all GPUs of a node for sglang, 1 otherwise)")
+    p.add_argument("--gpus", type=int, default=0, help="GPUs to use on each node: as many copies of the model as fit, --tensor-parallel GPUs each (default: all for ray, one copy for the others)")
     p.add_argument("--nodes", type=int, default=1, help="nodes of the job (the model is split over them with vllm or sglang; ray spreads copies over them)")
     p.add_argument("--max-model-len", type=int, default=0, dest="max_len", help="longest prompt plus answer in tokens, for every engine (default: the model's); older turns are left out to fit")
     p.add_argument("--context-len", type=int, default=4096, dest="context_len", help="auto: the longest conversation you need, in tokens")
     p.add_argument("--users", type=int, default=1, help="auto: questions at the same time")
+    p.add_argument("--auto-restart", action="store_true", dest="auto_restart", help="start the job again, for the time it had left, if the server crashes or its node fails (used by submit.sh and serve.sbatch)")
     p.add_argument("--share", default="", metavar="NAME", help="let other people use this model under NAME, through bhaskera-gateway and their API keys")
     p.add_argument("--tool-parser", default="auto", metavar="PARSER", help="with --share and vllm: how the model writes tool calls, as a vLLM parser name, or none (default: read from the model)")
     p.add_argument("--shared-prefix", action="store_true", dest="shared_prefix", help="auto: many requests start with the same long text")
@@ -796,6 +798,30 @@ def _check_replicas(replicas: int, gpus_per_copy: int, nodes: int) -> None:
             raise _UsageError(f"{replicas} replicas of {gpus_per_copy} GPU each need {replicas * gpus_per_copy} GPUs; this node has {have}")
 
 
+def _use_gpus(args) -> None:
+    """--gpus N: turn the GPUs to use on each node into copies of the model (args.replicas) and GPUs per copy (args.tp)."""
+    if args.gpus < 0:
+        raise _UsageError("--gpus is 1 or more")
+    if not args.gpus:
+        return
+    if args.replicas:
+        raise _UsageError("give --gpus or --replicas, not both: --gpus works out the copies")
+    if args.engine == "auto":
+        raise _UsageError("--engine auto chooses the GPUs itself; leave out --gpus, or choose an engine")
+    have = _gpus_on_node() if os.environ.get("SLURM_GPUS_ON_NODE") else 0
+    if have and args.gpus > have:
+        raise _UsageError(f"--gpus {args.gpus}: this node has {have}")
+    if args.engine == "transformers" or (args.nodes > 1 and args.engine in ("vllm", "sglang")):
+        if args.tp and args.tp != args.gpus:              # one copy, on all of them
+            raise _UsageError("here one copy of the model uses all the GPUs; leave out --tensor-parallel")
+        args.tp = args.gpus
+        return
+    per_copy = args.tp or 1
+    if args.gpus % per_copy:
+        raise _UsageError(f"{args.gpus} GPUs cannot be shared out as {per_copy} per copy")
+    args.tp, args.replicas = per_copy, args.gpus // per_copy * (args.nodes if args.engine == "ray" else 1)
+
+
 def _run_plain_server(args, model, adapter, port) -> int:
     """The transformers engine: one plain copy of the model in this process, one answer at a time."""
     if args.replicas and args.replicas > 1:
@@ -817,6 +843,7 @@ def _run_plain_server(args, model, adapter, port) -> int:
 
 
 def _serve(args) -> int:
+    _use_gpus(args)
     model, adapter = _model_and_adapter(args)
     port = args.port or port_for_job(os.environ.get("SLURM_JOB_ID", 0))
     engine, tp, nodes = args.engine, args.tp, args.nodes
@@ -844,6 +871,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         SHARE_AS = share.check_name(args.share, "--share") if args.share else ""
+        args.engine = args.engine or ("vllm" if SHARE_AS else "ray")
+        if SHARE_AS and args.engine != "vllm":
+            raise _UsageError("a model shared with API keys runs on vLLM; use --engine vllm")
         return _serve(args)
     except (_UsageError, share.ShareError) as e:
         print(f"error: {e}")

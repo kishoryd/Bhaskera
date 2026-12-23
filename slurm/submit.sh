@@ -176,6 +176,7 @@ if [[ "${1:-}" == "eval" || "${1:-}" == "serve" || "${1:-}" == "judge" ]]; then
     [[ "${venv:--}" != "-" ]] && export BHASKERA_VENV="$venv"
     [[ "$cpn" != "-" ]]  && EXTRA+=(--cpus-per-task="$cpn")
     [[ "$mem" != "-" ]]  && EXTRA+=(--mem="$mem")
+    if [[ "$what" == "serve" ]] && printf '%s\n' "$@" | grep -qx -- '--auto-restart'; then EXTRA+=(--requeue); fi     # Slurm starts it again when the node itself fails
     if [[ -n "${BHASKERA_JOB_NODELIST:-}" ]]; then EXTRA+=(--nodelist="$BHASKERA_JOB_NODELIST"); EXCL=(); fi
     python -m bhaskera.launcher.qos check "$NODES" "$hours" || { echo "not submitted: see the note above"; exit 1; }
     target="$(arg_value --model "$@")"; target="${target%/}"; target="${target##*/}"

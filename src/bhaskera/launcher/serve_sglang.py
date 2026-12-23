@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from . import serve_vllm
-from .serve_vllm import BASE_NAME, TUNED_NAME, VllmError, VllmHost, adapter_rank, compiler_env, free_port, wait_ready
+from .serve_vllm import BASE_NAME, TUNED_NAME, VllmError, VllmHost, adapter_rank, compiler_env, free_port, serve_while_alive, wait_ready
 
 
 def sglang_python(env: Optional[dict] = None) -> Optional[str]:
@@ -159,9 +159,6 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     srv = serve_mod.serve(host, info, port, cap)
     print(f"=== serving on {socket.gethostname()}:{port} (SGLang, {nodes} node{'s' if nodes > 1 else ''}) ===", flush=True)
     try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        pass
+        return serve_while_alive(srv, proc, "SGLang")
     finally:
         stop()
-    return 0

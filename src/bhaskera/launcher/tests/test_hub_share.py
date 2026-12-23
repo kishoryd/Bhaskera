@@ -133,9 +133,12 @@ def _free():
 
 
 def test_share_name_in_the_start_form():
-    args = launch.Launcher._serve_engine_args(object.__new__(launch.Launcher), {"share": "helpdesk"})
-    assert args == ["--share", "helpdesk"]
+    launcher = object.__new__(launch.Launcher)
+    launcher._env = {"BHASKERA_VLLM_PYTHON": __import__("sys").executable}
+    args = launch.Launcher._serve_engine_args(launcher, {"share": "helpdesk", "engine": "vllm"})
+    assert args == ["--engine", "vllm", "--share", "helpdesk"]
     for bad in ("--help", "a b", ["x"], "x;y"):
         with pytest.raises(launch.LaunchError):
-            launch.Launcher._serve_engine_args(object.__new__(launch.Launcher), {"share": bad})
-    assert "f-share" in hub_ui.INDEX_HTML
+            launch.Launcher._serve_engine_args(launcher, {"share": bad, "engine": "vllm"})
+    for field in ("f-share", "f-servers", "f-gpus", "f-srestart"):
+        assert field in hub_ui.INDEX_HTML

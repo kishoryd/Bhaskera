@@ -227,6 +227,30 @@ class VllmHost:
             raise RuntimeError(f"cannot reach vLLM: {getattr(e, 'reason', e)}")
 
 
+def serve_while_alive(srv, proc, name: str, every: float = 2.0) -> int:
+    """Answer requests until the server is stopped (0) or the engine behind it ends by itself (3), so a job never stays up with nothing behind it."""
+    import threading
+    done, died = threading.Event(), []
+
+    def watch() -> None:
+        while not done.wait(every):
+            if proc.poll() is not None:
+                died.append(proc.returncode)
+                srv.shutdown()
+                return
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        done.set()
+    if died:
+        print(f"error: {name} stopped by itself (exit code {died[0]}); see its messages above", flush=True)
+        return 3
+    return 0
+
+
 def wait_ready(backend: str, proc, timeout: float = 1800, sleep: Callable = time.sleep, clock: Callable = time.monotonic,
                opener: Callable = urllib.request.urlopen) -> None:
     """Wait until vLLM answers /health (loading a big model takes minutes). Raises VllmError if it exits first or never comes up."""
@@ -310,9 +334,6 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     srv = serve_mod.serve(host, info, port, cap)
     print(f"=== serving on {socket.gethostname()}:{port} (vLLM) ===", flush=True)
     try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        pass
+        return serve_while_alive(srv, proc, "vLLM")
     finally:
         stop_vllm()
-    return 0

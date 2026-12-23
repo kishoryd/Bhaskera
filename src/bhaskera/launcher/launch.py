@@ -1523,10 +1523,14 @@ class Launcher:
         args = ["--engine", engine] if given else []
         if form.get("share"):
             from . import share
+            if engine != "vllm":
+                raise LaunchError("a model shared with API keys runs on vLLM: choose vLLM as the engine")
             try:
                 args += ["--share", share.check_name(form["share"] if isinstance(form["share"], str) else "", "shared name")]
             except share.ShareError as e:
                 raise LaunchError(str(e))
+        if form.get("auto_restart") is True:
+            args.append("--auto-restart")
         nodes = _int(form.get("nodes"), "nodes", 1, 64, required=False)
         if nodes and nodes > 1:
             args += ["--nodes", str(nodes)]
@@ -1535,9 +1539,18 @@ class Launcher:
             raise LaunchError("the Transformers engine runs one replica; choose Ray Serve for several replicas of the same model")
         if copies:
             args += ["--replicas", str(copies)]
-        gpus = _int(form.get("tensor_parallel"), "GPUs", 1, 64, required=False)
-        if gpus and gpus > 1:
-            args += ["--tensor-parallel", str(gpus)]
+        per_copy = _int(form.get("tensor_parallel"), "GPUs", 1, 64, required=False)
+        gpus = None
+        if engine != "auto":                                      # auto chooses the GPUs itself
+            gpus = _int(form.get("gpus"), "GPUs per node", 1, self._profile_for(form).gpus_per_node or 64, required=False)
+        if gpus:
+            if copies:
+                raise LaunchError("give the GPUs or the copies, not both")
+            if per_copy and gpus % per_copy:
+                raise LaunchError(f"{gpus} GPUs cannot be shared out as {per_copy} per copy")
+            args += ["--gpus", str(gpus)]
+        if per_copy and per_copy > 1:
+            args += ["--tensor-parallel", str(per_copy)]
         dtype = form.get("dtype") or ""
         if dtype not in ("", "bfloat16", "float16", "float32"):
             raise LaunchError("precision is bfloat16, float16 or float32")

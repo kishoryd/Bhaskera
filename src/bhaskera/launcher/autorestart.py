@@ -144,7 +144,24 @@ def decide(log_text: str, *, config: str = "", job: str = "0", restarts: int = 0
     return out
 
 
-def replacement_command(show_line: str, exclude: list[str], restarts: int, chain: str) -> tuple[list[str], str]:
+def decide_serve(log_text: str, *, restarts: int = 0, max_restarts: int = DEFAULT_MAX, remember: bool = True) -> dict:
+    """The same answer for a chat server started with --auto-restart. One that was answering is started again whatever stopped it; one that never
+    came up only after a hardware fault, because anything else would happen again."""
+    findings = diagnose.diagnose(log_text, {})
+    hardware = [f for f in findings if f.hardware]
+    out = {"action": "stop", "exclude": _nodes_to_avoid(hardware, log_text, remember) if hardware else [], "findings": [f.kind for f in findings], "step": None, "why": ""}
+    what = ", ".join(f.title for f in hardware or findings) or "the server stopped by itself"
+    if restarts >= max_restarts:
+        out["why"] = f"not restarted: the server was already restarted {restarts} time(s), the limit"
+    elif not hardware and "=== serving on " not in log_text:
+        out["why"] = f"not restarted: {what} before it answered anything; the same thing would happen again, so it needs a change first"
+    else:
+        out["action"] = "requeue"
+        out["why"] = f"{what}: starting the server again (restart {restarts + 1} of {max_restarts})"
+    return out
+
+
+def replacement_command(show_line: str, exclude: list[str], restarts: int, chain: str, time_limit: str = "") -> tuple[list[str], str]:
     """(sbatch command, working folder) that submits the job described by ``scontrol show job -o`` again, away from ``exclude``."""
     m = re.search(r"\bSubmitLine=(.*?) WorkDir=(\S+)", show_line)
     if not m:
@@ -159,24 +176,28 @@ def replacement_command(show_line: str, exclude: list[str], restarts: int, chain
             old += t.split("=", 1)[1].split(","); i += 1
         elif t in ("--exclude", "-x") and i + 1 < len(tokens):
             old += tokens[i + 1].split(","); i += 2
+        elif time_limit and t.startswith("--time="):
+            i += 1
         elif t.startswith("--export=") or t == "--parsable":
             i += 1
         else:
             kept.append(t); i += 1
     merged = sorted({h for h in old + list(exclude) if h})
     head = ["sbatch", "--parsable", f"--export=ALL,BHASKERA_RESTARTS={restarts + 1},BHASKERA_RESTART_CHAIN={chain}"]
+    if time_limit:
+        head.append(f"--time={time_limit}")
     if merged:
         head.append("--exclude=" + ",".join(merged))
     return head + kept[1:], m.group(2)
 
 
-def resubmit(job: str, exclude: list[str], restarts: int, runner=None) -> str:
+def resubmit(job: str, exclude: list[str], restarts: int, runner=None, time_limit: str = "") -> str:
     """Submit the job again with ``exclude`` added to its excluded nodes; returns the new job id. Raises ValueError with the reason."""
     run = runner or subprocess.run
     shown = run(["scontrol", "show", "job", "-o", str(job)], capture_output=True, text=True)
     if shown.returncode != 0 or not shown.stdout.strip():
         raise ValueError("scontrol could not describe the job: " + (shown.stderr or "").strip()[:200])
-    cmd, workdir = replacement_command(shown.stdout, exclude, restarts, os.environ.get("BHASKERA_RESTART_CHAIN") or str(job))
+    cmd, workdir = replacement_command(shown.stdout, exclude, restarts, os.environ.get("BHASKERA_RESTART_CHAIN") or str(job), time_limit)
     sub = run(cmd, capture_output=True, text=True, cwd=workdir)
     new = (sub.stdout or "").strip().split(";")[0]
     if sub.returncode != 0 or not new.isdigit():
@@ -194,6 +215,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     d = sub.add_parser("decide")
     d.add_argument("--log", required=True, help="the failed job's log file")
     d.add_argument("--config", default="", help="the recipe the job ran")
+    d.add_argument("--serve", action="store_true", help="the job was a chat server")
     d.add_argument("--job", default="0", help="Slurm job id")
     d.add_argument("--restarts", type=int, default=int(os.environ.get("BHASKERA_RESTARTS") or os.environ.get("SLURM_RESTART_COUNT") or 0), help="restarts so far in this chain")
     d.add_argument("--max-restarts", type=int, default=int(os.environ.get("BHASKERA_MAX_RESTARTS", DEFAULT_MAX)), help="most restarts in a row (default 2)")
@@ -203,10 +225,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     r.add_argument("--job", required=True, help="Slurm job id")
     r.add_argument("--exclude", default="", help="nodes to keep the new job off, comma separated")
     r.add_argument("--restarts", type=int, default=int(os.environ.get("BHASKERA_RESTARTS") or os.environ.get("SLURM_RESTART_COUNT") or 0), help="restarts so far in this chain")
+    r.add_argument("--time", default="", help="time limit of the new job (default: the same as before)")
     a = p.parse_args(argv)
     if a.action == "resubmit":
         try:
-            print(resubmit(a.job, [h for h in a.exclude.split(",") if h and h != "-"], a.restarts))
+            print(resubmit(a.job, [h for h in a.exclude.split(",") if h and h != "-"], a.restarts, time_limit=a.time))
             return 0
         except ValueError as e:
             print(f"cannot resubmit: {e}", file=sys.stderr)
@@ -223,7 +246,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         print("stop -")
         print(f"not restarted: cannot read {a.log}: {e}", file=sys.stderr)
         return 0
-    result = decide(text, config=a.config, job=a.job, restarts=a.restarts, max_restarts=a.max_restarts, ip_map=ip_map, submit_dir=a.submit_dir or None)
+    result = decide_serve(text, restarts=a.restarts, max_restarts=a.max_restarts) if a.serve else decide(text, config=a.config, job=a.job, restarts=a.restarts, max_restarts=a.max_restarts, ip_map=ip_map, submit_dir=a.submit_dir or None)
     print(line(result))
     print("=== auto restart: " + result["why"] + " ===", file=sys.stderr)
     return 0
