@@ -49,6 +49,22 @@ answer = client.chat.completions.create(model="helpdesk", messages=[{"role": "us
 
 `client.models.list()` shows the models a key can use. Streaming works with `stream=True`.
 
+Any program that accepts an OpenAI address and key can use the model: give it the address ending in `/v1`, the key, and the shared
+name as the model. Coding assistants also need tool calls, so serve their model with vLLM and a long context.
+
+| | `--engine vllm` | Other engines |
+|---|---|---|
+| Chat and streaming | yes | yes |
+| Tool calls | yes, if the model was trained for them | no |
+| Structured answers (`response_format`) | yes | no |
+| Token counts (`usage`) | yes | no |
+| Pictures, inside the request as `data:` URLs | yes, if the model reads pictures | no |
+| Longest answer | 16384 tokens, or `--max-new-tokens-cap` | 1024 tokens, or `--max-new-tokens-cap` |
+
+The way a model writes tool calls is read from its chat template. If that is wrong for your model, name a vLLM parser with `--tool-parser`.
+Thinking is off unless the request asks for it with `chat_template_kwargs: {"enable_thinking": true}`.
+Only the chat API is offered: no embeddings, no Responses API, no plain text completion.
+
 ## API keys
 
 | Rule | How it works |
@@ -77,13 +93,15 @@ Limits belong to a person, so a second key does not give more. `0` means no limi
 |---|---|---|
 | `--rpm` | requests per minute | 60 |
 | `--concurrent` | requests at the same time | 4 |
-| `--tpm` | answer tokens per minute | no limit |
-| `--tokens-per-day` | answer tokens per day | no limit |
+| `--tpm` | tokens per minute | no limit |
+| `--tokens-per-day` | tokens per day | no limit |
 
 ```bash
 bhaskera-gateway users set asha --rpm 120 --tpm 20000 --tokens-per-day 500000
 bhaskera-gateway usage --days 7
 ```
+
+Tokens are those of the question and the answer together. A long conversation is sent again with every question, so it counts each time.
 
 Over a limit, the answer is error 429 with a `Retry-After` header. The OpenAI client waits and tries again by itself.
 The usage file keeps who asked, which model, how many tokens and how long it took. Questions and answers are not kept.

@@ -857,7 +857,7 @@ Recommend a way to fine-tune a model on this cluster.
 A chat server for a trained model (Ray Serve, vLLM, SGLang or plain transformers).
 
 ```
-bhaskera-serve [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--store STORE] [--port PORT] [--dtype DTYPE] [--4bit] [--max-new-tokens-cap CAP] [--trust-remote-code] [--engine {ray,vllm,sglang,auto,transformers}] [--replicas REPLICAS] [--tensor-parallel TP] [--nodes NODES] [--max-model-len MAX_LEN] [--context-len CONTEXT_LEN] [--users USERS] [--share NAME] [--shared-prefix]
+bhaskera-serve [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--store STORE] [--port PORT] [--dtype DTYPE] [--4bit] [--max-new-tokens-cap CAP] [--trust-remote-code] [--engine {ray,vllm,sglang,auto,transformers}] [--replicas REPLICAS] [--tensor-parallel TP] [--nodes NODES] [--max-model-len MAX_LEN] [--context-len CONTEXT_LEN] [--users USERS] [--share NAME] [--tool-parser PARSER] [--shared-prefix]
 ```
 
 Chat with a fine-tuned model.
@@ -881,6 +881,7 @@ Chat with a fine-tuned model.
 | `--context-len CONTEXT_LEN` | auto: the longest conversation you need, in tokens |
 | `--users USERS` | auto: questions at the same time |
 | `--share NAME` | let other people use this model under NAME, through `bhaskera-gateway` and their API keys |
+| `--tool-parser PARSER` | with `--share` and vLLM: how the model writes tool calls, as a vLLM parser name, or `none` (default: read from the model) |
 | `--shared-prefix` | auto: many requests start with the same long text |
 
 ### python -m bhaskera.launcher.serve_pick
