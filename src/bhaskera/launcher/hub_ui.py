@@ -1732,6 +1732,7 @@ table:not(.dt) th.num+th.c-jid,table:not(.dt) td.num+td.jidc{padding-left:48px!i
               <button data-m="tuned" aria-pressed="true">Tuned</button><button data-m="base" aria-pressed="false">Base</button><button data-m="both" aria-pressed="false" title="Ask the tuned and the base model the same question">Both</button>
             </div>
             <button class="btn small" id="chat-clear" type="button">Clear</button>
+            <button class="btn small" id="chat-hide" type="button" title="The endpoint keeps running">Close chat</button>
             <button class="btn small" id="chat-close" type="button" title="Stops the endpoint and frees its GPU node">Stop endpoint</button>
           </div>
         </div>
@@ -2102,7 +2103,7 @@ function serviceCard(j){
   var used=j.limit_s?Math.min(100,Math.round(100*j.elapsed_s/j.limit_s)):null;
   h+='<div class="progress"><div class="row"><span>'+(serve?(s.ready?'<b>Ready</b> · '+esc(s.model||"")+(s.adapter?' + adapter '+esc(s.adapter):''):'loading the model (a few minutes)'):'running the benchmarks')+'</span><span>'+dur(j.elapsed_s)+(j.limit_s?' of '+dur(j.limit_s):'')+'</span></div>'+
      (used!=null?'<div class="bar thin'+(used>=85?" hot":"")+'"><i style="width:'+used+'%"></i></div>':"")+'</div>'+(serve&&s.ready?serveMetrics(s):"")+'<div class="actions">'+
-     (serve&&s.ready?'<a class="btn primary" href="#/inference" data-chat="'+esc(j.id)+'">'+ICON.flask+'Open the chat</a>':"")+
+     (serve&&j.share?shareLink("btn primary"):serve&&s.ready?'<a class="btn primary" href="#/inference" data-chat="'+esc(j.id)+'">'+ICON.flask+'Open the chat</a>':"")+
      '<button class="btn" data-log="'+esc(j.id)+'" data-name="'+esc(jobLabel(j))+'">'+ICON.log+'Logs</button>'+
      cancelBtn(j,serve?"Stop endpoint":"Cancel job")+'</div></article>';
   return h;
@@ -3694,7 +3695,7 @@ function loadLog(){
 }
 document.addEventListener("click", function(e){        /* "Open the chat" of an endpoint: the chat of that endpoint, on the Serve page */
   var c=e.target.closest("[data-chat]"); if(!c) return;
-  e.preventDefault(); chat.job=c.getAttribute("data-chat"); renderChat(); go("serve","#chat-live");
+  e.preventDefault(); chat.job=c.getAttribute("data-chat"); chat.open=true; renderChat(); go("serve","#chat-live");
 });
 document.addEventListener("click", function(e){
   var b=e.target.closest("[data-log]"); if(!b) return;
@@ -3711,7 +3712,7 @@ $("#copylog").addEventListener("click", function(){
 });
 
 /* ---- chat with a tuned model ---- */
-var chat = {job:null, messages:[], busy:false, ctrls:[], mode:"tuned", media:[], pending:[], with:{}, autoWith:{}, cmpPick:"", withHtml:null};
+var chat = {job:null, open:false, messages:[], busy:false, ctrls:[], mode:"tuned", media:[], pending:[], with:{}, autoWith:{}, cmpPick:"", withHtml:null};
 function serverLabel(j){ return (j.serve.model||j.name)+(j.serve.adapter?" + "+j.serve.adapter:"")+" · #"+j.id; }
 function stopAll(){ chat.ctrls.forEach(function(c){ c.abort(); }); chat.ctrls=[]; }
 var MEDIA_LIMIT={image:12,audio:25,video:48}, MEDIA_TOTAL=56;       // MB, as the chat server checks them
@@ -3733,6 +3734,9 @@ function attachFiles(files){
   }).filter(Boolean);
   Promise.all(reads).then(function(got){ got.forEach(function(a){ if(a) chat.pending.push(a); }); renderAttached(); if(errs.length) toast(errs.join(". ")); });
 }
+function chatJobs(){ return serveJobs().filter(function(j){ return !j.share; }); }        /* a model shared with API keys is used through the gateway, not here */
+function shareLink(cls){ return '<button type="button" class="'+cls+'" data-toaccess="1">API access'+ic("ext")+'</button>'; }
+document.addEventListener("click",function(e){ if(e.target.closest&&e.target.closest("[data-toaccess]")) go("access"); });
 function serveJobs(){ return (state.jobs||[]).filter(function(j){return j.kind==="serve"&&(j.state==="RUNNING"||j.state==="COMPLETING")}); }
 function copyCmd(text,btn){
   var done=function(){ var o=btn.textContent; btn.textContent="Copied"; setTimeout(function(){btn.textContent=o},1500); };
@@ -3754,7 +3758,7 @@ function renderDeploy(){
   $("#deprows").innerHTML=pageOf("dep",eps).map(function(r){ var sv=(r.j&&r.j.serve)||{};
     var model=sv.model||((r.run&&r.run.name)||r.name);
     var t=r.secs!=null?(r.ended||r.st==="queued"?hms(r.secs):liveHms(r.secs,r.j&&r.j.limit_s)):"–";
-    return '<tr data-dep="'+r.id+'"><td>'+(r.st==="running"?'<span class="st">'+stIcon("queued")+'Loading</span>':stTag(r.st))+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.adapter||sv.engine?'<span class="sb">'+esc([sv.adapter,ENGINES[sv.engine]||sv.engine].filter(Boolean).join(" · "))+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+t+'</td>'+jidCell(r.id)+'<td class="dact">'+rowActs([riaBtn("eye","Open the job",'data-depopen="1"')],"dep|"+r.id,/failed|cancelled|completed/.test(r.st)?['<button class="btn small" type="button" data-restart="'+r.id+'" title="Start the same endpoint again: same model, settings, partition and time limit.">Restart</button>']:[])+'</td></tr>'; }).join("");
+    return '<tr data-dep="'+r.id+'"><td>'+(r.st==="running"?'<span class="st">'+stIcon("queued")+'Loading</span>':stTag(r.st))+'</td><td><b style="font-weight:500">'+esc(String(model).split("/").filter(Boolean).pop()||model)+'</b>'+(sv.adapter||sv.engine||(r.j&&r.j.share)?'<span class="sb">'+esc([sv.adapter,ENGINES[sv.engine]||sv.engine,r.j&&r.j.share?"API keys: "+r.j.share:""].filter(Boolean).join(" · "))+'</span>':'')+'</td><td class="muted">'+esc((r.part||"")+(r.nodes?" · "+r.nodes+(r.nodes>1?" nodes":" node"):""))+'</td><td class="num">'+t+'</td>'+jidCell(r.id)+'<td class="dact">'+rowActs((r.st!=="serving"?[]:r.j.share?[riaBtn("key","API access",'data-toaccess="1"')]:[riaBtn("chat","Open chat",'data-chat="'+r.id+'"')]).concat([riaBtn("eye","Open the job",'data-depopen="1"')]),"dep|"+r.id,/failed|cancelled|completed/.test(r.st)?['<button class="btn small" type="button" data-restart="'+r.id+'" title="Start the same endpoint again: same model, settings, partition and time limit.">Restart</button>']:[])+'</td></tr>'; }).join("");
   var ready=[];
   (regModels||[]).forEach(function(m){ (m.refs||[]).forEach(function(v){ ready.push({t:Number(v.created||0)/1000||0,name:m.name,k:"adapter",n:m.name+" "+(v.run_name||""),h:'<tr data-side="model|'+esc(m.name)+'|'+esc(v.version)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b> <span class="muted">v'+esc(v.version)+'</span></td><td class="muted">Trained'+(v.run_name?" in "+esc(v.run_name):"")+(v.eval_loss?" · eval loss "+esc(v.eval_loss):"")+'</td><td class="muted">–</td><td class="dact">'+rowActs([riaBtn("eye","Open details",'data-ropen="1"'),riaBtn("deploy","Start inference",'data-open="serve" data-run="'+esc(v.run_id)+'"')],"",[])+'</td></tr>'}); }); });
   ((pathOpts&&pathOpts.model_dirs)||[]).forEach(function(m){ ready.push({t:m.date||0,name:m.name,k:m.source==="merged"?"full":(m.source==="folder"||m.source==="upload")?"added":"downloaded",n:m.name+" "+(m.base||"")+" "+(m.repo||""),h:'<tr data-side="mdir|'+esc(m.path)+'"><td><b style="font-weight:500">'+esc(m.name)+'</b></td><td class="muted">'+(m.source==="merged"?"Full model"+(m.base?" from "+esc(m.base):""):m.source==="folder"?"Added folder":m.source==="upload"?"Uploaded":"Hugging Face · "+esc(m.repo||""))+'</td><td class="muted">'+(m.date?ago(m.date):"–")+'</td><td class="dact">'+rowActs([riaBtn("eye","Open details",'data-ropen="1"'),riaBtn("deploy","Start inference",'data-dep-path="'+esc(m.path)+'"')],"",[])+'</td></tr>'}); });
@@ -3771,7 +3775,7 @@ document.addEventListener("click",function(e){
   if(!t.closest) return;
   if((b=t.closest("#readyrows [data-open]"))){ launchForm.hours=""; openStart("serve",b.getAttribute("data-run")); return; }
   if((b=t.closest("#readyrows [data-dep-path]"))){ launchForm.hours=""; launchForm.pick="m:"+b.getAttribute("data-dep-path"); launchForm.run=null; openStart("serve"); return; }
-  if(t.closest("#deprows [data-restart],#deprows [data-jcp],#deprows summary,#deprows details")&&!t.closest("[data-depopen]")) return;
+  if(t.closest("#deprows [data-chat],#deprows [data-toaccess],#deprows [data-restart],#deprows [data-jcp],#deprows summary,#deprows details")&&!t.closest("[data-depopen]")) return;
   if((b=t.closest("#deprows tr[data-dep]"))){ go("home"); jselect(Number(b.getAttribute("data-dep"))); }
 });
 /* ---- API access: people, their keys and limits, the shared models and the gateway (api/share) ---- */
@@ -3999,21 +4003,32 @@ function drawLoss(runs){
 }
 function drawHomeCharts(){ var runs=(state&&state.runs)||[]; try{ drawActivity(runs); drawLoss(runs); }catch(e){} }
 window.addEventListener("resize",function(){ clearTimeout(drawHomeCharts.t); drawHomeCharts.t=setTimeout(drawHomeCharts,150); });
+function modelOf(j){ return String((j.serve&&j.serve.model)||jobLabel(j)).split("/").filter(Boolean).pop(); }
+/* once, when a shared model that was loading while this page was open can be used */
+function sharedReady(){ var L=sharedReady.wait=sharedReady.wait||{};
+  serveJobs().forEach(function(j){ if(!j.share) return; if(!(j.serve&&j.serve.ready)) L[j.id]=1; else if(L[j.id]){ delete L[j.id]; toast(j.share+" is ready. People with an API key can use it while the gateway runs."); } }); }
 function renderChat(){
   if(!state) return;
   try{ renderDeploy(); }catch(e){}
-  var sj=serveJobs(), ready=sj.filter(function(j){return j.serve&&j.serve.ready});
+  sharedReady();
+  var sj=chatJobs(), shared=serveJobs().filter(function(j){return j.share}), ready=sj.filter(function(j){return j.serve&&j.serve.ready});
   var info=$("#chat-info"), live=$("#chat-live");
   if(!ready.length){
-    live.hidden=true; info.hidden=false; chat.loading=chat.loading||{}; sj.forEach(function(j){ chat.loading[j.id]=true; });
-    setHtml(info,'<div class="dth"><h2>Chat</h2><span>Ask one or more models a question</span></div><div class="xempty">'+(sj.length?'<b>Loading '+esc(sj.map(jobLabel).join(", "))+'</b>Job #'+esc(sj.map(function(j){return j.id}).join(", #"))+'. Loading takes a few minutes; the chat opens here by itself.':
-      '<b>No endpoint is running</b>Use Start inference to load a model. The chat opens here when it is ready.')+'</div>');
+    chat.open=false; live.hidden=true; info.hidden=false; chat.loading=chat.loading||{}; sj.forEach(function(j){ chat.loading[j.id]=true; });
+    setHtml(info,'<div class="dth"><h2>Chat</h2><span>Ask one or more models a question</span></div><div class="xempty">'+(sj.length?'<b>Loading '+esc(sj.map(jobLabel).join(", "))+'</b>Job #'+esc(sj.map(function(j){return j.id}).join(", #"))+'. Loading takes a few minutes. Then an Open chat button appears here.':
+      shared.length?'<b>'+esc(shared.map(function(j){return j.share}).filter(function(n,i,a){return a.indexOf(n)===i}).join(", "))+' is shared with API keys</b>People and programs use it through the gateway. To chat here, start a model with Chat on this dashboard.<div class="actions" style="justify-content:flex-start;margin-top:12px">'+shareLink("btn small")+'</div>':
+      '<b>No endpoint is running</b>Use Start inference to load a model.')+'</div>');
     renderDeploy(); return;
   }
-  info.hidden=true; live.hidden=false; loadCompareOpts();
   var cur=ready.filter(function(j){return j.id===chat.job})[0]||ready[0];
   chat.job=cur.id;
-  if(chat.loading&&chat.loading[cur.id]&&!(chat.announced||{})[cur.id]){ (chat.announced=chat.announced||{})[cur.id]=true; if(routeName()!=="serve"){ toast("The chat for job #"+cur.id+" is ready."); go("serve","#chat-live"); } }
+  if(chat.loading) ready.forEach(function(j){ if(!chat.loading[j.id]) return; delete chat.loading[j.id]; if(XCUR!=="inference"||chat.open) toast(modelOf(j)+" is ready. Choose Open chat on the Inference page to use it."); });
+  info.hidden=chat.open; live.hidden=!chat.open;
+  if(!chat.open){                                 /* the chat opens when it is asked for, never by itself */
+    setHtml(info,'<div class="dth"><h2>Chat</h2><span>Ask one or more models a question</span></div><div class="xempty"><b>'+esc(ready.map(modelOf).join(", "))+(ready.length>1?" are":" is")+' ready</b>Job #'+esc(ready.map(function(j){return j.id}).join(", #"))+'<div class="actions" style="justify-content:flex-start;margin-top:12px"><button type="button" class="btn small primary" data-chat="'+esc(cur.id)+'">Open chat</button></div></div>');
+    return;
+  }
+  loadCompareOpts();
   $("#chat-model").textContent=cur.serve.model||cur.name;
   $("#chat-adapter").textContent=cur.serve.adapter?"with "+cur.serve.adapter:"without an adapter";
   setHtml($("#chat-stats"),chatStats(cur));
@@ -4208,6 +4223,7 @@ function doCancel(id,label,btn){
   }).catch(function(){ toast("The page could not reach the hub."); if(btn){ btn.disabled=false; btn.textContent=label; } });
 }
 document.addEventListener("click", function(e){ var b=e.target.closest("[data-cancel]"); if(b) doCancel(b.getAttribute("data-cancel"),b.getAttribute("data-label")||"Cancel job",b); });
+$("#chat-hide").addEventListener("click", function(){ chat.open=false; renderChat(); });
 $("#chat-close").addEventListener("click", function(){ if(chat.job) doCancel(chat.job,"Stop endpoint",$("#chat-close")); });
 
 /* ---- start a job ---- */
@@ -4326,13 +4342,14 @@ function modelPicker(k,cat){
     '<select id="f-smoreadd" class="runsel" style="margin-top:6px" aria-label="Add a model to compare"><option value="">Add a model to compare …</option>'+mo.html.replace(/<optgroup label="Other">.*?<\/optgroup>/,"")+'</select>';
   return {html:h+'<input type="hidden" id="f-run" value="'+esc(launchForm.run)+'">', base:custom||pick.indexOf("m:")===0};
 }
+function startedSay(){ return launchForm.shareOn?". People with an API key can use it when the model is loaded.":". When the model is loaded, choose Open chat on the Inference page."; }
 function serverCount(){ return launchForm.kind==="serve"&&launchForm.shareOn&&launchForm.sv?Math.min(8,Math.max(1,parseInt(launchForm.sv.servers,10)||1)):1; }
 /* Who can use the model: only its owner, or people with an API key, who ask for it by a name */
 function shareRow(o,sv){
   if(!o.vllm) launchForm.shareOn=false;
   var on=!!launchForm.shareOn;
-  return '<div class="srow svwho"><label class="lbl">Who can use it</label><div class="chips">'+chip("Only me",!on,'data-who="me"')+chip("People with an API key",on,'data-who="key"'+(o.vllm?"":' disabled title="Needs vLLM, which is not installed here"'))+'</div>'+
-    '<div class="sub">Only me: chat with it from this page. People with an API key: other people and programs can use it too, through the gateway on the API access page. This cannot be changed once the model is running.</div>'+
+  return '<div class="srow svwho"><label class="lbl">How will you use it?</label><div class="chips">'+chip("Chat on this dashboard",!on,'data-who="me"')+chip("Share with API keys",on,'data-who="key"'+(o.vllm?"":' disabled title="Needs vLLM, which is not installed here"'))+'</div>'+
+    '<div class="sub">Chat on this dashboard: only you use it, in the chat on this page. Share with API keys: people and programs such as VS Code use it through the gateway, and it has no chat here. This cannot be changed once the model is running.</div>'+
     (on?'<div class="svname"><label for="f-share">Share as</label><input id="f-share" class="svin" type="text" maxlength="64" value="'+esc(sv.share||"")+'" placeholder="for example helpdesk" spellcheck="false" autocomplete="off"><label for="f-servers">Servers</label><input id="f-servers" class="svin" type="number" min="1" max="8" step="1" value="'+esc(sv.servers||"1")+'"></div><div class="sub keep">People use this name as the model. '+(serverCount()>1?serverCount()+" jobs start, each on its own nodes, and the gateway shares the requests among them.":"For more requests, add servers: each is a job on its own nodes under the same name.")+' Then start the gateway and create a key on API access.</div>':'')+'</div>'+
     '<div class="srow"><label class="tgl"><input id="f-srestart" class="svin" type="checkbox" role="switch"'+(sv.restart?" checked":"")+'><span class="tgl-t" aria-hidden="true"></span><span>Restart automatically</span></label><div class="sub keep">If the server crashes or its node fails, it starts again, at most twice after a crash. Not after you stop it or its time is up.</div></div>';
 }
@@ -5061,7 +5078,7 @@ function send(action){
     }
     if(r.j.ok){
       var what=launchForm.kind==="train"?"Training":launchForm.kind==="serve"?"Endpoint":launchForm.kind==="resume"?"Resumed run":launchForm.kind==="tools"?({export:"Export",clean:"Cleaning",split:"Splitting",judge:"Judging"}[launchForm.tl.tool]||"Tool"):"Benchmark";
-      toast(what+" submitted as job #"+r.j.job+(launchForm.kind==="serve"?". The chat opens on this page when the model is loaded.":"."));
+      toast(what+" submitted as job #"+r.j.job+(launchForm.kind==="serve"?startedSay():"."));
       $("#startbox").close(); refresh();
       setTimeout(function(){ var c=document.querySelector('[data-job-card="'+r.j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500);
     } else showResult("bad","Not submitted",r.j.output);
@@ -5076,7 +5093,7 @@ function followStart(token, what){
       var j=r.j||{};
       if(!j.done){ if(++tries<400) setTimeout(look, tries<20?1000:3000); else { stop(); toast(what+": still not answered; look under Jobs in a minute.",{ms:10000}); } return; }
       stop();
-      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Endpoint"?". The chat opens on this page when the model is loaded.":"."),{ms:4000,check:true}); refresh();
+      if(j.ok&&j.job){ toast(what+" submitted as job #"+j.job+(what==="Endpoint"?startedSay():"."),{ms:4000,check:true}); refresh();
         setTimeout(function(){ var c=document.querySelector('[data-job-card="'+j.job+'"]'); if(c){ c.scrollIntoView({block:"center",behavior:"smooth"}); c.classList.add("flash"); } },1500); }
       else { toast(what+" was not submitted: the reason is in the form.",{ms:8000}); openStart(launchForm.kind); setTimeout(function(){ showResult("bad",what+" was not submitted",j.output||"",j.command); },300); }
     }).catch(function(){ if(++tries<400) setTimeout(look,3000); else stop(); });
@@ -5851,7 +5868,7 @@ function jactions(r){
   var L=jlinks(r), a=[], logb='<button class="xbtn x2" type="button" data-log="'+r.id+'" data-name="'+esc(r.name)+'" title="Open the whole log">Full log'+ic("ext")+'</button>';
   var runAttr=r.run&&r.run.run_id?' data-run="'+esc(r.run.run_id)+'"':'';
   var rayb=L.ray?'<a class="xbtn x2" href="'+esc(L.ray)+'" target="_blank" rel="noopener" title="Open the Ray Dashboard of this job">Ray'+ic("ext")+'</a>':'';   /* the job's Ray Dashboard, while its Ray head is up */
-  if(r.st==="serving"){ if(r.j.serve&&r.j.serve.ready) a.push('<a class="xbtn" href="#/inference" data-chat="'+r.id+'">Open chat'+ic("chat")+'</a>'); else a.push(logb); a.push(cancelXbtn(r,"Stop endpoint")); }
+  if(r.st==="serving"){ if(r.j.share) a.push(shareLink("xbtn")); else if(r.j.serve&&r.j.serve.ready) a.push('<a class="xbtn" href="#/inference" data-chat="'+r.id+'">Open chat'+ic("chat")+'</a>'); else a.push(logb); a.push(cancelXbtn(r,"Stop endpoint")); }
   else if(r.st==="running"){ a.push(L.mlflow?'<a class="xbtn x2" href="'+esc(L.mlflow)+'" target="_blank" rel="noopener" title="Open this run in MLflow">MLflow'+ic("ext")+'</a>':logb); if(L.ray) a.push(rayb); a.push(cancelXbtn(r,"Cancel job")); }
   else if(r.st==="queued"){ a.push(logb); a.push(cancelXbtn(r,"Cancel")); }
   else if((r.st==="failed"||r.st==="cancelled")&&r.k==="train"){ if(canResume(r)) a.push('<button class="xbtn" type="button" data-start="resume"'+runAttr+'>Resume'+ic("redo")+'</button>'); a.push(restartXbtn(r,!canResume(r))); a.push(logb); }
@@ -6376,7 +6393,7 @@ function newJobMenu(){
 function rowPop(r){                                   /* MLflow and the log are in the side panel: the menu keeps the rest */
   var L=jlinks(r), live=/running|serving|queued/.test(r.st), groups=[];
   var open=(L.ray?'<a role="menuitem" href="'+esc(L.ray)+'" target="_blank" rel="noopener">Ray Dashboard</a>':'')+
-    (r.st==="serving"&&r.j.serve&&r.j.serve.ready?'<button type="button" role="menuitem" data-chat="'+r.id+'">Open chat</button>':'');
+    (r.st==="serving"&&r.j.share?'<button type="button" role="menuitem" data-toaccess="1">API access</button>':r.st==="serving"&&r.j.serve&&r.j.serve.ready?'<button type="button" role="menuitem" data-chat="'+r.id+'">Open chat</button>':'');
   if(open) groups.push(open);
   if(live) groups.push('<button type="button" role="menuitem" class="danger" data-jopen="'+r.id+'" data-jcancel="1">'+(r.st==="serving"?"Stop endpoint…":"Cancel job…")+'</button>');
   else {

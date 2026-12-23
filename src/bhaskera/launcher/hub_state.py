@@ -155,6 +155,17 @@ def parse_squeue(text: str) -> list[dict]:
     return jobs
 
 
+def share_name(job_id: str, runner=subprocess.run) -> Optional[str]:
+    """The name a chat server was started under for people with an API key ("" for one without), from the command that submitted the job.
+    None when Slurm cannot say yet. Known while the model still loads, before the server announces itself to the gateway."""
+    try:
+        line = runner(["sacct", "-X", "-n", "-P", "-j", str(job_id), "-o", "SubmitLine"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"\s--share[ =](\S+)", line)
+    return m.group(1) if m else ("" if line else None)
+
+
 def _gres_type(gres: str) -> str:
     """The GPU type a sinfo GRES string names, "gpu:a100:8" -> "A100"; empty for a plain "gpu:2"."""
     for item in re.split(r",(?![^(]*\))", gres or ""):
@@ -571,6 +582,7 @@ class StateBuilder:
         self._partitions = partitions or partition_status
         self.version, self.docs_url, self.ttl, self._clock = version, docs_url, ttl, clock
         self._cache: dict[str, tuple[float, Any]] = {}
+        self._shares: dict[str, str] = {}
         self._lock = threading.Lock()
 
     def forget(self, *keys: str) -> None:
@@ -616,6 +628,18 @@ class StateBuilder:
         except Exception:                                # the ring is a nice-to-have: never let it break the page
             return None
 
+    def _share_of(self, job_id: str) -> str:
+        """Never changes while a job lives, so Slurm is asked until it answers and then no more."""
+        if job_id not in self._shares:
+            from . import share
+            name = next((e["share"] for e in share.endpoints() if e["id"] == job_id), None)
+            if name is None:
+                name = self._cached(f"share:{job_id}", 20.0, lambda: share_name(job_id))
+            if name is None:
+                return ""
+            self._shares[job_id] = name
+        return self._shares[job_id]
+
     def build(self) -> dict:
         jobs = self._cached("squeue", 4.0, self._list_jobs)
         links = {l.job_id: l for l in self.hub.links()}
@@ -631,6 +655,8 @@ class StateBuilder:
             link = links.get(job["id"])
             item["linked"] = link is not None
             item["run"] = by_job.get(job["id"])
+            if job.get("kind") == "serve":
+                item["share"] = self._share_of(job["id"])
             if job["state"] in ("RUNNING", "COMPLETING") and job.get("kind") == "serve":
                 health = self._cached(f"serve:{job['id']}", self.ttl, lambda: self._serve_health(link.serve_port)) if link and link.serve_port else None
                 item["serve"] = {"ready": bool(health), **(health or {})}

@@ -41,7 +41,7 @@ because it counts the limits in its own memory.
 
 The same steps are on the dashboard:
 
-1. **Inference → Start inference:** under **Who can use it**, choose **People with an API key** and type the name they will use, for example `helpdesk`.
+1. **Inference → Start inference:** under **How will you use it?**, choose **Share with API keys** and type the name they will use, for example `helpdesk`.
 2. **API access → Add person:** give a name, and change the limits if you need to. Copy the key now, because it is shown once.
 3. **API access → Start gateway**, in the bar at the top: this gateway answers only programs on the machine it runs on, so you can try the model
    before anyone else uses it. To open it to others, use the command in step 4 above.

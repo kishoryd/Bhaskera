@@ -142,3 +142,28 @@ def test_share_name_in_the_start_form():
             launch.Launcher._serve_engine_args(launcher, {"share": bad, "engine": "vllm"})
     for field in ("f-share", "f-servers", "f-gpus", "f-srestart"):
         assert field in hub_ui.INDEX_HTML
+
+
+def test_the_share_name_is_read_from_the_command_that_started_the_job():
+    from types import SimpleNamespace as NS
+    from bhaskera.launcher import hub_state
+    said = lambda text: lambda *a, **k: NS(stdout=text)
+    assert hub_state.share_name("7", said("sbatch --comment=bhaskera-serve serve.sbatch --model /m/Qwen --share sample_API --gpus 2\n")) == "sample_API"
+    assert hub_state.share_name("7", said("sbatch serve.sbatch --model /m/x --shared-prefix\n")) == ""
+    assert hub_state.share_name("7", said("")) is None                  # not in the accounts yet
+
+    def broken(*a, **k):
+        raise OSError("no sacct")
+    assert hub_state.share_name("7", broken) is None
+
+
+def test_the_page_is_told_which_endpoints_are_shared_and_slurm_is_asked_once(monkeypatch, tmp_path):
+    from types import SimpleNamespace as NS
+    from bhaskera.launcher import hub_state
+    asked, answer, now = [], [None], [1000.0]
+    monkeypatch.setattr(hub_state, "share_name", lambda j: asked.append(j) or answer[0])
+    b = hub_state.StateBuilder(NS(links=lambda: []), str(tmp_path), "me", clock=lambda: now[0])
+    assert b._share_of("7") == "" and b._share_of("7") == "" and asked == ["7"]
+    now[0] += 30
+    answer[0] = "helpdesk"
+    assert [b._share_of("7") for _ in range(3)] == ["helpdesk"] * 3 and asked == ["7", "7"]
