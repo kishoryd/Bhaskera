@@ -207,6 +207,8 @@ def _needs_remote_code(folder: str) -> bool:
 
 
 def load_harness():
+    from bhaskera.models.compat import hub_kernels_off_by_default
+    hub_kernels_off_by_default()
     try:
         from lm_eval import evaluator, tasks
     except ImportError as e:

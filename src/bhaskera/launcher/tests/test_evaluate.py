@@ -260,3 +260,14 @@ def test_the_vllm_server_for_a_benchmark_starts_over_all_nodes_and_stops(tmp_pat
     monkeypatch.setattr(serve_vllm, "vllm_python", lambda env=None: None)
     with pytest.raises(ev.EvalError, match="vLLM"):
         ev.VllmForEval(str(tmp_path), None, nodes=2, gpus_per_node=2).__enter__()
+
+
+def test_the_benchmark_never_asks_the_hub_for_kernels(monkeypatch):
+    import os
+    monkeypatch.setenv("USE_HUB_KERNELS", "x")
+    monkeypatch.delenv("USE_HUB_KERNELS")
+    try:
+        ev.load_harness()
+    except ev.EvalError:                   # the harness itself may be missing here
+        pass
+    assert os.environ["USE_HUB_KERNELS"] == "NO"
