@@ -155,6 +155,9 @@ data:
 `./submit.sh tokenize <recipe>` prints two folders; put them in `data.tokenized_path` and `data.val_tokenized_path` of
 the training recipe. Models of the same family share tokenised data; a different model family is refused.
 
+To train on several datasets at once, list their folders with a weight each under `data.mix`
+([how](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/data/#train-on-several-datasets)).
+
 | `data.format` | Columns in each row |
 |---|---|
 | `chatml` | `messages`: a list of `{role, content}` |
