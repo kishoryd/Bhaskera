@@ -873,12 +873,12 @@ class Server(http.server.ThreadingHTTPServer):
         with self._lock:
             if self._open >= MAX_CONNECTIONS or (who and self._from.get(who, 0) >= PER_ADDRESS):
                 return False
-            self._open, self._from[who], self._whose[client_address] = self._open + 1, self._from.get(who, 0) + 1, who
+            self._open, self._from[who], self._whose[request] = self._open + 1, self._from.get(who, 0) + 1, who      # not by address: a port can be used again at once
             return True
 
-    def _leave(self, client_address) -> None:
+    def _leave(self, request) -> None:
         with self._lock:
-            who = self._whose.pop(client_address)
+            who = self._whose.pop(request)
             self._open -= 1
             self._from[who] -= 1
             if not self._from[who]:
@@ -894,10 +894,11 @@ class Server(http.server.ThreadingHTTPServer):
         try:
             super().process_request(request, client_address)
         except BaseException:
-            self._leave(client_address)
+            self._leave(request)
             raise
 
     def process_request_thread(self, request, client_address):
+        entered = request
         try:
             if self._tls:                                      # in this request's own thread: a slow handshake holds up nobody else
                 request.settimeout(15)
@@ -907,7 +908,7 @@ class Server(http.server.ThreadingHTTPServer):
                     return self.shutdown_request(request)
             super().process_request_thread(request, client_address)
         finally:
-            self._leave(client_address)
+            self._leave(entered)
 
     def handle_error(self, request, client_address):
         if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError, ssl.SSLError)):

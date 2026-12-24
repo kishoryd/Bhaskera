@@ -388,3 +388,20 @@ def test_people_wait_in_the_order_they_came():
     for t in threads:
         t.join(10)
     assert got == list(range(12)) and pool._line["m"] == []
+
+
+def test_a_port_used_again_at_once_does_not_lose_count_of_connections():
+    server = gateway.Server(("127.0.0.1", 0), None, None)
+    pairs = [socket.socketpair() for _ in range(2)]
+    try:
+        first, second = pairs[0][0], pairs[1][0]
+        same = ("127.0.0.1", 50000)
+        assert server._enter(first, same) and server._enter(second, same)
+        server._leave(first)
+        server._leave(second)
+        assert server._open == 0 and not server._from and not server._whose
+    finally:
+        server.server_close()
+        for a, b in pairs:
+            a.close()
+            b.close()
