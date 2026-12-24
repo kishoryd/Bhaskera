@@ -127,7 +127,7 @@ INDIC_SCALE = [("Sarvam-1 2B", "DDP", (23.6, 101_000), (22.3, 1_562_000)),
                ("Sarvam-M 24B", "FSDP", (7.7, 3_850), (6.2, 49_800)),
                ("Param2-17B-A2.4B (MoE)", "FSDP", (1.1, 5_050), (0.2, 13_400)),
                ("Sarvam-30B (MoE)", "FSDP", (2.0, 4_870), (0.4, 15_100)),
-               ("Sarvam-105B (MoE)", "QLoRA + DDP, 2,048 tokens", (5.9, 4_310), None)]
+               ("Sarvam-105B (MoE)", "QLoRA + DDP, 2,048 tokens", (5.9, 4_310), (5.6, 58_600))]
 
 
 def indic_scale(mode):

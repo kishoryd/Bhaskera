@@ -128,7 +128,7 @@ network, so the MoE models gain little beyond 8 nodes. Memory is the highest use
 | Sarvam-M 24B | FSDP | 3,850 | 49,800 | 7.7% | 6.2% | 13 GiB |
 | Param2-17B-A2.4B (MoE) | FSDP | 5,050 | 13,400 | 1.1% | 0.2% | 24 GiB |
 | Sarvam-30B (MoE) | FSDP | 4,870 | 15,100 | 2.0% | 0.4% | 42 GiB |
-| Sarvam-105B (MoE) | QLoRA + DDP | 4,310 | – | 5.9% | – | 68 GiB |
+| Sarvam-105B (MoE) | QLoRA + DDP | 4,310 | 58,600 | 5.9% | 5.6% | 68 GiB |
 
 ## Choosing a parallelism
 
