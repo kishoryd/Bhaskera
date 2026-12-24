@@ -74,6 +74,15 @@ def test_the_form_sends_gpus_and_restart(monkeypatch):
             form(**bad)
 
 
+def test_the_form_sends_the_vllm_switches():
+    assert form(engine="vllm", speculative=True, cpu_cache=True) == ["--engine", "vllm", "--speculative", "--cpu-cache"]
+    assert form(engine="vllm", mix_thinking=True) == ["--engine", "vllm", "--reasoning-parser", "none"]
+    for bad in ({"engine": "ray", "speculative": True}, {"engine": "vllm", "cpu_cache": True, "nodes": 2}):
+        with pytest.raises(launch.LaunchError):
+            form(**bad)
+    assert serve.main(["--model", "/m", "--speculative"]) == 1                    # Ray Serve has no such switch
+
+
 UP = "=== serving on n1:8000 (vLLM) ===\n"
 
 

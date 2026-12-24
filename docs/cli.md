@@ -889,7 +889,7 @@ Recommend a way to fine-tune a model on this cluster.
 A chat server for a trained model (Ray Serve, vLLM or plain transformers).
 
 ```
-bhaskera-serve [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--store STORE] [--port PORT] [--dtype DTYPE] [--4bit] [--max-new-tokens-cap CAP] [--trust-remote-code] [--engine {ray,vllm,auto,transformers}] [--replicas REPLICAS] [--tensor-parallel TP] [--gpus GPUS] [--nodes NODES] [--max-model-len MAX_LEN] [--context-len CONTEXT_LEN] [--users USERS] [--auto-restart] [--share NAME] [--tool-parser PARSER]
+bhaskera-serve [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--store STORE] [--port PORT] [--dtype DTYPE] [--4bit] [--max-new-tokens-cap CAP] [--trust-remote-code] [--engine {ray,vllm,auto,transformers}] [--replicas REPLICAS] [--tensor-parallel TP] [--gpus GPUS] [--nodes NODES] [--max-model-len MAX_LEN] [--context-len CONTEXT_LEN] [--users USERS] [--auto-restart] [--share NAME] [--tool-parser PARSER] [--reasoning-parser PARSER] [--speculative] [--cpu-cache [GIB]]
 ```
 
 Chat with a fine-tuned model.
@@ -916,6 +916,9 @@ Chat with a fine-tuned model.
 | `--auto-restart` | start the server again, for the time it had left, if it crashes or its node fails |
 | `--share NAME` | let other people use this model under NAME, through `bhaskera-gateway` and their API keys (runs on vLLM) |
 | `--tool-parser PARSER` | with `--share` and vLLM: how the model writes tool calls, as a vLLM parser name, or `none` (default: read from the model) |
+| `--reasoning-parser PARSER` | vLLM: how the model marks its thinking, which is then kept apart from the answer, as a vLLM parser name, or `none` (default: read from the model) |
+| `--speculative` | vLLM, one node: guess the next words from the conversation; faster when answers repeat it, as in editing code or summarising |
+| `--cpu-cache [GIB]` | vLLM, one node: keep earlier conversations in this much CPU memory, so that long ones continue faster (without a number: a quarter of the node's memory) |
 
 ### python -m bhaskera.launcher.serve_pick
 

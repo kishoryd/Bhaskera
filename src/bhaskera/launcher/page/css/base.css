@@ -1123,6 +1123,20 @@ dialog::backdrop {
   content: "thinking…";
   color: var(--muted);
 }
+.thought {
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+.thought summary {
+  cursor: pointer;
+}
+.thought > div {
+  max-height: 240px;
+  overflow: auto;
+  margin-top: 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+}
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;

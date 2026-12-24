@@ -439,6 +439,13 @@ div.xempty {
   color: var(--tx2);
   font-size: 14px;
 }
+.pset .tgl {
+  justify-content: flex-start;
+  margin-top: 10px;
+}
+.pset .tgl[hidden] {
+  display: none;
+}
 .pset input[type="range"] {
   width: 100%;
   margin: 0 0 10px;

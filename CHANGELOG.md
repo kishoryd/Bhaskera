@@ -4,6 +4,15 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 
 ## [1.0.0]
 
+### Next
+
+**Serving**
+
+- vLLM keeps what a model thinks apart from its answer, in the chat and through API keys. Turn on Think before answering
+  in the chat to see it.
+- New switches for vLLM: speculative decoding (`--speculative`) and a cache in CPU memory (`--cpu-cache`).
+- Many questions sent at the same moment are all answered. Before, some connections were dropped.
+
 ### 2026-12-24.2
 
 **Serving**

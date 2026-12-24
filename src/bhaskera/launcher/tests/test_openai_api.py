@@ -148,7 +148,7 @@ def test_an_engine_that_stopped_is_a_server_error(vllm):
 def test_the_dashboard_chat_still_goes_the_old_way(vllm):
     status, _, data = call(vllm.chat, body={"stream": True, "use_adapter": False})
     assert status == 200 and b'"content": "hello "' in data and b"usage" not in data
-    assert vllm.asked[-1]["model"] == "base" and "stream_options" not in vllm.asked[-1]
+    assert vllm.asked[-1]["model"] == "base" and vllm.asked[-1]["top_p"] == 0.9
     assert json.loads(call(vllm.chat, path="/health", method="GET")[2])["metrics"]["requests"] == 1
 
 
@@ -190,3 +190,24 @@ def test_vllm_gets_the_api_options_only_when_shared(monkeypatch, tmp_path, name)
     with pytest.raises(Stop):
         serve_vllm.run(str(tmp_path), None, 0, env={"BHASKERA_VLLM_PYTHON": "/bin/true"}, spawn=spawn, cap=serve.MAX_NEW_TOKENS_CAP)
     assert ("--tool-call-parser" in seen["cmd"]) is bool(name) and ("--override-generation-config" in seen["cmd"]) is bool(name)
+
+
+@pytest.mark.parametrize("template,config,parser,by_effort", [
+    ("{% if enable_thinking %}<think>{% endif %}", {"model_type": "qwen3"}, "qwen3", False),
+    ("{% if enable_thinking %}<think>{% endif %}", {"model_type": "nemotron_h"}, "nemotron_v3", False),
+    ("<arg_key> <think> enable_thinking", {}, "glm45", False),
+    ("assistant<think>", {}, "deepseek_r1", False),
+    ("<|channel>thought enable_thinking", {}, "gemma4", False),
+    ("assistant to=self {{ reasoning_effort }}", {}, "muse_glimmer", True),
+    ("<|im_start|>{{ message.content }}", {"model_type": "qwen2"}, None, False)])
+def test_how_a_model_thinks_is_read_from_its_template(tmp_path, template, config, parser, by_effort):
+    (tmp_path / "chat_template.jinja").write_text(template)
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    assert openai_api.reasoning_parser(str(tmp_path)) == parser
+    assert openai_api.thinks_by_effort(str(tmp_path)) is by_effort
+
+
+def test_a_model_that_always_thinks_is_told_to_think_briefly():
+    ask = {"messages": [{"role": "user", "content": "hi"}]}
+    assert openai_api.clean(ask, 10, by_effort=True)["chat_template_kwargs"] == {"reasoning_effort": "low"}
+    assert openai_api.clean({**ask, "chat_template_kwargs": {"enable_thinking": True}}, 10, by_effort=True)["chat_template_kwargs"] == {}

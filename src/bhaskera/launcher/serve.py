@@ -353,9 +353,24 @@ class ModelHost:
             raise RuntimeError(str(errors[0])[:300])
 
 
+def _is_thought(piece: str) -> bool:
+    from .serve_vllm import Thought
+    return isinstance(piece, Thought)
+
+
 def _chunk(content: str, finish: Optional[str] = None) -> bytes:
-    delta = {"content": content} if content else {}
+    delta = {"reasoning" if _is_thought(content) else "content": content} if content else {}
     return ("data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n").encode()
+
+
+def _tokens_so_far(line: bytes) -> int:
+    """vLLM's own count, when this line of the stream carries it; else 0."""
+    if b'"completion_tokens"' not in line:
+        return 0
+    try:
+        return int((json.loads(line[6:]).get("usage") or {}).get("completion_tokens") or 0)
+    except (ValueError, AttributeError, TypeError):
+        return 0
 
 
 class Stats:
@@ -500,7 +515,8 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise openai_api.BadRequest("the request is not a JSON object")
-            request = openai_api.clean(body, openai_api.MAX_ANSWER if self.cap == MAX_NEW_TOKENS_CAP else self.cap, self.info.get("modalities", ["text"]), self.host.tools)
+            request = openai_api.clean(body, openai_api.MAX_ANSWER if self.cap == MAX_NEW_TOKENS_CAP else self.cap, self.info.get("modalities", ["text"]),
+                                       self.host.tools, getattr(self.host, "by_effort", False))
         except openai_api.BadRequest as e:
             return self._json(400, e.body())
         except ValueError:
@@ -545,7 +561,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
             elif line.startswith(b"data: "):
                 if not progress.tokens:
                     self.stats.first_token(started)
-                progress.tokens += 1
+                progress.tokens = _tokens_so_far(line) or progress.tokens + 1
             self.wfile.write(line)
             if line == b"\n":
                 self.wfile.flush()
@@ -577,6 +593,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(_chunk(piece))
                 self.wfile.flush()
             self.wfile.write(_chunk("", "stop") + b"data: [DONE]\n\n")
+            progress.tokens = req.get("tokens") or progress.tokens
             progress.ok = True
         except (BrokenPipeError, ConnectionResetError):
             progress.ok = True  # the caller closed the page
@@ -595,8 +612,13 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
         except Exception as e:
             return self._json(500, {"error": str(e)})
         progress.ok = True
+        progress.tokens = req.get("tokens") or progress.tokens
+        message = {"role": "assistant", "content": "".join(p for p in pieces if not _is_thought(p))}
+        thoughts = "".join(p for p in pieces if _is_thought(p))
+        if thoughts:
+            message["reasoning"] = thoughts
         self._json(200, {"object": "chat.completion", "model": self.info.get("model"),
-                         "choices": [{"index": 0, "message": {"role": "assistant", "content": "".join(pieces)}, "finish_reason": "stop"}],
+                         "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
                          "bhaskera": {"adapter": req["use_adapter"] and bool(self.info.get("adapter")),
                                       "seconds": round(time.monotonic() - started, 2), "tokens": progress.tokens}})
 
@@ -612,7 +634,11 @@ def make_handler(host, info: dict, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub
 SHARE_AS = ""                           # the name given with --share: this server also answers the gateway (gateway.py)
 
 
-class _SharedServer(http.server.ThreadingHTTPServer):
+class _Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 128            # callers waiting to be let in; the default of 5 drops connections when many ask at the same moment
+
+
+class _SharedServer(_Server):
     """A chat server that other nodes can reach, for as long as it is announced to the gateway."""
 
     announcement = None
@@ -632,7 +658,7 @@ def serve(host, info: dict, port: int, cap: int = MAX_NEW_TOKENS_CAP, peer_check
         srv = _SharedServer(("0.0.0.0", port), handler)
         srv.info = info
     else:
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
+        srv = _Server(("127.0.0.1", port), handler)
     srv.daemon_threads = True
     return srv
 
@@ -698,6 +724,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--auto-restart", action="store_true", dest="auto_restart", help="start the job again, for the time it had left, if the server crashes or its node fails (used by submit.sh and serve.sbatch)")
     p.add_argument("--share", default="", metavar="NAME", help="let other people use this model under NAME, through bhaskera-gateway and their API keys")
     p.add_argument("--tool-parser", default="auto", metavar="PARSER", help="with --share and vllm: how the model writes tool calls, as a vLLM parser name, or none (default: read from the model)")
+    p.add_argument("--reasoning-parser", default="auto", metavar="PARSER", help="vllm: how the model marks its thinking, which is then kept apart from the answer, as a vLLM parser name, or none (default: read from the model)")
+    p.add_argument("--speculative", action="store_true", help="vllm: guess the next words from the conversation; faster when answers repeat it, as in editing code or summarising")
+    p.add_argument("--cpu-cache", type=int, nargs="?", const=0, default=None, metavar="GIB", help="vllm: keep earlier conversations in this much CPU memory, so that long ones continue faster (without a number: a quarter of the node's memory)")
     return p
 
 
@@ -766,7 +795,8 @@ def _run_vllm(args, model, adapter, port, tp, nodes) -> int:
     _check_replicas(args.replicas, gpus_per_copy, nodes)
     return serve_vllm.run(model, adapter, port, tensor_parallel=gpus_per_copy, pipeline_parallel=nodes,
                           max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
-                          four_bit=args.four_bit, replicas=args.replicas, tool_parser=args.tool_parser)
+                          four_bit=args.four_bit, replicas=args.replicas, tool_parser=args.tool_parser,
+                          reasoning_parser=args.reasoning_parser, speculative=args.speculative, cpu_cache=args.cpu_cache)
 
 
 def _check_replicas(replicas: int, gpus_per_copy: int, nodes: int) -> None:
@@ -834,6 +864,8 @@ def _serve(args) -> int:
         print(serve_pick.render(choice, os.path.basename(model.rstrip("/"))), flush=True)
         engine, tp, nodes = choice["engine"], choice["tensor_parallel"], max(nodes, choice["nodes"])
         args.max_len = args.max_len or args.context_len
+    if args.engine != "vllm" and (args.speculative or args.cpu_cache is not None):
+        raise _UsageError("--speculative and --cpu-cache need --engine vllm")
     if engine == "vllm":
         _check_gpu_split(model, tp, nodes)
     if engine == "ray":
