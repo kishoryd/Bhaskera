@@ -95,6 +95,11 @@ def test_mask_pii():
 
 def test_clean_text_repairs():
     assert dt.clean_text("a\u200bb \x00c  \r\nline  \n\n\n\nend ") == "ab c\nline\n\nend"
+
+
+@pytest.mark.parametrize("word", ["\u0926\u0930\u094d\u200d\u092f\u093e", "\u0cb0\u0ccd\u200c\u0caf\u0cbe\u0c82\u0c95\u0ccd", "\u0d05\u0d35\u0d28\u0d4d\u200d", "\u09b0\u200d\u09cd\u09af\u09be\u09ac"])
+def test_marathi_kannada_malayalam_and_bengali_words_keep_their_joiners(word):
+    assert dt.clean_text(word) == word
     assert dt.clean_text("café") == "café"            # composed form
 
 
