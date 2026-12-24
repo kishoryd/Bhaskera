@@ -905,6 +905,10 @@ def _serve(args) -> int:
     if args.engine != "vllm" and (args.speculative or args.cpu_cache is not None):
         raise _UsageError("--speculative and --cpu-cache need --engine vllm")
     if engine == "vllm":
+        from .serve_vllm import model_problem
+        problem = model_problem(model)
+        if problem:
+            raise _UsageError(problem + ("; it cannot be shared with API keys. You can chat with it yourself with --engine ray" if SHARE_AS else "; use --engine ray"))
         _check_gpu_split(model, tp, nodes)
     if engine == "ray":
         return _run_ray(args, model, adapter, port, tp)
