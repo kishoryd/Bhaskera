@@ -253,7 +253,7 @@ class VllmHost:
     openai = False                                     # True in shared mode: requests from the gateway go to vLLM as they are (openai_api.py)
     tools = False
     key = ""                                           # vLLM's API key
-    by_effort = False                                  # the model always thinks: "off" only makes it shorter
+    switch = "on-off"                                  # how the model's thinking is controlled (openai_api.thinking_switch)
     room = 0                                           # tokens for thinking, when it is kept apart from the answer
 
     def ask(self, request: dict, for_whom=None):
@@ -328,13 +328,13 @@ class VllmHost:
                 "stream_options": {"include_usage": True}}
         if "thinking" in req:
             from . import openai_api
-            body["chat_template_kwargs"] = openai_api.thinking_options(bool(req["thinking"]), self.by_effort)
+            body["chat_template_kwargs"] = openai_api.thinking_options(bool(req["thinking"]), self.switch)
             if self._thinks(req):
                 body["max_tokens"] += self.room
         return body
 
     def _thinks(self, req: dict) -> bool:
-        return bool(req.get("thinking")) or self.by_effort
+        return bool(req.get("thinking")) or self.switch != "on-off"
 
     def generate(self, req: dict) -> Iterator[str]:
         """The pieces of the answer. ``req["tokens"]`` is set to vLLM's own count at the end: a piece can hold several tokens."""
@@ -493,7 +493,7 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     info = {"model": os.path.basename(model.rstrip("/")), "adapter": serve_mod.adapter_label(adapter), "host": socket.gethostname(),
             "modalities": ["text"] + media, "engine": "vllm", "nodes": pipeline_parallel, "thinking": bool(thinking)}
     host.key = key
-    host.by_effort = openai_api.thinks_by_effort(model)
+    host.switch = openai_api.thinking_switch(model)
     if thinking:
         host.room = min(THINKING_ROOM, (host.context() or 0) // 2)
     if serve_mod.SHARE_AS:

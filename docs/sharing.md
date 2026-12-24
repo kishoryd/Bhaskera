@@ -104,7 +104,8 @@ Shared models run on vLLM. They support:
 
 The way a model writes tool calls is read from its chat template. If that is wrong for your model, name a vLLM parser with `--tool-parser`.
 Thinking is off unless the request asks for it with `reasoning_effort`, or with `chat_template_kwargs: {"enable_thinking": true}`. The answer then has the thinking in
-its own field, `reasoning`, next to `content`. A model that always thinks, such as Muse Glimmer, thinks briefly when it is not asked to.
+its own field, `reasoning`, next to `content`. A model that always thinks, such as Muse Glimmer, thinks briefly when it is not
+asked to. Param2 thinks before every answer, so give it room for that when you set `max_tokens`.
 How a model marks its thinking is read from its chat template too; `--reasoning-parser` names another vLLM parser, and `none` leaves it in the text.
 Only the chat API is offered: no embeddings, no Responses API, no plain text completion.
 

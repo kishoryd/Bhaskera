@@ -307,7 +307,7 @@ def test_patterns_are_taken_out_of_tools_but_a_field_called_pattern_stays():
 @pytest.mark.parametrize("effort, on", [("none", False), ("low", True), ("high", True), (None, False)])
 def test_reasoning_effort_switches_thinking(effort, on):
     body = {"messages": QUESTION["messages"], **({"reasoning_effort": effort} if effort else {})}
-    assert openai_api.clean(body, 100)["chat_template_kwargs"] == openai_api.thinking_options(on, False)
+    assert openai_api.clean(body, 100)["chat_template_kwargs"] == openai_api.thinking_options(on)
 
 
 def test_vllm_fetches_nothing_and_has_its_own_key(monkeypatch):

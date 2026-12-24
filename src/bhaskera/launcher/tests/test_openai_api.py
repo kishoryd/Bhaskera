@@ -192,22 +192,25 @@ def test_vllm_gets_the_api_options_only_when_shared(monkeypatch, tmp_path, name)
     assert ("--tool-call-parser" in seen["cmd"]) is bool(name) and ("--override-generation-config" in seen["cmd"]) is bool(name)
 
 
-@pytest.mark.parametrize("template,config,parser,by_effort", [
-    ("{% if enable_thinking %}<think>{% endif %}", {"model_type": "qwen3"}, "qwen3", False),
-    ("{% if enable_thinking %}<think>{% endif %}", {"model_type": "nemotron_h"}, "nemotron_v3", False),
-    ("<arg_key> <think> enable_thinking", {}, "glm45", False),
-    ("assistant<think>", {}, "deepseek_r1", False),
-    ("<|channel>thought enable_thinking", {}, "gemma4", False),
-    ("assistant to=self {{ reasoning_effort }}", {}, "muse_glimmer", True),
-    ("<|im_start|>{{ message.content }}", {"model_type": "qwen2"}, None, False)])
-def test_how_a_model_thinks_is_read_from_its_template(tmp_path, template, config, parser, by_effort):
+@pytest.mark.parametrize("template,config,parser,switch", [
+    ("{% if enable_thinking %}<think>{% endif %}", {"model_type": "qwen3"}, "qwen3", "on-off"),
+    ("{% if enable_thinking %}<think>{% endif %}", {"model_type": "nemotron_h"}, "nemotron_v3", "on-off"),
+    ("<arg_key> <think> enable_thinking", {}, "glm45", "on-off"),
+    ("assistant<think>", {}, "deepseek_r1", "on-off"),
+    ("<|channel>thought enable_thinking", {}, "gemma4", "on-off"),
+    ("assistant to=self {{ reasoning_effort }}", {}, "muse_glimmer", "effort"),
+    ("<|im_start|>{{ message.content }}", {"model_type": "qwen2"}, None, "on-off"),
+    ("<think>{% if enable_thinking is false %}", {"model_type": "param2moe"}, "qwen3", "always"),
+])
+def test_how_a_model_thinks_is_read_from_its_template(tmp_path, template, config, parser, switch):
     (tmp_path / "chat_template.jinja").write_text(template)
     (tmp_path / "config.json").write_text(json.dumps(config))
     assert openai_api.reasoning_parser(str(tmp_path)) == parser
-    assert openai_api.thinks_by_effort(str(tmp_path)) is by_effort
+    assert openai_api.thinking_switch(str(tmp_path)) == switch
 
 
 def test_a_model_that_always_thinks_is_told_to_think_briefly():
     ask = {"messages": [{"role": "user", "content": "hi"}]}
-    assert openai_api.clean(ask, 10, by_effort=True)["chat_template_kwargs"] == {"reasoning_effort": "low"}
-    assert openai_api.clean({**ask, "chat_template_kwargs": {"enable_thinking": True}}, 10, by_effort=True)["chat_template_kwargs"] == {}
+    assert openai_api.clean(ask, 10, switch="effort")["chat_template_kwargs"] == {"reasoning_effort": "low"}
+    assert openai_api.clean({**ask, "chat_template_kwargs": {"enable_thinking": True}}, 10, switch="effort")["chat_template_kwargs"] == {}
+    assert openai_api.clean(ask, 10, switch="always")["chat_template_kwargs"] == {"enable_thinking": True}

@@ -18,6 +18,7 @@ MAX_SCHEMA = 64 * 1024          # characters of a schema for the answer
 MAX_TOOL_TEXT = 512 * 1024      # of all tools together
 ROLES = ("system", "developer", "user", "assistant", "tool")
 MEDIA = {"image_url": ("image", "url"), "video_url": ("video", "url"), "audio_url": ("audio", "url"), "input_audio": ("audio", "data")}
+ALWAYS_THINK = ("param2moe",)      # model types that think even when their template says not to
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 MAX_MESSAGES = 2000
 MAX_TOOLS = 256
@@ -83,7 +84,7 @@ def _answer_format(given) -> dict:
     return {"type": kind, kind: given["json_schema"]}
 
 
-def clean(body: dict, cap: int, modalities=("text",), tools: bool = True, by_effort: bool = False) -> dict:
+def clean(body: dict, cap: int, modalities=("text",), tools: bool = True, switch: str = "on-off") -> dict:
     """The request for vLLM, without ``model``. Raises BadRequest."""
     messages = body.get("messages")
     if not isinstance(messages, list) or not messages:
@@ -130,8 +131,8 @@ def clean(body: dict, cap: int, modalities=("text",), tools: bool = True, by_eff
         raise BadRequest(f"reasoning_effort is one of {', '.join(EFFORTS)}", "reasoning_effort")
     if on is None and effort is not None:                      # OpenAI's own field for the same thing
         on = effort not in ("none", "minimal")
-    out["chat_template_kwargs"] = thinking_options(on is True, by_effort)      # off unless asked, as in the dashboard
-    if by_effort and on and effort in ("low", "medium", "high"):
+    out["chat_template_kwargs"] = thinking_options(on is True, switch)      # off unless asked, as in the dashboard
+    if switch == "effort" and on and effort in ("low", "medium", "high"):
         out["chat_template_kwargs"] = {"reasoning_effort": effort}
     return out
 
@@ -170,6 +171,13 @@ def chat_template(model: str) -> str:
             return ""
 
 
+def _model_type(model: str) -> Optional[str]:
+    try:
+        return json.loads((Path(model) / "config.json").read_text()).get("model_type")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def reasoning_parser(model: str) -> Optional[str]:
     """How this model marks its thinking, as the name of vLLM's parser, read from its chat template. None: it does not think before it answers."""
     text = chat_template(model)
@@ -178,26 +186,24 @@ def reasoning_parser(model: str) -> Optional[str]:
             return name
     if "<think>" not in text:
         return None
-    try:
-        kind = json.loads((Path(model) / "config.json").read_text()).get("model_type")
-    except (OSError, ValueError, AttributeError):
-        kind = None
-    if kind == "nemotron_h":
+    if _model_type(model) == "nemotron_h":
         return "nemotron_v3"
     return "qwen3" if "enable_thinking" in text else "deepseek_r1"      # without a switch in the template the model always thinks
 
 
-def thinks_by_effort(model: str) -> bool:
-    """True for a model whose thinking cannot be turned off, only made shorter."""
+def thinking_switch(model: str) -> str:
+    """How this model's thinking is controlled: ``on-off``, ``effort`` (it can only be made shorter) or ``always`` (it thinks whatever it is told)."""
     text = chat_template(model)
-    return "reasoning_effort" in text and "enable_thinking" not in text
+    if _model_type(model) in ALWAYS_THINK:
+        return "always"
+    return "effort" if "reasoning_effort" in text and "enable_thinking" not in text else "on-off"
 
 
-def thinking_options(on: bool, by_effort: bool = False) -> dict:
+def thinking_options(on: bool, switch: str = "on-off") -> dict:
     """What the chat template is told about thinking."""
-    if by_effort:
+    if switch == "effort":
         return {} if on else {"reasoning_effort": "low"}
-    return {"enable_thinking": on}
+    return {"enable_thinking": on or switch == "always"}
 
 
 def tool_parser(model: str) -> Optional[str]:

@@ -528,7 +528,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise openai_api.BadRequest("the request is not a JSON object")
             request = openai_api.clean(body, self.cap or openai_api.MAX_ANSWER, self.info.get("modalities", ["text"]),
-                                       self.host.tools, getattr(self.host, "by_effort", False))
+                                       self.host.tools, getattr(self.host, "switch", "on-off"))
         except openai_api.BadRequest as e:
             return self._json(400, e.body())
         except ValueError:
