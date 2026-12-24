@@ -4,7 +4,7 @@
 #     bash install-vllm.sh [<install folder>]        # default: $BHASKERA_HOME/vllm
 set -euo pipefail
 DEST="${1:-${BHASKERA_VLLM_HOME:-${BHASKERA_HOME:?load the module first (module load bhaskera/1.0.0) or give an install folder}/vllm}}"
-VLLM_VERSION="${VLLM_VERSION:-0.8.5.post1}"
+VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
 PYTHON="${BHASKERA_PYTHON:-${BHASKERA_HOME:+$BHASKERA_HOME/venv/bin/python}}"
 PYTHON="${PYTHON:-python3}"
 if ! timeout 20 "$PYTHON" -c "import urllib.request as u; u.urlopen('https://pypi.org/simple/pip/', timeout=15)" 2>/dev/null; then
@@ -13,7 +13,7 @@ fi
 echo "creating $DEST with vLLM $VLLM_VERSION (several GB; a few minutes) ..."
 "$PYTHON" -m venv "$DEST"
 "$DEST/bin/pip" install --upgrade pip --quiet
-"$DEST/bin/pip" install --no-cache-dir "vllm[audio]==$VLLM_VERSION" "transformers>=4.51.1,<4.58"
+"$DEST/bin/pip" install --no-cache-dir "vllm[audio]==$VLLM_VERSION" "ray[cgraph]" vllm-bnb-plugin
 if [[ -f /usr/include/stdlib.h ]]; then
     rm -rf "$DEST/c-include" && cp -rL /usr/include "$DEST/c-include" 2>/dev/null || true
     echo "C headers copied to $DEST/c-include (used when a compute node has none)"

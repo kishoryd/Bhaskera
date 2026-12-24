@@ -65,7 +65,10 @@ def model_problem(model: str, env: Optional[dict] = None) -> Optional[str]:
         listed = (packages / "vllm/model_executor/models/registry.py").read_text()
     except (OSError, ValueError, KeyError, IndexError, TypeError, StopIteration):
         return None
-    if f'"{arch}"' in listed:
+    names = [arch]
+    if config.get("thinker_config"):                      # Omni models: newer vLLM lists only the part that writes the answer
+        names.append(arch.removesuffix("Model") + "ThinkerForConditionalGeneration")
+    if any(f'"{name}"' in listed for name in names):
         return None
     says = f"the installed vLLM does not support this model ({arch})"
     own = (config.get("auto_map") or {}).get("AutoModel")
@@ -152,7 +155,7 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
     """The vLLM server command: the base model under the name ``base`` and, with an adapter, the adapter as ``tuned``."""
     if tensor_parallel < 1:
         raise VllmError("--tensor-parallel must be at least 1")
-    cmd = [python, "-m", "vllm.entrypoints.openai.api_server", "--model", model, "--served-model-name", BASE_NAME,
+    cmd = [python, "-m", "vllm.entrypoints.cli.main", "serve", model, "--served-model-name", BASE_NAME,
            "--host", "127.0.0.1", "--port", str(port), "--dtype", dtype, "--tensor-parallel-size", str(tensor_parallel),
            "--gpu-memory-utilization", str(gpu_memory)]
     if pipeline_parallel > 1:                      # several nodes: pipeline stages across nodes, over the Ray cluster the job started
@@ -257,7 +260,8 @@ class VllmHost:
         except urllib.error.HTTPError as e:
             detail = ""
             try:
-                detail = json.loads(e.read()).get("message", "")
+                answer = json.loads(e.read())
+                detail = (answer.get("error") or answer).get("message", "")
             except Exception:
                 pass
             raise RuntimeError(f"vLLM answered {e.code}: {detail or e.reason}"[:300])

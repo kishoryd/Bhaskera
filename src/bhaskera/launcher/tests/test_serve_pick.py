@@ -188,6 +188,16 @@ def test_which_models_the_installed_vllm_can_run(tmp_path, vllm_env, monkeypatch
     assert problem(str(tmp_path / "c"), {}) is None
 
 
+def test_an_omni_model_is_found_under_the_name_of_its_thinker(tmp_path, vllm_env):
+    registry = next(vllm_env.glob("lib/python3*/site-packages/vllm/model_executor/models/registry.py"))
+    thinker = {"thinker_config": {"architectures": ["Qwen2OmniNaViTThinkerForConditionalGeneration"]}}       # as in Qwen2.5-Omni's own config.json
+    folder = _model(tmp_path / "omni", "Qwen2_5OmniModel", 10, **thinker)
+    assert "does not support" in serve_vllm.model_problem(folder)
+    for listed in ("Qwen2_5OmniModel", "Qwen2_5OmniThinkerForConditionalGeneration"):                        # vLLM 0.11, vLLM 0.35
+        registry.write_text(f'{{"{listed}": 1}}')
+        assert serve_vllm.model_problem(folder) is None
+
+
 def test_the_suggestion_for_small_large_and_impossible_models(tmp_path, vllm_env):
     small = serve_pick.advise(_model(tmp_path / "s", "ListedForCausalLM", 30), prof=_profile())
     assert small["use"] == {"engine": "ray", "four_bit": False, "nodes": 1, "gpus": 1} and small["vllm"] == {"nodes": 1, "gpus": 1}
