@@ -153,6 +153,29 @@ A server you stop, or whose time is up, is not started again.
 
 `bhaskera-gateway servers` lists the servers running now.
 
+## Watch how it is doing
+
+The dashboard's **Monitoring** page shows how the shared models are doing. Choose a model, a person and a period at the top.
+On the command line, `bhaskera-gateway monitor` prints the same numbers.
+
+| Shown | What it tells you |
+|---|---|
+| Requests | How many were answered, turned away (over a limit, or not valid) or failed |
+| Time to the first word | How long people wait before a streamed answer begins |
+| Time for the whole answer | From the question to the last word |
+| Chat servers now | Requests being answered, requests waiting, and how much of the GPU cache is in use |
+| Last requests | Who asked which model, how long it took and how it ended |
+
+*Typical* is the middle value: half of the answers were faster. *Slowest 5%* is the time that the slowest answers take or exceed.
+
+A warning appears at the top when something needs you: a server does not answer, more than 5% of the requests failed in the last 15 minutes,
+requests wait while the GPU cache is full, the last server of a model stops within an hour, or a key expires within a week.
+
+```bash
+bhaskera-gateway monitor --period week --model helpdesk
+bhaskera-gateway monitor --period hour --requests 20
+```
+
 ## Errors
 
 | Status | Meaning |

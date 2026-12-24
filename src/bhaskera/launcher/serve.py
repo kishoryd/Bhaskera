@@ -461,6 +461,8 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
             return
         if self.path == "/health":
             out = {"status": "ready", **self.info, "metrics": self.stats.snapshot()}
+            if self.from_gateway and hasattr(self.host, "load"):
+                out["load"] = self.host.load()
             if hasattr(self.host, "replicas"):
                 try:
                     out["replicas_state"] = self.host.replicas()

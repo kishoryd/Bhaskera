@@ -417,14 +417,24 @@ def _day(t: float) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(t))
 
 
-def record_use(user: str, key: str, model: str, tokens_in: int, tokens_out: int, seconds: float, status: int, endpoint: str, request: str, now: Optional[float] = None) -> None:
+def record_use(user: str, key: str, model: str, tokens_in: int, tokens_out: int, seconds: float, status: int, endpoint: str, request: str, now: Optional[float] = None,
+               first: Optional[float] = None, code: str = "") -> None:
+    """One line for one request: who, which model, how long and how it ended; never the question or the answer. ``first`` is the time to the first word."""
+    _append({"request": request, "user": user, "key": key, "model": model, "in": tokens_in, "out": tokens_out,
+             "s": round(seconds, 2), "status": status, "endpoint": endpoint, **({} if first is None else {"first": round(first, 3)}), **({"code": code} if code else {})}, now)
+
+
+def record_refused(user: str, model: str, status: int, code: str, n: int = 1, now: Optional[float] = None) -> None:
+    """``n`` requests that were over a limit. They reached no model, so they do not count as use."""
+    _append({"request": "", "user": user, "model": model, "status": status, "code": code, "n": n}, now)
+
+
+def _append(record: dict, now: Optional[float]) -> None:
     now = time.time() if now is None else now
     d = root() / "usage"
     d.mkdir(mode=0o700, exist_ok=True)
-    line = json.dumps({"t": round(now, 1), "request": request, "user": user, "key": key, "model": model, "in": tokens_in, "out": tokens_out,
-                       "s": round(seconds, 2), "status": status, "endpoint": endpoint})
     with open(d / f"{_day(now)}.jsonl", "a") as f:
-        f.write(line + "\n")
+        f.write(json.dumps({"t": round(now, 1), **record}) + "\n")
 
 
 _READ: dict = {}                                                  # {file: (size, totals)}: a past day is read once
@@ -444,6 +454,8 @@ def _read_day(day: str) -> dict:
     for line in lines:
         try:
             r = json.loads(line)
+            if "n" in r:                                       # over a limit: no use
+                continue
             u = out.setdefault(r["user"], {"requests": 0, "in": 0, "out": 0, "tokens": 0, "errors": 0})
             u["requests"] += 1
             u["in"] += r["in"]

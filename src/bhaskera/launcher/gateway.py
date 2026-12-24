@@ -81,6 +81,7 @@ class People:
         self._use = {u: _Use(v["tokens"]) for u, v in share.usage(1, clock()).items()}
         self._wrong: dict = {}
         self._seen: dict = {}
+        self._over: dict = {}                                  # requests over a limit, written together so that a program that keeps asking cannot fill the disk
 
     def _reload(self) -> None:
         try:
@@ -176,9 +177,20 @@ class People:
             use.today += tokens
             use.tokens.append((now, tokens))
 
+    def over_limit(self, user: str, model: str, code: str) -> None:
+        with self._lock:
+            k = (user, model, code)
+            self._over[k] = self._over.get(k, 0) + 1
+
     def save(self) -> None:
         with self._lock:
             seen, self._seen = self._seen, {}
+            over, self._over = self._over, {}
+        for (user, model, code), n in over.items():
+            try:
+                share.record_refused(user, model, 429, code, n, self._clock())
+            except OSError as e:
+                print(f"could not write the usage file: {e}", flush=True)
         if seen:
             try:
                 share.save_last_used(seen)
@@ -189,6 +201,7 @@ class People:
 class Endpoint:
     def __init__(self, rec: dict):
         self.rec, self.id, self.active, self.up, self.fails = rec, rec["id"], 0, False, 0
+        self.load: dict = {}                                   # what its engine says: requests running and waiting, share of the cache in use
 
 
 class Pool:
@@ -207,7 +220,9 @@ class Pool:
         try:
             conn.request("GET", "/health", headers={share.GATEWAY_HEADER: self.secret})
             r = conn.getresponse()
-            return r.status == 200 and json.loads(r.read(1 << 20)).get("status") == "ready"
+            health = json.loads(r.read(1 << 20))
+            e.load = health.get("load") or {}
+            return r.status == 200 and health.get("status") == "ready"
         except (OSError, http.client.HTTPException, ValueError, AttributeError):
             return False
         finally:
@@ -299,7 +314,7 @@ class Pool:
 
     def state(self) -> list[dict]:
         with self._cond:
-            return [{"id": e.id, "share": e.rec["share"], "model": e.rec.get("model"), "up": e.up, "active": e.active} for e in self._all.values()]
+            return [{"id": e.id, "share": e.rec["share"], "model": e.rec.get("model"), "up": e.up, "active": e.active, "load": e.load} for e in self._all.values()]
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -426,21 +441,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body["stream_options"] = {"include_usage": True}
             else:
                 body.pop("stream_options", None)
-            self.limits = self.people.begin(user, expected)
+            try:
+                self.limits = self.people.begin(user, expected)
+            except Refused as e:
+                self.people.over_limit(user["name"], model if model in self.pool.names() else "", e.code)
+                raise
         except Refused as e:
             return self._refuse_early(e)
-        self.tokens_in, self.tokens_out, self.status, self.served_by, t0 = 0, 0, 503, "", time.monotonic()
+        self.tokens_in, self.tokens_out, self.status, self.served_by = 0, 0, 503, ""
+        self.asked, self.first, self.code = time.monotonic(), None, ""
         try:
             self._answer(model, json.dumps(body).encode())
         except Refused as e:
-            self.status = e.status
+            self.status, self.code = e.status, e.code
             self._refuse(e)
         except OSError:                                        # the person closed the connection
             self.status, self.close_connection = 499, True
         finally:
             self.people.end(user, self.tokens_in + self.tokens_out, expected)
             try:
-                share.record_use(user["name"], key["id"], model, self.tokens_in, self.tokens_out, time.monotonic() - t0, self.status, self.served_by, self.request_id)
+                share.record_use(user["name"], key["id"], model, self.tokens_in, self.tokens_out, time.monotonic() - self.asked, self.status, self.served_by, self.request_id,
+                                 first=self.first, code=self.code)
             except OSError as e:
                 print(f"could not write the usage file: {e}", flush=True)
 
@@ -539,14 +560,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if counted and not chunk.get("choices") and not self.wants_usage:
                     dropped = True
                     continue
-                if not counted and any((c.get("delta") or {}).get("content") or (c.get("delta") or {}).get("tool_calls") for c in chunk.get("choices") or []):
+                says = any((c.get("delta") or {}).get(k) for c in chunk.get("choices") or [] for k in ("content", "tool_calls", "reasoning"))
+                if says and self.first is None:
+                    self.first = time.monotonic() - self.asked
+                if says and not counted:
                     self.tokens_out += 1
                 line = b"data: " + json.dumps({"id": self.request_id, "created": self.began, **chunk, "model": model}).encode() + b"\n"
             self.wfile.write(line)
             if line == b"\n":
                 self.wfile.flush()
         if not finished:
-            self.status = 502
+            self.status, self.code = 502, "server_stopped"
             self._log(why)
             e = Refused(502, "server_stopped", "the chat server stopped before the answer was complete")
             self.wfile.write(b"data: " + json.dumps(e.body()).encode() + b"\n\n")
@@ -687,6 +711,11 @@ def _parser() -> argparse.ArgumentParser:
     q.add_argument("--last", type=int, default=50, help="how many entries (default 50)")
     s = sub.add_parser("usage", help="requests and tokens per person")
     s.add_argument("--days", type=int, default=1, help="how many days back, today included (default 1)")
+    m = sub.add_parser("monitor", help="speed, load, failures and warnings of the shared models")
+    m.add_argument("--period", choices=("hour", "day", "week", "month"), default="day", help="how far back (default day)")
+    m.add_argument("--user", default="", metavar="NAME", help="only this person")
+    m.add_argument("--model", default="", metavar="NAME", help="only this shared model")
+    m.add_argument("--requests", type=int, default=0, metavar="N", help="also list the last N requests")
     sub.add_parser("servers", help="the chat servers that announce themselves now")
     return p
 
@@ -757,6 +786,31 @@ def _audit(last: int) -> None:
     _table(rows) if len(rows) > 1 else print("No changes yet.")
 
 
+def _monitor(a) -> None:
+    from . import monitor
+    r = monitor.report(a.period, a.user, a.model, min(max(0, a.requests), 1000))
+    s = lambda v: "–" if v is None else f"{v:.2f} s" if v < 10 else f"{v:.0f} s"                # noqa: E731
+    for w in r["warnings"]:
+        print(("PROBLEM  " if w["level"] == "bad" else "WARNING  ") + w["text"])
+    rows = [("MODEL", "REQUESTS", "FAILED", "OVER A LIMIT", "FIRST WORD", "SLOWEST 5%", "WHOLE ANSWER", "SLOWEST 5%", "ANSWER TOKENS")]
+    for m in r["models"] + ([{"name": "all", **r["total"]}] if len(r["models"]) > 1 else []):
+        rows.append((m["name"] or "(unknown)", m["requests"], f"{m['failed']} ({m['failed_share']:.1%})", m["limited"], s(m["first_typical"]), s(m["first_slow"]), s(m["total_typical"]), s(m["total_slow"]), m["out"]))
+    _table(rows) if len(rows) > 1 else print("No requests in this period.")
+    if r["servers"]:
+        print()
+        _table([("SERVER", "JOB", "STATE", "RUNNING", "WAITING", "GPU CACHE")] + [
+            (v["share"], v["job"], "ready" if v["up"] else "not answering" if v["up"] is False else "unknown", "–" if v["running"] is None else v["running"], "–" if v["waiting"] is None else v["waiting"],
+             "–" if v["cache"] is None else f"{v['cache']:.0%}") for v in r["servers"]])
+    if r["reasons"]:
+        print()
+        _table([("WHY NOT ANSWERED", "REQUESTS")] + [(x["why"], x["n"]) for x in r["reasons"]])
+    if a.requests and r["requests"]:
+        print()
+        _table([("WHEN", "NAME", "MODEL", "TOKENS", "FIRST WORD", "TIME", "RESULT")] + [
+            (time.strftime("%F %T", time.localtime(q["t"])), q["user"], q["model"], f"{q['in']} + {q['out']}", s(q["first"]), s(q["s"]),
+             {"ok": "answered", "left": "caller left"}.get(q["outcome"], q["why"] or str(q["status"])) + (f" ({q['n']} times)" if q["n"] > 1 else "")) for q in r["requests"]])
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     a = _parser().parse_args(argv)
     try:
@@ -770,6 +824,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             _keys(a)
         elif a.cmd == "audit":
             _audit(a.last)
+        elif a.cmd == "monitor":
+            _monitor(a)
         elif a.cmd == "usage":
             rows = [("NAME", "REQUESTS", "QUESTION TOKENS", "ANSWER TOKENS", "ERRORS")] + [(n, v["requests"], v["in"], v["out"], v["errors"]) for n, v in sorted(share.usage(max(1, a.days)).items())]
             _table(rows) if len(rows) > 1 else print("No requests in this period.")

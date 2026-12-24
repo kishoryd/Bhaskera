@@ -3,7 +3,7 @@ var PG = {},
   PGS = 25,
   PG_SIZES = [5, 10, 25, 50, 100],
   PG_DEF = { hr: 5, ha: 5 },
-  PG_FIX = { ev: 10, ej: 5, dep: 5, ready: 10, ap: 10, ag: 5 };
+  PG_FIX = { ev: 10, ej: 5, dep: 5, ready: 10, ap: 10, ag: 5, mb: 5, mr: 10 };
 var PG_AUTO = {}; /* rows that fit the screen, per list, until the user picks a size */
 function pgChosen(k) {
   var n = 0;

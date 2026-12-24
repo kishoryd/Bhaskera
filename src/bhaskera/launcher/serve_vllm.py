@@ -253,6 +253,18 @@ class VllmHost:
             conn.close()
             raise
 
+    def load(self) -> dict:
+        """What vLLM is doing now: requests ``running`` and ``waiting``, and the share of its ``cache`` in use."""
+        import re
+        try:
+            with self._open(self.backend + "/metrics", timeout=2) as r:
+                text = r.read().decode("utf-8", "replace")
+        except OSError:
+            return {}
+        read = lambda name: [float(v) for v in re.findall(rf"^vllm:{name}(?:\{{.*\}})? ([\d.eE+-]+)$", text, re.M)]                  # one line per copy of the model
+        running, waiting, cache = read("num_requests_running"), read("num_requests_waiting"), read("kv_cache_usage_perc")
+        return {"running": int(sum(running)), "waiting": int(sum(waiting)), "cache": round(max(cache), 3)} if running and waiting and cache else {}
+
     def context(self) -> Optional[int]:
         """The longest question plus answer, in tokens."""
         try:

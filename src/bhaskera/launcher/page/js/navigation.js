@@ -7,6 +7,7 @@ var PAGES = {
     evaluate: "Evaluation",
     serve: "Inference",
     access: "API access",
+    monitoring: "Monitoring",
     registry: "Models",
     cluster: "Cluster",
     mlflow: "MLflow",

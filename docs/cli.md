@@ -742,6 +742,7 @@ Share served models with other people: API keys, limits and load balancing. See 
 | `users add\|set\|off\|on\|remove <name>`, `users list` | people and their limits |
 | `keys create <name>`, `keys rotate\|revoke <key id>`, `keys list` | API keys |
 | `usage [--days N]` | requests and tokens per person |
+| `monitor [--period hour\|day\|week\|month] [--user NAME] [--model NAME] [--requests N]` | speed, load, failures and warnings, and the last N requests |
 | `servers` | chat servers running now |
 | `audit [--last N]` | changes to people and keys |
 

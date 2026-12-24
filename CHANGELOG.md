@@ -12,6 +12,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   in the chat to see it.
 - New switches for vLLM: speculative decoding (`--speculative`) and a cache in CPU memory (`--cpu-cache`).
 - Many questions sent at the same moment are all answered. Before, some connections were dropped.
+- A Monitoring page for shared models: speed, load, failures, warnings and the last requests, by model and by person.
+  `bhaskera-gateway monitor` prints the same numbers.
 
 ### 2026-12-24.2
 
