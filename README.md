@@ -113,16 +113,22 @@ experts in one batch, which makes Sarvam-30B 3.8× faster. More in [Benchmarks](
   <img alt="Seconds per step on 1 node for Sarvam-1, Sarvam-M, Param2-17B, Sarvam-30B and Sarvam-105B" src="docs/assets/chart-indic-light.svg" width="100%">
 </picture>
 
-Indian models on 8 nodes (16 GPUs): LoRA at 4,096 tokens, 1 row per GPU and 8 accumulation steps (Sarvam-105B:
-QLoRA at 2,048 tokens).
+Indian models on 8 and 128 nodes (16 and 256 GPUs): LoRA at 4,096 tokens, 1 row per GPU and 8 accumulation steps
+(Sarvam-105B: QLoRA at 2,048 tokens). DDP keeps its speed per GPU at 128 nodes. FSDP moves the model's weights over the
+network, so Param2 and Sarvam-30B gain little beyond 8 nodes. Memory is the highest use of one GPU.
 
-| Model | Strategy | Tokens/s (job) | Step time | MFU | Memory |
-|---|---|---:|---:|---:|---:|
-| Sarvam-1 2B | DDP | 101,000 | 5.1 s | 23.6% | 7 GiB |
-| Sarvam-M 24B | FSDP | 3,850 | 136 s | 7.7% | 13 GiB |
-| Param2-17B-A2.4B (MoE) | FSDP | 5,050 | 105 s | 1.1% | 17 GiB |
-| Sarvam-30B (MoE) | FSDP | 4,870 | 109 s | 2.0% | 34 GiB |
-| Sarvam-105B (MoE) | QLoRA + DDP | 4,310 | 45 s | 5.9% | 68 GiB |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chart-indic-scale-dark.svg">
+  <img alt="MFU and tokens per second on 8 and 128 nodes for Sarvam-1, Sarvam-M, Param2-17B, Sarvam-30B and Sarvam-105B" src="docs/assets/chart-indic-scale-light.svg" width="100%">
+</picture>
+
+| Model | Strategy | Tokens/s, 8 nodes | Tokens/s, 128 nodes | MFU, 8 nodes | MFU, 128 nodes | Memory |
+|---|---|---:|---:|---:|---:|---:|
+| Sarvam-1 2B | DDP | 101,000 | 1,562,000 | 23.6% | 22.3% | 7 GiB |
+| Sarvam-M 24B | FSDP | 3,850 | 49,800 | 7.7% | 6.2% | 13 GiB |
+| Param2-17B-A2.4B (MoE) | FSDP | 5,050 | 13,400 | 1.1% | 0.2% | 24 GiB |
+| Sarvam-30B (MoE) | FSDP | 4,870 | 15,100 | 2.0% | 0.4% | 42 GiB |
+| Sarvam-105B (MoE) | QLoRA + DDP | 4,310 | 58,600 | 5.9% | 5.6% | 68 GiB |
 
 ## Choosing a parallelism
 
