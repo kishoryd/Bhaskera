@@ -297,6 +297,7 @@ class Pool:
         self._all: dict[str, Endpoint] = {}
         self._turn = 0
         self._used: dict[str, int] = {}
+        self._line: dict[str, list] = {}                       # who waits for each model, the first one first
         self._stop = threading.Event()
 
     def connect(self, e: Endpoint, timeout: float) -> http.client.HTTPConnection:
@@ -409,25 +410,34 @@ class Pool:
         return [{"id": n, "object": "model", "created": 0, "owned_by": "exaai", **({"max_model_len": min(c)} if all(c) else {})} for n, c in sorted(contexts.items())]
 
     def take(self, name: str, skip: set, check=lambda: None) -> Endpoint:
-        """The least busy chat server for this model. Waits when all are full, and calls ``check`` about once a second."""
-        deadline = time.monotonic() + self.wait_s
+        """The least busy chat server for this model. When all are full, requests wait in the order they came; ``check`` is then called about once a second."""
+        me = object()
         with self._cond:
-            while True:
-                up = self._open(name, skip)
-                if not up:
-                    raise Refused(503, "model_not_running", f"{name} is not running at the moment", 30)
-                free = [e for e in up if e.active < self.per_endpoint]
-                if free:
-                    e = min(free, key=lambda e: (e.active, self._used.get(e.id, 0)))
-                    e.active += 1
-                    self._turn += 1
-                    self._used[e.id] = self._turn
-                    return e
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    raise Refused(503, "overloaded", "all chat servers are busy; try again shortly", 10)
-                self._cond.wait(min(left, 1))
-                check()
+            line = self._line.setdefault(name, [])
+            line.append(me)
+            try:
+                return self._take(name, skip, check, line, me)
+            finally:
+                line.remove(me)
+
+    def _take(self, name: str, skip: set, check, line: list, me) -> Endpoint:
+        deadline = time.monotonic() + self.wait_s
+        while True:
+            up = self._open(name, skip)
+            if not up:
+                raise Refused(503, "model_not_running", f"{name} is not running at the moment", 30)
+            free = [e for e in up if e.active < self.per_endpoint]
+            if sum(self.per_endpoint - e.active for e in free) > line.index(me):      # the places left are for those ahead
+                e = min(free, key=lambda e: (e.active, self._used.get(e.id, 0)))
+                e.active += 1
+                self._turn += 1
+                self._used[e.id] = self._turn
+                return e
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise Refused(503, "overloaded", "all chat servers are busy; try again shortly", 10)
+            self._cond.wait(min(left, 1))
+            check()
 
     def answers(self, e: Endpoint) -> bool:
         return self._healthy(e)

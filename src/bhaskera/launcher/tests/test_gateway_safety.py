@@ -354,3 +354,26 @@ def test_ray_over_several_nodes_needs_a_token():
     for script in ("serve.sbatch", "eval.sbatch"):
         text = (Path(__file__).parents[4] / "slurm" / script).read_text()
         assert "RAY_AUTH_MODE=token" in text and "RAY_AUTH_MODE=disabled" not in text
+
+
+def test_people_wait_in_the_order_they_came():
+    rec = {"id": "1", "share": "m", "host": "x", "port": 1, "started": 1}
+    pool = gateway.Pool(per_endpoint=2, wait_s=20, find=lambda: [rec])
+    pool._healthy = lambda e: True
+    pool.refresh()
+    held, got = [pool.take("m", set()) for _ in range(2)], []
+
+    def ask(i):
+        e = pool.take("m", set())
+        got.append(i)
+        time.sleep(0.01)
+        pool.give_back(e)
+    threads = []
+    for i in range(12):
+        threads.append(threading.Thread(target=ask, args=(i,), daemon=True))
+        threads[-1].start()
+        wait(lambda i=i: len(pool._line["m"]) == i + 1)
+    pool.give_back(held[0])                                    # one place, so one after the other
+    for t in threads:
+        t.join(10)
+    assert got == list(range(12)) and pool._line["m"] == []
