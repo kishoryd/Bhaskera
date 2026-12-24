@@ -77,34 +77,64 @@ PERF = [("Qwen3-14B", "QLoRA + DDP", (36.0, 27866), (35.6, 440525)),
 
 
 def _tok(n):
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f}M tok/s"
     return f"{n / 1000:.1f}k tok/s" if n < 100_000 else f"{n / 1000:.0f}k tok/s"
 
 
-def perf(mode):
+def _small_and_large(mode, uid, data, top, tick, title, sub, small, note, label):
+    """MFU bars of each model on 8 nodes and on 128 nodes, with the job's tokens per second. ``top`` is the MFU at the right edge."""
     p = PAL[mode]
-    w, uid = 900, "c"
+    w = 900
     x0, bw, rh = 250, 560, 22
-    h = 110 + len(PERF) * 62
-    sc = bw / 45
+    h = 110 + len(data) * 62
+    sc = bw / top
     parts = [card_frame(w, h, p, uid), dot_bg(w, h, p, "dt" + uid, opacity=".10"),
-             _t(32, 42, "MFU per GPU and throughput: small job vs large job", 16, p["ink"], "600"),
-             _t(32, 64, "LoRA at 4,096 tokens on PARAM Rudra (A100 80 GB). Tokens per second for the whole job.", 12, p["muted"]),
-             f'<rect x="{w - 250}" y="30" width="14" height="14" rx="3" fill="{p["sky"]}"/>', _t(w - 230, 42, "8 nodes (16 GPUs)*", 12, p["ink2"]),
+             _t(32, 42, title, 16, p["ink"], "600"),
+             _t(32, 64, sub, 12, p["muted"]),
+             f'<rect x="{w - 250}" y="30" width="14" height="14" rx="3" fill="{p["sky"]}"/>', _t(w - 230, 42, small, 12, p["ink2"]),
              f'<rect x="{w - 250}" y="52" width="14" height="14" rx="3" fill="{p["gold"]}"/>', _t(w - 230, 64, "128 nodes (256 GPUs)", 12, p["ink2"])]
-    for t in range(0, 50, 10):
+    for t in range(0, top + 1, tick):
         gx = x0 + t * sc
         parts.append(f'<line x1="{gx}" y1="84" x2="{gx}" y2="{h - 30}" stroke="{p["grid"]}" stroke-width="1"/>')
         parts.append(_t(gx, h - 12, f"{t}%", 11, p["muted"], "400", "middle"))
-    for i, (m, s, a, b) in enumerate(PERF):
+    for i, (m, s, a, b) in enumerate(data):
         y = 92 + i * 62
         parts.append(_t(32, y + 18, m, 14, p["ink"], "600"))
         parts.append(_t(32, y + 36, s, 12, p["muted"]))
-        for j, ((v, tok), c) in enumerate(((a, p["sky"]), (b, p["gold"]))):
+        for j, (v, c) in enumerate(((a, p["sky"]), (b, p["gold"]))):
             yy = y + j * (rh + 4)
-            parts.append(f'<rect x="{x0}" y="{yy}" width="{v * sc:.1f}" height="{rh}" rx="4" fill="{c}"/>')
-            parts.append(_t(x0 + v * sc + 8, yy + 16, f"{v:.1f}%  ·  {_tok(tok)}", 12, p["ink2"]))
-    parts.append(_t(32, h - 12, "* 32 nodes for Qwen3-235B-A22B", 11, p["muted"]))
-    return _svg(p, w, h, "MFU per GPU and tokens per second at 8 and 128 nodes for the best strategy of each model", "".join(parts), uid)
+            if v is None:
+                parts.append(_t(x0 + 8, yy + 16, "not measured", 12, p["muted"]))
+                continue
+            mfu, tok = v
+            parts.append(f'<rect x="{x0}" y="{yy}" width="{mfu * sc:.1f}" height="{rh}" rx="4" fill="{c}"/>')
+            parts.append(_t(x0 + mfu * sc + 8, yy + 16, f"{mfu:.1f}%  ·  {_tok(tok)}", 12, p["ink2"]))
+    if note:
+        parts.append(_t(32, h - 12, note, 11, p["muted"]))
+    return _svg(p, w, h, label, "".join(parts), uid)
+
+
+def perf(mode):
+    return _small_and_large(mode, "c", PERF, 45, 10, "MFU per GPU and throughput: small job vs large job",
+                            "LoRA at 4,096 tokens on PARAM Rudra (A100 80 GB). Tokens per second for the whole job.",
+                            "8 nodes (16 GPUs)*", "* 32 nodes for Qwen3-235B-A22B",
+                            "MFU per GPU and tokens per second at 8 and 128 nodes for the best strategy of each model")
+
+
+# 8 nodes and 128 nodes: (model, strategy, (MFU %, tok/s of the job) on 8, the same on 128 or None)
+INDIC_SCALE = [("Sarvam-1 2B", "DDP", (23.6, 101_000), (22.3, 1_562_000)),
+               ("Sarvam-M 24B", "FSDP", (7.7, 3_850), (6.2, 49_800)),
+               ("Param2-17B-A2.4B (MoE)", "FSDP", (1.1, 5_050), (0.2, 13_400)),
+               ("Sarvam-30B (MoE)", "FSDP", (2.0, 4_870), (0.4, 15_100)),
+               ("Sarvam-105B (MoE)", "QLoRA + DDP, 2,048 tokens", (5.9, 4_310), (5.6, 58_600))]
+
+
+def indic_scale(mode):
+    return _small_and_large(mode, "n", INDIC_SCALE, 30, 10, "Indian models: 8 nodes vs 128 nodes",
+                            "MFU per GPU, and tokens per second for the whole job. LoRA at 4,096 tokens on PARAM Rudra.",
+                            "8 nodes (16 GPUs)", "",
+                            "MFU per GPU and tokens per second at 8 and 128 nodes for Sarvam and BharatGen Param models")
 
 
 # 1 node (2 x A100 80 GB): (model, strategy, (s/step, tok/s, MFU %) with stacked experts or plain, same with the
@@ -150,7 +180,8 @@ def perf_indic(mode):
 
 def main():
     for mode in ("light", "dark"):
-        for name, fn in (("stats-exaai", stats), ("hero-exaai", hero), ("chart-mfu", perf), ("chart-indic", perf_indic)):
+        for name, fn in (("stats-exaai", stats), ("hero-exaai", hero), ("chart-mfu", perf), ("chart-indic", perf_indic),
+                         ("chart-indic-scale", indic_scale)):
             (HERE / f"{name}-{mode}.svg").write_text(fn(mode))
 
 
