@@ -108,6 +108,19 @@ def test_heads_must_divide_the_gpus_they_are_split_over():
     assert serve_pick.split_problem(0, 10) is None                           # unknown heads: the engine decides
 
 
+def test_a_model_that_cannot_be_split_runs_on_one_gpu():
+    assert serve_pick.one_gpu_problem("sarvam_moe", 1) is None and serve_pick.one_gpu_problem("qwen3_moe", 2) is None
+    assert "--tensor-parallel 1" in serve_pick.one_gpu_problem("sarvam_moe", 2)
+
+
+def test_the_server_refuses_to_split_such_a_model(tmp_path):
+    from bhaskera.launcher import serve
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "sarvam_moe", "num_attention_heads": 64}))
+    serve._check_gpu_split(str(tmp_path), 1, 1)
+    with pytest.raises(serve._UsageError, match="one GPU only"):
+        serve._check_gpu_split(str(tmp_path), 2, 1)
+
+
 def test_thresholds_match_the_documented_32000_tokens():
     assert serve_pick.LONG_TOKENS == 32000
     assert serve_pick.pick(m(1), 32_000, 1, have=ALL)["engine"] == "vllm"

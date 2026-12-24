@@ -204,9 +204,12 @@ function shareRow(o, sv) {
         " Then start the gateway and create a key on API access.</div>"
       : "") +
     "</div>" +
-    '<div class="srow"><label class="tgl"><input id="f-srestart" class="svin" type="checkbox" role="switch"' +
-    (sv.restart ? " checked" : "") +
-    '><span class="tgl-t" aria-hidden="true"></span><span>Restart automatically</span></label><div class="sub keep">If the server crashes or its node fails, it starts again, at most twice after a crash. Not after you stop it or its time is up.</div></div>'
+    toggleRow(
+      "f-srestart",
+      sv.restart,
+      "Restart automatically",
+      "If the server crashes or its node fails, it starts again, at most twice after a crash. Not after you stop it or its time is up.",
+    )
   );
 }
 /* GPUs on each node and how one copy of the model uses them. Copies = GPUs / GPUs per copy; the job always reserves whole nodes. */
@@ -529,6 +532,7 @@ function serveRows(o, ckpt) {
         : "Number of nodes. More than one spreads the copies over them.",
     ) +
     serveGpuRow(o, sv) +
+    vllmRows(sv) +
     placementRows(o) +
     '<div class="srow"><details id="sv-adv"' +
     (launchForm.svOpen ? " open" : "") +
@@ -560,7 +564,7 @@ function serveRows(o, ckpt) {
     row(
       "f-cap",
       "Max output tokens",
-      numIn("f-cap", sv.cap, "1024", 16, 32768),
+      numIn("f-cap", sv.cap, launchForm.shareOn ? "16384" : "1024", 16, 32768),
       "Longest answer the server returns, in tokens.",
     ) +
     (auto
@@ -579,7 +583,46 @@ function serveRows(o, ckpt) {
         "> Allow the model's own Python code</label>",
       "Needed only for models that ship custom code.",
     ) +
+    (big
+      ? toggleRow(
+          "f-apart",
+          sv.apart !== false,
+          "Keep thinking apart",
+          "Shows what the model thinks before it answers in its own part. Turn it off if answers come back empty.",
+        )
+      : "") +
     "</details></div>"
+  );
+}
+/* the switches only vLLM has; a model split over several nodes cannot use them */
+function vllmRows(sv) {
+  if (sv.engine !== "vllm" || parseInt(sv.nodes, 10) > 1) return "";
+  return (
+    toggleRow(
+      "f-spec",
+      sv.spec,
+      "Speculative decoding",
+      "Guesses the next words from the conversation. Faster when answers repeat it, as in editing code or summarising, but slower for free writing with many people at once.",
+    ) +
+    toggleRow(
+      "f-cpucache",
+      sv.cpu,
+      "Cache in CPU memory",
+      "Keeps earlier conversations in a quarter of the node's memory, so long ones continue faster.",
+    )
+  );
+}
+function toggleRow(id, on, label, sub) {
+  return (
+    '<div class="srow"><label class="tgl"><input id="' +
+    id +
+    '" class="svin" type="checkbox" role="switch"' +
+    (on ? " checked" : "") +
+    '><span class="tgl-t" aria-hidden="true"></span><span>' +
+    label +
+    '</span></label><div class="sub">' +
+    sub +
+    "</div></div>"
   );
 }
 function svRead(el) {
@@ -599,6 +642,9 @@ function svRead(el) {
     "f-share": "share",
     "f-servers": "servers",
     "f-srestart": "restart",
+    "f-spec": "spec",
+    "f-cpucache": "cpu",
+    "f-apart": "apart",
   }[el.id];
   if (k) sv[k] = el.type === "checkbox" ? el.checked : el.value.trim();
 }

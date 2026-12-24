@@ -289,3 +289,116 @@ def test_an_answer_cut_off_by_the_engine_is_an_error_not_an_empty_answer():
     import pytest
     with pytest.raises(RuntimeError, match="stopped before finishing"):
         next(gen)
+
+
+class ThinkingVllm:
+    """Stands in for the connection to vLLM: thinking first, then the answer, one word each."""
+    def __init__(self, name="reasoning", thoughts=("let ", "me see"), words=("four", " it is", " indeed")):
+        self.chunks, self.sent = [{name: t} for t in thoughts] + [{"content": w} for w in words], None
+        self.usage = f"data: {json.dumps({'choices': [], 'usage': {'completion_tokens': 11}})}\n".encode()
+
+    def __call__(self, request, timeout=None):
+        import contextlib
+        self.sent = json.loads(request.data)
+        lines = [f"data: {json.dumps({'choices': [{'delta': d}]})}\n".encode() for d in self.chunks]
+        return contextlib.nullcontext(iter(lines + [self.usage, b"data: [DONE]\n"]))
+
+
+def _question(**kw):
+    return {"messages": [{"role": "user", "content": "2+2"}], "max_tokens": 50, "temperature": 0.0, "top_p": 1.0, "use_adapter": False, **kw}
+
+
+@pytest.mark.parametrize("name", ["reasoning", "reasoning_content"])
+def test_thinking_comes_apart_from_the_answer(name):
+    host = serve_vllm.VllmHost("http://x:1", False, opener=ThinkingVllm(name))
+    pieces = list(host.generate(_question(thinking=True)))
+    assert [p for p in pieces if isinstance(p, serve_vllm.Thought)] == ["let ", "me see"]
+    assert [p for p in pieces if not isinstance(p, serve_vllm.Thought)] == ["four", " it is", " indeed"]
+
+
+def test_thinking_has_its_own_room_and_the_answer_keeps_its_limit():
+    fake = ThinkingVllm()
+    host = serve_vllm.VllmHost("http://x:1", False, opener=fake)
+    host.room = 1000
+    assert "".join(host.generate(_question(thinking=True, max_tokens=2))) == "let me seefour it is"
+    assert fake.sent["max_tokens"] == 1002
+    list(host.generate(_question(thinking=False, max_tokens=2)))
+    assert fake.sent["max_tokens"] == 2 and fake.sent["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_the_chat_server_sends_thinking_in_its_own_field():
+    host = serve_vllm.VllmHost("http://x:1", False, opener=ThinkingVllm())
+    srv = serve.serve(host, {"model": "m", "modalities": ["text"]}, 0, peer_check=lambda *a: True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        def ask(stream):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=20)
+            c.request("POST", "/v1/chat/completions", json.dumps({"messages": [{"role": "user", "content": "2+2"}], "thinking": True, "stream": stream}), {"Host": "localhost"})
+            return c.getresponse().read().decode()
+        whole = json.loads(ask(False))
+        assert whole["bhaskera"]["tokens"] == 11                      # vLLM's count, not the number of pieces
+        message = whole["choices"][0]["message"]
+        assert message == {"role": "assistant", "content": "four it is indeed", "reasoning": "let me see"}
+        deltas = [json.loads(x[6:])["choices"][0]["delta"] for x in ask(True).splitlines() if x.startswith("data: {")]
+        assert deltas[:3] == [{"reasoning": "let "}, {"reasoning": "me see"}, {"content": "four"}]
+    finally:
+        srv.shutdown()
+
+
+def test_many_callers_at_the_same_moment_are_all_let_in():
+    from bhaskera.launcher.serve_ray import _EchoHost
+    srv = serve.serve(_EchoHost(), {"model": "m", "modalities": ["text"]}, 0, peer_check=lambda *a: True)
+    port, codes = srv.server_address[1], []
+
+    def ask():
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        c.request("GET", "/health", headers={"Host": "localhost"})
+        codes.append(c.getresponse().status)
+    callers = [threading.Thread(target=ask) for _ in range(60)]
+    for t in callers:
+        t.start()
+    threading.Event().wait(1)                         # all of them knock before the server looks up
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    for t in callers:
+        t.join(40)
+    srv.shutdown()
+    assert codes == [200] * 60
+
+
+def test_vllm_switches_in_the_command():
+    cmd = serve_vllm.build_command("py", "/m", None, 1, reasoning_parser="qwen3", speculative=True, cpu_cache=40)
+    assert cmd[cmd.index("--reasoning-parser") + 1] == "qwen3" and cmd[cmd.index("--kv-offloading-size") + 1] == "40"
+    assert json.loads(cmd[cmd.index("--speculative-config") + 1])["method"] == "ngram"
+    plain = serve_vllm.build_command("py", "/m", None, 1)
+    assert not {"--reasoning-parser", "--speculative-config", "--kv-offloading-size"} & set(plain)
+    for switch in ({"speculative": True}, {"cpu_cache": 4}):
+        with pytest.raises(serve_vllm.VllmError, match="one node"):
+            serve_vllm.build_command("py", "/m", None, 1, pipeline_parallel=2, **switch)
+
+
+def test_cpu_cache_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(serve_vllm.shutil, "disk_usage", lambda p: type("D", (), {"free": 100 << 30}))
+    info = tmp_path / "meminfo"
+    info.write_text("MemTotal:       196608000 kB\n")
+    assert serve_vllm.cpu_cache_gib(None) == 0 and serve_vllm.cpu_cache_gib(12, 2) == 12
+    assert serve_vllm.cpu_cache_gib(0, 0, str(info)) == 46 and serve_vllm.cpu_cache_gib(0, 2, str(info)) == 23
+    with pytest.raises(serve_vllm.VllmError):
+        serve_vllm.cpu_cache_gib(-1)
+
+
+def test_a_thinking_parser_the_installed_vllm_lacks(tmp_path):
+    python = tmp_path / "bin" / "python"
+    parsers = tmp_path / "lib/python3.11/site-packages/vllm/reasoning"
+    python.parent.mkdir()
+    parsers.mkdir(parents=True)
+    python.write_text("")
+    python.chmod(0o755)
+    (parsers / "__init__.py").write_text('{"qwen3": 1}')
+    env, model = {"BHASKERA_VLLM_PYTHON": str(python)}, tmp_path / "m"
+    model.mkdir()
+    (model / "chat_template.jinja").write_text("<|channel>")
+    assert serve_vllm.pick_reasoning_parser(str(model), "auto", env) is None             # gemma4: left out
+    assert serve_vllm.pick_reasoning_parser(str(model), "qwen3", env) == "qwen3"
+    assert serve_vllm.pick_reasoning_parser(str(model), "none", env) is None
+    with pytest.raises(serve_vllm.VllmError, match="gemma4"):
+        serve_vllm.pick_reasoning_parser(str(model), "gemma4", env)

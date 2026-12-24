@@ -287,7 +287,7 @@ def _query_args(query: str) -> dict:
 
 
 # The page's sections, which it shows at their own address (/training, /models ...). Keep in step with XSLUG in page/index.html.
-PAGE_PATHS = frozenset("/" + p for p in ("home", "jobs", "datasets", "models", "training", "evaluation", "inference", "access", "cluster", "mlflow"))
+PAGE_PATHS = frozenset("/" + p for p in ("home", "jobs", "datasets", "models", "training", "evaluation", "inference", "access", "monitoring", "cluster", "mlflow"))
 
 
 class HubRequestHandler(http.server.BaseHTTPRequestHandler):
@@ -488,6 +488,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._api_launch()
         if path == "/api/share":
             return self._api_share()
+        if path == "/api/monitor":
+            return self._api_monitor(query)
         if path == "/api/logout":
             return self._api_logout()
         if path == "/api/resume":
@@ -672,6 +674,15 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             form = self._posted_form()
             if form is not None:
                 self._json(share_page.act(form))
+        except (share.ShareError, OSError) as e:
+            self._json({"error": str(e)}, 400)
+
+    def _api_monitor(self, query: str) -> None:
+        """/api/monitor?period=day&user=&model= (GET): how the shared models are doing (see monitor.py)."""
+        from . import monitor, share
+        args = _query_args(query)
+        try:
+            self._json(monitor.report(args.get("period", "day"), args.get("user", ""), args.get("model", "")))
         except (share.ShareError, OSError) as e:
             self._json({"error": str(e)}, 400)
 

@@ -5,9 +5,9 @@ Everything is kept in one private folder (``~/.bhaskera/share``, or ``$BHASKERA_
 * ``users.json``: the people with access, their limits and their API keys. Only a hash of each key is stored.
 * ``audit.jsonl``: every change to people and keys: when, by which login, what.
 * ``last_used.json``: when each key was last used.
-* ``secret``: proves to a chat server that a request comes from the gateway.
 * ``gateway.json``: where the running gateway listens and which servers it sees, refreshed every few seconds.
-* ``endpoints/<job>.json``: written by each chat server started with ``--share NAME``, removed when it stops.
+* ``endpoints/<job>.json``: written by each chat server started with ``--share NAME``, removed when it stops. It holds a token that only this
+  server and the gateway know.
 * ``usage/<day>.jsonl``: one line per request: who, which model, how many tokens in and out. Questions and answers are not stored.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ import contextlib
 import fcntl
 import getpass
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -36,11 +37,12 @@ LIMITS = {"rpm": 60, "concurrent": 4, "tpm": 0, "tokens_per_day": 0}      # for 
 KEY_DAYS = 90                                                     # a new key stops working after this many days unless told otherwise
 GRACE_HOURS = 24                                                  # how long the old key still works after a rotation
 GATEWAY_HEADER = "X-Bhaskera-Gateway"
+PROVE_HEADER = "X-Bhaskera-Prove"                                  # a random text; the chat server answers with proof(token, text)
 STALE_S = 600                                                     # an endpoint file not refreshed for this long is ignored; long, because the clocks of two nodes can differ (health checks notice a dead server)
 BEAT_S = 20
 GATEWAY_PORT = 8443                 # unless another is chosen; also the API's port on a laptop
 GATEWAY_STALE_S = 180
-STOP_WAIT_S = 45                                                    # a file written on one node can take a while to show on another
+STOP_WAIT_S = 65                                                    # a file written on one node can take a while to show on another
 
 
 class ShareError(Exception):
@@ -88,15 +90,6 @@ def _locked(d: Path) -> Iterator[None]:
     with open(d / ".lock", "a") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         yield
-
-
-def gateway_secret() -> str:
-    d = root()
-    path = d / "secret"
-    with _locked(d):
-        if not path.exists():
-            _write(path, secrets.token_urlsafe(32))
-        return path.read_text().strip()
 
 
 # ---- people and keys ----
@@ -164,7 +157,8 @@ def _edit_users(action: str, **what) -> Iterator[dict]:
 
 
 def _models(models) -> list[str]:
-    return sorted({check_name(m, "model") for m in models or []})
+    names = sorted({check_name(m, "model") for m in models or []})
+    return [] if "all" in names else names
 
 
 def _networks(nets) -> list[str]:
@@ -172,6 +166,10 @@ def _networks(nets) -> list[str]:
         return [str(ipaddress.ip_network(n, strict=False)) for n in nets or []]
     except ValueError as e:
         raise ShareError(str(e))
+
+
+def _until(t: Optional[float]) -> str:
+    return time.strftime("%d %b %Y", time.localtime(t)) if t else "never"
 
 
 def _expiry(days: Optional[float]) -> Optional[float]:
@@ -231,50 +229,60 @@ def add_user(name: str, **settings) -> None:
         users[name] = user
 
 
-def change_user(name: str, **settings) -> None:
+def change_user(name: str, **settings) -> bool:
+    """Whether anything was different."""
     before = _known(load_users(), name)
     settings = {k: v for k, v in settings.items() if v is not None and before.get(k) != (_models(v) if k == "models" else v)}
     if not settings:
-        return
+        return False
     with _edit_users("user changed", user=name, **settings) as users:
         _settings(_known(users, name), settings)
+    return True
 
 
-def remove_user(name: str) -> None:
+def remove_user(name: str) -> int:
+    """How many working keys end with it."""
     with _edit_users("user removed", user=name) as users:
-        _known(users, name)
+        working = sum(not key_state(k) for k in _known(users, name)["keys"].values())
         del users[name]
+    return working
 
 
 def create_key(name: str, label: str = "default", days: Optional[float] = None, models=None, networks=None) -> tuple[str, str]:
     """(key id, key). The key itself is returned only here and cannot be read back."""
     check_name(label, "label")
-    key_id, models, networks = _key_id(), _models(models), _networks(networks)
-    with _edit_users("key created", user=name, key=key_id, label=label, models=models or None, networks=networks or None) as users:
+    key_id, models, networks, expires = _key_id(), _models(models), _networks(networks), _expiry(days)
+    with _edit_users("key created", user=name, key=key_id, label=label, expires=_until(expires), models=models or None, networks=networks or None) as users:
         user = _known(users, name)
         if any(k["label"] == label and not key_state(k) for k in user["keys"].values()):
-            raise ShareError(f"{name} already has a working key called {label}; rotate it, or give another --label")
-        key = _new_key(user, key_id, label, _expiry(days), models, networks)
+            raise ShareError(f"{name} already has a working key called {label}; rotate that one, or choose another label")
+        key = _new_key(user, key_id, label, expires, models, networks)
     return key_id, key
 
 
 def rotate_key(key_id: str, grace_hours: float = GRACE_HOURS, days: Optional[float] = None) -> tuple[str, str]:
-    """A new key with the same label and permissions. The old one works for ``grace_hours`` more, so that programs can change over."""
+    """A new key with the same label, permissions and length of life (or ``days``). The old one works for ``grace_hours`` more, so that programs can change over."""
     if grace_hours < 0:
         raise ShareError("the overlap cannot be negative")
-    new_id = _key_id()
-    with _edit_users("key rotated", key=key_id, new_key=new_id, grace_hours=grace_hours) as users:
+    new_id, (name, k) = _key_id(), _find_key(load_users(), key_id)
+    if days is None:
+        days = (k["expires"] - k["created"]) / 86400 if k["expires"] else 0
+    expires = _expiry(days)
+    with _edit_users("key rotated", user=name, key=key_id, new_key=new_id, expires=_until(expires), grace_hours=grace_hours) as users:
         name, old = _find_key(users, key_id)
         if key_state(old):
             raise ShareError(f"{key_id} is {key_state(old)}; create a new key instead")
-        key = _new_key(users[name], new_id, old["label"], _expiry(days), old["models"], old["networks"])
+        if old.get("replaced_by"):
+            raise ShareError(f"{key_id} was already replaced by {old['replaced_by']}")
+        key = _new_key(users[name], new_id, old["label"], expires, old["models"], old["networks"])
+        old["replaced_by"] = new_id
         until = time.time() + 3600 * grace_hours
         old["expires"] = min(old["expires"] or until, until)
     return new_id, key
 
 
 def revoke_key(key_id: str) -> None:
-    with _edit_users("key revoked", key=key_id) as users:
+    with _edit_users("key revoked", user=_find_key(load_users(), key_id)[0], key=key_id) as users:
         _, k = _find_key(users, key_id)
         k["revoked"] = k["revoked"] or time.time()
 
@@ -299,15 +307,20 @@ def save_last_used(times: dict) -> None:
 
 # ---- chat servers ----
 
+def proof(token: str, text: str) -> str:
+    """Shows that a chat server knows its token without sending it: another program can have taken the port of a server that was killed."""
+    return hmac.new(token.encode(), b"chat server " + text.encode(), hashlib.sha256).hexdigest()
+
+
 class Announcement:
     """Tells the gateway about this chat server, for as long as it runs."""
 
-    def __init__(self, share: str, host: str, port: int, info: dict):
+    def __init__(self, share: str, host: str, port: int, info: dict, token: str = ""):
         self.path = root() / "endpoints" / f"{os.environ.get('SLURM_JOB_ID') or f'{host}-{port}'}.json"
         self.path.parent.mkdir(mode=0o700, exist_ok=True)
         end = os.environ.get("SLURM_JOB_END_TIME", "")
-        self.record = {"id": self.path.stem, "share": share, "host": host, "port": port, "model": info.get("model"), "adapter": info.get("adapter"),
-                       "engine": info.get("engine", "transformers"), "context": info.get("context"), "started": time.time(), "ends": float(end) if end.isdigit() else None}
+        self.record = {"id": self.path.stem, "token": token, "media": len(info.get("modalities") or []) > 1, "share": share, "host": host, "port": port, "model": info.get("model"), "adapter": info.get("adapter"),
+                       "engine": info.get("engine", "transformers"), "context": info.get("context"), "answer": info.get("answer"), "copies": info.get("copies") or 1, "started": time.time(), "ends": float(end) if end.isdigit() else None}
         self._stop = threading.Event()
 
     def _beat(self) -> None:
@@ -360,6 +373,16 @@ def save_gateway(record: dict) -> None:
     _write(root() / "gateway.json", json.dumps({**record, "seen": time.time()}))
 
 
+def claim_gateway(record: dict) -> None:
+    """Write down that this gateway runs, unless another one does. Two would each allow the full limits."""
+    d = root()
+    with _locked(d):
+        g = gateway_state()
+        if g and (g["pid"], g["node"]) != (record["pid"], record["node"]):
+            raise ShareError(f"a gateway already runs on {g['node']}, port {g['port']} (process {g['pid']}); stop it first, because the limits are counted in one place")
+        save_gateway({**record, "servers": []})
+
+
 def gateway_state(now: Optional[float] = None) -> Optional[dict]:
     """The running gateway, or None. ``here`` says it runs on this machine, ``stops`` that it can be asked to stop from another one."""
     try:
@@ -395,7 +418,7 @@ def stop_gateway() -> str:
         _write(_stop_file(), json.dumps({k: g[k] for k in ("pid", "node", "started")}))
     else:
         raise ShareError(f"this gateway was started by an older ExaAI and can only be stopped on {g['node']}: kill {g['pid']}")
-    end = time.monotonic() + (10 if g["here"] else STOP_WAIT_S)
+    end = time.monotonic() + (25 if g["here"] else STOP_WAIT_S)          # answers in progress are finished first
     while time.monotonic() < end:
         now = gateway_state()
         if not now or now["pid"] != g["pid"] or now["node"] != g["node"]:
@@ -417,14 +440,24 @@ def _day(t: float) -> str:
     return time.strftime("%Y-%m-%d", time.localtime(t))
 
 
-def record_use(user: str, key: str, model: str, tokens_in: int, tokens_out: int, seconds: float, status: int, endpoint: str, request: str, now: Optional[float] = None) -> None:
+def record_use(user: str, key: str, model: str, tokens_in: int, tokens_out: int, seconds: float, status: int, endpoint: str, request: str, now: Optional[float] = None,
+               first: Optional[float] = None, code: str = "") -> None:
+    """One line for one request: who, which model, how long and how it ended; never the question or the answer. ``first`` is the time to the first word."""
+    _append({"request": request, "user": user, "key": key, "model": model, "in": tokens_in, "out": tokens_out,
+             "s": round(seconds, 2), "status": status, "endpoint": endpoint, **({} if first is None else {"first": round(first, 3)}), **({"code": code} if code else {})}, now)
+
+
+def record_refused(user: str, model: str, status: int, code: str, n: int = 1, now: Optional[float] = None) -> None:
+    """``n`` requests that were over a limit. They reached no model, so they do not count as use."""
+    _append({"request": "", "user": user, "model": model, "status": status, "code": code, "n": n}, now)
+
+
+def _append(record: dict, now: Optional[float]) -> None:
     now = time.time() if now is None else now
     d = root() / "usage"
     d.mkdir(mode=0o700, exist_ok=True)
-    line = json.dumps({"t": round(now, 1), "request": request, "user": user, "key": key, "model": model, "in": tokens_in, "out": tokens_out,
-                       "s": round(seconds, 2), "status": status, "endpoint": endpoint})
     with open(d / f"{_day(now)}.jsonl", "a") as f:
-        f.write(line + "\n")
+        f.write(json.dumps({"t": round(now, 1), **record}) + "\n")
 
 
 _READ: dict = {}                                                  # {file: (size, totals)}: a past day is read once
@@ -444,6 +477,8 @@ def _read_day(day: str) -> dict:
     for line in lines:
         try:
             r = json.loads(line)
+            if "n" in r:                                       # over a limit: no use
+                continue
             u = out.setdefault(r["user"], {"requests": 0, "in": 0, "out": 0, "tokens": 0, "errors": 0})
             u["requests"] += 1
             u["in"] += r["in"]

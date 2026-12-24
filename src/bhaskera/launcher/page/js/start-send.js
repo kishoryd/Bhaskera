@@ -121,6 +121,13 @@ function formData(action) {
       f.engine = sv.engine || "ray";
       if (launchForm.shareOn && (sv.share || "").trim()) f.share = sv.share.trim();
       if (sv.restart) f.auto_restart = true;
+      if (f.engine === "vllm") {
+        if (!(parseInt(sv.nodes, 10) > 1)) {
+          if (sv.spec) f.speculative = true;
+          if (sv.cpu) f.cpu_cache = true;
+        }
+        if (sv.apart === false) f.mix_thinking = true;
+      }
       f.four_bit = !!sv.four;
       if (parseInt(sv.nodes, 10) > 1) f.nodes = sv.nodes;
       if (f.engine !== "auto" && (sv.gpus || sv.tp)) {

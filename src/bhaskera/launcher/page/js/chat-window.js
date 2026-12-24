@@ -111,6 +111,7 @@ function renderChat() {
   chat.media = (cur.serve.modalities || []).filter(function (m) {
     return m !== "text";
   });
+  $("#chat-thinkrow").hidden = !cur.serve.thinking;
   $("#chat-attachbtn").hidden = !chat.media.length;
   $("#chat-file").accept = chat.media
     .map(function (m) {
@@ -351,10 +352,41 @@ function scrollChat() {
   var m = $("#chat-msgs");
   m.scrollTop = m.scrollHeight;
 }
+/* true when "Think before answering" is on and this server can keep the thinking apart */
+function wantsThinking(id) {
+  return (
+    $("#chat-think").checked &&
+    serveJobs().some(function (j) {
+      return j.id === id && j.serve && j.serve.thinking;
+    })
+  );
+}
+/* the model's thinking, folded away above the answer; returns the element the answer goes in */
+function thoughtBox(el) {
+  var box = document.createElement("details"),
+    head = document.createElement("summary"),
+    body = document.createElement("div"),
+    answer = document.createElement("div");
+  box.className = "thought";
+  head.textContent = "Thinking";
+  box.appendChild(head);
+  box.appendChild(body);
+  el.appendChild(box);
+  el.appendChild(answer);
+  return { body: body, answer: answer };
+}
 function streamAnswer(history, useAdapter, el, job) {
   var ctrl = new AbortController();
   chat.ctrls.push(ctrl);
-  var text = "";
+  var text = "",
+    out = el,
+    thought = null;
+  function finish() {
+    if (thought && !text)
+      out.textContent =
+        "[The model was still thinking when it ran out of room. Turn off Think before answering, or ask again.]";
+    return text;
+  }
   return fetch("api/chat?job=" + encodeURIComponent(job || chat.job), {
     method: "POST",
     signal: ctrl.signal,
@@ -365,6 +397,7 @@ function streamAnswer(history, useAdapter, el, job) {
       use_adapter: useAdapter,
       max_tokens: parseInt($("#chat-max").value, 10),
       temperature: parseFloat($("#chat-temp").value),
+      thinking: wantsThinking(job || chat.job),
     }),
   })
     .then(function (res) {
@@ -381,20 +414,29 @@ function streamAnswer(history, useAdapter, el, job) {
         buf = "";
       function pump() {
         return reader.read().then(function (r) {
-          if (r.done) return text;
+          if (r.done) return finish();
           buf += dec.decode(r.value, { stream: true });
           var lines = buf.split("\n");
           buf = lines.pop();
           for (var i = 0; i < lines.length; i++) {
             if (lines[i].indexOf("data: ") !== 0) continue;
             var d = lines[i].slice(6);
-            if (d === "[DONE]") return text;
+            if (d === "[DONE]") return finish();
             var j = JSON.parse(d);
             if (j.error) throw new Error(j.error);
-            var c = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-            if (c) {
-              text += c;
-              el.textContent = text;
+            var delta = (j.choices && j.choices[0] && j.choices[0].delta) || {};
+            if (delta.reasoning) {
+              if (!thought) {
+                thought = thoughtBox(el);
+                out = thought.answer;
+              }
+              thought.body.textContent += delta.reasoning;
+              scrollChat();
+            }
+            if (delta.content) {
+              text += delta.content;
+              if (thought) text = text.replace(/^\s+/, "");
+              out.textContent = text;
               scrollChat();
             }
           }
@@ -405,7 +447,7 @@ function streamAnswer(history, useAdapter, el, job) {
     })
     .catch(function (e) {
       if (e.name !== "AbortError")
-        el.textContent = (text ? text + "\n" : "") + "[could not get an answer: " + e.message + "]";
+        out.textContent = (text ? text + "\n" : "") + "[could not get an answer: " + e.message + "]";
       return text;
     });
 }

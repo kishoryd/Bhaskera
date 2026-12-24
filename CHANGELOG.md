@@ -4,6 +4,27 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 
 ## [1.0.0]
 
+### Next
+
+**Serving**
+
+- vLLM keeps what a model thinks apart from its answer, in the chat and through API keys. Turn on Think before answering
+  in the chat to see it.
+- New switches for vLLM: speculative decoding (`--speculative`) and a cache in CPU memory (`--cpu-cache`).
+- Many questions sent at the same moment are all answered. Before, some connections were dropped.
+- A Monitoring page for shared models: speed, load, failures, warnings and the last requests, by model and by person.
+  `bhaskera-gateway monitor` prints the same numbers.
+- API keys are safer: every chat server has its own secret, vLLM fetches no addresses, and one person's requests can no longer
+  slow down everybody else's. Start the gateway and the shared models again after the update.
+- Clearer errors through API keys: a wrong model name is answered with the names a key can use, and `reasoning_effort` turns
+  thinking on.
+- A person who closes the connection frees the model at once, and stopping the gateway lets answers in progress finish.
+- Shared models answer many people much faster: each copy of a model works on up to 128 questions at a time instead of 32,
+  and people wait in the order they came. Qwen3-14B on one node gives 6,700 tokens/s with 256 people.
+- `keys rotate` keeps the old key's length of life.
+- The thinking of Param2 and Sarvam-30B stays out of their answers, and a model that vLLM cannot run is refused before it loads.
+- A model on several nodes runs in a Ray cluster that other users of the nodes cannot join.
+
 ### 2026-12-24.2
 
 **Serving**

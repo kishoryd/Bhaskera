@@ -60,13 +60,13 @@ def test_the_gateway_finds_a_shared_vllm_server(server):
         time.sleep(0.3)
     e = share.endpoints()[0]
     assert (e["id"], e["share"], e["engine"], e["context"]) == ("77", "team", "vllm", 4096)
-    pool = gateway.Pool(share.gateway_secret())
+    pool = gateway.Pool()
     pool._find = lambda: [{**r, "host": "127.0.0.1"} for r in share.endpoints()]
     pool.refresh()
     assert pool.names() == ["team"]
     import http.client
     c = http.client.HTTPConnection("127.0.0.1", e["port"], timeout=20)
     c.request("POST", "/v1/chat/completions", json.dumps({"model": "team", "messages": [{"role": "user", "content": "hi"}]}),
-              {"Content-Type": "application/json", share.GATEWAY_HEADER: share.gateway_secret()})
+              {"Content-Type": "application/json", share.GATEWAY_HEADER: e["token"]})
     r = c.getresponse()
     assert r.status == 200 and json.loads(r.read())["choices"][0]["message"]["content"] == "hello"

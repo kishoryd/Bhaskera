@@ -72,7 +72,7 @@ if [[ "$ENGINE" == "vllm" ]]; then
     fi
 fi
 
-export RAY_AUTH_MODE=disabled
+export RAY_AUTH_MODE=token RAY_AUTH_TOKEN="$(python -c 'import secrets; print(secrets.token_hex(32))')"      # others on these nodes cannot use this Ray
 
 nodes=($(scontrol show hostnames "$SLURM_JOB_NODELIST"))
 head_node="${nodes[0]}"

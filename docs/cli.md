@@ -738,10 +738,12 @@ Share served models with other people: API keys, limits and load balancing. See 
 
 | Command | What it does |
 |---|---|
-| `run [--host H] [--port P] [--cert C --key K]` | start the gateway (this machine only, unless `--host` is given) |
+| `run [--host H] [--port P] [--cert C --key K] [--allow-http] [--per-server N] [--trusted-proxy ADDRESS]` | start the gateway (this machine only, unless `--host` is given) |
+| `stop` | stop the gateway, whichever login node it runs on |
 | `users add\|set\|off\|on\|remove <name>`, `users list` | people and their limits |
 | `keys create <name>`, `keys rotate\|revoke <key id>`, `keys list` | API keys |
 | `usage [--days N]` | requests and tokens per person |
+| `monitor [--period hour\|day\|week\|month] [--user NAME] [--model NAME] [--requests N]` | speed, load, failures and warnings, and the last N requests |
 | `servers` | chat servers running now |
 | `audit [--last N]` | changes to people and keys |
 
@@ -889,7 +891,7 @@ Recommend a way to fine-tune a model on this cluster.
 A chat server for a trained model (Ray Serve, vLLM or plain transformers).
 
 ```
-bhaskera-serve [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--store STORE] [--port PORT] [--dtype DTYPE] [--4bit] [--max-new-tokens-cap CAP] [--trust-remote-code] [--engine {ray,vllm,auto,transformers}] [--replicas REPLICAS] [--tensor-parallel TP] [--gpus GPUS] [--nodes NODES] [--max-model-len MAX_LEN] [--context-len CONTEXT_LEN] [--users USERS] [--auto-restart] [--share NAME] [--tool-parser PARSER]
+bhaskera-serve [-h] [--run RUN] [--model MODEL] [--adapter ADAPTER] [--store STORE] [--port PORT] [--dtype DTYPE] [--4bit] [--max-new-tokens-cap CAP] [--trust-remote-code] [--engine {ray,vllm,auto,transformers}] [--replicas REPLICAS] [--tensor-parallel TP] [--gpus GPUS] [--nodes NODES] [--max-model-len MAX_LEN] [--context-len CONTEXT_LEN] [--users USERS] [--auto-restart] [--share NAME] [--tool-parser PARSER] [--reasoning-parser PARSER] [--speculative] [--cpu-cache [GIB]]
 ```
 
 Chat with a fine-tuned model.
@@ -903,7 +905,7 @@ Chat with a fine-tuned model.
 | `--port PORT` | default: 8000 + (Slurm job id mod 1000) |
 | `--dtype DTYPE` | model precision (default bfloat16) |
 | `--4bit` | load the base model in 4 bits (less memory, a little less accurate) |
-| `--max-new-tokens-cap CAP` | longest answer the server allows, in tokens |
+| `--max-new-tokens-cap CAP` | longest answer the server allows, in tokens (default 1024, or 16384 for people with an API key) |
 | `--trust-remote-code` | allow the model's own Python code |
 | `--engine {ray,vllm,auto,transformers}` | ray (default): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm: batching and paged attention, and the way to serve a model that needs several nodes; auto: pick one from the model and --context-len (see serve_pick.py); transformers: one plain copy, one answer at a time |
 | `--replicas REPLICAS` | copies of the model (default: one per GPU with ray, one with the others) |
@@ -916,6 +918,9 @@ Chat with a fine-tuned model.
 | `--auto-restart` | start the server again, for the time it had left, if it crashes or its node fails |
 | `--share NAME` | let other people use this model under NAME, through `bhaskera-gateway` and their API keys (runs on vLLM) |
 | `--tool-parser PARSER` | with `--share` and vLLM: how the model writes tool calls, as a vLLM parser name, or `none` (default: read from the model) |
+| `--reasoning-parser PARSER` | vLLM: how the model marks its thinking, which is then kept apart from the answer, as a vLLM parser name, or `none` (default: read from the model) |
+| `--speculative` | vLLM, one node: guess the next words from the conversation; faster when answers repeat it, as in editing code or summarising, but slower for free writing with many people at once |
+| `--cpu-cache [GIB]` | vLLM, one node: keep earlier conversations in this much CPU memory, so that long ones continue faster (without a number: a quarter of the node's memory) |
 
 ### python -m bhaskera.launcher.serve_pick
 

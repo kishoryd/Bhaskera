@@ -1527,6 +1527,7 @@ class Launcher:
                 raise LaunchError(str(e))
         if form.get("auto_restart") is True:
             args.append("--auto-restart")
+        args += self._vllm_args(form, engine)
         nodes = _int(form.get("nodes"), "nodes", 1, 64, required=False)
         if nodes and nodes > 1:
             args += ["--nodes", str(nodes)]
@@ -1567,6 +1568,19 @@ class Launcher:
             users = _int(form.get("users"), "users", 1, 100000, required=False)
             if users:
                 args += ["--users", str(users)]
+        return args
+
+    def _vllm_args(self, form: dict, engine: str) -> list[str]:
+        """The switches only vLLM has."""
+        args = ["--speculative"] if form.get("speculative") is True else []
+        if form.get("cpu_cache") is True:
+            args.append("--cpu-cache")
+        if args and (_int(form.get("nodes"), "nodes", 1, 64, required=False) or 1) > 1:
+            raise LaunchError("speculative decoding and the CPU cache work for a model on one node")
+        if form.get("mix_thinking") is True:
+            args += ["--reasoning-parser", "none"]
+        if args and engine != "vllm":
+            raise LaunchError("these settings need vLLM: choose vLLM as the engine")
         return args
 
     def _eval_args(self, form: dict) -> list[str]:

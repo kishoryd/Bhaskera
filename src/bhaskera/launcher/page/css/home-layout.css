@@ -190,7 +190,7 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
-:is(#depsec, #readysec, #evsec, #evjobsec, #cmpsec) th.num {
+:is(#depsec, #readysec, #evsec, #evjobsec, #cmpsec, #mo-main) th.num {
   text-align: right;
 }
 :is(#depsec, #readysec, #evsec, #evjobsec) tbody tr:last-child td {
@@ -438,6 +438,13 @@ div.xempty {
   justify-content: space-between;
   color: var(--tx2);
   font-size: 14px;
+}
+.pset .tgl {
+  justify-content: flex-start;
+  margin-top: 10px;
+}
+.pset .tgl[hidden] {
+  display: none;
 }
 .pset input[type="range"] {
   width: 100%;

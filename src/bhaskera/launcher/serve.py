@@ -36,6 +36,7 @@ import http.client
 import http.server
 import json
 import os
+import secrets
 import socket
 import sys
 import threading
@@ -43,7 +44,7 @@ import time
 from pathlib import Path
 from typing import Iterator, Optional
 
-from . import hub_guard, openai_api, share
+from . import asker, hub_guard, openai_api, share
 
 MAX_BODY = 96 * 1024 * 1024                  # room for the media of a conversation, as base64
 MAX_MESSAGES = 50
@@ -129,7 +130,7 @@ def decode_media(kind: str, data) -> tuple[bytes, str]:
     return raw, ext
 
 
-def parse_request(body: dict, cap: int = MAX_NEW_TOKENS_CAP) -> dict:
+def parse_request(body: dict, cap: Optional[int] = None) -> dict:
     """Check a chat request and fill in defaults."""
     messages = body.get("messages")
     if not isinstance(messages, list) or not messages:
@@ -177,7 +178,7 @@ def parse_request(body: dict, cap: int = MAX_NEW_TOKENS_CAP) -> dict:
             raise RequestError(f"{name} must be a number")
         return min(max(v, lo), hi)
 
-    return {"messages": clean, "media": sorted(kinds), "max_tokens": int(number("max_tokens", 256, 1, cap)),
+    return {"messages": clean, "media": sorted(kinds), "max_tokens": int(number("max_tokens", 256, 1, cap or MAX_NEW_TOKENS_CAP)),
             "temperature": float(number("temperature", 0.7, 0.0, 2.0)), "top_p": float(number("top_p", 0.9, 0.05, 1.0)),
             "stream": bool(body.get("stream", False)), "use_adapter": bool(body.get("use_adapter", True)),
             "thinking": bool(body.get("thinking", False))}
@@ -353,9 +354,24 @@ class ModelHost:
             raise RuntimeError(str(errors[0])[:300])
 
 
+def _is_thought(piece: str) -> bool:
+    from .serve_vllm import Thought
+    return isinstance(piece, Thought)
+
+
 def _chunk(content: str, finish: Optional[str] = None) -> bytes:
-    delta = {"content": content} if content else {}
+    delta = {"reasoning" if _is_thought(content) else "content": content} if content else {}
     return ("data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n").encode()
+
+
+def _tokens_so_far(line: bytes) -> int:
+    """vLLM's own count, when this line of the stream carries it; else 0."""
+    if b'"completion_tokens"' not in line:
+        return 0
+    try:
+        return int((json.loads(line[6:]).get("usage") or {}).get("completion_tokens") or 0)
+    except (ValueError, AttributeError, TypeError):
+        return 0
 
 
 class Stats:
@@ -409,10 +425,11 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
 
     host = None
     info: dict = {}
-    cap = MAX_NEW_TOKENS_CAP
+    cap: Optional[int] = None           # the longest answer; without it 1024 tokens here and 16384 through the gateway
     stats: Optional[Stats] = None
     peer_check = None
-    gateway_secret = ""                # set in shared mode: requests from the gateway carry it
+    token = ""                         # set in shared mode: requests from the gateway carry it
+    protocol_version = "HTTP/1.1"
     server_version = "bhaskera-serve"
 
     def log_message(self, *args):
@@ -424,13 +441,15 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
 
     def _allowed(self) -> bool:
         given = self.headers.get(share.GATEWAY_HEADER, "")
         self.from_gateway = False
-        if self.gateway_secret and given and hmac.compare_digest(given.encode(), self.gateway_secret.encode()):
+        if self.token and given and hmac.compare_digest(given.encode(), self.token.encode()):
             self.from_gateway = True
             return True
         if not self.peer_check(self.client_address, self.connection.getsockname()[:2]):
@@ -442,10 +461,17 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
+        if self.token and self.headers.get(share.PROVE_HEADER):
+            return self._json(200, {"proof": share.proof(self.token, self.headers[share.PROVE_HEADER])})
         if not self._allowed():
             return
         if self.path == "/health":
             out = {"status": "ready", **self.info, "metrics": self.stats.snapshot()}
+            if self.from_gateway:
+                if hasattr(self.host, "alive") and not self.host.alive():
+                    return self._json(503, {**out, "status": "the engine does not answer"})
+                if hasattr(self.host, "load"):
+                    out["load"] = self.host.load()
             if hasattr(self.host, "replicas"):
                 try:
                     out["replicas_state"] = self.host.replicas()
@@ -457,6 +483,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
+        self.close_connection = True                           # one question on a connection: what a refusal leaves unread is never taken for a request
         if not self._allowed():
             return
         if self.path != "/v1/chat/completions":
@@ -500,18 +527,26 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise openai_api.BadRequest("the request is not a JSON object")
-            request = openai_api.clean(body, openai_api.MAX_ANSWER if self.cap == MAX_NEW_TOKENS_CAP else self.cap, self.info.get("modalities", ["text"]), self.host.tools)
+            request = openai_api.clean(body, self.cap or openai_api.MAX_ANSWER, self.info.get("modalities", ["text"]),
+                                       self.host.tools, getattr(self.host, "switch", "on-off"))
         except openai_api.BadRequest as e:
             return self._json(400, e.body())
         except ValueError:
             return self._json(400, {"error": "the request is not JSON"})
+        except Exception:                                      # a shape nobody thought of is the caller's mistake, not a broken server
+            return self._json(400, {"error": "the request could not be read"})
         started, progress = self.stats.begin(), _Progress()
         conn = None
         try:
             try:
-                conn, answer = self.host.ask(request)
+                conn, answer = self.host.ask(request, self.connection)
+            except asker.Gone:
+                self.close_connection = True
+                return None
+            except TimeoutError:
+                return self._json(504, {"error": "the engine took too long"})
             except (OSError, http.client.HTTPException) as e:
-                return self._json(500, {"error": f"cannot reach the engine: {e}"})
+                return self._json(503, {"error": f"cannot reach the engine: {e}"})
             if (answer.getheader("Content-Type") or "").startswith("text/event-stream"):
                 self._pass_stream(answer, started, progress)
             else:
@@ -537,18 +572,19 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(answer.status)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")                # the end of the stream; sets close_connection too
         self.end_headers()
-        self.close_connection = True
-        while line := answer.readline():
-            if line.startswith(b"data: [DONE]"):
-                progress.ok = True
-            elif line.startswith(b"data: "):
-                if not progress.tokens:
-                    self.stats.first_token(started)
-                progress.tokens += 1
-            self.wfile.write(line)
-            if line == b"\n":
-                self.wfile.flush()
+        rest = b""
+        while data := answer.read1(65536):                     # all that has arrived, in one go
+            self.wfile.write(data)
+            *lines, rest = (rest + data).split(b"\n")
+            for line in lines:
+                if line.startswith(b"data: [DONE]"):
+                    progress.ok = True
+                elif line.startswith(b"data: "):
+                    if not progress.tokens:
+                        self.stats.first_token(started)
+                    progress.tokens = _tokens_so_far(line) or progress.tokens + 1
 
     def _refuse_unreadable_media(self, req: dict) -> bool:
         """Answer 400 and return True when the request has files this model cannot read."""
@@ -577,6 +613,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(_chunk(piece))
                 self.wfile.flush()
             self.wfile.write(_chunk("", "stop") + b"data: [DONE]\n\n")
+            progress.tokens = req.get("tokens") or progress.tokens
             progress.ok = True
         except (BrokenPipeError, ConnectionResetError):
             progress.ok = True  # the caller closed the page
@@ -595,14 +632,19 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
         except Exception as e:
             return self._json(500, {"error": str(e)})
         progress.ok = True
+        progress.tokens = req.get("tokens") or progress.tokens
+        message = {"role": "assistant", "content": "".join(p for p in pieces if not _is_thought(p))}
+        thoughts = "".join(p for p in pieces if _is_thought(p))
+        if thoughts:
+            message["reasoning"] = thoughts
         self._json(200, {"object": "chat.completion", "model": self.info.get("model"),
-                         "choices": [{"index": 0, "message": {"role": "assistant", "content": "".join(pieces)}, "finish_reason": "stop"}],
+                         "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
                          "bhaskera": {"adapter": req["use_adapter"] and bool(self.info.get("adapter")),
                                       "seconds": round(time.monotonic() - started, 2), "tokens": progress.tokens}})
 
 
 
-def make_handler(host, info: dict, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub_guard.same_user_peer, stats: Optional[Stats] = None):
+def make_handler(host, info: dict, cap: Optional[int] = None, peer_check=hub_guard.same_user_peer, stats: Optional[Stats] = None):
     """Request handler. ``host`` needs ``generate(req)`` yielding text pieces (see ModelHost); ``info`` is shown by /health.
     /health also carries ``metrics`` (see Stats) and, when ``host`` has ``replicas()``, the state of each model copy."""
     return type("Handler", (ChatRequestHandler,), {"host": host, "info": info, "cap": cap, "peer_check": staticmethod(peer_check),
@@ -612,27 +654,49 @@ def make_handler(host, info: dict, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub
 SHARE_AS = ""                           # the name given with --share: this server also answers the gateway (gateway.py)
 
 
-class _SharedServer(http.server.ThreadingHTTPServer):
+class _Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 128            # callers waiting to be let in; the default of 5 drops connections when many ask at the same moment
+
+
+class _SharedServer(_Server):
     """A chat server that other nodes can reach, for as long as it is announced to the gateway."""
 
     announcement = None
+    most = 1024                         # connections at the same time; the gateway sends far fewer
+
+    def process_request(self, request, client_address):
+        with self._count:
+            full = self._open >= self.most
+            self._open += not full
+        if full:
+            return self.shutdown_request(request)
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._count:
+                self._open -= 1
 
     def serve_forever(self, *args, **kw):
-        self.announcement = share.Announcement(SHARE_AS, socket.gethostname(), self.server_port, self.info).start()
+        self.announcement = share.Announcement(SHARE_AS, socket.gethostname(), self.server_port, {**self.info, "answer": self.RequestHandlerClass.cap}, self.RequestHandlerClass.token).start()
         try:
             super().serve_forever(*args, **kw)
         finally:
             self.announcement.stop()
 
 
-def serve(host, info: dict, port: int, cap: int = MAX_NEW_TOKENS_CAP, peer_check=hub_guard.same_user_peer) -> http.server.ThreadingHTTPServer:
+def serve(host, info: dict, port: int, cap: Optional[int] = None, peer_check=hub_guard.same_user_peer) -> http.server.ThreadingHTTPServer:
     handler = make_handler(host, info, cap, peer_check)
     if SHARE_AS:
-        handler.gateway_secret = share.gateway_secret()
+        handler.token = secrets.token_urlsafe(32)
+        handler.timeout = 60                                   # a silent connection does not hold a thread
         srv = _SharedServer(("0.0.0.0", port), handler)
+        srv._open, srv._count = 0, threading.Lock()
         srv.info = info
     else:
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
+        srv = _Server(("127.0.0.1", port), handler)
     srv.daemon_threads = True
     return srv
 
@@ -682,7 +746,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--port", type=int, help="default: 8000 + (Slurm job id mod 1000)")
     p.add_argument("--dtype", default="bfloat16", help="model precision (default bfloat16)")
     p.add_argument("--4bit", action="store_true", dest="four_bit", help="load the base model in 4 bits (less memory, a little less accurate)")
-    p.add_argument("--max-new-tokens-cap", type=int, default=MAX_NEW_TOKENS_CAP, dest="cap", help="longest answer the server allows, in tokens")
+    p.add_argument("--max-new-tokens-cap", type=int, dest="cap", help=f"longest answer the server allows, in tokens (default {MAX_NEW_TOKENS_CAP}, or {openai_api.MAX_ANSWER} for people with an API key)")
     p.add_argument("--trust-remote-code", action="store_true", dest="trust", help="allow the model's own Python code")
     p.add_argument("--engine", choices=("ray", "vllm", "auto", "transformers"), default=None,
                    help="ray (default; with --share: vllm): Ray Serve, one copy of the model per GPU, several answers at once, every feature; vllm: batching and paged attention, "
@@ -698,6 +762,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--auto-restart", action="store_true", dest="auto_restart", help="start the job again, for the time it had left, if the server crashes or its node fails (used by submit.sh and serve.sbatch)")
     p.add_argument("--share", default="", metavar="NAME", help="let other people use this model under NAME, through bhaskera-gateway and their API keys")
     p.add_argument("--tool-parser", default="auto", metavar="PARSER", help="with --share and vllm: how the model writes tool calls, as a vLLM parser name, or none (default: read from the model)")
+    p.add_argument("--reasoning-parser", default="auto", metavar="PARSER", help="vllm: how the model marks its thinking, which is then kept apart from the answer, as a vLLM parser name, or none (default: read from the model)")
+    p.add_argument("--speculative", action="store_true", help="vllm: guess the next words from the conversation; faster when answers repeat it, as in editing code or summarising, but slower for free writing with many people at once")
+    p.add_argument("--cpu-cache", type=int, nargs="?", const=0, default=None, metavar="GIB", help="vllm: keep earlier conversations in this much CPU memory, so that long ones continue faster (without a number: a quarter of the node's memory)")
     return p
 
 
@@ -746,10 +813,11 @@ def _attention_heads(model: str) -> int:
 
 
 def _check_gpu_split(model: str, tp: int, nodes: int) -> None:
-    """vLLM splits the attention heads over GPUs: refuse a GPU count that does not divide them."""
+    """vLLM splits the attention heads over GPUs: refuse a GPU count that does not divide them, or a model that cannot be split."""
     from . import serve_pick
+    from .openai_api import _model_type
     per_copy = tp or (_gpus_on_node() if nodes > 1 else 1)
-    problem = serve_pick.split_problem(_attention_heads(model), per_copy)
+    problem = serve_pick.split_problem(_attention_heads(model), per_copy) or serve_pick.one_gpu_problem(_model_type(model), per_copy)
     if problem:
         raise _UsageError(problem)
 
@@ -766,7 +834,8 @@ def _run_vllm(args, model, adapter, port, tp, nodes) -> int:
     _check_replicas(args.replicas, gpus_per_copy, nodes)
     return serve_vllm.run(model, adapter, port, tensor_parallel=gpus_per_copy, pipeline_parallel=nodes,
                           max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
-                          four_bit=args.four_bit, replicas=args.replicas, tool_parser=args.tool_parser)
+                          four_bit=args.four_bit, replicas=args.replicas, tool_parser=args.tool_parser,
+                          reasoning_parser=args.reasoning_parser, speculative=args.speculative, cpu_cache=args.cpu_cache)
 
 
 def _check_replicas(replicas: int, gpus_per_copy: int, nodes: int) -> None:
@@ -834,7 +903,13 @@ def _serve(args) -> int:
         print(serve_pick.render(choice, os.path.basename(model.rstrip("/"))), flush=True)
         engine, tp, nodes = choice["engine"], choice["tensor_parallel"], max(nodes, choice["nodes"])
         args.max_len = args.max_len or args.context_len
+    if args.engine != "vllm" and (args.speculative or args.cpu_cache is not None):
+        raise _UsageError("--speculative and --cpu-cache need --engine vllm")
     if engine == "vllm":
+        from .serve_vllm import model_problem
+        problem = model_problem(model)
+        if problem:
+            raise _UsageError(problem + ("; it cannot be shared with API keys. You can chat with it yourself with --engine ray" if SHARE_AS else "; use --engine ray"))
         _check_gpu_split(model, tp, nodes)
     if engine == "ray":
         return _run_ray(args, model, adapter, port, tp)

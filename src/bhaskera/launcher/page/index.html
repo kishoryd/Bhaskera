@@ -28,6 +28,7 @@
         evaluate: "evaluation",
         serve: "inference",
         access: "access",
+        monitoring: "monitoring",
         registry: "models",
         datasets: "datasets",
         cluster: "cluster",
@@ -125,6 +126,7 @@
         <path d="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7zM2.5 4.5L8 7.5l5.5-3M8 7.5v7" />
       </symbol>
       <symbol id="i-mon" viewBox="0 0 16 16"><path d="M1.5 8.5h3l2-4 3 8 2-4h3" /></symbol>
+      <symbol id="i-gauge" viewBox="0 0 16 16"><path d="M2.6 12.5a6.2 6.2 0 1 1 10.8 0M8 9.5l2.8-3.3" /></symbol>
       <symbol id="i-chart" viewBox="0 0 16 16"><path d="M2 2v12h12M4.5 10.5l3-3.5 2.5 2 3.5-4.5" /></symbol>
       <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4" /></symbol>
       <symbol id="i-chevl" viewBox="0 0 16 16"><path d="M10 4L6 8l4 4" /></symbol>
@@ -299,6 +301,9 @@
       >
       <button type="button" class="ni topi" data-go="access" data-nav="access"
         ><svg class="ic"><use href="#i-key" /></svg><span class="nl">API access</span></button
+      >
+      <button type="button" class="ni topi" data-go="monitoring" data-nav="monitoring"
+        ><svg class="ic"><use href="#i-gauge" /></svg><span class="nl">Monitoring</span></button
       >
       <div class="nsep"></div>
       <button type="button" class="ni topi" data-go="cluster" data-nav="cluster"
@@ -578,6 +583,13 @@
                       ><option value="512">512 tokens</option
                       ><option value="1024">1024 tokens</option></select
                     >
+                    <label class="tgl" id="chat-thinkrow" hidden
+                      ><input id="chat-think" type="checkbox" role="switch" /><span
+                        class="tgl-t"
+                        aria-hidden="true"
+                      ></span
+                      ><span>Think before answering</span></label
+                    >
                   </div>
                 </aside>
                 <div class="pmain">
@@ -782,6 +794,147 @@
               ><div id="pg-ag"></div>
             </section>
           </div>
+          <div class="view" data-view="monitoring" hidden>
+            <div class="phead phbtn"
+              ><div
+                ><h1>Monitoring</h1
+                ><p>Speed, load and failures of the models you share. Questions and answers are never recorded.</p></div
+              >
+              <div class="phact" id="mo-filters"
+                ><select class="vsel" id="mo-model" aria-label="Model"></select
+                ><select class="vsel" id="mo-user" aria-label="Person"></select
+                ><select class="vsel" id="mo-period" aria-label="Period"
+                  ><option value="hour">Last hour</option
+                  ><option value="day" selected>Last 24 hours</option
+                  ><option value="week">Last 7 days</option
+                  ><option value="month">Last 30 days</option></select
+                ></div
+              ></div
+            >
+            <div id="mo-warn" role="status"></div>
+            <section class="dt" id="mo-none" hidden
+              ><div class="xempty"
+                ><b>No model has been shared yet</b>Share a model and give someone an API key. Their requests show
+                here.<br /><button type="button" class="btn moshare" data-go="access">Open API access</button></div
+              ></section
+            >
+            <div id="mo-main" hidden>
+              <section class="ackpi mokpi" aria-label="Summary"
+                ><div class="kpi"><span>Requests</span><b id="mo-k-r">–</b><div class="sub" id="mo-k-r-s"></div></div
+                ><div class="kpi"><span>Failed</span><b id="mo-k-f">–</b><div class="sub" id="mo-k-f-s"></div></div
+                ><div class="kpi"
+                  ><span>Time to the first word</span><b id="mo-k-w">–</b><div class="sub" id="mo-k-w-s"></div></div
+                ><div class="kpi"
+                  ><span>Time for the whole answer</span><b id="mo-k-a">–</b><div class="sub" id="mo-k-a-s"></div></div
+                ><div class="kpi"><span>Tokens</span><b id="mo-k-t">–</b><div class="sub" id="mo-k-t-s"></div></div
+              ></section>
+              <div class="hgrid mogrid"
+                ><section class="hcard vcard"
+                  ><div class="hch"
+                    ><div><h2>Requests</h2><span class="vsub">How many were asked, and how they ended</span></div
+                    ><span class="mkeys"
+                      ><span><i class="mkey a"></i>Answered</span><span><i class="mkey w"></i>Turned away</span
+                      ><span><i class="mkey f"></i>Failed</span></span
+                    ></div
+                  ><div class="vbody" id="mo-c-req"></div></section
+                ><section class="hcard vcard"
+                  ><div class="hch"
+                    ><div><h2>Tokens</h2><span class="vsub">Read in questions and written in answers</span></div
+                    ><span class="mkeys"
+                      ><span><i class="mkey a"></i>Answers</span><span><i class="mkey g"></i>Questions</span></span
+                    ></div
+                  ><div class="vbody" id="mo-c-tok"></div></section
+                ><section class="hcard vcard"
+                  ><div class="hch"
+                    ><div
+                      ><h2>Time to the first word</h2
+                      ><span class="vsub">How long people wait before the answer begins</span></div
+                    ><span class="mkeys"
+                      ><span><i class="mkey a"></i>Typical</span><span><i class="mkey g"></i>Slowest 5%</span></span
+                    ></div
+                  ><div class="vbody" id="mo-c-first"></div></section
+                ><section class="hcard vcard"
+                  ><div class="hch"
+                    ><div
+                      ><h2>Time for the whole answer</h2
+                      ><span class="vsub">From the question to the last word</span></div
+                    ><span class="mkeys"
+                      ><span><i class="mkey a"></i>Typical</span><span><i class="mkey g"></i>Slowest 5%</span></span
+                    ></div
+                  ><div class="vbody" id="mo-c-total"></div></section
+              ></div>
+              <section class="dt" aria-labelledby="mo-srv-h"
+                ><div class="dth"
+                  ><h2 id="mo-srv-h">Chat servers now</h2
+                  ><span>When requests wait and the GPU cache is full, start another server</span></div
+                >
+                <div class="tw"
+                  ><table class="mtab" id="mo-srvtab"
+                    ><colgroup
+                      ><col /><col style="width: 14%" /><col style="width: 12%" /><col style="width: 11%" /><col
+                        style="width: 16%" /><col style="width: 12%" /><col style="width: 15%" /></colgroup
+                    ><thead
+                      ><tr
+                        ><th>Name</th><th>Status</th><th class="num">Answering</th><th class="num">Waiting</th
+                        ><th class="num">GPU cache in use</th><th>Ends</th><th class="c-jid">Job ID</th></tr
+                      ></thead
+                    ><tbody id="mo-srv"></tbody></table></div
+              ></section>
+              <div class="hgrid mogrid mosplit"
+                ><section class="dt" aria-labelledby="mo-by-h"
+                  ><div class="dth"
+                    ><h2 id="mo-by-h">Who uses what</h2
+                    ><div class="tabs" id="mo-by" role="tablist" aria-label="Group by"
+                      ><button type="button" role="tab" data-moby="people">People</button
+                      ><button type="button" role="tab" data-moby="models">Models</button></div
+                    ></div
+                  >
+                  <div class="tw"
+                    ><table class="mtab"
+                      ><colgroup
+                        ><col /><col style="width: 17%" /><col style="width: 17%" /><col style="width: 19%" /><col
+                          style="width: 15%" /></colgroup
+                      ><thead
+                        ><tr
+                          ><th id="mo-byh">Person</th><th class="num">Requests</th><th class="num">Tokens</th
+                          ><th class="num">First word</th><th class="num">Failed</th></tr
+                        ></thead
+                      ><tbody id="mo-byrows"></tbody></table></div
+                  ><div id="pg-mb"></div
+                ></section>
+                <section class="dt" aria-labelledby="mo-why-h"
+                  ><div class="dth"><h2 id="mo-why-h">Why requests were not answered</h2></div>
+                  <div class="tw"
+                    ><table class="mtab"
+                      ><colgroup><col /><col style="width: 24%" /></colgroup
+                      ><thead
+                        ><tr><th>Reason</th><th class="num">Requests</th></tr></thead
+                      ><tbody id="mo-why"></tbody></table></div></section
+              ></div>
+              <section class="dt" aria-labelledby="mo-req-h"
+                ><div class="dth"
+                  ><h2 id="mo-req-h">Last requests</h2
+                  ><div class="tabs" id="mo-only" role="tablist" aria-label="Filter requests"
+                    ><button type="button" role="tab" data-moonly="">All</button
+                    ><button type="button" role="tab" data-moonly="bad">Not answered</button></div
+                  ></div
+                >
+                <div class="tw"
+                  ><table class="mtab" id="mo-reqtab"
+                    ><colgroup
+                      ><col style="width: 11%" /><col style="width: 14%" /><col style="width: 15%" /><col /><col
+                        style="width: 11%" /><col style="width: 11%" /><col style="width: 10%" /><col
+                        style="width: 11%" /></colgroup
+                    ><thead
+                      ><tr
+                        ><th>When</th><th>Person</th><th>Model</th><th>Result</th><th class="num">Question tokens</th
+                        ><th class="num">Answer tokens</th><th class="num">First word</th
+                        ><th class="num">Whole answer</th></tr
+                      ></thead
+                    ><tbody id="mo-req"></tbody></table></div
+                ><div id="pg-mr"></div
+              ></section> </div
+          ></div>
           <div class="view" data-view="evaluate" hidden>
             <div class="phead phbtn"
               ><div><h1>Evaluation</h1><p>Benchmark scores of your models, side by side.</p></div

@@ -74,6 +74,15 @@ def test_the_form_sends_gpus_and_restart(monkeypatch):
             form(**bad)
 
 
+def test_the_form_sends_the_vllm_switches():
+    assert form(engine="vllm", speculative=True, cpu_cache=True) == ["--engine", "vllm", "--speculative", "--cpu-cache"]
+    assert form(engine="vllm", mix_thinking=True) == ["--engine", "vllm", "--reasoning-parser", "none"]
+    for bad in ({"engine": "ray", "speculative": True}, {"engine": "vllm", "cpu_cache": True, "nodes": 2}):
+        with pytest.raises(launch.LaunchError):
+            form(**bad)
+    assert serve.main(["--model", "/m", "--speculative"]) == 1                    # Ray Serve has no such switch
+
+
 UP = "=== serving on n1:8000 (vLLM) ===\n"
 
 
@@ -124,3 +133,12 @@ def test_the_job_script_restarts_only_a_crash(tmp_path, flags, code, state, agai
     assert out.returncode == code and f"exit code: {code}" in out.stdout
     assert ("started again as job 77, for the 55:40 that were left" in out.stdout) is again
     assert ("resubmit --job 5 --exclude - --time 55:40" in calls.read_text()) is again
+
+
+@pytest.mark.parametrize("more, says", [([], "use --engine ray"), (["--share", "helpdesk"], "cannot be shared with API keys")])
+def test_a_model_vllm_cannot_run_is_refused_before_it_loads(capsys, monkeypatch, tmp_path, more, says):
+    (tmp_path / "config.json").write_text("{}")
+    monkeypatch.setattr(serve_vllm, "model_problem", lambda model: "the installed vLLM does not support this model (X)")
+    monkeypatch.setattr(serve, "_run_vllm", lambda *a: pytest.fail("started"))
+    assert serve.main(["--model", str(tmp_path), "--engine", "vllm", *more]) == 1
+    assert says in capsys.readouterr().out

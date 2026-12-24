@@ -215,3 +215,115 @@ dialog#acbox {
   width: 100% !important;
   box-sizing: border-box;
 }
+/* Monitoring */
+.mokpi {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.mogrid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  margin-bottom: 24px;
+}
+.mosplit {
+  margin-top: 24px;
+}
+.mosplit > .dt {
+  margin: 0;
+}
+#mo-warn .acwarn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+#mo-warn:not(:empty) {
+  margin-bottom: 24px;
+}
+.acwarn.bad {
+  border-left-color: var(--badc);
+}
+.moshare {
+  margin-top: 16px;
+}
+.view .moempty {
+  color: var(--tx3);
+  text-align: center;
+  padding: 22px;
+}
+#mo-by,
+#mo-only {
+  margin-left: auto;
+}
+.mkeys {
+  display: flex;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--tx2);
+  white-space: nowrap;
+}
+.mkey {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--mc);
+}
+.mkey.a,
+.vbody svg .a {
+  --mc: var(--viz);
+}
+.mkey.g,
+.vbody svg .g {
+  --mc: #8c8c8c;
+}
+.mkey.w,
+.vbody svg .w {
+  --mc: var(--warn);
+}
+.mkey.f,
+.vbody svg .f {
+  --mc: #cf1322;
+}
+:root[data-theme="dark"] :is(.mkey.f, .vbody svg .f) {
+  --mc: var(--badc);
+}
+.vbody .bar:is(.a, .g, .w, .f) {
+  fill: var(--mc);
+}
+.mline {
+  fill: none;
+  stroke: var(--mc);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.mdot {
+  fill: var(--mc);
+  pointer-events: none;
+}
+.mcross {
+  stroke: var(--bds);
+  opacity: 0;
+  pointer-events: none;
+}
+g.on .mcross {
+  opacity: 1;
+}
+.mbar {
+  display: inline-block;
+  width: 56px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 3px;
+  background: var(--l3);
+  overflow: hidden;
+  vertical-align: middle;
+}
+.mbar i {
+  display: block;
+  height: 100%;
+  background: var(--viz);
+}
+.mbar.full i {
+  background: var(--warn);
+}

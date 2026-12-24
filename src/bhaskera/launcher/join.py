@@ -403,7 +403,7 @@ def session(command: list, port: int, api_port: Optional[int], laptop_port: int,
             route = GatewayRoute(api_port)
             api = Relay(api_port, route, "The gateway is not running. Start it on the dashboard, under API access.")
             if api.listen() or may_listen(api_port):
-                print(f"Programs on your laptop can use shared models at http://localhost:{share.GATEWAY_PORT}/v1 while the gateway is running.")
+                print(f"Programs on your laptop can use shared models at {'https' if (share.gateway_state() or {}).get('tls') else 'http'}://localhost:{share.GATEWAY_PORT}/v1 while the gateway is running.")
             else:
                 print(f"Shared models cannot be reached from your laptop now: port {api_port} of {this_node()} is used by another program.")
         print("Ctrl-C disconnects you. The dashboard stays open for others, and stops after 30 minutes without use.", flush=True)

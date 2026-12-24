@@ -142,13 +142,13 @@ def test_errors_of_the_engine_keep_their_message(vllm):
 
 def test_an_engine_that_stopped_is_a_server_error(vllm):
     vllm.host.backend = "http://127.0.0.1:9"
-    assert code(call(vllm.gate, vllm.key)) == (502, "server_error")
+    assert code(call(vllm.gate, vllm.key)) == (502, "server_stopped")
 
 
 def test_the_dashboard_chat_still_goes_the_old_way(vllm):
     status, _, data = call(vllm.chat, body={"stream": True, "use_adapter": False})
     assert status == 200 and b'"content": "hello "' in data and b"usage" not in data
-    assert vllm.asked[-1]["model"] == "base" and "stream_options" not in vllm.asked[-1]
+    assert vllm.asked[-1]["model"] == "base" and vllm.asked[-1]["top_p"] == 0.9
     assert json.loads(call(vllm.chat, path="/health", method="GET")[2])["metrics"]["requests"] == 1
 
 
@@ -190,3 +190,28 @@ def test_vllm_gets_the_api_options_only_when_shared(monkeypatch, tmp_path, name)
     with pytest.raises(Stop):
         serve_vllm.run(str(tmp_path), None, 0, env={"BHASKERA_VLLM_PYTHON": "/bin/true"}, spawn=spawn, cap=serve.MAX_NEW_TOKENS_CAP)
     assert ("--tool-call-parser" in seen["cmd"]) is bool(name) and ("--override-generation-config" in seen["cmd"]) is bool(name)
+
+
+@pytest.mark.parametrize("template,config,parser,switch", [
+    ("{% if enable_thinking %}<think>{% endif %}", {"model_type": "qwen3"}, "qwen3", "on-off"),
+    ("{% if enable_thinking %}<think>{% endif %}", {"model_type": "nemotron_h"}, "nemotron_v3", "on-off"),
+    ("<arg_key> <think> enable_thinking", {}, "glm45", "on-off"),
+    ("assistant<think>", {}, "deepseek_r1", "on-off"),
+    ("<|channel>thought enable_thinking", {}, "gemma4", "on-off"),
+    ("assistant to=self {{ reasoning_effort }}", {}, "muse_glimmer", "effort"),
+    ("<|im_start|>{{ message.content }}", {"model_type": "qwen2"}, None, "on-off"),
+    ("<think>{% if enable_thinking is false %}", {"model_type": "param2moe"}, "qwen3", "always"),
+    ("<think>{% if enable_thinking is false %}", {"model_type": "sarvam_moe"}, "qwen3", "always"),
+])
+def test_how_a_model_thinks_is_read_from_its_template(tmp_path, template, config, parser, switch):
+    (tmp_path / "chat_template.jinja").write_text(template)
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    assert openai_api.reasoning_parser(str(tmp_path)) == parser
+    assert openai_api.thinking_switch(str(tmp_path)) == switch
+
+
+def test_a_model_that_always_thinks_is_told_to_think_briefly():
+    ask = {"messages": [{"role": "user", "content": "hi"}]}
+    assert openai_api.clean(ask, 10, switch="effort")["chat_template_kwargs"] == {"reasoning_effort": "low"}
+    assert openai_api.clean({**ask, "chat_template_kwargs": {"enable_thinking": True}}, 10, switch="effort")["chat_template_kwargs"] == {}
+    assert openai_api.clean(ask, 10, switch="always")["chat_template_kwargs"] == {"enable_thinking": True}

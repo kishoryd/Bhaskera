@@ -98,6 +98,7 @@ function renderAccess() {
   gb.hidden = !!g && !g.here && !g.stops;
   gb.disabled = ACBUSY;
   gb.className = (g ? "btn" : "xbtn") + (arm ? " confirm" : "");
+  gb.title = g ? "Answers in progress get 15 seconds to finish" : "";
   gb.textContent = ACBUSY ? "Working …" : !g ? "Start gateway" : arm ? "Confirm stop" : "Stop gateway";
   var servers = AC.models.reduce(function (a, m) {
     return a + m.servers.length;
@@ -281,6 +282,7 @@ var ACW = {
   user: "",
   key: "",
   new_key: "new key",
+  expires: "expires",
   label: "label",
   models: "models",
   networks: "from",
@@ -360,7 +362,11 @@ function acConnect() {
       esc(g.node) +
       '. On your laptop, use <span class="mono">' +
       (g.tls ? "https" : "http") +
-      '://localhost:8443/v1</span> while the dashboard tunnel is open. If it does not connect, run <span class="mono">bhaskera-dashboard ray --info</span> for the current tunnel command. Opening it to others needs a certificate: see Sharing a model in the documentation.</p>';
+      '://localhost:8443/v1</span> while the dashboard tunnel is open. If it does not connect, run <span class="mono">bhaskera-dashboard ray --info</span> for the current tunnel command.</p><p>People with their own account on this cluster open their own tunnel to ' +
+      esc(g.node) +
+      ", port " +
+      g.port +
+      ". The command is in the documentation, under Sharing a model, and so is opening the gateway to other machines.</p>";
   if ($("#acconn")._h !== h) {
     $("#acconn").innerHTML = h;
     $("#acconn")._h = h;
@@ -755,7 +761,7 @@ function acOpen(kind, name) {
           "ac-net",
           "Only from",
           '<input id="ac-net" type="text" placeholder="Anywhere" spellcheck="false" autocomplete="off">',
-          "Addresses or networks the key may be used from, such as 10.0.0.0/8.",
+          "Addresses or networks the key may be used from, such as 10.0.0.0/8. Leave it empty for people who connect through a tunnel: their requests come from this machine.",
         )) +
     '<div id="ac-msg" class="sub" style="color:var(--bad);margin-top:12px" role="alert"></div>';
   tipify($("#acbody"));
@@ -765,13 +771,14 @@ function acOpen(kind, name) {
     if (e) e.focus();
   }, 60);
 }
-function acShowKey(name, key) {
+function acShowKey(name, key, note) {
   ACD = null;
   $("#actitle").textContent = "API key for " + name;
   $("#acgo").hidden = true;
   $("#acclose").textContent = "Done";
   $("#acbody").innerHTML =
-    '<p style="margin:0 0 12px">Copy the key now and send it privately. It is not shown again.</p><div class="ackey"><input id="ac-key" type="text" readonly aria-label="API key"><button type="button" class="btn primary" id="ac-keycopy">Copy</button></div><p class="muted" style="margin:16px 0 0;font-size:14px">If it is lost or leaked, revoke it and make a new one.</p>';
+    '<p style="margin:0 0 12px">Copy the key now and send it privately. It is not shown again.</p><div class="ackey"><input id="ac-key" type="text" readonly aria-label="API key"><button type="button" class="btn primary" id="ac-keycopy">Copy</button></div><p class="muted" style="margin:16px 0 0;font-size:14px">If it is lost or leaked, revoke it and make a new one.</p>' +
+    (note ? '<p class="muted" style="margin:8px 0 0;font-size:14px">' + esc(note) + "</p>" : "");
   $("#ac-key").value = key;
   if (!$("#acbox").open) $("#acbox").showModal();
   $("#ac-key").select();
@@ -833,7 +840,12 @@ function acDo(form, said) {
   return acApi(form)
     .then(function (r) {
       if (!r.ok) toast(r.j.error || "That did not work.");
-      else if (r.j.key) acShowKey((RS && RS.key.slice(7)) || form.name || "", r.j.key);
+      else if (r.j.key)
+        acShowKey(
+          (RS && RS.key.slice(7)) || form.name || "",
+          r.j.key,
+          form.action === "rotate" ? "The old key works for " + AC.defaults.grace_hours + " more hours." : "",
+        );
       else if (said) toast(said, { check: true });
       return acLoad().then(function () {
         return r.ok;

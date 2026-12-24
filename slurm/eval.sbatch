@@ -25,7 +25,7 @@ if (( NODES > 1 )); then
     VLLM_PYTHON="$(python -c 'from bhaskera.launcher import serve_vllm; print(serve_vllm.vllm_python() or "")')"
     [[ -n "$VLLM_PYTHON" ]] || { echo "error: a benchmark on several nodes needs vLLM; install it with slurm/install-vllm.sh"; exit 1; }
     RAY="$(dirname "$VLLM_PYTHON")/ray"
-    export RAY_AUTH_MODE=disabled
+    export RAY_AUTH_MODE=token RAY_AUTH_TOKEN="$(python -c 'import secrets; print(secrets.token_hex(32))')"      # others on these nodes cannot use this Ray
     nodes=($(scontrol show hostnames "$SLURM_JOB_NODELIST"))
     head_node="${nodes[0]}"
     head_ip=$(srun --nodes=1 --ntasks=1 -w "$head_node" hostname -I | awk '{print $1}')

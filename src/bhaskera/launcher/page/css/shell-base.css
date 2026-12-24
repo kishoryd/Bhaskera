@@ -206,6 +206,9 @@ body {
 .view[data-view="access"] .phead::before {
   content: "ExaAI  /  API access";
 }
+.view[data-view="monitoring"] .phead::before {
+  content: "ExaAI  /  Monitoring";
+}
 .view[data-view="evaluate"] .phead::before {
   content: "ExaAI  /  Evaluation";
 }

@@ -56,7 +56,7 @@ class Setup:
         return srv
 
     def gate(self, tls=None, proxies=(), **kw):
-        pool = gateway.Pool(share.gateway_secret(), **kw)
+        pool = gateway.Pool(**kw)
         pool.refresh()
         srv = gateway.Server(("127.0.0.1", 0), gateway.People(), pool, tls, proxies)
         srv.pool = pool
@@ -329,7 +329,7 @@ def test_requests_go_to_the_least_busy_server(setup):
         s.echo.gate.set()
     for t in threads:
         t.join()
-    assert all(e["active"] == 0 for e in g.pool.state())
+    wait(lambda: all(e["active"] == 0 for e in g.pool.state()))      # counted down just after the caller has the answer
 
 
 def test_a_stopped_server_is_left_out_and_found_again_later(setup):
@@ -354,6 +354,13 @@ def test_a_stopped_server_is_left_out_and_found_again_later(setup):
 def test_nothing_running(setup):
     g = setup.gate()
     _, key = user()
+    a = call(g, key)
+    assert code(a) == (404, "model_not_found")
+    srv = setup.chat()
+    g.pool.refresh()
+    srv.shutdown()
+    srv.server_close()
+    g.pool._all["127.0.0.1-%d" % srv.server_port].up = False      # announced, but it does not answer
     a = call(g, key)
     assert code(a) == (503, "model_not_running") and a[1]["Retry-After"]
 
@@ -387,11 +394,12 @@ def test_waits_in_line_when_all_are_full(setup):
 def test_a_job_about_to_end_gets_no_new_questions():
     now = time.time()
     recs = [{"id": i, "share": "m", "host": "x", "port": 1, "started": 1, "ends": now + left} for i, left in (("ending", 60), ("fresh", 9999))]
-    pool = gateway.Pool("s", find=lambda: recs)
+    pool = gateway.Pool(find=lambda: recs)
     pool._healthy = lambda e: True
     pool.refresh()
     assert {pool.take("m", set()).id for _ in range(5)} == {"fresh"}
     recs.pop()
+    pool._healthy = lambda e: e.id == "ending"
     pool.refresh()
     assert pool.take("m", set()).id == "ending"                # better than none
 
@@ -412,7 +420,7 @@ def test_a_shared_server_is_closed_to_everyone_but_the_gateway_and_its_owner(set
     body = {"max_tokens": 5}
     assert call(refused, body=body)[0] == 403
     assert call(refused, body=body, headers={share.GATEWAY_HEADER: "wrong"})[0] == 403
-    assert call(refused, body=body, headers={share.GATEWAY_HEADER: share.gateway_secret()})[0] == 200
+    assert call(refused, body=body, headers={share.GATEWAY_HEADER: refused.RequestHandlerClass.token})[0] == 200
     owner = setup.chat(job="2", peer_ok=True)                  # the dashboard relays from the same machine, as the same user
     assert call(owner, body=body)[0] == 200
     assert json.loads(call(owner, path="/health", method="GET")[2])["status"] == "ready"
@@ -421,7 +429,7 @@ def test_a_shared_server_is_closed_to_everyone_but_the_gateway_and_its_owner(set
 def test_without_share_nothing_changes(setup, monkeypatch, folder):
     monkeypatch.setattr(serve, "SHARE_AS", "")
     srv = serve.serve(Echo(), {"model": "m"}, 0)
-    assert srv.server_address[0] == "127.0.0.1" and srv.RequestHandlerClass.gateway_secret == "" and not folder.exists()
+    assert srv.server_address[0] == "127.0.0.1" and srv.RequestHandlerClass.token == "" and not folder.exists()
     srv.server_close()
 
 
