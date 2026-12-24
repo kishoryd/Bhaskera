@@ -4,6 +4,14 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 
 ## [1.0.0]
 
+### 2026-12-24.2
+
+**Serving**
+
+- vLLM 0.35 is supported and is what `install-vllm.sh` installs. It runs newer models such as Qwen3.8 and Gemma 4, adapters
+  on mixture-of-experts models, and 4-bit loading.
+- When vLLM refuses a question, the chat shows its reason.
+
 ### 2026-12-24
 
 **Training**

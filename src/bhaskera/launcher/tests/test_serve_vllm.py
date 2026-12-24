@@ -67,7 +67,7 @@ def test_command_with_and_without_an_adapter(tmp_path):
     a.mkdir()
     (a / "adapter_config.json").write_text(json.dumps({"r": 32}))
     cmd = serve_vllm.build_command("py", "/m/Qwen3-14B", str(a), 9001, tensor_parallel=2, max_model_len=8192)
-    assert cmd[:4] == ["py", "-m", "vllm.entrypoints.openai.api_server", "--model"] and "--enable-lora" in cmd
+    assert cmd[:4] == ["py", "-m", "vllm.entrypoints.cli.main", "serve"] and "--enable-lora" in cmd
     assert cmd[cmd.index("--lora-modules") + 1] == f"tuned={a}" and cmd[cmd.index("--max-lora-rank") + 1] == "32"
     assert cmd[cmd.index("--tensor-parallel-size") + 1] == "2" and cmd[cmd.index("--max-model-len") + 1] == "8192"
     assert cmd[cmd.index("--served-model-name") + 1] == "base" and cmd[cmd.index("--host") + 1] == "127.0.0.1"
@@ -145,6 +145,18 @@ def test_run_without_vllm_says_how_to_install(capsys):
     assert "install-vllm.sh" in capsys.readouterr().out
     assert serve.main(["--model", "/m", "--engine", "transformers", "--replicas", "2"]) == 1
     assert "one replica" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("answer", [{"error": {"message": "too long", "code": 400}}, {"object": "error", "message": "too long"}])
+def test_the_reason_vllm_gives_for_refusing_a_question_is_shown(answer):
+    import io
+    import urllib.error
+
+    def refuse(*_a, **_k):
+        raise urllib.error.HTTPError("http://x", 400, "Bad Request", {}, io.BytesIO(json.dumps(answer).encode()))
+    host = serve_vllm.VllmHost("http://127.0.0.1:1", has_adapter=False, opener=refuse)
+    with pytest.raises(RuntimeError, match="vLLM answered 400: too long"):
+        list(host.generate({"messages": [{"role": "user", "content": "hi"}], "max_tokens": 5, "temperature": 0.0, "top_p": 1.0, "use_adapter": False}))
 
 
 def test_dashboard_form_adds_the_engine(tmp_path):
