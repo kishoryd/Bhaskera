@@ -115,7 +115,7 @@ experts in one batch, which makes Sarvam-30B 3.8× faster. More in [Benchmarks](
 
 Indian models on 8 and 128 nodes (16 and 256 GPUs): LoRA at 4,096 tokens, 1 row per GPU and 8 accumulation steps
 (Sarvam-105B: QLoRA at 2,048 tokens). DDP keeps its speed per GPU at 128 nodes. FSDP moves the model's weights over the
-network, so the MoE models gain little beyond 8 nodes. Memory is the highest use of one GPU.
+network, so Param2 and Sarvam-30B gain little beyond 8 nodes. Memory is the highest use of one GPU.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chart-indic-scale-dark.svg">
