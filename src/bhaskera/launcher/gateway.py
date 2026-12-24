@@ -43,7 +43,7 @@ CROWDED = 256                   # connections before the gateway looks at who op
 HEADERS_S = 20                  # a request's first lines must be here by then; also how long an unused connection stays open
 SLOWEST = 256 * 1024            # bytes per second a large request must arrive with, after its first minute
 FINISH_S = 15                   # answers in progress get this long when the gateway is stopped
-PER_ENDPOINT = 32               # answers one chat server works on at a time; more wait in line
+PER_ENDPOINT = 32               # answers one copy of a model works on at a time; more wait in line
 WAIT_S = 60                     # longest wait in line
 DRAIN_S = 300                   # no new questions for a job that ends this soon
 STOP_CHECK_S = 2
@@ -420,15 +420,18 @@ class Pool:
             finally:
                 line.remove(me)
 
+    def _most(self, e: Endpoint) -> int:
+        return self.per_endpoint * max(1, int(e.rec.get("copies") or 1))
+
     def _take(self, name: str, skip: set, check, line: list, me) -> Endpoint:
         deadline = time.monotonic() + self.wait_s
         while True:
             up = self._open(name, skip)
             if not up:
                 raise Refused(503, "model_not_running", f"{name} is not running at the moment", 30)
-            free = [e for e in up if e.active < self.per_endpoint]
-            if sum(self.per_endpoint - e.active for e in free) > line.index(me):      # the places left are for those ahead
-                e = min(free, key=lambda e: (e.active, self._used.get(e.id, 0)))
+            free = [e for e in up if e.active < self._most(e)]
+            if sum(self._most(e) - e.active for e in free) > line.index(me):      # the places left are for those ahead
+                e = min(free, key=lambda e: (e.active / self._most(e), self._used.get(e.id, 0)))
                 e.active += 1
                 self._turn += 1
                 self._used[e.id] = self._turn
@@ -997,7 +1000,7 @@ def _parser() -> argparse.ArgumentParser:
     r.add_argument("--cert", default="", help="TLS certificate (PEM)")
     r.add_argument("--key", default="", help="TLS private key (PEM)")
     r.add_argument("--allow-http", action="store_true", help="listen on the network without TLS, behind a web server that adds it")
-    r.add_argument("--per-server", type=int, default=PER_ENDPOINT, help=f"answers one chat server works on at a time (default {PER_ENDPOINT}); more wait in line")
+    r.add_argument("--per-server", type=int, default=PER_ENDPOINT, help=f"answers each copy of a model works on at a time (default {PER_ENDPOINT}); more wait in line")
     r.add_argument("--trusted-proxy", nargs="+", default=[], metavar="ADDRESS", help="web servers in front whose X-Forwarded-For names the real client")
     sub.add_parser("stop", help="stop the gateway, whichever login node it runs on")
     u = sub.add_parser("users", help="give, change or remove access").add_subparsers(dest="what", required=True)

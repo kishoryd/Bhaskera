@@ -662,7 +662,7 @@ class _SharedServer(_Server):
     """A chat server that other nodes can reach, for as long as it is announced to the gateway."""
 
     announcement = None
-    most = 256                          # connections at the same time; the gateway sends far fewer
+    most = 1024                         # connections at the same time; the gateway sends far fewer
 
     def process_request(self, request, client_address):
         with self._count:

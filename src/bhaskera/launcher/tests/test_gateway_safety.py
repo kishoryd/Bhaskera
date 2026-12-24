@@ -356,6 +356,17 @@ def test_ray_over_several_nodes_needs_a_token():
         assert "RAY_AUTH_MODE=token" in text and "RAY_AUTH_MODE=disabled" not in text
 
 
+def test_a_server_with_two_copies_gets_twice_the_questions():
+    recs = [{"id": "one", "share": "m", "host": "x", "port": 1, "started": 1}, {"id": "two", "share": "m", "host": "x", "port": 2, "started": 1, "copies": 2}]
+    pool = gateway.Pool(per_endpoint=2, wait_s=0, find=lambda: recs)
+    pool._healthy = lambda e: True
+    pool.refresh()
+    got = [pool.take("m", set()).id for _ in range(6)]
+    assert got.count("one") == 2 and got.count("two") == 4
+    with pytest.raises(gateway.Refused, match="busy"):
+        pool.take("m", set())
+
+
 def test_people_wait_in_the_order_they_came():
     rec = {"id": "1", "share": "m", "host": "x", "port": 1, "started": 1}
     pool = gateway.Pool(per_endpoint=2, wait_s=20, find=lambda: [rec])

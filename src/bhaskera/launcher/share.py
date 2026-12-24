@@ -320,7 +320,7 @@ class Announcement:
         self.path.parent.mkdir(mode=0o700, exist_ok=True)
         end = os.environ.get("SLURM_JOB_END_TIME", "")
         self.record = {"id": self.path.stem, "token": token, "media": len(info.get("modalities") or []) > 1, "share": share, "host": host, "port": port, "model": info.get("model"), "adapter": info.get("adapter"),
-                       "engine": info.get("engine", "transformers"), "context": info.get("context"), "answer": info.get("answer"), "started": time.time(), "ends": float(end) if end.isdigit() else None}
+                       "engine": info.get("engine", "transformers"), "context": info.get("context"), "answer": info.get("answer"), "copies": info.get("copies") or 1, "started": time.time(), "ends": float(end) if end.isdigit() else None}
         self._stop = threading.Event()
 
     def _beat(self) -> None:

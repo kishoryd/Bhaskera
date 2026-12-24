@@ -491,7 +491,7 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
         return 1
     host = VllmHost(f"http://127.0.0.1:{backend_port}", bool(adapter), media=media)
     info = {"model": os.path.basename(model.rstrip("/")), "adapter": serve_mod.adapter_label(adapter), "host": socket.gethostname(),
-            "modalities": ["text"] + media, "engine": "vllm", "nodes": pipeline_parallel, "thinking": bool(thinking)}
+            "modalities": ["text"] + media, "engine": "vllm", "nodes": pipeline_parallel, "copies": max(1, replicas), "thinking": bool(thinking)}
     host.key = key
     host.switch = openai_api.thinking_switch(model)
     if thinking:

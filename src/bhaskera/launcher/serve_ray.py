@@ -103,7 +103,7 @@ def run(model: str, adapter: Optional[str], port: int, *, replicas: int = 0, gpu
     media = handle.info.remote().result(timeout_s=1800)["media"]       # waits until a copy has loaded its model
     host = RayHost(handle, media, bool(adapter) or model == TEST_MODEL)
     info = {"model": os.path.basename(model.rstrip("/")), "adapter": serve_mod.adapter_label(adapter), "host": socket.gethostname(),
-            "modalities": ["text"] + media, "engine": "ray", "replicas": replicas}
+            "modalities": ["text"] + media, "engine": "ray", "replicas": replicas, "copies": replicas}
     srv = serve_mod.serve(host, info, port, cap)
     import signal
     import threading
