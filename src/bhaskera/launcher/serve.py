@@ -655,7 +655,7 @@ SHARE_AS = ""                           # the name given with --share: this serv
 
 
 class _Server(http.server.ThreadingHTTPServer):
-    request_queue_size = 128            # callers waiting to be let in; the default of 5 drops connections when many ask at the same moment
+    request_queue_size = 1024           # callers waiting to be let in; the default of 5 drops connections when many ask at the same moment
 
 
 class _SharedServer(_Server):

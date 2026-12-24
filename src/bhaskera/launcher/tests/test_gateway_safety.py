@@ -1,11 +1,14 @@
 """What the gateway and the chat servers do when callers, servers or files misbehave."""
 from __future__ import annotations
 
+import errno
 import http.client
 import http.server
 import json
 import os
 import socket
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -141,6 +144,23 @@ def test_too_many_connections_are_told_so(setup, monkeypatch):  # noqa: F811
         assert b" 503 " in raw(g, b"").split(b"\r\n")[0]
     wait(lambda: g._open == 0)
     assert call(g, path="/health", method="GET")[0] == 200
+
+
+def test_a_question_too_many_is_told_so_and_not_cut_off(setup, monkeypatch):  # noqa: F811
+    srv = setup.gate()
+    monkeypatch.setattr(gateway, "MAX_CONNECTIONS", 0)
+    with socket.create_connection(("127.0.0.1", srv.server_port), timeout=10) as c:
+        time.sleep(0.2)                                        # refused before the question is sent
+        for part in (b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n", b"{}"):
+            c.sendall(part)
+            time.sleep(0.1)
+        assert c.recv(100).startswith(b"HTTP/1.1 503 ")
+    wait(lambda: not srv.leaving)
+
+
+def test_everybody_may_connect_at_the_same_moment(setup):  # noqa: F811
+    srv = setup.gate()
+    assert srv.request_queue_size >= gateway.MAX_CONNECTIONS
 
 
 def test_an_unexpected_error_is_answered(setup, monkeypatch, capfd):  # noqa: F811
@@ -405,3 +425,35 @@ def test_a_port_used_again_at_once_does_not_lose_count_of_connections():
         for a, b in pairs:
             a.close()
             b.close()
+
+
+def test_no_files_left_does_not_mark_a_server_as_stopped(setup, monkeypatch):  # noqa: F811
+    setup.chat()
+    key = user()[1]
+    srv = setup.gate()
+
+    def full(*_):
+        raise OSError(errno.EMFILE, "Too many open files")
+    with monkeypatch.context() as m:
+        m.setattr(srv.pool, "connect", full)
+        assert code(call(srv, key)) == (503, "overloaded")
+        srv.pool.refresh()
+        srv.pool.refresh()
+    assert srv.pool.names() == ["helpdesk"]
+    assert call(srv, key)[0] == 200
+
+
+def test_the_gateway_takes_the_files_it_needs():
+    """Two for each connection: one to the person, one to the chat server."""
+    done = subprocess.run([sys.executable, "-c", """
+import resource
+from bhaskera.launcher import gateway
+hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))
+print(gateway.room(), resource.getrlimit(resource.RLIMIT_NOFILE)[0])
+resource.setrlimit(resource.RLIMIT_NOFILE, (256, 700))
+print(gateway.room(), resource.getrlimit(resource.RLIMIT_NOFILE)[0])
+"""], capture_output=True, text=True, timeout=60)
+    first, second = (list(map(int, line.split())) for line in done.stdout.splitlines())
+    assert first[0] == gateway.MAX_CONNECTIONS and first[1] >= 2 * gateway.MAX_CONNECTIONS
+    assert second[1] == 700 and 2 * second[0] < 700
