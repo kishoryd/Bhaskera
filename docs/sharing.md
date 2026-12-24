@@ -174,7 +174,7 @@ A server you stop, or whose time is up, is not started again.
 - A new request goes to the server with the fewest answers in progress.
 - Servers are checked every 5 seconds. One that stops answering is left out until it answers again.
 - If a server cannot be reached, the request goes to another one. An answer that has already begun is not repeated.
-- Each copy of a model works on 32 answers at a time (`--per-server`). When all are full, requests wait in line for up to a minute.
+- Each copy of a model works on up to 128 answers at a time (`--per-server`). When all are full, requests wait in line for up to a minute.
 - A job in its last five minutes gets no new requests while another server is running. Start the next job before the last one ends.
 
 `bhaskera-gateway servers` lists the servers running now.

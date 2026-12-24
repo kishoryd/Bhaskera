@@ -813,10 +813,11 @@ def _attention_heads(model: str) -> int:
 
 
 def _check_gpu_split(model: str, tp: int, nodes: int) -> None:
-    """vLLM splits the attention heads over GPUs: refuse a GPU count that does not divide them."""
+    """vLLM splits the attention heads over GPUs: refuse a GPU count that does not divide them, or a model that cannot be split."""
     from . import serve_pick
+    from .openai_api import _model_type
     per_copy = tp or (_gpus_on_node() if nodes > 1 else 1)
-    problem = serve_pick.split_problem(_attention_heads(model), per_copy)
+    problem = serve_pick.split_problem(_attention_heads(model), per_copy) or serve_pick.one_gpu_problem(_model_type(model), per_copy)
     if problem:
         raise _UsageError(problem)
 

@@ -201,6 +201,7 @@ def test_vllm_gets_the_api_options_only_when_shared(monkeypatch, tmp_path, name)
     ("assistant to=self {{ reasoning_effort }}", {}, "muse_glimmer", "effort"),
     ("<|im_start|>{{ message.content }}", {"model_type": "qwen2"}, None, "on-off"),
     ("<think>{% if enable_thinking is false %}", {"model_type": "param2moe"}, "qwen3", "always"),
+    ("<think>{% if enable_thinking is false %}", {"model_type": "sarvam_moe"}, "qwen3", "always"),
 ])
 def test_how_a_model_thinks_is_read_from_its_template(tmp_path, template, config, parser, switch):
     (tmp_path / "chat_template.jinja").write_text(template)

@@ -30,12 +30,14 @@ from pathlib import Path
 from typing import Optional
 
 from . import recommend, serve_vllm
+from .openai_api import _model_type
 
 BF16 = 2.0
 USABLE = 0.88                       # share of a GPU's memory planned for weights and cache
 LONG_KV_SHARE = 0.08                # one conversation's key/value cache above this share of a GPU's memory, or a context of LONG_TOKENS, counts as long
 LONG_TOKENS = 32000                 # the documented threshold ("32,000 tokens or more")
 MANY_USERS = 8
+ONE_GPU = ("sarvam_moe",)            # model types whose own code vLLM cannot split over GPUs
 
 
 def kv_gb_per_1k(model: dict) -> float:
@@ -109,6 +111,13 @@ def split_problem(heads: int, tensor_parallel: int) -> Optional[str]:
     return None
 
 
+def one_gpu_problem(model_type: str, tensor_parallel: int) -> Optional[str]:
+    """A sentence when this type of model brings its own code that vLLM cannot split, and more than one GPU is asked for."""
+    if model_type in ONE_GPU and tensor_parallel > 1:
+        return "vLLM runs this model on one GPU only: use --tensor-parallel 1, and --gpus for a copy on each GPU"
+    return None
+
+
 def _gpus_for(weights: float, kv: float, per_gpu: float, gpus_per_node: int) -> int:
     need = (weights * 1.1 + kv) / per_gpu
     n = 1
@@ -137,7 +146,7 @@ def advise(model_path: str, adapter: Optional[str] = None, context_len: int = 40
     problem = serve_vllm.model_problem(model_path) if have["vllm"] else "vLLM is not installed here"
     big = pick({**info, "multimodal": False}, context_len, MANY_USERS, g, mem, 10 ** 6)
     if not problem:
-        problem = split_problem(int(info.get("heads") or 0), big["tensor_parallel"])
+        problem = split_problem(int(info.get("heads") or 0), big["tensor_parallel"]) or one_gpu_problem(_model_type(model_path), big["tensor_parallel"])
     own_code = _own_code(model_path)
     out = {"name": info.get("name") or Path(model_path).name, "weights_gb": round(P * BF16), "node_gb": round(per_gpu * g), "gpus_per_node": g,
            "ray": on_one_node(P * BF16),
