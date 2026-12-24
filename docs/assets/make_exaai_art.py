@@ -137,50 +137,9 @@ def indic_scale(mode):
                             "MFU per GPU and tokens per second at 8 and 128 nodes for Sarvam and BharatGen Param models")
 
 
-# 1 node (2 x A100 80 GB): (model, strategy, (s/step, tok/s, MFU %) with stacked experts or plain, same with the
-# model's own expert loop or None). Sarvam-105B runs at 2,048 tokens, the others at 4,096.
-INDIC = [("Sarvam-1 2B", "DDP", (0.72, 11000, 20.0), None),
-         ("Sarvam-M 24B", "FSDP", (7.8, 1050, 16.8), None),
-         ("Param2-17B-A2.4B (MoE)", "FSDP", (5.9, 1380, 2.5), (6.3, 1280, 2.3)),
-         ("Sarvam-30B (MoE)", "FSDP", (10.5, 780, 2.5), (39.7, 206, 0.7)),
-         ("Sarvam-105B (MoE)", "QLoRA + DDP, 2,048 tokens", (7.2, 950, 9.4), None)]
-
-
-def perf_indic(mode):
-    p = PAL[mode]
-    w, uid = 900, "i"
-    x0, bw, rh = 250, 400, 22
-    rows = [(m, s, a, b) for m, s, a, b in INDIC]
-    h = 120 + sum(62 if b else 50 for *_, b in rows)
-    sc = bw / 40
-    parts = [card_frame(w, h, p, uid), dot_bg(w, h, p, "dt" + uid, opacity=".10"),
-             _t(32, 42, "Indian models on 1 node: seconds per step", 16, p["ink"], "600"),
-             _t(32, 64, "LoRA on PARAM Rudra (2 × A100 80 GB). Shorter is faster.", 12, p["muted"]),
-             f'<rect x="{w - 290}" y="30" width="14" height="14" rx="3" fill="{p["sky"]}"/>', _t(w - 270, 42, "ExaAI", 12, p["ink2"]),
-             f'<rect x="{w - 290}" y="52" width="14" height="14" rx="3" fill="{p["gold"]}"/>', _t(w - 270, 64, "MoE: the model's own expert loop", 12, p["ink2"])]
-    for t in range(0, 41, 10):
-        gx = x0 + t * sc
-        parts.append(f'<line x1="{gx}" y1="84" x2="{gx}" y2="{h - 30}" stroke="{p["grid"]}" stroke-width="1"/>')
-        parts.append(_t(gx, h - 12, f"{t} s", 11, p["muted"], "400", "middle"))
-    y = 92
-    for m, s, a, b in rows:
-        parts.append(_t(32, y + 18, m, 14, p["ink"], "600"))
-        parts.append(_t(32, y + 36, s, 12, p["muted"]))
-        for j, (v, c) in enumerate(((a, p["sky"]), (b, p["gold"]))):
-            if v is None:
-                continue
-            sec, tok, mfu = v
-            yy = y + j * (rh + 4)
-            parts.append(f'<rect x="{x0}" y="{yy}" width="{max(sec * sc, 2):.1f}" height="{rh}" rx="4" fill="{c}"/>')
-            parts.append(_t(x0 + sec * sc + 8, yy + 16, f"{sec:g} s  ·  {tok:,} tok/s  ·  {mfu:g}% MFU", 12, p["ink2"]))
-        y += 62 if b else 50
-    return _svg(p, w, h, "Seconds per step on 1 node for Sarvam and BharatGen Param models, with and without stacked experts",
-                "".join(parts), uid)
-
-
 def main():
     for mode in ("light", "dark"):
-        for name, fn in (("stats-exaai", stats), ("hero-exaai", hero), ("chart-mfu", perf), ("chart-indic", perf_indic),
+        for name, fn in (("stats-exaai", stats), ("hero-exaai", hero), ("chart-mfu", perf),
                          ("chart-indic-scale", indic_scale)):
             (HERE / f"{name}-{mode}.svg").write_text(fn(mode))
 

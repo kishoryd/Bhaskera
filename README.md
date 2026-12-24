@@ -105,17 +105,10 @@ each model; memory is the peak per GPU. The chart also gives the tokens per seco
 | Mistral-Large-123B | QLoRA + DDP | 39.3% | 39.0% | 39.0% | 78 GiB |
 | Qwen3-235B-A22B (MoE) | Pipeline | – | 9.3% | 10.1% | 38 GiB |
 
-Indian models on 1 node (2 × A100). For the MoE models, the gold bar is the model's own expert loop; ExaAI runs the
-experts in one batch, which makes Sarvam-30B 3.8× faster. More in [Benchmarks](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/benchmarks/).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chart-indic-dark.svg">
-  <img alt="Seconds per step on 1 node for Sarvam-1, Sarvam-M, Param2-17B, Sarvam-30B and Sarvam-105B" src="docs/assets/chart-indic-light.svg" width="100%">
-</picture>
-
 Indian models on 8 and 128 nodes (16 and 256 GPUs): LoRA at 4,096 tokens, 1 row per GPU and 8 accumulation steps
 (Sarvam-105B: QLoRA at 2,048 tokens). DDP keeps its speed per GPU at 128 nodes. FSDP moves the model's weights over the
 network, so Param2 and Sarvam-30B gain little beyond 8 nodes. Memory is the highest use of one GPU.
+More in [Benchmarks](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/benchmarks/).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chart-indic-scale-dark.svg">
