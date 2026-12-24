@@ -180,7 +180,7 @@ def test_requests_over_a_limit_are_written_once_with_their_number(setup, folder)
     gw.RequestHandlerClass.people.save()
     gw.RequestHandlerClass.people.save()
     over = [x for x in lines(folder) if x["status"] == 429]
-    assert [(x["n"], x["code"], x["user"], x["model"]) for x in over] == [(3, "requests_per_minute_exceeded", "asha", "helpdesk")]
+    assert [(x["n"], x["code"], x["user"], x["model"]) for x in over] == [(3, "requests_per_minute_exceeded", "asha", "")]      # refused before the question is read
 
 
 def test_the_load_reaches_the_gateway_and_nobody_else(setup, folder):  # noqa: F811

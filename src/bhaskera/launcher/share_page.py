@@ -1,6 +1,8 @@
 """What the dashboard's API access page shows and does. The rules themselves are in share.py; ``bhaskera-gateway`` does the same from a terminal."""
 from __future__ import annotations
 
+import contextlib
+import socket
 import subprocess
 import sys
 import time
@@ -76,8 +78,19 @@ def _limits(form: dict) -> dict:
     return {"models": _names(form, "models"), **{k: _number(form, k) for k in share.LIMITS}}
 
 
-def start_gateway(port: int) -> dict:
+def _free_port() -> int:
+    """The usual port, or the next free one: on a login node other people run gateways too. The dashboard's tunnel follows."""
+    for port in range(share.GATEWAY_PORT, share.GATEWAY_PORT + 100):
+        with socket.socket() as s, contextlib.suppress(OSError):
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("127.0.0.1", port))
+            return port
+    raise ShareError("no free port found; start the gateway in a terminal with bhaskera-gateway run --port <number>")
+
+
+def start_gateway(port: int = 0) -> dict:
     """A gateway that only this machine can reach. Opening it to others needs a certificate, so that is done from a terminal."""
+    port = port or _free_port()
     if not 1024 <= port <= 65535:
         raise ShareError("the port is a number from 1024 to 65535")
     if share.gateway_state():
@@ -132,7 +145,7 @@ def act(form: dict) -> dict:
     elif action == "revoke":
         share.revoke_key(key)
     elif action == "start":
-        return start_gateway(_number(form, "port") or share.GATEWAY_PORT)
+        return start_gateway(_number(form, "port") or 0)
     elif action == "stop":
         return stop_gateway()
     else:

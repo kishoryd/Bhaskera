@@ -14,6 +14,13 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - Many questions sent at the same moment are all answered. Before, some connections were dropped.
 - A Monitoring page for shared models: speed, load, failures, warnings and the last requests, by model and by person.
   `bhaskera-gateway monitor` prints the same numbers.
+- API keys are safer: every chat server has its own secret, vLLM fetches no addresses, and one person's requests can no longer
+  slow down everybody else's. Start the gateway and the shared models again after the update.
+- Clearer errors through API keys: a wrong model name is answered with the names a key can use, and `reasoning_effort` turns
+  thinking on.
+- A person who closes the connection frees the model at once, and stopping the gateway lets answers in progress finish.
+- `keys rotate` keeps the old key's length of life.
+- A model on several nodes runs in a Ray cluster that other users of the nodes cannot join.
 
 ### 2026-12-24.2
 

@@ -142,7 +142,7 @@ def test_errors_of_the_engine_keep_their_message(vllm):
 
 def test_an_engine_that_stopped_is_a_server_error(vllm):
     vllm.host.backend = "http://127.0.0.1:9"
-    assert code(call(vllm.gate, vllm.key)) == (502, "server_error")
+    assert code(call(vllm.gate, vllm.key)) == (502, "server_stopped")
 
 
 def test_the_dashboard_chat_still_goes_the_old_way(vllm):

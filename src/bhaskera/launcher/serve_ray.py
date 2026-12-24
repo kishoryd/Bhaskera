@@ -82,7 +82,7 @@ class RayHost:
 
 
 def run(model: str, adapter: Optional[str], port: int, *, replicas: int = 0, gpus_per_replica: float = 1.0, dtype: str = "bfloat16",
-        four_bit: bool = False, trust_remote_code: bool = False, cap: int = 4096, max_len: int = 0) -> int:
+        four_bit: bool = False, trust_remote_code: bool = False, cap: Optional[int] = None, max_len: int = 0) -> int:
     import ray
     from ray import serve
     from . import serve as serve_mod

@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -29,6 +31,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Callable, Iterator, Optional
+
+from . import asker
 
 THINKING_ROOM = 8192            # tokens the model may think for in the dashboard's chat, on top of the answer's own limit
 BASE_NAME = "base"
@@ -119,19 +123,30 @@ def pick_reasoning_parser(model: str, asked: str = "auto", env: Optional[dict] =
     return name
 
 
-def cpu_cache_gib(asked: Optional[int], replicas: int = 0, meminfo: str = "/proc/meminfo") -> int:
-    """GiB of CPU memory for one copy of the model. 0 asks for a quarter of the node's memory, shared among the copies; None is off."""
+def cpu_cache_gib(asked: Optional[int], replicas: int = 0, meminfo: str = "/proc/meminfo", shm: str = "/dev/shm") -> int:
+    """GiB of CPU memory for one copy of the model. 0 asks for a quarter of the node's memory, shared among the copies; None is off.
+    vLLM keeps it in /dev/shm, where another server on the node may have taken its part already."""
     if asked is None:
         return 0
     if asked < 0:
         raise VllmError("--cpu-cache is a size in GiB")
+    copies = max(1, replicas)
+    try:
+        room = int(shutil.disk_usage(shm).free * 0.9) // copies >> 30
+    except OSError:
+        room = 0
     if asked:
+        if asked > room:
+            raise VllmError(f"--cpu-cache {asked} does not fit: {shm} on this node has room for {room} GiB for each copy of the model")
         return asked
     try:
         total = next(int(line.split()[1]) for line in Path(meminfo).read_text().splitlines() if line.startswith("MemTotal:")) >> 20
     except (OSError, ValueError, StopIteration):
         raise VllmError("cannot read this node's memory; give --cpu-cache a size in GiB")
-    return max(1, total // 4 // max(1, replicas))
+    size = min(total // 4 // copies, room)
+    if size < 1:
+        raise VllmError(f"no room for a cache in CPU memory: {shm} on this node is full. Start without it.")
+    return size
 
 
 def install_hint() -> str:
@@ -237,21 +252,36 @@ class VllmHost:
 
     openai = False                                     # True in shared mode: requests from the gateway go to vLLM as they are (openai_api.py)
     tools = False
+    key = ""                                           # vLLM's API key
     by_effort = False                                  # the model always thinks: "off" only makes it shorter
     room = 0                                           # tokens for thinking, when it is kept apart from the answer
 
-    def ask(self, request: dict):
-        """(connection, response) of vLLM's own chat API. The caller closes the connection."""
+    def ask(self, request: dict, for_whom=None):
+        """(connection, response) of vLLM's own chat API. The caller closes the connection. Raises asker.Gone when ``for_whom``, the connection
+        the question came on, is closed before the answer begins."""
         import http.client
         host, _, port = self.backend.split("://", 1)[1].partition(":")
         conn = http.client.HTTPConnection(host, int(port), timeout=self.timeout)
         try:
             conn.request("POST", "/v1/chat/completions", json.dumps({**request, "model": TUNED_NAME if self.has_adapter else BASE_NAME}),
-                         {"Content-Type": "application/json"})
+                         self._headers())
+            if for_whom is not None:
+                asker.wait(conn, for_whom, self.timeout)
             return conn, conn.getresponse()
         except BaseException:
             conn.close()
             raise
+
+    def _headers(self) -> dict:
+        return {"Content-Type": "application/json", **({"Authorization": f"Bearer {self.key}"} if self.key else {})}
+
+    def alive(self) -> bool:
+        """Whether vLLM runs. A slow answer is an answer: it may only be busy."""
+        try:
+            with self._open(self.backend + "/health", timeout=2):
+                return True
+        except OSError as e:
+            return isinstance(getattr(e, "reason", e), TimeoutError)
 
     def load(self) -> dict:
         """What vLLM is doing now: requests ``running`` and ``waiting``, and the share of its ``cache`` in use."""
@@ -268,7 +298,7 @@ class VllmHost:
     def context(self) -> Optional[int]:
         """The longest question plus answer, in tokens."""
         try:
-            with self._open(self.backend + "/v1/models", timeout=10) as r:
+            with self._open(urllib.request.Request(self.backend + "/v1/models", headers=self._headers()), timeout=10) as r:
                 return int(json.load(r)["data"][0]["max_model_len"])
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             return None
@@ -309,7 +339,7 @@ class VllmHost:
     def generate(self, req: dict) -> Iterator[str]:
         """The pieces of the answer. ``req["tokens"]`` is set to vLLM's own count at the end: a piece can hold several tokens."""
         data, left = json.dumps(self.body(req)).encode(), req["max_tokens"]
-        http_req = urllib.request.Request(self.backend + "/v1/chat/completions", data=data, headers={"Content-Type": "application/json"}, method="POST")
+        http_req = urllib.request.Request(self.backend + "/v1/chat/completions", data=data, headers=self._headers(), method="POST")
         try:
             with self._open(http_req, timeout=self.timeout) as r:
                 for raw in r:
@@ -404,7 +434,7 @@ def compiler_env(python: str, env: Optional[dict] = None, system_headers: Option
 
 
 def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, pipeline_parallel: int = 1, max_model_len: int = 0, dtype: str = "bfloat16",
-        gpu_memory: float = 0.90, trust_remote_code: bool = False, cap: int = 4096, label: Optional[str] = None, four_bit: bool = False, replicas: int = 0,
+        gpu_memory: float = 0.90, trust_remote_code: bool = False, cap: Optional[int] = None, label: Optional[str] = None, four_bit: bool = False, replicas: int = 0,
         tool_parser: str = "auto", reasoning_parser: str = "auto", speculative: bool = False, cpu_cache: Optional[int] = None,
         env: Optional[dict] = None, spawn: Callable = subprocess.Popen) -> int:
     from . import openai_api
@@ -420,7 +450,7 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     extra, parser = shlex.split(source.get("BHASKERA_VLLM_ARGS", "")), None
     if serve_mod.SHARE_AS:
         parser = openai_api.tool_parser(model) if tool_parser == "auto" else None if tool_parser == "none" else tool_parser
-        extra = openai_api.server_options(openai_api.MAX_ANSWER if cap == serve_mod.MAX_NEW_TOKENS_CAP else cap, parser) + extra
+        extra = openai_api.server_options(cap or openai_api.MAX_ANSWER, parser) + extra
         print(f"tool calls: {parser or 'not supported by this model'}", flush=True)
     try:
         thinking = pick_reasoning_parser(model, reasoning_parser, env)
@@ -434,7 +464,8 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     if thinking:
         print(f"thinking is kept apart from the answer: {thinking}", flush=True)
     print("starting vLLM: " + " ".join(cmd), flush=True)
-    proc = spawn(cmd, env=compiler_env(python, env), start_new_session=True)       # its own process group: it and its worker processes stop together
+    key = secrets.token_urlsafe(32)                                                # vLLM's own port answers nobody else on this node
+    proc = spawn(cmd, env={**compiler_env(python, env), "VLLM_API_KEY": key}, start_new_session=True)       # its own process group: it and its worker processes stop together
 
     def stop_vllm() -> None:
         try:
@@ -461,6 +492,7 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     host = VllmHost(f"http://127.0.0.1:{backend_port}", bool(adapter), media=media)
     info = {"model": os.path.basename(model.rstrip("/")), "adapter": serve_mod.adapter_label(adapter), "host": socket.gethostname(),
             "modalities": ["text"] + media, "engine": "vllm", "nodes": pipeline_parallel, "thinking": bool(thinking)}
+    host.key = key
     host.by_effort = openai_api.thinks_by_effort(model)
     if thinking:
         host.room = min(THINKING_ROOM, (host.context() or 0) // 2)

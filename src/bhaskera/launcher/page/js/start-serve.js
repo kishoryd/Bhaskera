@@ -564,7 +564,7 @@ function serveRows(o, ckpt) {
     row(
       "f-cap",
       "Max output tokens",
-      numIn("f-cap", sv.cap, "1024", 16, 32768),
+      numIn("f-cap", sv.cap, launchForm.shareOn ? "16384" : "1024", 16, 32768),
       "Longest answer the server returns, in tokens.",
     ) +
     (auto
@@ -602,7 +602,7 @@ function vllmRows(sv) {
       "f-spec",
       sv.spec,
       "Speculative decoding",
-      "Guesses the next words from the conversation. Faster when answers repeat it, as in editing code or summarising.",
+      "Guesses the next words from the conversation. Faster when answers repeat it, as in editing code or summarising, but slower for free writing with many people at once.",
     ) +
     toggleRow(
       "f-cpucache",

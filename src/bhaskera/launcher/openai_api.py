@@ -12,8 +12,13 @@ from typing import Optional
 
 PASSED = ("messages", "temperature", "top_p", "stop", "seed", "presence_penalty", "frequency_penalty", "logit_bias", "logprobs", "top_logprobs", "tools",
           "tool_choice", "parallel_tool_calls", "response_format", "stream", "stream_options", "top_k", "min_p", "repetition_penalty")
+IN_MESSAGE = ("role", "content", "name", "tool_calls", "tool_call_id", "reasoning", "reasoning_content")
+IN_MEDIA = {"image_url": ("url", "detail"), "video_url": ("url",), "audio_url": ("url",), "input_audio": ("data", "format")}
+MAX_SCHEMA = 64 * 1024          # characters of a schema for the answer
+MAX_TOOL_TEXT = 512 * 1024      # of all tools together
 ROLES = ("system", "developer", "user", "assistant", "tool")
 MEDIA = {"image_url": ("image", "url"), "video_url": ("video", "url"), "audio_url": ("audio", "url"), "input_audio": ("audio", "data")}
+EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 MAX_MESSAGES = 2000
 MAX_TOOLS = 256
 MAX_ANSWER = 16384              # longest answer when --max-new-tokens-cap is not given
@@ -29,20 +34,53 @@ class BadRequest(ValueError):
         return {"error": {"message": str(self), "type": "invalid_request_error", "param": self.param, "code": "bad_request"}}
 
 
-def _parts(content: list, modalities) -> None:
+def _parts(content: list, modalities) -> list:
+    """The parts again, each with nothing but its type and that type's own field: vLLM also acts on fields of other types."""
+    out = []
     for part in content:
         kind = part.get("type") if isinstance(part, dict) else None
         if kind in ("text", "refusal"):
+            if not isinstance(part.get(kind), str):
+                raise BadRequest(f"a content part of type {kind!r} needs its text", "messages")
+            out.append({"type": kind, kind: part[kind]})
             continue
-        if kind not in MEDIA:
+        if not isinstance(kind, str) or kind not in MEDIA:
             raise BadRequest(f"a content part of type {kind!r} is not supported", "messages")
         name, field = MEDIA[kind]
         if name not in modalities:
             raise BadRequest(f"this model cannot read {name} files", "messages")
-        value = part.get(kind)
-        value = value.get(field) if isinstance(value, dict) else None
+        given = part.get(kind) if isinstance(part.get(kind), dict) else {}
+        value = given.get(field)
         if not isinstance(value, str) or (field == "url" and not value.startswith("data:")):       # the server never fetches an address for a caller
             raise BadRequest(f"send the {name} inside the request, as a data: URL", "messages")
+        out.append({"type": kind, kind: {k: given[k] for k in IN_MEDIA[kind] if isinstance(given.get(k), str)}})
+    return out
+
+
+def _has_pattern(schema) -> bool:
+    if isinstance(schema, dict):
+        return isinstance(schema.get("pattern"), str) or isinstance(schema.get("patternProperties"), dict) or any(_has_pattern(v) for v in schema.values())
+    return isinstance(schema, list) and any(_has_pattern(v) for v in schema)
+
+
+def _without_patterns(schema):
+    if isinstance(schema, dict):
+        return {k: _without_patterns(v) for k, v in schema.items() if not (k == "pattern" and isinstance(v, str) or k == "patternProperties" and isinstance(v, dict))}
+    return [_without_patterns(v) for v in schema] if isinstance(schema, list) else schema
+
+
+def _answer_format(given) -> dict:
+    """vLLM turns a schema into a grammar while everybody else waits. A regular expression of a few characters can keep it busy for minutes."""
+    kind = given.get("type") if isinstance(given, dict) else None
+    if kind in ("text", "json_object"):
+        return {"type": kind}
+    if kind != "json_schema" or not isinstance(given.get("json_schema"), dict):
+        raise BadRequest("response_format is text, json_object, or json_schema with its schema", "response_format")
+    if len(json.dumps(given["json_schema"])) > MAX_SCHEMA:
+        raise BadRequest(f"the schema is longer than {MAX_SCHEMA} characters", "response_format")
+    if _has_pattern(given["json_schema"]):
+        raise BadRequest("a schema cannot use pattern or patternProperties here", "response_format")
+    return {"type": kind, kind: given["json_schema"]}
 
 
 def clean(body: dict, cap: int, modalities=("text",), tools: bool = True, by_effort: bool = False) -> dict:
@@ -57,8 +95,9 @@ def clean(body: dict, cap: int, modalities=("text",), tools: bool = True, by_eff
     for m in messages:
         if not isinstance(m, dict) or m.get("role") not in ROLES:
             raise BadRequest(f"each message needs a role: {', '.join(ROLES)}", "messages")
+        m = {k: m[k] for k in IN_MESSAGE if k in m}
         if isinstance(m.get("content"), list):
-            _parts(m["content"], modalities)
+            m["content"] = _parts(m["content"], modalities)
         elif m.get("content") is not None and not isinstance(m["content"], str):
             raise BadRequest("a message's content is text or a list of parts", "messages")
         out["messages"].append({**m, "role": "system"} if m["role"] == "developer" else m)
@@ -67,9 +106,16 @@ def clean(body: dict, cap: int, modalities=("text",), tools: bool = True, by_eff
             raise BadRequest("this model cannot call tools", "tools")
         if not isinstance(out["tools"], list) or len(out["tools"]) > MAX_TOOLS:
             raise BadRequest(f"tools must be a list of at most {MAX_TOOLS}", "tools")
+        if len(json.dumps(out["tools"])) > MAX_TOOL_TEXT:
+            raise BadRequest(f"the tools are longer than {MAX_TOOL_TEXT} characters", "tools")
+        out["tools"] = _without_patterns(out["tools"])         # editors send them as a hint; the tool checks its input itself
     else:
         for k in ("tools", "tool_choice", "parallel_tool_calls"):
             out.pop(k, None)
+    if out.get("response_format") is not None:
+        out["response_format"] = _answer_format(out["response_format"])
+    if body.get("functions"):
+        raise BadRequest("functions is the old form; send tools", "functions")
     if body.get("n") not in (None, 1):
         raise BadRequest("one answer per request: n must be 1", "n")
     asked = body.get("max_completion_tokens") or body.get("max_tokens")
@@ -78,14 +124,23 @@ def clean(body: dict, cap: int, modalities=("text",), tools: bool = True, by_eff
             raise BadRequest("max_tokens must be a whole number above 0", "max_tokens")
         out["max_tokens"] = min(asked, cap)
     extra = body.get("chat_template_kwargs")
-    out["chat_template_kwargs"] = thinking_options(isinstance(extra, dict) and extra.get("enable_thinking") is True, by_effort)      # off unless asked, as in the dashboard
+    on = extra.get("enable_thinking") if isinstance(extra, dict) else None
+    effort = body.get("reasoning_effort")
+    if effort is not None and effort not in EFFORTS:
+        raise BadRequest(f"reasoning_effort is one of {', '.join(EFFORTS)}", "reasoning_effort")
+    if on is None and effort is not None:                      # OpenAI's own field for the same thing
+        on = effort not in ("none", "minimal")
+    out["chat_template_kwargs"] = thinking_options(on is True, by_effort)      # off unless asked, as in the dashboard
+    if by_effort and on and effort in ("low", "medium", "high"):
+        out["chat_template_kwargs"] = {"reasoning_effort": effort}
     return out
 
 
 def estimate(body: dict) -> int:
     """Roughly how many tokens the question has, before the server has counted it: four characters are about one token."""
     chars = media = 0
-    for m in body.get("messages") or []:
+    messages = body.get("messages")
+    for m in messages if isinstance(messages, list) else []:
         content = m.get("content") if isinstance(m, dict) else None
         if isinstance(content, str):
             chars += len(content)
@@ -157,5 +212,5 @@ def tool_parser(model: str) -> Optional[str]:
 
 def server_options(cap: int, parser: Optional[str]) -> list[str]:
     """vLLM options for shared use: the longest answer, and tool calls when the model can make them."""
-    out = ["--override-generation-config", json.dumps({"max_new_tokens": cap})]
+    out = ["--override-generation-config", json.dumps({"max_new_tokens": cap}), "--allowed-media-domains", "none.invalid"]      # nothing is fetched
     return out + (["--enable-auto-tool-choice", "--tool-call-parser", parser] if parser else [])
