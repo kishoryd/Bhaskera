@@ -21,9 +21,19 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - A person who closes the connection frees the model at once, and stopping the gateway lets answers in progress finish.
 - Shared models answer many people much faster: each copy of a model works on up to 128 questions at a time instead of 32,
   and people wait in the order they came. Qwen3-14B on one node gives 6,700 tokens/s with 256 people.
+- The gateway takes 1,024 connections at a time instead of 512. With about 500 people it no longer runs out of open files and
+  reports running models as stopped, and whoever comes on top of the limit is told so instead of being cut off.
 - `keys rotate` keeps the old key's length of life.
 - The thinking of Param2 and Sarvam-30B stays out of their answers, and a model that vLLM cannot run is refused before it loads.
 - A model on several nodes runs in a Ray cluster that other users of the nodes cannot join.
+
+**Dashboard**
+
+- The Jobs page asks before it removes a job, or several, from the list.
+
+**Data**
+
+- Cleaning keeps the joiners that Marathi, Kannada, Malayalam and Bengali words are written with. Before, it removed them.
 
 ### 2026-12-24.2
 

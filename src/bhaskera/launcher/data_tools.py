@@ -249,7 +249,7 @@ def split(src: str, train_out: str, val_out: str, val_fraction: float = 0.02, se
     return counts
 
 
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\u200c\u200d\u2060\ufeff]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\u2060\ufeff]")
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _SECRET = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b")
 _IPV4 = re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!\.?\d)")
@@ -349,7 +349,8 @@ def mask_pii(text: str, counts: Optional[dict] = None) -> str:
 
 
 def clean_text(text: str) -> str:
-    """Unicode in its composed form, no control or zero-width characters, no spaces at the ends of lines, no runs of blank lines."""
+    """Unicode in its composed form, no control or zero-width characters (except the two joiners, which Indian scripts
+    are written with), no spaces at the ends of lines, no runs of blank lines."""
     import unicodedata
     text = unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n"))
     text = _CONTROL.sub("", text)

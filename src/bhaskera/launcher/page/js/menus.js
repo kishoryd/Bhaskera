@@ -222,7 +222,7 @@ function closePop() {
 }
 /* A menu stays while the pointer is over it or its button, and closes shortly after the pointer leaves both. */
 document.addEventListener("mouseover", function (e) {
-  if (!popFor) return;
+  if (!popFor || $("#pop").classList.contains("pask")) return; // a question stays until it is answered
   var inside = e.target.closest && (e.target.closest("#pop") || e.target.closest("[aria-expanded=true]") === popFor);
   clearTimeout(closePop.t);
   if (!inside) closePop.t = setTimeout(closePop, 350);
@@ -517,6 +517,24 @@ function batchCancel() {
     refresh();
   });
 }
+/* The question before jobs leave the list, next to the button that was pressed. */
+var asked = [];
+function askHide(btn, ids) {
+  var r = ids.length === 1 && jrow(Number(ids[0]));
+  asked = ids;
+  openPop(
+    btn,
+    '<p class="pask-t"><b>' +
+      (ids.length === 1
+        ? "Remove job " + esc(ids[0]) + " from the list?"
+        : "Remove " + ids.length + " jobs from the list?") +
+      "</b>" +
+      (r ? "<span>" + esc(r.name) + "</span>" : "") +
+      (ids.length === 1 ? "Its log, files and MLflow run stay." : "Their logs, files and MLflow runs stay.") +
+      '</p><div class="pask-b"><button type="button" data-jno>Keep</button><button type="button" class="yes" data-jyes>Remove</button></div>',
+    "pask",
+  );
+}
 function hideJobs(ids) {
   postLaunch({ kind: "jobs", action: "remove", ids: ids })
     .then(function (r) {
@@ -533,7 +551,7 @@ function hideJobs(ids) {
       toast("The page could not reach the hub.");
     });
 }
-function batchHide() {
+function batchHide(btn) {
   var ids = Object.keys(JS.checked)
       .filter(function (k) {
         return JS.checked[k];
@@ -546,7 +564,8 @@ function batchHide() {
     toast("Only jobs that have ended can be removed from the list.");
     return;
   }
-  hideJobs(
+  askHide(
+    btn,
     ended.map(function (r) {
       return String(r.id);
     }),
@@ -595,6 +614,11 @@ document.addEventListener("click", function (e) {
   var t = e.target,
     b;
   if (t.closest("#pop")) {
+    if (t.closest("[data-jno],[data-jyes]")) {
+      closePop();
+      if (t.closest("[data-jyes]")) hideJobs(asked);
+      return;
+    }
     if ((b = t.closest("[data-jopen]"))) {
       closePop();
       go("home");
@@ -699,7 +723,7 @@ document.addEventListener("click", function (e) {
     return;
   }
   if ((b = t.closest("#rows [data-jdel]"))) {
-    hideJobs([b.getAttribute("data-jdel")]);
+    popFor === b ? closePop() : askHide(b, [b.getAttribute("data-jdel")]);
     return;
   }
   if ((b = t.closest("#rows tr[data-id]")) && !t.closest("a,button")) {
@@ -764,7 +788,7 @@ document.addEventListener("click", function (e) {
     return;
   }
   if (t.closest("#b-bhide")) {
-    batchHide();
+    batchHide(t.closest("#b-bhide"));
     return;
   }
   if (t.closest("#b-blogs")) {

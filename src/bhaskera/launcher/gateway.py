@@ -21,6 +21,7 @@ import ipaddress
 import json
 import math
 import os
+import resource
 import secrets
 import signal
 import socket
@@ -37,8 +38,10 @@ from . import asker, hub_guard, openai_api, share
 MAX_BODY = 64 * 1024 * 1024      # less than a chat server takes (serve.MAX_BODY), so that none refuses what the gateway let through
 MAX_TEXT = 8 * 1024 * 1024       # while no shared model reads pictures, sound or video
 MAX_PIECES = 500_000            # brackets and commas in a request: a small text of nothing else would fill the memory once it is read
-MAX_CONNECTIONS = 512
+MAX_CONNECTIONS = 1024          # more than the models answer at once, so that people wait in line instead of being refused
+OTHER_FILES = 128               # files the gateway needs besides two for each connection
 PER_ADDRESS = 128               # connections from one other machine, or from one other user of this one
+LEAVING = 64                    # refused connections kept open for a moment, so that the refusal arrives
 CROWDED = 256                   # connections before the gateway looks at who opens them
 HEADERS_S = 20                  # a request's first lines must be here by then; also how long an unused connection stays open
 SLOWEST = 256 * 1024            # bytes per second a large request must arrive with, after its first minute
@@ -53,6 +56,24 @@ READ_TIMEOUT_S = 600            # longest silence from a chat server
 DEFAULT_ANSWER = 256            # answer tokens set aside for a request without max_tokens; the real number is counted at the end
 WRONG_KEYS = 20                 # wrong keys from one address in a minute before it is told to slow down
 LOG_LINES = 120                 # refusals written to the log in a minute
+
+
+def room() -> int:
+    """How many connections the gateway can hold. Each needs two open files, one to the person and one to the chat server, and many
+    systems allow a program 1,024 unless it asks for more."""
+    need = 2 * MAX_CONNECTIONS + OTHER_FILES
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft != resource.RLIM_INFINITY and soft < need:
+        soft = need if hard == resource.RLIM_INFINITY else min(need, hard)
+        with contextlib.suppress(OSError, ValueError):
+            resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+        soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    return MAX_CONNECTIONS if soft == resource.RLIM_INFINITY else max(1, min(MAX_CONNECTIONS, (soft - OTHER_FILES) // 2))
+
+
+def _no_files(e: BaseException) -> bool:
+    """The gateway itself, or this machine, has no open files left: that says nothing about the chat server."""
+    return isinstance(e, OSError) and e.errno in (errno.EMFILE, errno.ENFILE)
 
 
 def _say(what: str) -> None:
@@ -320,8 +341,8 @@ class Pool:
     def _healthy(self, e: Endpoint) -> bool:
         try:
             conn = self.connect(e, 5)
-        except (OSError, http.client.HTTPException):
-            return False
+        except (OSError, http.client.HTTPException) as x:
+            return e.up if _no_files(x) else False
         try:
             conn.request("GET", "/health", headers={share.GATEWAY_HEADER: e.rec["token"]})
             r = conn.getresponse()
@@ -702,7 +723,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     conn = self.pool.connect(e, 10)
                     if conn.sock is None:                      # it closed the connection after the proof
                         raise ConnectionError
-                except (OSError, http.client.HTTPException):
+                except (OSError, http.client.HTTPException) as x:
+                    if _no_files(x):
+                        raise Refused(503, "overloaded", "the gateway is busy; try again shortly", 5)
                     failed = True
                     continue
                 sent += 1
@@ -847,13 +870,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
-    request_queue_size = 128
+    request_queue_size = MAX_CONNECTIONS                       # people who connect at the same moment; with a short queue some are cut off
+    most = MAX_CONNECTIONS
 
     def __init__(self, addr, people: People, pool: Pool, tls: Optional[ssl.SSLContext] = None, proxies=()):
         super().__init__(addr, type("GatewayHandler", (Handler,), {"people": people, "pool": pool, "proxies": [ipaddress.ip_network(n) for n in proxies]}))
         self._tls, self._lock, self._open, self._from, self._whose = tls, threading.Lock(), 0, {}, {}
         self._many = [ipaddress.ip_network(n) for n in proxies]      # machines that speak for many people
-        self.stopping = False
+        self.stopping, self.leaving = False, deque()
+
+    def _let_go(self, request) -> None:
+        """Close a refused connection a second later: closing it while its question is still arriving would destroy the answer on the way."""
+        with contextlib.suppress(OSError):
+            request.shutdown(socket.SHUT_WR)
+        self.leaving.append((time.monotonic() + 1, request))
+        while len(self.leaving) > LEAVING:
+            self.close_request(self.leaving.popleft()[1])
+
+    def service_actions(self):
+        while self.leaving and self.leaving[0][0] < time.monotonic():
+            self.close_request(self.leaving.popleft()[1])
+
+    def server_close(self):
+        super().server_close()
+        while self.leaving:
+            self.close_request(self.leaving.popleft()[1])
 
     def _who(self, request, client_address) -> Optional[str]:
         """Whose connection this is, or None for a machine or user that speaks for many people."""
@@ -871,7 +912,7 @@ class Server(http.server.ThreadingHTTPServer):
     def _enter(self, request, client_address) -> bool:
         who = self._who(request, client_address)
         with self._lock:
-            if self._open >= MAX_CONNECTIONS or (who and self._from.get(who, 0) >= PER_ADDRESS):
+            if self._open >= min(MAX_CONNECTIONS, self.most) or (who and self._from.get(who, 0) >= PER_ADDRESS):
                 return False
             self._open, self._from[who], self._whose[request] = self._open + 1, self._from.get(who, 0) + 1, who      # not by address: a port can be used again at once
             return True
@@ -886,11 +927,12 @@ class Server(http.server.ThreadingHTTPServer):
 
     def process_request(self, request, client_address):
         if not self._enter(request, client_address):
-            if not self._tls:
-                e = json.dumps(Refused(503, "overloaded", "too many connections; try again shortly").body()).encode()
-                with contextlib.suppress(OSError):
-                    request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nRetry-After: 5\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % (len(e), e))
-            return self.shutdown_request(request)
+            if self._tls:
+                return self.shutdown_request(request)
+            e = json.dumps(Refused(503, "overloaded", "too many connections; try again shortly").body()).encode()
+            with contextlib.suppress(OSError):
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nRetry-After: 5\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % (len(e), e))
+            return self._let_go(request)
         try:
             super().process_request(request, client_address)
         except BaseException:
@@ -938,6 +980,9 @@ def run(host: str, port: int, cert: str = "", key: str = "", per_endpoint: int =
         srv = Server((host, port), people, pool, tls, share._networks(proxies))
     except OSError as e:
         raise share.ShareError(f"port {port} is used by another program; choose another with --port" if e.errno == errno.EADDRINUSE else f"cannot listen on {host}, port {port}: {e.strerror}")
+    srv.most = room()
+    if srv.most < MAX_CONNECTIONS:
+        _say(f"this system allows few open files (ulimit -n), so the gateway takes {srv.most} connections at a time instead of {MAX_CONNECTIONS}")
     record = {"pid": os.getpid(), "node": socket.gethostname(), "host": host, "port": srv.server_port, "tls": bool(tls), "started": time.time(), "stops": True}
 
     try:
