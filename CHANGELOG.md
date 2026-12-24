@@ -25,6 +25,14 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - The thinking of Param2 and Sarvam-30B stays out of their answers, and a model that vLLM cannot run is refused before it loads.
 - A model on several nodes runs in a Ray cluster that other users of the nodes cannot join.
 
+**Dashboard**
+
+- The Jobs page asks before it removes a job, or several, from the list.
+
+**Data**
+
+- Cleaning keeps the joiners that Marathi, Kannada, Malayalam and Bengali words are written with. Before, it removed them.
+
 ### 2026-12-24.2
 
 **Serving**

@@ -869,3 +869,48 @@ th.num {
 .c-name {
   max-width: 340px;
 }
+
+/* a question with two answers, next to the button that asked it */
+.pask {
+  width: 296px;
+  padding: 0;
+}
+.pask-t {
+  margin: 0;
+  padding: 16px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--tx2);
+}
+.pask-t b,
+.pask-t span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--tx);
+}
+.pask-t span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pask-b {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 16px 16px;
+}
+.pask .pask-b button {
+  width: auto;
+  min-height: 32px;
+  justify-content: center;
+  border-radius: var(--rs);
+  box-shadow: 0 0 0 1px var(--bdi) inset;
+}
+.pask .pask-b .yes {
+  background: #da1e28;
+  color: #fff;
+  box-shadow: none;
+}
+.pask .pask-b .yes:hover {
+  background: #b81921;
+}
