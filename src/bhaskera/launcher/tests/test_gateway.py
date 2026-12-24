@@ -329,7 +329,7 @@ def test_requests_go_to_the_least_busy_server(setup):
         s.echo.gate.set()
     for t in threads:
         t.join()
-    assert all(e["active"] == 0 for e in g.pool.state())
+    wait(lambda: all(e["active"] == 0 for e in g.pool.state()))      # counted down just after the caller has the answer
 
 
 def test_a_stopped_server_is_left_out_and_found_again_later(setup):

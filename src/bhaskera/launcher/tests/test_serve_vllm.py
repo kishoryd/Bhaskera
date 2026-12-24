@@ -376,7 +376,8 @@ def test_vllm_switches_in_the_command():
             serve_vllm.build_command("py", "/m", None, 1, pipeline_parallel=2, **switch)
 
 
-def test_cpu_cache_size(tmp_path):
+def test_cpu_cache_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(serve_vllm.shutil, "disk_usage", lambda p: type("D", (), {"free": 100 << 30}))
     info = tmp_path / "meminfo"
     info.write_text("MemTotal:       196608000 kB\n")
     assert serve_vllm.cpu_cache_gib(None) == 0 and serve_vllm.cpu_cache_gib(12, 2) == 12
