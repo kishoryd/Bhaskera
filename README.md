@@ -123,6 +123,25 @@ More in [Benchmarks](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhask
 | Sarvam-30B (MoE) | FSDP | 4,870 | 15,100 | 2.0% | 0.4% | 42 GiB |
 | Sarvam-105B (MoE) | QLoRA + DDP | 4,310 | 58,600 | 5.9% | 5.6% | 68 GiB |
 
+Serving with vLLM 0.35, on one node unless the table says otherwise: tokens per second for everybody together, when 1 to 256
+people ask short questions at the same moment through API keys. Each copy of a model works on 128 answers at a time; more
+people wait in line. The last column is the usual wait for the first word. Every question was answered.
+
+| Model | GPUs | 1 person | 32 people | 128 people | 256 people | First word, 256 people |
+|---|---|---:|---:|---:|---:|---:|
+| Qwen3-VL-2B | 1 | 258 | 6,230 | 14,400 | 14,300 | 1.9 s |
+| Qwen2.5-Omni-3B | 1 | 149 | 3,080 | 7,140 | 8,260 | 0.9 s |
+| Qwen3-14B | 2, one copy on each | 52 | 1,400 | 4,320 | 6,490 | 0.2 s |
+| Qwen3-VL-8B | 1 | 89 | 2,400 | 6,350 | 6,110 | 4.0 s |
+| Param2-17B-A2.4B (MoE) | 2, split over both | 167 | 1,580 | 5,240 | 5,170 | 5.2 s |
+| Sarvam-30B (MoE) | 2, one copy on each | 21 | 607 | 2,350 | 4,580 | 0.3 s |
+| Qwen3-30B-A3B (MoE) | 2, split over both | 151 | 1,720 | 3,740 | 3,800 | 5.0 s |
+| Nemotron-Cascade-3-30B-A3B (MoE) | 2, split over both | 214 | 1,830 | 3,720 | 3,740 | 6.2 s |
+| Muse-Glimmer-1.5-30B | 2, split over both | 45 | 992 | 1,870 | 1,870 | 15.5 s |
+| Gemma-4-31B | 2, split over both | 41 | 860 | 1,760 | 1,740 | 13.9 s |
+| Qwen3.8-27B | 2, split over both | 47 | 908 | 1,630 | 1,610 | 15.8 s |
+| Qwen2.5-72B | 4 on 2 nodes, split | 20 | 418 | 1,100 | 1,110 | 21.8 s |
+
 ## Choosing a parallelism
 
 | Strategy | When |
