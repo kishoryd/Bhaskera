@@ -541,13 +541,13 @@ class Manager:
         _own_folder(dest, info["repo"])
         if info["large"] and not confirm_large:
             raise DownloadError(f"this is {info['bytes'] / 2**30:.0f} GB; confirm that you want a download this large on this machine")
-        try:
-            diskguard.require(dest, info["bytes"], "this download", margin=1.05)
+        try:      # a download started before continues where it stopped, so only the rest needs room
+            diskguard.require(dest, max(0, info["bytes"] - _tree_bytes(dest)), "this download", margin=1.05)
         except diskguard.DiskError as e:
             raise DownloadError(str(e))
         dest.mkdir(parents=True, exist_ok=True)
         tid, stop = self._begin({"kind": "download", "state": "running", "repo": info["repo"], "revision": info["revision"], "what": info["kind"], "target": str(dest),
-                     "total": info["bytes"], "done": _tree_bytes(dest), "message": "starting"})
+                     "name": name, "label": label, "total": info["bytes"], "done": _tree_bytes(dest), "message": "starting"})
         env = dict(self._env)
         tok = token(self._env)
         if tok:
@@ -636,10 +636,11 @@ class Manager:
         except Exception as e:
             self._set(tid, state="failed", message=_clean(str(e))[:400], finished=time.time())
 
-    def clear(self) -> list[dict]:
-        """Forget the finished tasks (done, failed, cancelled); running ones stay. The downloaded files are not touched."""
+    def clear(self, task_id: Optional[str] = None) -> list[dict]:
+        """Forget the finished tasks (done, failed, cancelled), or only the one with this id; running ones stay. The downloaded
+        files are not touched."""
         with self._lock:
-            for k in [k for k, t in self._tasks.items() if not self._live(t)]:
+            for k in [k for k, t in self._tasks.items() if not self._live(t) and (task_id is None or k == task_id)]:
                 self._tasks.pop(k, None); self._procs.pop(k, None); self._stops.pop(k, None)
             return [dict(t) for t in self._tasks.values()]
 

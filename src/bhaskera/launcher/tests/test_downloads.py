@@ -758,3 +758,20 @@ def test_delete_removes_files_only_inside_the_run_folder(launcher, tmp_path, mon
     assert L.launch({"kind": "dataset", "action": "list"})["datasets"] == []
     with pytest.raises(launch.LaunchError):
         L.launch({"kind": "dataset", "action": "delete", "name": "mine", "version": 1})
+
+
+def test_a_failed_download_can_be_dismissed_alone_and_a_restart_needs_room_only_for_the_rest(world, tmp_path, monkeypatch):
+    m = dl.Manager(popen=lambda cmd, **kw: Proc(Path(cmd[cmd.index("--target") + 1]), 1, lines=["error: connection reset"]))
+    m.start_download("model", "a/b", "main", str(tmp_path / "t1"), name="n", info_fn=lambda *a: info(*a, size=10))
+    failed = wait_for(m, ("done", "failed"))
+    assert failed["state"] == "failed" and failed["name"] == "n"
+    m.start_download("model", "a/c", "main", str(tmp_path / "t2"), info_fn=lambda *a: info(*a, size=10))
+    other = wait_for(m, ("done", "failed"))
+    assert [t["id"] for t in m.clear(failed["id"])] == [other["id"]]          # only that one is forgotten
+    asked = []
+    monkeypatch.setattr(dl.diskguard, "require", lambda path, need, what, margin=1.0: asked.append(need))
+    part = tmp_path / "t3"
+    (part / ".cache" / "huggingface").mkdir(parents=True)                      # an earlier download of it stopped part way
+    (part / "w.bin").write_bytes(b"x" * 60)                                    # 60 of 100 bytes already there
+    m.start_download("model", "a/d", "main", str(part), info_fn=lambda *a: info(*a, size=100))
+    assert asked == [40]

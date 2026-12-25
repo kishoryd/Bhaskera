@@ -738,7 +738,7 @@ class Launcher:
             if action == "status":
                 return {"ok": True, "task": self.downloads.status(), "tasks": self.downloads.tasks()}
             if action == "clear":
-                return {"ok": True, "task": {"state": "idle"}, "tasks": self.downloads.clear()}
+                return {"ok": True, "task": {"state": "idle"}, "tasks": self.downloads.clear(form.get("id") or None)}
         except (downloads.DownloadError, dataversions.DataError) as e:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for downloads")

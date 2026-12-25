@@ -19,6 +19,9 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - Benchmark results on the page: a base model benchmarked on its own shows its scores instead of "Not tested".
   Perplexity and bits per byte show the plain number, and lower counts as better. A change is green or red only when
   it is bigger than the noise of the test; otherwise it stays grey.
+- A download that fails stays in the Models or Datasets table with the reason, and can be tried again or dismissed.
+  Before, it disappeared after a short message. Continuing a stopped download needs disk room only for the part still
+  missing.
 
 **Serving**
 
