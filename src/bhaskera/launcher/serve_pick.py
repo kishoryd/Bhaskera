@@ -147,11 +147,15 @@ def advise(model_path: str, adapter: Optional[str] = None, context_len: int = 40
     if not problem:
         problem = split_problem(int(info.get("heads") or 0), big["tensor_parallel"]) or one_gpu_problem(_model_type(model_path), big["tensor_parallel"])
     own_code = _own_code(model_path)
+    unknown = None if own_code else _unknown_type(model_path)
     out = {"name": info.get("name") or Path(model_path).name, "weights_gb": round(P * BF16), "node_gb": round(per_gpu * g), "gpus_per_node": g,
            "ray": on_one_node(P * BF16),
            # transformers keeps the experts of the models it knows in one tensor, which bitsandbytes leaves in bf16
            "ray_4bit": on_one_node(P * recommend.NF4_BYTES) if not info.get("moe") or own_code else None,
-           "vllm": None if problem else {"nodes": big["nodes"], "gpus": big["tensor_parallel"]}, "vllm_problem": problem, "own_code": own_code, "use": None}
+           "vllm": None if problem else {"nodes": big["nodes"], "gpus": big["tensor_parallel"]}, "vllm_problem": problem, "own_code": own_code, "use": None,
+           "ray_problem": unknown}
+    if unknown:                     # Ray Serve and Transformers load the model with transformers, which does not know this type
+        out["ray"] = out["ray_4bit"] = None
     order = ["vllm"] if share else ["vllm", "ray", "ray_4bit"] if chosen["engine"] == "vllm" else ["ray", "vllm", "ray_4bit"]
     for way in order:
         if out[way]:
@@ -165,6 +169,20 @@ def _facts(model_path: str) -> dict:
     if info.get("params_b") is None:
         info = {**info, **recommend.guess_from_name(Path(model_path).name)}
     return info
+
+
+def _unknown_type(model_path: str) -> Optional[str]:
+    """A sentence when the installed transformers has no model of this folder's type (and the folder brings no code of its own), else None."""
+    import importlib.util
+    try:
+        mtype = str(json.loads((Path(model_path) / "config.json").read_text()).get("model_type") or "")
+        root = Path(importlib.util.find_spec("transformers").origin).parent
+        names = (root / "models" / "auto" / "configuration_auto.py").read_text()
+    except (OSError, ValueError, AttributeError):
+        return None                 # cannot tell: let the job decide
+    if not mtype or (root / "models" / mtype.replace("-", "_")).is_dir() or f'"{mtype}"' in names:
+        return None
+    return f"the installed transformers does not know model type '{mtype}', and the folder brings no code for it"
 
 
 def _own_code(model_path: str) -> bool:

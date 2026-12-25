@@ -41,6 +41,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   next question waited for it.
 - Start another model, in the chat, checks the model's size first and starts it with the engine, nodes and GPUs it
   needs, as Start inference does. A model too large for this cluster is not started.
+- Start inference no longer suggests Ray Serve for a model whose type the installed transformers does not know (and
+  whose folder brings no code of its own); it says why, and suggests vLLM when vLLM knows the model.
 
 **Serving**
 

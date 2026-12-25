@@ -386,6 +386,7 @@ function adviceWrong(d, sv) {
           "."
       : "";
   }
+  if (d.ray_problem) return d.ray_problem.charAt(0).toUpperCase() + d.ray_problem.slice(1) + ": choose vLLM.";
   need = sv.four ? d.ray_4bit || (d.ray && { nodes: 1, gpus: d.ray.gpus }) : d.ray;
   if (!need) return "The choices below do not fit: " + ENGINES[eng] + " keeps a whole copy of the model on one node.";
   return p.per < need.gpus ? "The choices below are too small: each copy needs " + need.gpus + " GPUs." : "";
@@ -406,7 +407,7 @@ function adviceRow(o, sv) {
       '<div class="sub keep" style="color:var(--warn)"><b>This model cannot be ' +
       (launchForm.shareOn ? "shared" : "run") +
       " here.</b> " +
-      esc(size) +
+      (d.ray_problem ? esc(d.ray_problem.charAt(0).toUpperCase() + d.ray_problem.slice(1)) + ". " : esc(size)) +
       (d.vllm_problem
         ? " To " +
           (d.ray || d.ray_4bit ? "share it" : "split it over nodes") +

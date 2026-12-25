@@ -249,3 +249,10 @@ def test_vllm_fits_the_context_to_memory_when_it_can_and_no_length_is_chosen(vll
     assert cmd[cmd.index("--max-model-len") + 1] == "auto"
     cmd = serve_vllm.build_command("py", "/m", None, 1, max_model_len=8192)
     assert cmd[cmd.index("--max-model-len") + 1] == "8192"
+
+
+def test_a_model_type_transformers_does_not_know_gets_no_ray_suggestion(tmp_path, vllm_env):
+    new = serve_pick.advise(_model(tmp_path / "n", "NewArchForCausalLM", 14, model_type="newarch"), prof=_profile())
+    assert new["ray"] is None and new["ray_4bit"] is None and "newarch" in new["ray_problem"] and new["use"] is None
+    known = serve_pick.advise(_model(tmp_path / "k", "LlamaForCausalLM", 14, model_type="llama"), prof=_profile())
+    assert known["ray_problem"] is None and known["ray"] is not None
