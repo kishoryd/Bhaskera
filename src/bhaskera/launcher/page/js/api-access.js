@@ -76,7 +76,7 @@ function acArm(k, label, attrs, cls) {
 function acBase() {
   var g = AC && AC.gateway;
   return g
-    ? (g.tls ? "https" : "http") + "://" + (g.private ? "127.0.0.1" : g.node) + ":" + g.port + "/v1"
+    ? (g.tls ? "https" : "http") + "://" + (g.private ? "localhost:8443" : g.node + ":" + g.port) + "/v1"
     : "http://127.0.0.1:8443/v1";
 }
 function renderAccess() {
@@ -358,15 +358,17 @@ function acConnect() {
   if (!g) h += "<p>The gateway is stopped. Start it to use this address.</p>";
   else if (g.private)
     h +=
-      "<p>This address works only on " +
+      '<p>This address works on your laptop while the dashboard tunnel is open. If it does not connect, run <span class="mono">bhaskera-dashboard ray --info</span> for the current tunnel command. On ' +
       esc(g.node) +
-      '. On your laptop, use <span class="mono">' +
+      ' itself, use <span class="mono">' +
       (g.tls ? "https" : "http") +
-      '://localhost:8443/v1</span> while the dashboard tunnel is open. If it does not connect, run <span class="mono">bhaskera-dashboard ray --info</span> for the current tunnel command.</p><p>People with their own account on this cluster open their own tunnel to ' +
-      esc(g.node) +
-      ", port " +
+      "://127.0.0.1:" +
       g.port +
-      ". The command is in the documentation, under Sharing a model, and so is opening the gateway to other machines.</p>";
+      '/v1</span>.</p><p>People with their own account on this cluster run <span class="mono">bhaskera-gateway tunnel --node ' +
+      esc(g.node) +
+      " --port " +
+      g.port +
+      "</span> there. It prints the command for their laptop. Opening the gateway to other machines is in the documentation, under Sharing a model.</p>";
   if ($("#acconn")._h !== h) {
     $("#acconn").innerHTML = h;
     $("#acconn")._h = h;

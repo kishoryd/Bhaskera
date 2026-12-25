@@ -203,3 +203,17 @@ def test_the_page_is_told_which_endpoints_are_shared_and_slurm_is_asked_once(mon
     now[0] += 30
     answer[0] = "helpdesk"
     assert [b._share_of("7") for _ in range(3)] == ["helpdesk"] * 3 and asked == ["7", "7"]
+
+
+def test_tunnel_prints_the_laptop_command_for_the_gateway(monkeypatch, capsys):
+    from bhaskera.launcher import dashboard
+    monkeypatch.setattr(dashboard.DashboardConfig, "load", classmethod(lambda cls: cls(login_node="login01", user="asha", login_port=22)))
+    monkeypatch.setattr(share, "gateway_state", lambda: {"node": "login02", "port": 8444, "tls": False})
+    assert gateway.main(["tunnel"]) == 0
+    out = capsys.readouterr().out
+    assert "asha@login01" in out and "login02" in out and "localhost:8444" in out and "http://localhost:8443/v1" in out
+    monkeypatch.setattr(share, "gateway_state", lambda: None)              # another account cannot read the gateway's file
+    assert gateway.main(["tunnel"]) == 1 and "--node <login node>" in capsys.readouterr().out
+    assert gateway.main(["tunnel", "--node", "login01", "--port", "8450"]) == 0
+    out = capsys.readouterr().out
+    assert "-L 8443:localhost:8450 asha@login01" in out and "https if the gateway has a certificate" in out

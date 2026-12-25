@@ -64,6 +64,11 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - A judge too big for one GPU runs on every GPU of the node: your model answers first, then stops, then the judge
   loads. A judge too big for the whole node is refused at the start with its size and the node's memory, instead of
   failing to load after the answers.
+- `bhaskera-gateway tunnel` prints the laptop command for someone with their own cluster account, including the hop to
+  the gateway's login node. The API access page shows it with the node and port filled in. Before, the documented
+  command assumed port 8443 on the gateway, which is wrong when the gateway took the next free port.
+- The example code on the API access page uses the address that works on your laptop (`localhost:8443`). Before, it
+  showed the gateway's port on the login node, which a laptop cannot reach.
 
 **Serving**
 

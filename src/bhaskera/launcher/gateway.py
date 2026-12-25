@@ -1110,7 +1110,26 @@ def _parser() -> argparse.ArgumentParser:
     m.add_argument("--model", default="", metavar="NAME", help="only this shared model")
     m.add_argument("--requests", type=int, default=0, metavar="N", help="also list the last N requests")
     sub.add_parser("servers", help="the chat servers that announce themselves now")
+    t = sub.add_parser("tunnel", help="the command that lets your laptop reach the gateway at localhost:8443 (run it with your own cluster account)")
+    t.add_argument("--node", default="", help="login node of the gateway (default: read from the gateway, when you can see it)")
+    t.add_argument("--port", type=int, default=0, help="port of the gateway on that node (default: as --node)")
+    t.add_argument("--local", type=int, default=8443, help="port on your laptop (default 8443)")
     return p
+
+
+def _tunnel(a) -> int:
+    """Built for the account that runs it: the hop through another login node uses a socket file in that person's own home."""
+    from .dashboard import DashboardConfig, tunnel_command
+    g = None if (a.node and a.port) else share.gateway_state()
+    node, port = a.node or (g or {}).get("node", ""), a.port or (g or {}).get("port", 0)
+    if not node or not port:
+        print("The gateway's node and port are not known here: ask the person who shares the model, then run\n"
+              "  bhaskera-gateway tunnel --node <login node> --port <port>")
+        return 1
+    scheme = "https" if (g or {}).get("tls") else "http"
+    print(f"On your laptop, run this and leave it open:\n\n  {tunnel_command(DashboardConfig.load(), a.local, int(port), node=node)}\n\n"
+          f"Programs then use {scheme}://localhost:{a.local}/v1 with your API key" + ("" if g else " (https if the gateway has a certificate)") + ".")
+    return 0
 
 
 def _table(rows: list[tuple]) -> None:
@@ -1215,6 +1234,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if a.cmd == "run":
             return run(a.host, a.port, a.cert, a.key, max(1, a.per_server), a.allow_http, a.trusted_proxy)
+        if a.cmd == "tunnel":
+            return _tunnel(a)
         if a.cmd == "stop":
             print(f"The gateway on {share.stop_gateway()} is stopped. API keys do not work until it runs again.")
         elif a.cmd == "users":
