@@ -226,3 +226,16 @@ def test_command(capsys, folder):
     assert gateway.main(["monitor", "--period", "hour", "--requests", "5"]) == 0
     out = capsys.readouterr().out
     assert "1 (50.0%)" in out and "The chat server stopped" in out and "answered" in out and "\nall " in out
+
+
+def test_old_days_are_gzipped_and_still_counted(folder):
+    use(20 * 86400, tokens=(10, 5))
+    use(2 * 86400)
+    use(60)                                                      # the first line of a new day compresses the old ones
+    names = sorted(p.name for p in (folder / "usage").iterdir())
+    assert any(n.endswith(".jsonl.gz") for n in names) and len([n for n in names if n.endswith(".jsonl")]) == 2
+    assert oct((folder / "usage" / next(n for n in names if n.endswith(".gz"))).stat().st_mode & 0o777) == "0o600"
+    old = share._day(NOW - 20 * 86400)
+    assert share._read_day(old)["asha"]["tokens"] == 15        # read the same from the .gz
+    r = monitor.report("month", now=NOW)
+    assert r["total"]["requests"] == 3 and len(r["requests"]) == 3

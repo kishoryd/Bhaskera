@@ -5,6 +5,7 @@ it took and how it ended. It never holds the question or the answer.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -92,7 +93,7 @@ _LOCK = threading.Lock()
 
 
 def _file(day: str) -> Path:
-    return share.folder() / "usage" / f"{day}.jsonl"
+    return share.day_file(day) or share.folder() / "usage" / f"{day}.jsonl"
 
 
 def _day_cells(day: str) -> dict:
@@ -105,7 +106,17 @@ def _day_cells(day: str) -> dict:
     known = _DAYS.get(path)
     if known is None or size < known[0]:
         known = _DAYS[path] = [0, {}]
-    if size > known[0]:
+    if size > known[0] and path.suffix == ".gz":
+        try:
+            lines = share.read_day_bytes(path).splitlines()
+        except (OSError, EOFError, ValueError):
+            return known[1]
+        for line in lines:
+            with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
+                r = json.loads(line)
+                known[1].setdefault((int(r["t"] // SLOT), r["user"], r["model"]), _Cell()).add(r)
+        known[0] = size
+    elif size > known[0]:
         with open(path, "rb") as f:
             f.seek(known[0])
             for line in f:
@@ -138,11 +149,15 @@ def _last_requests(days: list[str], since: float, user: str, model: str, last: i
     out: list = []
     for day in days:
         try:
-            with open(_file(day), "rb") as f:
-                size = f.seek(0, os.SEEK_END)
-                f.seek(max(0, size - TAIL))
-                lines = f.read().splitlines()[1 if size > TAIL else 0:]
-        except OSError:
+            path = _file(day)
+            if path.suffix == ".gz":
+                lines = share.read_day_bytes(path).splitlines()
+            else:
+                with open(path, "rb") as f:
+                    size = f.seek(0, os.SEEK_END)
+                    f.seek(max(0, size - TAIL))
+                    lines = f.read().splitlines()[1 if size > TAIL else 0:]
+        except (OSError, EOFError, ValueError):
             continue
         for line in reversed(lines):
             try:

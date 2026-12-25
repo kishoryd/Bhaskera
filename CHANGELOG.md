@@ -75,6 +75,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   only to run out again on the same step. Other worker failures keep the `--max-failures` retries.
 - The "200 · quick check" on MMLU and other grouped tests asks about 200 questions in all. The limit used to apply to
   each subject, so MMLU asked 9,183.
+- API usage logs older than a week are kept gzipped, so the shared folder no longer grows by a full file a day. The
+  Monitoring page and `bhaskera-gateway usage` read them as before.
 
 **Serving**
 
