@@ -35,6 +35,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   not installed. `./submit.sh serve` without `--engine` still uses Ray Serve.
 - vLLM on one node runs a copy of the model on every GPU of the node unless you choose fewer, as Ray Serve already did.
   Before, a shared model left the second GPU of a node idle.
+- vLLM fits the context length to the GPU memory when none is chosen (`--max-model-len auto`, vLLM 0.12 and newer).
+  Before, a model whose own limit is longer than the memory holds did not start.
 
 **Serving**
 

@@ -37,6 +37,7 @@ from . import asker
 THINKING_ROOM = 8192            # tokens the model may think for in the dashboard's chat, on top of the answer's own limit
 BASE_NAME = "base"
 TUNED_NAME = "tuned"
+AUTO_LEN = -1                   # max_model_len for "as long as the GPU memory holds" (vLLM: --max-model-len auto)
 
 
 class VllmError(Exception):
@@ -99,6 +100,16 @@ def _allows_vllm(code: str, cls: str) -> bool:
                 return bool(getattr(line.value, "value", True))
         cls = node.bases[0].id
     return False
+
+
+def fits_context_itself(env: Optional[dict] = None) -> bool:
+    """Whether the installed vLLM takes ``--max-model-len auto``: the longest context that fits the GPU memory, instead of the model's own limit,
+    which can be far more than the memory holds (then vLLM refuses to start). Read from its files; False when they cannot be read."""
+    try:
+        args = next(iter((Path(vllm_python(env)).parent.parent / "lib").glob("python3*/site-packages/vllm/engine/arg_utils.py")))
+        return "human_readable_int_or_auto" in args.read_text()
+    except (OSError, TypeError, StopIteration):
+        return False
 
 
 def knows_reasoning_parser(name: str, env: Optional[dict] = None) -> bool:
@@ -217,7 +228,7 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
     if pipeline_parallel > 1:                      # several nodes: pipeline stages across nodes, over the Ray cluster the job started
         cmd += ["--pipeline-parallel-size", str(pipeline_parallel), "--distributed-executor-backend", "ray"]
     if max_model_len:
-        cmd += ["--max-model-len", str(max_model_len)]
+        cmd += ["--max-model-len", "auto" if max_model_len == AUTO_LEN else str(max_model_len)]
     if four_bit:                                   # 4-bit weights loaded with bitsandbytes, as the other engines do
         cmd += ["--quantization", "bitsandbytes"]
     if replicas and replicas > 1:                  # data parallel copies of the model on this node
@@ -455,6 +466,8 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
         parser = openai_api.tool_parser(model) if tool_parser == "auto" else None if tool_parser == "none" else tool_parser
         extra = openai_api.server_options(cap or openai_api.MAX_ANSWER, parser) + extra
         print(f"tool calls: {parser or 'not supported by this model'}", flush=True)
+    if not max_model_len and fits_context_itself(env):
+        max_model_len = AUTO_LEN                    # no length chosen: as long as the memory holds, at most the model's own limit
     try:
         thinking = pick_reasoning_parser(model, reasoning_parser, env)
         cmd = build_command(python, model, adapter, backend_port, tensor_parallel=tensor_parallel, pipeline_parallel=pipeline_parallel, max_model_len=max_model_len, dtype=dtype,

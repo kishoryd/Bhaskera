@@ -237,3 +237,15 @@ def test_auto_does_not_choose_vllm_for_a_model_it_cannot_run(tmp_path, vllm_env)
     assert r["engine"] == "ray" and any("does not support this model" in w for w in r["warnings"])
     with pytest.raises(recommend.RecommendError, match="does not support this model"):
         serve_pick.resolve_args(["--model", _model(tmp_path / "big", "NewForCausalLM", 400), "--engine", "auto"])
+
+
+def test_vllm_fits_the_context_to_memory_when_it_can_and_no_length_is_chosen(vllm_env):
+    args = vllm_env / "lib" / "python3.11" / "site-packages" / "vllm" / "engine" / "arg_utils.py"
+    assert not serve_vllm.fits_context_itself()                       # an older vLLM: the model's own length, as before
+    args.parent.mkdir(parents=True)
+    args.write_text("kwargs[name]['type'] = human_readable_int_or_auto")
+    assert serve_vllm.fits_context_itself()
+    cmd = serve_vllm.build_command("py", "/m", None, 1, max_model_len=serve_vllm.AUTO_LEN)
+    assert cmd[cmd.index("--max-model-len") + 1] == "auto"
+    cmd = serve_vllm.build_command("py", "/m", None, 1, max_model_len=8192)
+    assert cmd[cmd.index("--max-model-len") + 1] == "8192"
