@@ -136,7 +136,7 @@ Limits belong to a person, so a second key does not give more. `0` means no limi
 | Option | Limits | For a new person |
 |---|---|---|
 | `--rpm` | requests per minute | 60 |
-| `--concurrent` | requests at the same time | 4 |
+| `--concurrent` | requests at the same time; more wait in line for up to a minute | 4 |
 | `--tpm` | tokens per minute | no limit |
 | `--tokens-per-day` | tokens per day | no limit |
 

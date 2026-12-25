@@ -28,6 +28,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - Chat: a long conversation goes on past 25 questions; the oldest turns are left out instead of the question being
   refused. An answer cut at the length limit says so, through API keys too (`finish_reason: length`). The longest answer
   is 1024 tokens by default, and 2048 can be chosen.
+- API keys: a request over the person's limit of requests at the same time waits in line, for up to a minute, until one
+  of theirs finishes. Before, it was refused at once, so programs sending many requests in parallel failed.
 
 **Serving**
 

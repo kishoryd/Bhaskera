@@ -124,8 +124,10 @@ class People:
     """API keys and limits. users.json is read again when it changes, so a key can be given or revoked while the gateway runs.
     Limits belong to the person, not to the key: more keys do not give more."""
 
-    def __init__(self, clock=time.time):
+    def __init__(self, clock=time.time, queue_s: float = WAIT_S):
         self._clock, self._lock = clock, threading.Lock()
+        self._free = threading.Condition(self._lock)          # told when an answer ends, for requests waiting for a free place
+        self.queue_s = queue_s
         self._stamp, self._by_key = None, {}
         self._day = share._day(clock())
         self._use = {u: _Use(v["tokens"]) for u, v in share.usage(1, clock()).items()}
@@ -222,7 +224,7 @@ class People:
         with self._lock:
             use = self._use.setdefault(user["name"], _Use())
             use.forget(now)
-            self._check_requests(user, use, now)
+            self._check_rate(user, use, now)
             if use.reading >= (user["concurrent"] or MAX_CONNECTIONS):
                 raise Refused(429, "concurrent_requests_exceeded", f"already reading {use.reading} of your requests", 2)
             use.reading += 1
@@ -233,12 +235,22 @@ class People:
                 use.reading -= 1
 
     @staticmethod
-    def _check_requests(user: dict, use: _Use, now: float) -> None:
+    def _check_rate(user: dict, use: _Use, now: float) -> None:
         rpm = user["rpm"]
         if rpm and len(use.requests) >= rpm:
             raise Refused(429, "requests_per_minute_exceeded", f"your limit of {rpm} requests a minute is reached", 60 - (now - use.requests[0]))
-        if user["concurrent"] and use.active >= user["concurrent"]:
-            raise Refused(429, "concurrent_requests_exceeded", f"already answering {user['concurrent']} of your requests", 2)
+
+    def _wait_for_place(self, user: dict, use: _Use) -> None:
+        """More requests at once than the person may have: wait in line, up to queue_s, for one of theirs to finish (called with
+        the lock held; waiting lets it go). Programs that send many requests at once then slow down instead of failing."""
+        most = user["concurrent"]
+        until = time.monotonic() + self.queue_s
+        while most and use.active >= most:
+            left = until - time.monotonic()
+            if left <= 0:
+                raise Refused(429, "concurrent_requests_exceeded",
+                              f"already answering {most} of your requests; waited {self.queue_s:g} s for one of them to finish", 2)
+            self._free.wait(left)
 
     def busy(self) -> int:
         with self._lock:
@@ -251,6 +263,8 @@ class People:
         with self._lock:
             self._new_day(now)
             use = self._use.setdefault(user["name"], _Use())
+            self._wait_for_place(user, use)
+            now = self._clock()
             use.forget(now)
             rpm, tpm, day = user["rpm"], user["tpm"], user["tokens_per_day"]
             if day and use.today + use.reserved + expected > day:
@@ -259,7 +273,7 @@ class People:
                 raise Refused(429, "tokens_per_minute_exceeded", f"this request needs about {expected} tokens, more than your {tpm} a minute; shorten it or lower max_tokens", again=False)
             if tpm and use.minute() + expected > tpm:
                 raise Refused(429, "tokens_per_minute_exceeded", f"your limit of {tpm} tokens a minute is reached", use.wait(now, use.minute() + expected - tpm))
-            self._check_requests(user, use, now)
+            self._check_rate(user, use, now)
             use.requests.append(now)
             use.active += 1
             use.reserved += expected
@@ -280,6 +294,7 @@ class People:
             use.reserved -= expected
             use.today += tokens
             use.tokens.append((now, tokens))
+            self._free.notify_all()
 
     def over_limit(self, user: str, model: str, code: str) -> None:
         with self._lock:
