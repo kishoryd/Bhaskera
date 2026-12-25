@@ -84,6 +84,26 @@ if [[ "$MODE" != "code" && "$GPU_COUNT" -lt 2 ]]; then
     exit 1
 fi
 
+# A judge too big for one GPU (a 72B model is about 145 GB) gets every GPU of the node, after your model has answered
+BIG_JUDGE=""
+ALL_GPUS="$(seq -s, 0 $(( GPU_COUNT - 1 )))"
+if [[ "$MODE" != "code" ]]; then
+    JUDGE_GB="$(du -scLb "$JUDGE_MODEL"/*.safetensors "$JUDGE_MODEL"/*.bin 2>/dev/null | tail -1 | awk '{printf "%d", $1 / 1073741824}')"
+    GPU_GB="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1 | awk '{printf "%d", $1 / 1024}')"
+    if [[ "${JUDGE_GB:-0}" -gt 0 && "${GPU_GB:-0}" -gt 0 ]]; then
+        # the weights and some room for the answers being judged: about three quarters of the memory at most
+        if (( JUDGE_GB * 4 > GPU_GB * GPU_COUNT * 3 )); then
+            echo "The judge needs about $JUDGE_GB GB for its weights; the $GPU_COUNT GPUs of this node have $(( GPU_GB * GPU_COUNT )) GB."
+            echo "Use a smaller judge (a 32B model fits), or a quantised (AWQ or GPTQ) copy of this one."
+            exit 1
+        fi
+        if (( JUDGE_GB * 4 > GPU_GB * 3 )); then
+            BIG_JUDGE=1
+            echo "  judge:     about $JUDGE_GB GB, so it runs on all $GPU_COUNT GPUs once your model has answered"
+        fi
+    fi
+fi
+
 JUDGE_PORT=$(( 8011 + SLURM_JOB_ID % 1000 ))
 ANSWER_PORT=$(( 8012 + SLURM_JOB_ID % 1000 ))
 
@@ -138,13 +158,25 @@ else
 fi
 TUNED_SERVER="${SERVER_PIDS[-1]}"
 
-if [[ "$MODE" != "code" ]]; then
-    start_server 0 "$JUDGE_PORT" judge_server.log --model "$JUDGE_MODEL" --max-model-len 8192
+start_judge() {
+    start_server "$1" "$JUDGE_PORT" judge_server.log --model "$JUDGE_MODEL" --max-model-len 8192 "${@:2}"
     if ! wait_until_ready "$JUDGE_PORT"; then
         echo "The judge model did not start. The end of its log:"
         tail -20 "$RESULTS/judge_server.log"
         exit 1
     fi
+}
+
+stop_server() {
+    kill -TERM -- "-$1" 2>/dev/null
+    for attempt in $(seq 1 60); do       # its GPU memory has to be free before the next model loads
+        kill -0 -- "-$1" 2>/dev/null || break
+        sleep 2
+    done
+}
+
+if [[ "$MODE" != "code" && -z "$BIG_JUDGE" ]]; then
+    start_judge 0
 fi
 
 if ! wait_until_ready "$ANSWER_PORT"; then
@@ -162,11 +194,7 @@ ANSWERS=(--url "http://127.0.0.1:$ANSWER_PORT")
 if [[ -n "$TUNED_MODEL" && "$MODE" != "code" ]]; then
     python -m bhaskera.launcher.judge answers --prompts "$QUESTIONS" "${LIMIT_OPTION[@]}" --side tuned \
         --url "http://127.0.0.1:$ANSWER_PORT" --out "$RESULTS/answers_tuned.jsonl" || exit 1
-    kill -TERM -- "-$TUNED_SERVER" 2>/dev/null
-    for attempt in $(seq 1 60); do       # its GPU memory has to be free before the next model loads
-        kill -0 -- "-$TUNED_SERVER" 2>/dev/null || break
-        sleep 2
-    done
+    stop_server "$TUNED_SERVER"
     start_server "$ANSWER_GPU" "$ANSWER_PORT" base_server.log --model "$BASE_MODEL" --max-model-len 4096
     if ! wait_until_ready "$ANSWER_PORT"; then
         echo "The base model did not start. The end of its log:"
@@ -176,6 +204,17 @@ if [[ -n "$TUNED_MODEL" && "$MODE" != "code" ]]; then
     python -m bhaskera.launcher.judge answers --prompts "$RESULTS/answers_tuned.jsonl" --side base \
         --url "http://127.0.0.1:$ANSWER_PORT" --out "$RESULTS/answers.jsonl" || exit 1
     ANSWERS=(--answers "$RESULTS/answers.jsonl")
+    ANSWER_SERVER="${SERVER_PIDS[-1]}"
+elif [[ -n "$BIG_JUDGE" ]]; then         # one server with the adapter answers as both models, before the judge needs its GPU
+    python -m bhaskera.launcher.judge answers --prompts "$QUESTIONS" "${LIMIT_OPTION[@]}" --side both \
+        --url "http://127.0.0.1:$ANSWER_PORT" --out "$RESULTS/answers.jsonl" || exit 1
+    ANSWERS=(--answers "$RESULTS/answers.jsonl")
+    ANSWER_SERVER="$TUNED_SERVER"
+fi
+
+if [[ -n "$BIG_JUDGE" ]]; then
+    stop_server "$ANSWER_SERVER"
+    start_judge "$ALL_GPUS" --gpus "$GPU_COUNT" --tensor-parallel "$GPU_COUNT"
 fi
 
 if [[ "$MODE" == "pairwise" ]]; then

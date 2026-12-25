@@ -61,6 +61,9 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   examples match the score shown.
 - A chat server counts only the GPUs it was handed. A judge job gives each of its two servers one GPU; before, each
   tried to start a copy on both.
+- A judge too big for one GPU runs on every GPU of the node: your model answers first, then stops, then the judge
+  loads. A judge too big for the whole node is refused at the start with its size and the node's memory, instead of
+  failing to load after the answers.
 
 **Serving**
 

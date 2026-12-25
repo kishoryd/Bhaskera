@@ -238,9 +238,12 @@ def write_outputs(result: dict, out: str | Path) -> list[str]:
 def write_answers(a) -> int:
     try:
         questions = load_questions(a.prompts, a.limit)
-        for i, q in enumerate(questions):
-            q[a.side] = llm_client.chat(a.url, [{"role": "user", "content": q["prompt"]}], max_tokens=a.max_tokens)
-            print(f"answers {i + 1}/{len(questions)}", flush=True)
+        if a.side == "both":                  # one server with an adapter: tuned with it on, base with it off
+            get_answers(questions, url=a.url, max_tokens=a.max_tokens, progress=lambda m: print(m, flush=True))
+        else:
+            for i, q in enumerate(questions):
+                q[a.side] = llm_client.chat(a.url, [{"role": "user", "content": q["prompt"]}], max_tokens=a.max_tokens)
+                print(f"answers {i + 1}/{len(questions)}", flush=True)
     except (JudgeError, llm_client.ClientError, rows_io.RowsError) as e:
         print(f"error: {e}")
         return 1
@@ -270,7 +273,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     w = sub.add_parser("answers", help="write one model's answers to a file, to judge later with run --answers")
     w.add_argument("--prompts", required=True, help="JSONL file of questions, or a file this command wrote for the other model")
     w.add_argument("--url", required=True, help="chat server of the model")
-    w.add_argument("--side", required=True, choices=("tuned", "base"), help="which of the two models this is")
+    w.add_argument("--side", required=True, choices=("tuned", "base", "both"),
+                   help="which of the two models this is; both: a server with an adapter answers as each (adapter on, then off)")
     w.add_argument("--limit", type=int, default=0, help="only the first N questions")
     w.add_argument("--max-tokens", type=int, default=512, help="length of the answers asked for")
     w.add_argument("--out", required=True, help="JSONL file to write")

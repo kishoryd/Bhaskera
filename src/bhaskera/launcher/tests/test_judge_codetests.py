@@ -142,6 +142,24 @@ def test_judge_cli_from_answers_file(fake, tmp_path, capsys):
     assert judge.main(["run", "--prompts", str(tmp_path / "none.jsonl"), "--judge-url", j.url]) == 1
 
 
+def test_answers_both_sides_from_one_server_with_an_adapter(fake, tmp_path):
+    """A judge too big for one GPU waits until the answers are written; the adapter server answers as both models first."""
+    f = fake(lambda b: "tuned" if b.get("use_adapter") is not False else "base")
+    q = tmp_path / "q.jsonl"
+    q.write_text(json.dumps({"prompt": "q1"}) + "\n" + json.dumps({"prompt": "q2"}) + "\n")
+    out = tmp_path / "answers.jsonl"
+    assert judge.main(["answers", "--prompts", str(q), "--url", f.url, "--side", "both", "--out", str(out)]) == 0
+    rows = [json.loads(x) for x in out.read_text().splitlines()]
+    assert [(r["tuned"], r["base"]) for r in rows] == [("tuned", "base")] * 2
+
+
+def test_the_judge_job_gives_a_big_judge_every_gpu_after_the_answers():
+    job = (Path(__file__).resolve().parents[4] / "slurm" / "judge.sbatch").read_text()
+    assert "--side both" in job and 'start_judge "$ALL_GPUS" --gpus "$GPU_COUNT" --tensor-parallel "$GPU_COUNT"' in job
+    assert job.index('stop_server "$ANSWER_SERVER"') < job.index('start_judge "$ALL_GPUS"')
+    assert "Use a smaller judge" in job
+
+
 GOOD = {"sum-list": "```python\ndef total(xs):\n    return sum(xs)\n```",
         "is-palindrome": "def is_palindrome(s):\n    s = s.lower()\n    return s == s[::-1]",
         "fizzbuzz": "```python\ndef fizzbuzz(n):\n    if n % 15 == 0: return 'FizzBuzz'\n    if n % 3 == 0: return 'Fizz'\n    if n % 5 == 0: return 'Buzz'\n    return str(n)\n```",
