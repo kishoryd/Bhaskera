@@ -175,6 +175,14 @@ def test_tool_parser_is_read_from_the_model(tmp_path, template, parser):
     assert openai_api.tool_parser(str(tmp_path)) == "openai"
 
 
+def test_models_without_a_chat_template_get_their_parsers_by_type(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen4_moe"}))
+    (tmp_path / "tokenizer_config.json").write_text(json.dumps({"added_tokens_decoder": {"1": {"content": "<tool_call>"}}}))
+    assert openai_api.tool_parser(str(tmp_path)) == "qwen4"
+    assert openai_api.reasoning_parser(str(tmp_path)) == "qwen4"
+    assert openai_api.thinking_switch(str(tmp_path)) == "on-off"
+
+
 @pytest.mark.parametrize("name", ["", "helpdesk"])
 def test_vllm_gets_the_api_options_only_when_shared(monkeypatch, tmp_path, name):
     seen = {}

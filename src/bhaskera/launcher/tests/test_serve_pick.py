@@ -231,6 +231,13 @@ def test_the_suggestion_for_small_large_and_impossible_models(tmp_path, vllm_env
     assert serve_pick.advise(str(tmp_path / "n"), share=True, prof=_profile())["use"] is None
 
 
+def test_a_tokenizer_with_its_own_code_asks_for_trust(tmp_path, vllm_env):
+    folder = _model(tmp_path / "q", "ListedMoeForCausalLM", 114)
+    assert serve_pick.advise(folder, prof=_profile())["own_code"] is False
+    (tmp_path / "q" / "tokenizer_config.json").write_text(json.dumps({"auto_map": {"AutoTokenizer": ["tokenization_own.OwnTokenizer", None]}}))
+    assert serve_pick.advise(folder, prof=_profile())["own_code"] is True
+
+
 def test_auto_does_not_choose_vllm_for_a_model_it_cannot_run(tmp_path, vllm_env):
     model = _model(tmp_path / "m", "NewForCausalLM", 30)
     r = serve_pick.pick_for(model, None, 64_000, 1)

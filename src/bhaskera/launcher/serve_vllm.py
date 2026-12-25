@@ -243,8 +243,20 @@ def model_media(model: str, trust_remote_code: bool = False) -> list[str]:
         from bhaskera.models.multimodal import config_modalities
         have = config_modalities(AutoConfig.from_pretrained(model, trust_remote_code=trust_remote_code))
     except Exception:
-        return []
+        have = _modalities_from_file(model)        # a model type this transformers does not know, but vLLM may (Qwen4)
     return (["image", "video"] if "vision" in have else []) + (["audio"] if "audio" in have else [])
+
+
+def _modalities_from_file(model: str) -> list[str]:
+    """The encoders config.json lists, read as plain JSON: "vision" and/or "audio"."""
+    try:
+        config = json.loads((Path(model) / "config.json").read_text())
+    except (OSError, ValueError):
+        return []
+    root = config.get("thinker_config") or config
+    if not isinstance(root, dict):
+        return []
+    return [name for name, key in (("vision", "vision_config"), ("audio", "audio_config")) if root.get(key)]
 
 
 def free_port() -> int:
