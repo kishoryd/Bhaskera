@@ -69,6 +69,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   command assumed port 8443 on the gateway, which is wrong when the gateway took the next free port.
 - The example code on the API access page uses the address that works on your laptop (`localhost:8443`). Before, it
   showed the gateway's port on the login node, which a laptop cannot reach.
+- A Transformers or Ray chat server refuses OpenAI options it cannot carry out (`stop`, `seed`, `logprobs`, penalties,
+  `top_k` and others) and names them, instead of ignoring them. Default values that client libraries send are accepted.
 
 **Serving**
 

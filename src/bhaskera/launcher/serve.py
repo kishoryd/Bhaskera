@@ -130,6 +130,18 @@ def decode_media(kind: str, data) -> tuple[bytes, str]:
     return raw, ext
 
 
+# OpenAI options this server does not carry out, with the test for a value that asks for something. Silently ignoring
+# them gives wrong results with no warning (n=3 returns one answer; stop never stops), so such a request is refused.
+UNSUPPORTED = {"n": lambda v: v not in (None, 1), "stop": bool, "logprobs": bool, "top_logprobs": bool, "seed": lambda v: v is not None,
+               "response_format": lambda v: isinstance(v, dict) and v.get("type") not in (None, "text"), "tools": bool,
+               "tool_choice": lambda v: v not in (None, "none", "auto"), "presence_penalty": bool, "frequency_penalty": bool, "logit_bias": bool,
+               "top_k": lambda v: v not in (None, -1, 0), "min_p": bool, "repetition_penalty": lambda v: v not in (None, 1, 1.0)}
+
+
+def unsupported(body: dict) -> list[str]:
+    return [k for k, asks in UNSUPPORTED.items() if k in body and asks(body[k])]
+
+
 def parse_request(body: dict, cap: Optional[int] = None) -> dict:
     """Check a chat request and fill in defaults."""
     messages = body.get("messages")
@@ -531,8 +543,10 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._json(413, {"error": "request too large"})
                 return None
             body = json.loads(self.rfile.read(length) or b"{}")
-            if self.from_gateway and isinstance(body, dict) and body.get("tools"):
-                raise RequestError("tools need a model served with --engine vllm")
+            asked = unsupported(body) if isinstance(body, dict) else []
+            if asked:
+                raise RequestError(f"this server does not support {', '.join(asked)}: serve the model with --engine vllm to use "
+                                   + ("them" if len(asked) > 1 else "it"))
             return parse_request(body, self.cap)
         except (ValueError, RequestError) as e:
             self._json(400, {"error": str(e)})

@@ -178,6 +178,18 @@ def test_bad_requests_and_strangers_are_refused(host):
         refused.shutdown()
 
 
+def test_options_this_server_cannot_carry_out_are_named_not_ignored(host):
+    srv = _run(host)
+    try:
+        status, body = _call(srv, "POST", "/v1/chat/completions", {**GREEDY, "stop": ["\n"], "seed": 7})
+        assert status == 400 and json.loads(body)["error"] == "this server does not support stop, seed: serve the model with --engine vllm to use them"
+        defaults = {**GREEDY, "n": 1, "stop": None, "presence_penalty": 0, "tool_choice": "auto", "response_format": {"type": "text"},
+                    "top_k": -1, "repetition_penalty": 1.0, "logprobs": False}       # what client libraries send when nothing is asked
+        assert _call(srv, "POST", "/v1/chat/completions", defaults)[0] == 200
+    finally:
+        srv.shutdown()
+
+
 def test_health_reports_metrics_and_replica_states():
     import threading
 
