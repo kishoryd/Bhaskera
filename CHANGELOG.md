@@ -6,6 +6,11 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 
 ### Next
 
+**Fixes**
+
+- Restart of a training job now really starts over. Before, it continued from the newest checkpoint, so restarting a
+  finished run trained nothing. The old checkpoints are moved to a folder next to them, not deleted.
+
 **Serving**
 
 - vLLM keeps what a model thinks apart from its answer, in the chat and through API keys. Turn on Think before answering

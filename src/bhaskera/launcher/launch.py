@@ -35,6 +35,7 @@ TEST_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 PLACEHOLDER = re.compile(r"<project>|<username>|REPLACE_")
 RESTARTABLE = ("serve", "eval")       # jobs whose start settings are kept so Restart can send them again
+SET_ASIDE = "_set_aside"              # not an environment variable: the checkpoint folder a training Restart moves aside before it submits
 HIDDEN_TAG = "exaai.hidden"           # set on a model version taken off the page; MLflow keeps the version
 KINDS = ("train", "restart", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask", "sweep", "tool")
 TOOLS = ("recommend", "export", "clean", "split", "judge")
@@ -163,6 +164,16 @@ def _context_parallel(recipe: Path) -> int:
         return int((((doc.get("training") or {}).get("distributed") or {}).get("context_parallel")) or 1)
     except Exception:
         return 1
+
+
+def _save_dir(recipe: Path) -> str:
+    """Where a recipe keeps its checkpoints, or "" when it keeps none."""
+    try:
+        import yaml
+        ck = (yaml.safe_load(recipe.read_text()) or {}).get("checkpoint") or {}
+        return str(ck.get("save_dir") or "") if ck.get("enabled", True) else ""
+    except Exception:
+        return ""
 
 
 def _sweep_params(params, mode: str) -> dict:
@@ -1441,7 +1452,12 @@ class Launcher:
         config = hub_state.config_path_from_log(hub_state.read_head_tail(log)[0]) if log and log.is_file() else None
         if not config:
             raise LaunchError("the job's log does not name its recipe: start it again from Training")
-        return self._build_train({"recipe": Path(config).name, "nodes": job.get("node_count") or 1, "auto_restart": form.get("auto_restart")})
+        args, extra = self._build_train({"recipe": Path(config).name, "nodes": job.get("node_count") or 1, "auto_restart": form.get("auto_restart")})
+        from . import resume
+        save_dir = _save_dir(Path(args[0]))
+        if save_dir and resume.checkpoint_steps(save_dir):
+            extra[SET_ASIDE] = save_dir             # training resumes from any checkpoint it finds, so the old ones move aside first
+        return args, extra
 
     def _build_resume(self, form: dict) -> tuple[list[str], dict]:
         run = form.get("run")
@@ -1819,6 +1835,18 @@ class Launcher:
         finally:
             self._lock.release()
 
+    def _submit_fresh(self, args: list, extra: dict, save_dir: str) -> dict:
+        """Restart of a training job: rename its checkpoint folder (nothing is deleted), then submit, so the run starts at step 0."""
+        kept = f"{save_dir.rstrip('/')}.before-restart-{time.strftime('%Y%m%d-%H%M%S', time.localtime(self._clock()))}"
+        try:
+            os.rename(save_dir, kept)
+        except OSError as e:
+            raise LaunchError(f"could not move the old checkpoints aside ({e}), so the job would continue from them instead of "
+                              "starting over: move or rename the folder yourself, then restart") from e
+        out = self._submit(args, False, extra)
+        out["output"] = (out.get("output") or "") + f"\nThe old checkpoints are kept in {kept}"
+        return out
+
     def _eval_data_ready(self, args: list, extra: dict) -> Optional[dict]:
         """Compute nodes have no internet, so a benchmark whose test data is not in the cache fails at once. Check it here (offline) and
         download what is missing on this node first. None when all is there; otherwise the answer for the page, and nothing is submitted."""
@@ -1924,12 +1952,15 @@ class Launcher:
         if isinstance(kind, str) and kind in own_handlers:
             return own_handlers[kind](form, dry)
         args, extra = self.build(form)
+        aside = extra.pop(SET_ASIDE, None)
         try:
             diskguard.floor(self.kit)                                  # logs and results need a little room, whatever the job is
         except diskguard.DiskError as e:
             raise LaunchError(str(e))
         if not dry and args and args[0] == "eval":
             work = lambda: self._eval_data_ready(args, extra) or self._submit(args, False, extra)     # noqa: E731
+        elif aside and not dry:
+            work = lambda: self._submit_fresh(args, extra, aside)                                   # noqa: E731
         else:
             work = lambda: self._submit(args, dry, extra)                                           # noqa: E731
         if not dry and self._bg and form.get("wait") is not True:

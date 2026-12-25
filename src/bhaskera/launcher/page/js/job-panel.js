@@ -381,7 +381,7 @@ function restartXbtn(r, primary) {
     r.id +
     '" title="' +
     (r.k === "train"
-      ? "Send the same job again from the start: same recipe and node count. Faulty nodes are skipped."
+      ? "Send the same job again from the start: same recipe and node count. Faulty nodes are skipped. Its old checkpoints are moved to a folder next to them, not deleted."
       : r.k === "serve"
         ? "Start the same endpoint again: same model, settings, partition and time limit."
         : "Run the same benchmark again: same models, tests and settings.") +
