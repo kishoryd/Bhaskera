@@ -477,6 +477,12 @@ function showSum() {
     el.hidden = true;
     return;
   }
+  if (launchForm.kind === "tools" && launchForm.tl && /^(export|clean|split)$/.test(launchForm.tl.tool)) {
+    /* tool.sbatch: one node, CPUs only, one hour */
+    el.className = "ssum";
+    el.textContent = "1 CPU job, no GPUs  ·  1 h at most";
+    return;
+  }
   if (launchForm.kind === "recipe") {
     var rc = launchForm.rc;
     el.className = "ssum";
