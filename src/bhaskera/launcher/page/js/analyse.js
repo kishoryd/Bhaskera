@@ -250,7 +250,7 @@ function analyseData(name, ver, keep) {
     kv(
       "Kind",
       v.kind === "tokenized"
-        ? "tokenised"
+        ? "tokenized"
         : (v.source && v.source.type === "cleaned") || /^Cleaned from /.test(v.note || "")
           ? "cleaned"
           : "raw",

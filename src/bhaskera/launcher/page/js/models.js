@@ -27,7 +27,7 @@ function dlFailed(t, what) {
     acts =
       '<td><div class="runact"><button class="btn small" data-dl-retry="' +
       esc(t.id) +
-      '" type="button">Try again</button><button class="btn small" data-dl-dismiss="' +
+      '" type="button">Retry</button><button class="btn small" data-dl-dismiss="' +
       esc(t.id) +
       '" type="button">Dismiss</button></div></td>',
     why = '<span style="color:var(--bad)">Did not finish: ' + esc(t.message || "the download stopped") + "</span>";

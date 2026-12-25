@@ -225,7 +225,7 @@ function renderGpus(d) {
     }
     pop.hidden = false;
     btn.setAttribute("aria-expanded", "true");
-    pop.innerHTML = '<span class="muted">Updating…</span>';
+    pop.innerHTML = '<span class="muted">Loading …</span>';
     fetch("api/gpus", { headers: { "X-Requested-With": "bhaskera" } })
       .then(function (r) {
         return r.json();

@@ -804,8 +804,7 @@ tbody tr:hover td {
 td.num,
 th.num {
   text-align: right;
-  font-family: var(--mono);
-  font-size: 13.5px;
+  font-variant-numeric: tabular-nums; /* numbers in the page font with even-width digits; monospace is for paths and ids */
 }
 td a.run {
   font-weight: 600;
@@ -1031,6 +1030,23 @@ dialog::backdrop {
 }
 .dlg-head b {
   font: 400 19px var(--sans);
+}
+.dlg-head .dlg-x {
+  margin-right: -8px; /* the close icon lines up with the dialog's edge */
+}
+/* the buttons of a dialog whose body draws them: shown as its footer, Cancel then the main action on the right */
+.dlg-act {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 16px -22px -18px;
+  padding: 12px 22px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+#anabody .dlg-act {
+  margin-bottom: -20px;
 }
 .logpath {
   display: flex;
@@ -1784,7 +1800,7 @@ dialog::backdrop {
 }
 dialog.small {
   width: min(640px, 94vw);
-  height: auto;
+  height: fit-content;
   max-height: 86vh;
 }
 .gloss {
@@ -2430,4 +2446,14 @@ textarea:focus-visible {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+/* a checkbox sits on the line of its own label */
+.dlrow label.dlchk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dlrow label.dlchk input {
+  width: auto;
+  margin: 0;
 }

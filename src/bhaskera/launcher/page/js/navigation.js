@@ -393,7 +393,7 @@ function offer() {
   });
   offers.dataadd = {
     ic: "folder",
-    t: "Register a folder",
+    t: "Add a folder",
     d: "Give files on the cluster a name and a version",
     attrs: 'data-act="data-register"',
   };
@@ -514,3 +514,12 @@ function offer() {
   offers.refs = refs.length;
   return offers;
 }
+/* Cancel in a dialog's footer does what its close icon does */
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-dlg-cancel]");
+  if (!b) return;
+  var d = b.closest("dialog"),
+    x = d && d.querySelector(".dlg-x");
+  if (x) x.click();
+  else if (d) d.close();
+});

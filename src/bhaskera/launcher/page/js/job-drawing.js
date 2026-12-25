@@ -82,7 +82,7 @@ function flTrain(d, r) {
     flR(5, 40, 80, 30, "ftl0") +
     '<line x1="5" y1="40" x2="5" y2="70" class="ftll"/><line x1="85" y1="40" x2="85" y2="70" class="ftll"/><ellipse cx="45" cy="40" rx="40" ry="10" class="ftl"/><ellipse cx="45" cy="16" rx="40" ry="10" class="ftl2"/>' +
     flT(45, 100, flCut(da.name || "training data", 18), "t", "middle") +
-    flT(45, 116, "tokenised · " + flN(da.seq_len) + (da.packing ? ", packed" : ""), "s", "middle");
+    flT(45, 116, "tokenized · " + flN(da.seq_len) + (da.packing ? ", packed" : ""), "s", "middle");
   if (da.val)
     s += flR(0, 126, 72, 8, "fteal") + flR(74, 126, 16, 8, "fgrn") + flT(45, 148, "train · validation", "m", "middle");
   else s += flR(0, 126, 90, 8, "fteal") + flT(0, 148, "train only", "m");
@@ -551,7 +551,7 @@ function flTok(d, r) {
   });
   s +=
     "</g>" +
-    flT(566, 140, "Tokenise", "t", "middle") +
+    flT(566, 140, "Tokenize", "t", "middle") +
     flT(566, 156, flModelName(m) + " tokenizer", "s", "middle") +
     (m.vocab ? flT(566, 172, "vocabulary " + flN(m.vocab), "s", "middle") : "");
   s += flA("M664 90 H714");
@@ -608,7 +608,7 @@ function flTok(d, r) {
     ((da.modalities || []).some(function (x) {
       return x !== "text";
     })
-      ? "Pictures, video and audio are not tokenised here: their places are marked and they are read while training. "
+      ? "Pictures, video and audio are not tokenized here: their places are marked and they are read while training. "
       : "") +
     "Runs on CPU with " +
     flN(da.workers) +

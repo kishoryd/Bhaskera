@@ -11,7 +11,7 @@ var RF_TABS = {
   ],
   d: [
     ["all", "All"],
-    ["tokenized", "Tokenised"],
+    ["tokenized", "Tokenized"],
     ["raw", "Raw"],
   ],
 };

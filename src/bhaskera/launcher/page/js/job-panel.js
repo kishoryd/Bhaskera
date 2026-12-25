@@ -483,7 +483,7 @@ function jactions(r) {
     a.push(cancelXbtn(r, "Cancel job"));
   } else if (r.st === "queued") {
     a.push(logb);
-    a.push(cancelXbtn(r, "Cancel"));
+    a.push(cancelXbtn(r, "Cancel job"));
   } else if ((r.st === "failed" || r.st === "cancelled") && r.k === "train") {
     if (canResume(r))
       a.push('<button class="xbtn" type="button" data-start="resume"' + runAttr + ">Resume" + ic("redo") + "</button>");

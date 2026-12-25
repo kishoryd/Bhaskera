@@ -99,9 +99,9 @@ function renderRuns() {
           );
         })
         .join("")
-    : '<tr><td colspan="9" class="muted" style="text-align:center;padding:26px">' +
-      (all.length ? "No runs match." : "No runs yet.") +
-      "</td></tr>";
+    : all.length
+      ? emptyRow(9, "No runs match", "Clear the filter to see all of them.")
+      : emptyRow(9, "No runs yet", "Use New training job to start one.");
   runFoot(rows, all);
   sideMark();
   if (RS && RS.key.indexOf("run|") === 0) sideRefresh();

@@ -35,7 +35,7 @@ function prepareData() {
     f.modalities = r.mods;
     f.media_root = r.raw.media;
   }
-  showResult("", "Submitting the tokenising job …", "");
+  showResult("", "Submitting the tokenization job …", "");
   api("api/launch", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Requested-With": "bhaskera" },

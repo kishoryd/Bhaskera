@@ -356,7 +356,7 @@ function send(action) {
     setTimeout(function () {
       if (launchForm.confirm) {
         launchForm.confirm = false;
-        $("#startgo").textContent = "Start";
+        $("#startgo").textContent = goLabel(launchForm.kind);
         $("#startgo").classList.remove("confirm");
       }
     }, 6000);

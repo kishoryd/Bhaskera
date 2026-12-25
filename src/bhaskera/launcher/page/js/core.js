@@ -58,8 +58,8 @@ try {
   var saved = localStorage.getItem("bhaskera-theme");
   if (saved) document.documentElement.setAttribute("data-theme", saved);
 } catch (e) {}
-var asked = (location.search.match(/[?&]theme=(light|dark)/) || [])[1];
-if (asked) document.documentElement.setAttribute("data-theme", asked);
+var askedTheme = (location.search.match(/[?&]theme=(light|dark)/) || [])[1];
+if (askedTheme) document.documentElement.setAttribute("data-theme", askedTheme);
 if (!document.documentElement.getAttribute("data-theme"))
   document.documentElement.setAttribute(
     "data-theme",
@@ -353,5 +353,19 @@ function mlCompare(runs) {
     encodeURIComponent(JSON.stringify(ids)) +
     "&experiments=" +
     encodeURIComponent(JSON.stringify(ex))
+  );
+}
+/* One empty state for every table, as on the Jobs page: a short title, then what to do next */
+function emptyRow(cols, title, body, cls) {
+  return (
+    "<tr" +
+    (cls ? ' class="' + cls + '"' : "") +
+    '><td colspan="' +
+    cols +
+    '" class="xempty"><b>' +
+    title +
+    "</b>" +
+    (body || "") +
+    "</td></tr>"
   );
 }

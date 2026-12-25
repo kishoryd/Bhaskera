@@ -159,9 +159,7 @@ function renderEvJobs() {
     }),
   );
   $("#evjobs").innerHTML =
-    (rows.length
-      ? ""
-      : '<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>') +
+    (rows.length ? "" : emptyRow(5, "No jobs match", "Clear the filter to see all of them.")) +
     rows
       .map(function (r) {
         return (
@@ -289,8 +287,7 @@ function renderCompare() {
           "</td></tr>"
         );
       })
-      .join("") ||
-      '<tr><td colspan="8" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>',
+      .join("") || emptyRow(8, "No results match", "Clear the filter to see all of them."),
   );
   sideMark();
   if (RS && RS.key.indexOf("eval|") === 0) sideRefresh();

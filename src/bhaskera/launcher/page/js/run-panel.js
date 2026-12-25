@@ -68,7 +68,7 @@ function renderSide() {
     tile("Faulty nodes", String(bad.length), bad.length ? "Skipped by new jobs" : "Every node passed its check");
   if (!names.length) {
     $("#cluster").innerHTML =
-      '<div class="hempty">' + (d.partitions ? "No GPU partition found." : "Updating…") + "</div>";
+      '<div class="hempty">' + (d.partitions ? "No GPU partition found." : "Loading …") + "</div>";
   } else
     $("#cluster").innerHTML =
       '<table class="htable"><thead><tr><th>Partition</th><th class="num">Job size</th><th class="num">Time limit</th><th>Free nodes</th><th>Your jobs</th><th>Start now</th></tr></thead><tbody>' +

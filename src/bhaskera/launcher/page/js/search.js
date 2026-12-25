@@ -106,7 +106,7 @@ function gsFind(q) {
           "v" +
           v.version +
           " · " +
-          (v.kind === "tokenized" ? "tokenised" : "raw") +
+          (v.kind === "tokenized" ? "tokenized" : "raw") +
           (v.rows != null ? " · " + Number(v.rows).toLocaleString() + " rows" : ""),
         go: function () {
           go("datasets");

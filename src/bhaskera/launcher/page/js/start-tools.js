@@ -100,7 +100,7 @@ function sweepForm(o) {
           })
           .join("") +
         '</select><div class="sub">Every trial is this recipe with the values below changed.</div>'
-      : '<div class="sub">No recipe is ready yet. Use <b>Create recipe</b> in the Start menu first.</div>') +
+      : '<div class="sub">No recipe is ready yet. Use <b>New training job</b> on the Training page first.</div>') +
     "</div>" +
     '<div class="srow"><label class="lbl req" for="f-swname">Sweep name</label><input id="f-swname" type="text" value="' +
     esc(sw.name) +
@@ -152,17 +152,28 @@ function sweepForm(o) {
   );
 }
 function goLabel(k) {
-  return k === "register"
-    ? "Register"
-    : k === "recipe"
-      ? launchForm.rc.prepOnly
-        ? "Start tokenization"
-        : "Create recipe"
-      : k === "sweep"
-        ? "Queue the trials"
-        : k === "tools" && launchForm.tl.tool === "recommend"
-          ? "Estimate"
-          : "Start";
+  /* verb and noun: what pressing it starts */
+  var tool = launchForm.tl && launchForm.tl.tool;
+  return (
+    {
+      register: "Register model",
+      recipe: launchForm.rc.prepOnly ? "Start tokenization" : "Create recipe",
+      sweep: "Start sweep",
+      train: "Start training",
+      resume: "Resume training",
+      eval: "Start benchmark",
+      serve: launchForm.shareOn ? "Share model" : "Start inference",
+    }[k] ||
+    (k === "tools"
+      ? {
+          recommend: "Estimate",
+          export: "Save as full model",
+          clean: "Start cleaning",
+          split: "Split data",
+          judge: "Start judge",
+        }[tool] || "Start"
+      : "Start")
+  );
 }
 function toolsForm(o) {
   var t = launchForm.tl,

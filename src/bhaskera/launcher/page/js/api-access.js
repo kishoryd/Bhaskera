@@ -97,7 +97,7 @@ function renderAccess() {
       (g.here || g.stops ? "" : ". Stop it from " + g.node + ".");
   gb.hidden = !!g && !g.here && !g.stops;
   gb.disabled = ACBUSY;
-  gb.className = (g ? "btn" : "xbtn") + (arm ? " confirm" : "");
+  gb.className = "btn" + (arm ? " confirm" : ""); /* one primary per page: Add person in the header */
   gb.title = g ? "Answers in progress get 15 seconds to finish" : "";
   gb.textContent = ACBUSY ? "Working …" : !g ? "Start gateway" : arm ? "Confirm stop" : "Stop gateway";
   var servers = AC.models.reduce(function (a, m) {
@@ -137,8 +137,7 @@ function renderAccess() {
       '<tr class="nohit"><td colspan="7" class="xempty"><b>Nobody has access yet</b>Use Add person to give someone an API key. The models are private until then.</td></tr>'),
       ($("#pg-ap").innerHTML = ""));
   else if (!list.length)
-    (($("#aprows").innerHTML =
-      '<tr class="nohit"><td colspan="7" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>'),
+    (($("#aprows").innerHTML = emptyRow(7, "No people match", "Clear the filter to see everyone.", "nohit")),
       ($("#pg-ap").innerHTML = ""));
   else
     $("#aprows").innerHTML = pageOf("ap", list)
@@ -629,7 +628,7 @@ function personDetails(n, keep) {
             "xbtn x2",
           )
         : xb("x2", a + ' data-acdo="on"', "Switch on"),
-      acArm("del|" + n, "Remove", 'title="Remove this person and all their keys"', "xbtn danger"),
+      acArm("del|" + n, "Delete", 'title="Delete this person and all their keys"', "xbtn danger"),
     ],
   });
 }

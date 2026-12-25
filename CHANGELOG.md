@@ -84,6 +84,10 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   stays on the button you were on), a loading placeholder appears only when data takes longer than 300 ms, the
   content keeps its width whether a page scrolls or not, Home holds its height while its lists load, the GPU count
   keeps its width, and every page title sits at the same height.
+- The page is consistent across pages: every dialog closes with the same × icon and has a Cancel button, the
+  main button names what it does (Start training, Start benchmark, Register model, …) and says why when it is
+  greyed out, Check first shows only where there is something to check, empty tables read the same everywhere,
+  one spelling (tokenize), Delete for things that are deleted, and small dialogs fit their content.
 
 **Serving**
 

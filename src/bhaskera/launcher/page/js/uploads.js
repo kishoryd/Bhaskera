@@ -91,7 +91,7 @@ function openUpload(kind) {
       " Letters, digits, _ - and .</div></div>" +
       '<div class="srow"><label class="lbl" for="up-note">Note (optional)</label><textarea id="up-note" rows="2" maxlength="2000" style="width:100%"></textarea></div>' +
       '<div id="up-big"></div><div id="up-msg" class="sub" style="color:var(--bad)"></div>' +
-      '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn primary" type="button" id="up-go" disabled>Upload</button></div>',
+      '<div class="dlg-act"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn primary" type="button" id="up-go" disabled>Upload</button></div>',
   );
   $("#anabody").setAttribute("data-up", kind);
   UPS = { mode: "one", p: {} };
@@ -818,7 +818,7 @@ function addModelDir() {
             .join("") +
           '</div><div class="sub">Click one to put it back on the list.</div></div>'
         : "") +
-      '<div id="ma-msg" class="sub" style="color:var(--bad)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn primary" type="button" id="ma-go">Add</button></div>',
+      '<div id="ma-msg" class="sub" style="color:var(--bad)"></div><div class="dlg-act"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn primary" type="button" id="ma-go">Add</button></div>',
   );
   tipify($("#anabody"));
 }
@@ -944,7 +944,7 @@ document.addEventListener("click", function (e) {
         '<div class="srow"><label class="lbl req" for="md-confirm">Type <b>' +
         esc(fname) +
         '</b> to confirm</label><input id="md-confirm" type="text" autocomplete="off" spellcheck="false"></div>' +
-        '<div id="md-msg" class="sub" style="color:var(--bad)"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn danger" type="button" id="md-del">Delete files</button></div>',
+        '<div id="md-msg" class="sub" style="color:var(--bad)"></div><div class="dlg-act"><button class="btn" type="button" id="me-cancel">Cancel</button><button class="btn danger" type="button" id="md-del">Delete files</button></div>',
     );
     $("#anabody").setAttribute("data-mpath", p);
     return;
@@ -1069,7 +1069,7 @@ function renderModels() {
               esc(t.message || "the download stopped") +
               '</span></td><td colspan="2"><div class="runact"><button class="btn small" data-dl-retry="' +
               esc(t.id) +
-              '" type="button">Try again</button><button class="btn small" data-dl-dismiss="' +
+              '" type="button">Retry</button><button class="btn small" data-dl-dismiss="' +
               esc(t.id) +
               '" type="button">Dismiss</button></div></td></tr>'
             );
@@ -1148,12 +1148,10 @@ function renderModels() {
         .join("")
     : showDl && dl.length
       ? ""
-      : '<tr><td colspan="8" class="muted" style="text-align:center;padding:22px">' +
-        (regModels === null && !pathOpts
-          ? "Loading …"
-          : all.length
-            ? "Nothing matches the filter."
-            : "No model yet. Register a finished run, download a model, or add a folder.") +
-        "</td></tr>";
+      : regModels === null && !pathOpts
+        ? '<tr><td colspan="8" class="muted" style="text-align:center;padding:22px">Loading …</td></tr>'
+        : all.length
+          ? emptyRow(8, "No models match", "Clear the filter to see all of them.")
+          : emptyRow(8, "No models yet", "Register a finished run, download a model, or add a folder.");
   sideMark();
 }

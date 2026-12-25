@@ -465,7 +465,7 @@ function drawNodes() {
     });
   if (!ps.length) {
     $("#nhd").removeAttribute("data-k");
-    $("#nhd").textContent = d ? "No GPU partition found" : "Updating…";
+    $("#nhd").textContent = d ? "No GPU partition found" : "Loading …";
     $("#ngrid").innerHTML = "";
     $("#ngrid")._h = "";
     $("#cfree").textContent = d ? "GPUs: not known" : "GPUs: asking…";

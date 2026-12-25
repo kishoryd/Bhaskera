@@ -420,7 +420,7 @@ function renderMonitoring() {
           w.job && /^\d+$/.test(w.job)
             ? '<button type="button" class="btn small" data-mojob="' + esc(w.job) + '">Open the job</button>'
             : w.person
-              ? '<button type="button" class="btn small" data-moperson="' + esc(w.person) + '">Open the person</button>'
+              ? '<button type="button" class="btn small" data-moperson="' + esc(w.person) + '">Open details</button>'
               : w.go
                 ? '<button type="button" class="btn small" data-go="' + esc(w.go) + '">Open API access</button>'
                 : "",
@@ -434,7 +434,7 @@ function renderMonitoring() {
   var turned = t.limited + t.refused;
   $("#mo-k-r").textContent = big(t.requests);
   $("#mo-k-r-s").textContent = turned ? big(turned) + " turned away" : t.requests ? "None turned away" : "";
-  $("#mo-k-f").textContent = t.requests ? moShare(t.failed, t.requests) : "–";
+  $("#mo-k-f").textContent = t.requests ? moShare(t.failed, t.requests) : "0";
   $("#mo-k-f-s").textContent = t.requests ? big(t.failed) + " of " + big(t.requests) : "";
   [
     ["w", "first"],
