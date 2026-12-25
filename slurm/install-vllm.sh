@@ -18,6 +18,14 @@ echo "creating $DEST with vLLM $VLLM_VERSION (several GB; a few minutes) ..."
 # FlashInfer kernels built in advance: compute nodes without nvcc cannot build them (Qwen4 needs them)
 "$DEST/bin/pip" install --no-cache-dir "flashinfer-cubin==$FLASHINFER_VERSION" "flashinfer-jit-cache==$FLASHINFER_VERSION" \
     --index-url https://flashinfer.ai/whl/cu130 --extra-index-url https://pypi.org/simple
+# vLLM 0.36 runs Param2 through its transformers backend, which fails on Param2's own code: put back vLLM 0.35's Param2 model
+PLUGIN="$(dirname "$0")/vllm-plugins/param2"
+[[ -d "$PLUGIN" ]] || PLUGIN="${BHASKERA_HOME:-}/src/slurm/vllm-plugins/param2"
+if [[ -d "$PLUGIN" ]]; then
+    "$DEST/bin/pip" install --no-cache-dir "$PLUGIN"
+else
+    echo "warning: the Param2 plugin (slurm/vllm-plugins/param2) was not found; Param2 will not start on this vLLM"
+fi
 if [[ -f /usr/include/stdlib.h ]]; then
     rm -rf "$DEST/c-include" && cp -rL /usr/include "$DEST/c-include" 2>/dev/null || true
     echo "C headers copied to $DEST/c-include (used when a compute node has none)"
