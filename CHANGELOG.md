@@ -71,6 +71,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   showed the gateway's port on the login node, which a laptop cannot reach.
 - A Transformers or Ray chat server refuses OpenAI options it cannot carry out (`stop`, `seed`, `logprobs`, penalties,
   `top_k` and others) and names them, instead of ignoring them. Default values that client libraries send are accepted.
+- A training run that runs out of GPU memory stops at once. Ray used to retry it twice, reloading the model each time
+  only to run out again on the same step. Other worker failures keep the `--max-failures` retries.
 
 **Serving**
 

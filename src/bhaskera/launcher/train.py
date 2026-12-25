@@ -78,6 +78,8 @@ def main() -> None:
     else:
         datasets, datasets_to_split = _token_datasets(cfg, num_workers)
 
+    from bhaskera.launcher import failure_policy
+    failure_policy.install()     # out of memory: stop, don't retry
     trainer = TorchTrainer(
         train_loop_per_worker=worker_fn,
         train_loop_config=cfg.as_dict(),
