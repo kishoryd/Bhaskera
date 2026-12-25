@@ -251,7 +251,23 @@ def test_vllm_fits_the_context_to_memory_when_it_can_and_no_length_is_chosen(vll
     assert cmd[cmd.index("--max-model-len") + 1] == "8192"
 
 
-def test_a_model_type_transformers_does_not_know_gets_no_ray_suggestion(tmp_path, vllm_env):
+def _fake_transformers(tmp_path, monkeypatch, known=("llama",)):
+    """A stand-in transformers install that knows only ``known`` model types, so the test does not depend on the machine."""
+    import importlib.util
+    import types
+    root = tmp_path / "fake_tf" / "transformers"
+    (root / "models" / "auto").mkdir(parents=True)
+    (root / "__init__.py").write_text("")
+    (root / "models" / "auto" / "configuration_auto.py").write_text("\n".join(f'("{k}", "X")' for k in known))
+    real = importlib.util.find_spec
+
+    def find_spec(name, *args, **kwargs):
+        return types.SimpleNamespace(origin=str(root / "__init__.py")) if name == "transformers" else real(name, *args, **kwargs)
+    monkeypatch.setattr(importlib.util, "find_spec", find_spec)
+
+
+def test_a_model_type_transformers_does_not_know_gets_no_ray_suggestion(tmp_path, vllm_env, monkeypatch):
+    _fake_transformers(tmp_path, monkeypatch)
     new = serve_pick.advise(_model(tmp_path / "n", "NewArchForCausalLM", 14, model_type="newarch"), prof=_profile())
     assert new["ray"] is None and new["ray_4bit"] is None and "newarch" in new["ray_problem"] and new["use"] is None
     known = serve_pick.advise(_model(tmp_path / "k", "LlamaForCausalLM", 14, model_type="llama"), prof=_profile())
