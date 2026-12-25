@@ -971,11 +971,11 @@ document.addEventListener("click", function (e) {
 function renderModels() {
   /* one list of every model: fine-tuned (registered from a run), full models, downloaded and added folders; the tabs pick a kind */
   var dl = TASKS.filter(function (t) {
-      return t.kind === "download" && t.what === "model" && live(t);
+      return t.kind === "download" && t.what === "model" && (live(t) || t.state === "failed");
     }),
     busy = {};
   dl.forEach(function (t) {
-    if (t.target) busy[t.target] = 1;
+    if (t.target && live(t)) busy[t.target] = 1;
   });
   var all = [];
   (regModels || []).forEach(function (m) {
@@ -1052,6 +1052,25 @@ function renderModels() {
   $("#modeldl").innerHTML = showDl
     ? dl
         .map(function (t) {
+          if (t.state === "failed")
+            /* stays, with the reason, until it is tried again or dismissed (the buttons are handled in models.js) */
+            return (
+              '<tr class="dlrowt"><td><b>' +
+              esc(
+                String(t.repo || "")
+                  .split("/")
+                  .pop(),
+              ) +
+              '</b></td><td class="ell" colspan="4" title="' +
+              esc(t.message || "") +
+              '"><span style="color:var(--bad)">Did not finish: ' +
+              esc(t.message || "the download stopped") +
+              '</span></td><td colspan="2"><div class="runact"><button class="btn small" data-dl-retry="' +
+              esc(t.id) +
+              '" type="button">Try again</button><button class="btn small" data-dl-dismiss="' +
+              esc(t.id) +
+              '" type="button">Dismiss</button></div></td></tr>'
+            );
           var pr = t.total ? Math.min(100, Math.round((100 * (t.done || 0)) / t.total)) : null,
             repo = String(t.repo || ""),
             size = t.total ? formatBytes(Math.min(t.done || 0, t.total)) + " of " + formatBytes(t.total) : "";
