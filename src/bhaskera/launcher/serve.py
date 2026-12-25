@@ -317,6 +317,7 @@ class ModelHost:
                 keep.cleanup()
 
     def _generate(self, req, folder, contextlib, torch, TextIteratorStreamer) -> Iterator[str]:
+        asked = req                                               # the caller's request: req["finish"] tells it why the answer ended
         streamer = TextIteratorStreamer(self.tokenizer, skip_prompt=True, skip_special_tokens=True)
         sampling = req["temperature"] > 0
         if folder is not None:
@@ -334,12 +335,14 @@ class ModelHost:
             gen.update(temperature=req["temperature"], top_p=req["top_p"])
         use_adapter = req["use_adapter"] or not self.has_adapter
         errors: list[BaseException] = []
+        made: list[int] = []
 
         def run():
             ctx = contextlib.nullcontext() if use_adapter else self.model.disable_adapter()
             try:
                 with ctx, torch.inference_mode():
-                    self.model.generate(**gen)
+                    out = self.model.generate(**gen)
+                made.append(int(out.shape[-1]) - int(gen["input_ids"].shape[-1]) if "input_ids" in gen else 0)
             except BaseException as e:           # reported to the caller; the streamer must still end
                 errors.append(e)
                 streamer.end()
@@ -352,6 +355,8 @@ class ModelHost:
             worker.join()
         if errors:
             raise RuntimeError(str(errors[0])[:300])
+        if made and made[0] >= req["max_tokens"]:
+            asked["finish"] = "length"                            # cut at the longest answer allowed, not finished
 
 
 def _is_thought(piece: str) -> bool:
@@ -612,7 +617,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
                 progress.tokens += 1
                 self.wfile.write(_chunk(piece))
                 self.wfile.flush()
-            self.wfile.write(_chunk("", "stop") + b"data: [DONE]\n\n")
+            self.wfile.write(_chunk("", req.get("finish") or "stop") + b"data: [DONE]\n\n")
             progress.tokens = req.get("tokens") or progress.tokens
             progress.ok = True
         except (BrokenPipeError, ConnectionResetError):
@@ -638,7 +643,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
         if thoughts:
             message["reasoning"] = thoughts
         self._json(200, {"object": "chat.completion", "model": self.info.get("model"),
-                         "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+                         "choices": [{"index": 0, "message": message, "finish_reason": req.get("finish") or "stop"}],
                          "bhaskera": {"adapter": req["use_adapter"] and bool(self.info.get("adapter")),
                                       "seconds": round(time.monotonic() - started, 2), "tokens": progress.tokens}})
 

@@ -25,6 +25,9 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - Starting a chat server or a benchmark says the real time limit. When the chosen hours are more than the partition
   allows for that many nodes, the form and the job's start message say so. A chat server still waiting in the queue is
   shown as waiting, not as "No endpoint is running".
+- Chat: a long conversation goes on past 25 questions; the oldest turns are left out instead of the question being
+  refused. An answer cut at the length limit says so, through API keys too (`finish_reason: length`). The longest answer
+  is 1024 tokens by default, and 2048 can be chosen.
 
 **Serving**
 

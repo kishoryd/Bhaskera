@@ -357,7 +357,10 @@ class VllmHost:
                         raise RuntimeError(str(chunk["error"])[:300])
                     if chunk.get("usage"):
                         req["tokens"] = chunk["usage"].get("completion_tokens")
-                    delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
+                    choice = (chunk.get("choices") or [{}])[0]
+                    if choice.get("finish_reason"):
+                        req["finish"] = choice["finish_reason"]         # "length" when the answer was cut at max_tokens
+                    delta = choice.get("delta") or {}
                     thought = delta.get("reasoning") or delta.get("reasoning_content")      # the second name is that of older vLLM
                     if thought:
                         yield Thought(thought)

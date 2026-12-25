@@ -390,16 +390,20 @@ function thoughtBox(el) {
   el.appendChild(answer);
   return { body: body, answer: answer };
 }
+var CHAT_KEEP = 49; /* the newest messages sent with each question: a long chat goes on, its oldest turns left out */
 function streamAnswer(history, useAdapter, el, job) {
   var ctrl = new AbortController();
   chat.ctrls.push(ctrl);
   var text = "",
     out = el,
-    thought = null;
+    thought = null,
+    cut = false;
   function finish() {
     if (thought && !text)
       out.textContent =
         "[The model was still thinking when it ran out of room. Turn off Think before answering, or ask again.]";
+    else if (cut)
+      out.textContent = text + "\n\n[Cut off at the longest answer allowed. Choose a longer answer and ask again.]";
     return text;
   }
   return fetch("api/chat?job=" + encodeURIComponent(job || chat.job), {
@@ -407,7 +411,7 @@ function streamAnswer(history, useAdapter, el, job) {
     signal: ctrl.signal,
     headers: { "Content-Type": "application/json", "X-Requested-With": "bhaskera" },
     body: JSON.stringify({
-      messages: history,
+      messages: history.length > CHAT_KEEP ? history.slice(-CHAT_KEEP) : history,
       stream: true,
       use_adapter: useAdapter,
       max_tokens: parseInt($("#chat-max").value, 10),
@@ -440,6 +444,7 @@ function streamAnswer(history, useAdapter, el, job) {
             var j = JSON.parse(d);
             if (j.error) throw new Error(j.error);
             var delta = (j.choices && j.choices[0] && j.choices[0].delta) || {};
+            if (j.choices && j.choices[0] && j.choices[0].finish_reason === "length") cut = true;
             if (delta.reasoning) {
               if (!thought) {
                 thought = thoughtBox(el);
