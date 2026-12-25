@@ -142,6 +142,20 @@ people wait in line. The last column is the usual wait for the first word. Every
 | Qwen3.8-27B | 2, split over both | 47 | 908 | 1,630 | 1,610 | 15.8 s |
 | Qwen2.5-72B | 4 on 2 nodes, split | 20 | 418 | 1,100 | 1,110 | 21.8 s |
 
+Options that change the speed, measured on one node straight against the server, with short writing tasks and with
+editing tasks whose answers repeat much of the question:
+
+- **Two copies or one split copy.** Two copies serve more people (Qwen3-14B: 4,470 tokens/s for 128 people, 3,550
+  split); one copy split over both GPUs answers one person faster (85 tokens/s, against 52).
+- **8-bit weights** (`--fp8`) halve the GPUs a model needs at about the same speed. Qwen3-30B-A3B on one GPU gives 4,700
+  tokens/s for 128 people (3,910 split over two), and Qwen2.5-72B fits on the two GPUs of one node (950, against 1,100
+  on four GPUs over two nodes).
+- **Speculative decoding from the prompt** (`--speculative ngram`) is 3 to 4 times faster for one person when the answer
+  repeats the question, as in editing (Qwen3-14B: 188 tokens/s, against 51), and about 3 times slower for free writing
+  with many people (1,190 against 3,780 for 128). Use it for editing and summarising with few people.
+- **MTP** (`--speculative mtp`), for models trained with a draft layer such as Qwen3.8-27B, about doubles the speed for
+  one person (86 tokens/s, against 47) and costs a little with 128 people (1,460 against 1,630).
+
 ## Choosing a parallelism
 
 | Strategy | When |
