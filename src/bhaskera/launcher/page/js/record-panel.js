@@ -98,17 +98,16 @@ function runDetails(id, keep) {
         keys
           .map(function (k) {
             var b = sc[k].base,
-              t = sc[k].tuned,
-              dl = b != null && t != null ? t - b : null;
+              t = sc[k].tuned;
             return (
               "<tr><td>" +
               esc(k.replace(/_/g, " ")) +
               '</td><td class="num">' +
-              (b != null ? formatNumber(100 * b, 1) : "–") +
+              scoreText(k, b) +
               '</td><td class="num">' +
-              (t != null ? formatNumber(100 * t, 1) : "–") +
+              scoreText(k, t) +
               '</td><td class="num">' +
-              (dl != null ? (dl >= 0 ? "+" : "") + formatNumber(100 * dl, 1) : "–") +
+              scoreChange(k, sc[k]) +
               "</td></tr>"
             );
           })
@@ -218,15 +217,12 @@ function evDetails(id, keep) {
       if (x.run_id === r.run_id) reg.push(m.name + " v" + x.version);
     });
   });
-  var pct = function (v) {
-    return v == null ? "–" : formatNumber(100 * v, 1);
-  };
   var h = analysisCard(
     "Summary",
     "<table>" +
       kv("Tests", String(st.n)) +
       kv("Average change", evChange(st.avg) + ' <span class="muted">points vs the base model</span>') +
-      (st.best ? kv("Best gain", esc(st.best.k.replace(/_/g, " ")) + " " + evChange(st.best.d)) : "") +
+      (st.best ? kv("Best gain", esc(st.best.k.replace(/_/g, " ")) + " " + evChange(st.best.d, st.best.sig)) : "") +
       (reg.length
         ? kv(
             "Registered as",
@@ -248,22 +244,21 @@ function evDetails(id, keep) {
     '<table><thead><tr><th style="text-align:left">Test</th><th class="num">Base</th><th class="num">This model</th><th class="num">Change</th></tr></thead><tbody>' +
       ks
         .map(function (k) {
-          var x = sc[k] || {},
-            dl = x.base != null && x.tuned != null ? x.tuned - x.base : null;
+          var x = sc[k] || {};
           return (
             "<tr><td>" +
             esc(k.replace(/_/g, " ")) +
             '</td><td class="num">' +
-            pct(x.base) +
+            scoreText(k, x.base) +
             '</td><td class="num"><b style="font-weight:500">' +
-            pct(x.tuned) +
+            scoreText(k, x.tuned) +
             '</b></td><td class="num">' +
-            evChange(dl) +
+            scoreChange(k, x) +
             "</td></tr>"
           );
         })
         .join("") +
-      '</tbody></table><div class="muted" style="font-size:13px;margin-top:8px">Scores are percent. Change is in points against the base model the run started from.</div>',
+      '</tbody></table><div class="muted" style="font-size:13px;margin-top:8px">Scores are percent, except where lower is better (perplexity, bits per byte), which show the plain number. Change is against the base model the run started from; it is green or red only when it is bigger than the noise of the test.</div>',
   );
   h += analysisCard(
     "Training",

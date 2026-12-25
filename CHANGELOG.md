@@ -16,6 +16,9 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - Your own question-and-answer tests score answers in Hindi and every other script. Before, only a-z and 0-9 were
   compared, so these answers always scored 0. The answer must now appear as whole words (4 no longer matches 14). Tests
   made earlier keep the old scoring until they are made again.
+- Benchmark results on the page: a base model benchmarked on its own shows its scores instead of "Not tested".
+  Perplexity and bits per byte show the plain number, and lower counts as better. A change is green or red only when
+  it is bigger than the noise of the test; otherwise it stays grey.
 
 **Serving**
 

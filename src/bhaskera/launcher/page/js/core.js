@@ -120,6 +120,37 @@ function ago(ts) {
 function formatNumber(v, d) {
   return v == null || isNaN(v) ? "–" : Number(v).toFixed(d == null ? 2 : d);
 }
+/* benchmark scores: accuracies are percent; where lower is better (perplexity, bits per byte, loss) the plain number */
+function lowerBetter(k) {
+  return /(^|_)(perplexity|loss|bits_per_byte|wer|ter)(_|$)/.test(k);
+}
+function scoreText(k, v) {
+  return v == null ? "–" : lowerBetter(k) ? formatNumber(v, 2) : formatNumber(100 * v, 1);
+}
+/* the change against the base model, coloured only when it is bigger than twice the test's error margin */
+function scoreChange(k, x) {
+  if (!x || x.base == null || x.tuned == null) return '<span class="muted">–</span>';
+  var d = x.tuned - x.base,
+    good = lowerBetter(k) ? d < 0 : d > 0,
+    tip =
+      x.sig === true
+        ? good
+          ? "Better than the base model, by more than the noise"
+          : "Worse than the base model, by more than the noise"
+        : x.sig === false
+          ? "Within the noise of this test: no clear change"
+          : "This test gave no error margin, so the change may be noise";
+  return (
+    '<span class="' +
+    (x.sig === true ? (good ? "evup" : "evdown") : "muted") +
+    '" title="' +
+    tip +
+    '">' +
+    (d >= 0 ? "+" : "") +
+    (lowerBetter(k) ? formatNumber(d, 2) : formatNumber(100 * d, 1)) +
+    "</span>"
+  );
+}
 function big(v) {
   if (v == null) return "–";
   return v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "k" : String(Math.round(v));
@@ -277,7 +308,9 @@ function safe(u) {
 }
 function bench(r) {
   var d = r.lm_eval || {},
-    keys = Object.keys(d);
+    keys = Object.keys(d).filter(function (k) {
+      return !lowerBetter(k);
+    });
   if (!keys.length) return '<span class="muted">–</span>';
   var title = keys
     .map(function (k) {
@@ -294,9 +327,7 @@ function bench(r) {
     '">' +
     keys.length +
     (keys.length === 1 ? " test " : " tests ") +
-    '<span class="' +
-    (avg > 0.005 ? "evup" : avg < -0.005 ? "evdown" : "muted") +
-    '">' +
+    '<span class="muted">' +
     (avg >= 0 ? "+" : "") +
     (100 * avg).toFixed(1) +
     " pts</span></span>"

@@ -580,6 +580,8 @@ def log_to_mlflow(result: dict, store: str, run_id: Optional[str], experiment: s
             client.log_metric(run_id, f"{prefix}_{_clean(task)}_{_clean(r['metric'])}_{side}", r["value"])
     for row in result.get("comparison", []):
         client.log_metric(run_id, f"{prefix}_{_clean(row['task'])}_{_clean(row['metric'])}_delta", row["delta"])
+        if row.get("stderr") is not None:         # the change's error margin: the page colours only a change bigger than twice it
+            client.log_metric(run_id, f"{prefix}_{_clean(row['task'])}_{_clean(row['metric'])}_noise", row["stderr"])
     if result.get("comparison"):
         rows = result["comparison"]
         client.log_table(run_id, data={k: [r[k] for r in rows] for k in ("task", "metric", "base", "tuned", "delta", "verdict")},
