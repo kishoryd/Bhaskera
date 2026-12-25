@@ -13,6 +13,9 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - The memory check before training counts gradients and optimizer state for full fine-tuning, so a job that cannot fit
   is refused before it waits in the queue. Multimodal models are sized from their language part, so jobs that fit are
   no longer refused.
+- Your own question-and-answer tests score answers in Hindi and every other script. Before, only a-z and 0-9 were
+  compared, so these answers always scored 0. The answer must now appear as whole words (4 no longer matches 14). Tests
+  made earlier keep the old scoring until they are made again.
 
 **Serving**
 

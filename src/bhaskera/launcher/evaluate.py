@@ -434,16 +434,19 @@ metadata:
   version: 1.0
 """
 
-_UTILS_TEMPLATE = """import re
+_UTILS_TEMPLATE = """import unicodedata
 
 
 def _words(text):
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", str(text).lower()).split())
+    # Letters, their vowel signs and digits of every script stay; punctuation becomes a space; invisible joiners go.
+    text = unicodedata.normalize("NFKC", str(text)).casefold()
+    kept = "".join(c if unicodedata.category(c)[0] in "LMN" else "" if unicodedata.category(c) == "Cf" else " " for c in text)
+    return " ".join(kept.split())
 
 
 def process_results(doc, results):
     got, want = _words(results[0]), _words(doc["{answer}"])
-    return {{"contains": float(bool(want) and want in got)}}
+    return {{"contains": float(bool(want) and f" {{want}} " in f" {{got}} ")}}      # whole words: 4 is not in 14
 """
 
 
