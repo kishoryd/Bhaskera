@@ -348,6 +348,10 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
                 continue
             raise DownloadError(_failure(e))
     files = sorted(((getattr(s, "rfilename", ""), int(getattr(s, "size", 0) or 0)) for s in (info.siblings or [])), key=lambda x: -x[1])
+    if kind == "model" and _gguf_only([n for n, _ in files]):
+        plain = re.sub(r"(?i)[-_.]?gguf$", "", repo)
+        raise DownloadError(f"{repo} holds only GGUF files, which are for llama.cpp and Ollama; ExaAI trains and serves Hugging Face model "
+                            f"folders (safetensors). Use the original repository instead" + (f", for example {plain}" if plain != repo else ""))
     total = sum(s for _, s in files)
     card = getattr(info, "card_data", None)
     lic = ""
@@ -361,6 +365,12 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
             "access": _gate_access(kind, repo, tok, gated, info_fn is not None),     # also on the node that answers for a page without internet
             "page": f"https://huggingface.co/{'datasets/' if kind == 'dataset' else ''}{repo}",
             "sha": str(getattr(info, "sha", "") or "")[:12], "large": total > LARGE_BYTES}
+
+
+def _gguf_only(names: list[str]) -> bool:
+    """A model repository with GGUF files and no Hugging Face weights."""
+    weights = (".safetensors", ".bin", ".pt", ".pth")
+    return any(n.lower().endswith(".gguf") for n in names) and not any(n.lower().endswith(weights) for n in names)
 
 
 def _gate_access(kind: str, repo: str, tok: Optional[str], gated: bool, offline: bool) -> str:

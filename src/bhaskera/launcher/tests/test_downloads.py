@@ -775,3 +775,12 @@ def test_a_failed_download_can_be_dismissed_alone_and_a_restart_needs_room_only_
     (part / "w.bin").write_bytes(b"x" * 60)                                    # 60 of 100 bytes already there
     m.start_download("model", "a/d", "main", str(part), info_fn=lambda *a: info(*a, size=100))
     assert asked == [40]
+
+
+def test_a_gguf_only_repository_is_refused_before_anything_downloads(world):
+    files = lambda *names: lambda *a: NS(siblings=[NS(rfilename=n, size=10) for n in names], gated=False, private=False,    # noqa: E731
+                                         card_data=None, sha="x")
+    with pytest.raises(dl.DownloadError, match="only GGUF files.*for example Qwen/Qwen3-8B$"):
+        dl.preview("model", "Qwen/Qwen3-8B-GGUF", None, info_fn=files("README.md", "Qwen3-8B-Q4_K_M.gguf"))
+    assert dl.preview("model", "a/b", None, info_fn=files("config.json", "model.safetensors", "extra.gguf"))["files"] == 3
+    assert dl.preview("dataset", "a/b", None, info_fn=files("data.gguf"))["files"] == 1                    # datasets are not checked

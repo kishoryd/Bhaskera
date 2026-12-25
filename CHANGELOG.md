@@ -43,6 +43,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   needs, as Start inference does. A model too large for this cluster is not started.
 - Start inference no longer suggests Ray Serve for a model whose type the installed transformers does not know (and
   whose folder brings no code of its own); it says why, and suggests vLLM when vLLM knows the model.
+- A model repository with only GGUF files is refused when you look it up, with the name of the original repository to
+  use. Before, the whole download ran first and was refused at the end.
 
 **Serving**
 
