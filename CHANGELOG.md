@@ -10,6 +10,9 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 
 - Restart of a training job now really starts over. Before, it continued from the newest checkpoint, so restarting a
   finished run trained nothing. The old checkpoints are moved to a folder next to them, not deleted.
+- The memory check before training counts gradients and optimizer state for full fine-tuning, so a job that cannot fit
+  is refused before it waits in the queue. Multimodal models are sized from their language part, so jobs that fit are
+  no longer refused.
 
 **Serving**
 
