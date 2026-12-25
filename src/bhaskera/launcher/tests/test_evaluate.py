@@ -20,6 +20,15 @@ TUNED = {"results": {
 }}
 
 
+@pytest.fixture(autouse=True)
+def no_real_task_index(request, monkeypatch):
+    """A limit makes evaluate_model read lm-eval's task index (half a minute); the fake harness needs none of it."""
+    if request.node.name == "test_the_real_task_index_counts_mmlu_subjects":
+        return
+    tasks = pytest.importorskip("lm_eval.tasks")
+    monkeypatch.setattr(tasks, "TaskManager", lambda *a, **k: type("Empty", (), {"task_index": {}})())
+
+
 class FakeHarness:
     def __init__(self):
         self.calls = []
