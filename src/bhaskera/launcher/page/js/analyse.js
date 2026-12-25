@@ -119,21 +119,16 @@ function analyseModel(name, ver, keep) {
             keys
               .map(function (k) {
                 var b = sc[k].base,
-                  t = sc[k].tuned,
-                  dl = b != null && t != null ? t - b : null;
+                  t = sc[k].tuned;
                 return (
                   "<tr><td>" +
                   esc(k.replace(/_/g, " ")) +
                   '</td><td class="num">' +
-                  (b != null ? formatNumber(100 * b, 1) : "–") +
+                  scoreText(k, b) +
                   '</td><td class="num">' +
-                  (t != null ? formatNumber(100 * t, 1) : "–") +
-                  '</td><td class="num"' +
-                  (dl != null
-                    ? ' style="color:var(--' + (dl > 0.005 ? "ok" : dl < -0.005 ? "bad" : "muted") + ')"'
-                    : "") +
-                  ">" +
-                  (dl != null ? (dl >= 0 ? "+" : "") + formatNumber(100 * dl, 1) : "–") +
+                  scoreText(k, t) +
+                  '</td><td class="num">' +
+                  scoreChange(k, sc[k]) +
                   "</td></tr>"
                 );
               })
@@ -255,7 +250,7 @@ function analyseData(name, ver, keep) {
     kv(
       "Kind",
       v.kind === "tokenized"
-        ? "tokenised"
+        ? "tokenized"
         : (v.source && v.source.type === "cleaned") || /^Cleaned from /.test(v.note || "")
           ? "cleaned"
           : "raw",

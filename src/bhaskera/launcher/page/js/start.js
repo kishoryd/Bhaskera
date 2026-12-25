@@ -61,6 +61,65 @@ var launchForm = {
   autoRestart: true,
 };
 var COMMON_TASKS = ["arc_easy", "hellaswag", "winogrande", "mmlu", "gsm8k", "truthfulqa_mc2"];
+/* Indian-language tests that ship with lm-eval: [Belebele and Global PIQA code, Global MMLU code, name] */
+var IN_LANGS = [
+  ["hin_Deva", "hi", "Hindi"],
+  ["ben_Beng", "bn", "Bengali"],
+  ["tel_Telu", "te", "Telugu"],
+  ["tam_Taml", "", "Tamil"],
+  ["kan_Knda", "", "Kannada"],
+  ["mal_Mlym", "", "Malayalam"],
+  ["mar_Deva", "", "Marathi"],
+  ["guj_Gujr", "", "Gujarati"],
+  ["pan_Guru", "", "Punjabi"],
+  ["ory_Orya", "", "Odia"],
+  ["asm_Beng", "", "Assamese"],
+  ["urd_Arab", "", "Urdu"],
+];
+function langTests(code) {
+  var l =
+    IN_LANGS.filter(function (x) {
+      return x[0] === code;
+    })[0] || IN_LANGS[0];
+  return [
+    ["belebele_" + l[0], "Belebele", "reading"],
+    ["global_piqa_nonparallel_cloze_" + l[0].toLowerCase(), "Global PIQA", "everyday sense"],
+  ]
+    .concat(l[1] ? [["global_mmlu_full_" + l[1], "Global MMLU", "knowledge"]] : [])
+    .concat([["indicparam", "IndicParam", "less-resourced Indian languages"]]);
+}
+function langChips() {
+  var code = launchForm.lang || IN_LANGS[0][0],
+    here = langTests(code),
+    names = here.map(function (x) {
+      return x[0];
+    }),
+    other = Object.keys(launchForm.tasks).filter(function (t) {
+      return launchForm.tasks[t] && names.indexOf(t) < 0 && /^(belebele_|global_piqa_|global_mmlu_)/.test(t);
+    });
+  return (
+    '<div class="chips" style="margin-top:8px;align-items:center"><select id="f-lang" aria-label="Language of the Indian-language tests" style="width:auto">' +
+    IN_LANGS.map(function (l) {
+      return '<option value="' + l[0] + '"' + (l[0] === code ? " selected" : "") + ">" + l[2] + "</option>";
+    }).join("") +
+    "</select>" +
+    here
+      .map(function (x) {
+        return chip(
+          x[1],
+          !!launchForm.tasks[x[0]],
+          'data-t="' + esc(x[0]) + '" title="' + esc(x[0] + ": " + x[2]) + '"',
+        );
+      })
+      .join("") +
+    other
+      .map(function (t) {
+        return chip(t, true, 'data-t="' + esc(t) + '"');
+      })
+      .join("") +
+    "</div>"
+  );
+}
 function api(path, opts) {
   return fetch(path, opts).then(function (r) {
     return r.json().then(function (j) {

@@ -128,7 +128,7 @@ function jselect(id, keepTab) {
 var popFor = null;
 /* Menus open when the mouse rests on their button, and close soon after it leaves both the button and the menu. A click
    still opens and closes them (and is the only way on touch screens and from the keyboard). */
-var HOVER_MENU = "[data-menu],#b-new,#b-kind,#bellbtn,#helpbtn,#who";
+var HOVER_MENU = "[data-menu],#b-kind,#bellbtn,#helpbtn,#who";
 (function () {
   var openT = 0,
     closeT = 0;
@@ -312,16 +312,6 @@ function pageMenu(name) {
       "model-more": popGroup("", [o.register, o.export]),
     }[name] || ""
   );
-}
-function newJobMenu() {
-  var o = offer(),
-    P = PLANNED;
-  return [
-    popGroup("Data", [o.clean, o.split, o.prep]),
-    popGroup("Training", [o.text, o.image, o.train, o.sweep, o.resume]),
-    popGroup("Evaluation", [o.bench, o.judge]),
-    popGroup("Inference", [DEPLOY, o.export]),
-  ].join("<hr>");
 }
 function rowPop(r) {
   /* MLflow and the log are in the side panel: the menu keeps the rest */
@@ -518,10 +508,10 @@ function batchCancel() {
   });
 }
 /* The question before jobs leave the list, next to the button that was pressed. */
-var asked = [];
+var askedIds = [];
 function askHide(btn, ids) {
   var r = ids.length === 1 && jrow(Number(ids[0]));
-  asked = ids;
+  askedIds = ids;
   openPop(
     btn,
     '<p class="pask-t"><b>' +
@@ -531,7 +521,7 @@ function askHide(btn, ids) {
       "</b>" +
       (r ? "<span>" + esc(r.name) + "</span>" : "") +
       (ids.length === 1 ? "Its log, files and MLflow run stay." : "Their logs, files and MLflow runs stay.") +
-      '</p><div class="pask-b"><button type="button" data-jno>Keep</button><button type="button" class="yes" data-jyes>Remove</button></div>',
+      '</p><div class="pask-b"><button type="button" data-jno>Cancel</button><button type="button" class="yes" data-jyes>Remove</button></div>',
     "pask",
   );
 }
@@ -616,7 +606,7 @@ document.addEventListener("click", function (e) {
   if (t.closest("#pop")) {
     if (t.closest("[data-jno],[data-jyes]")) {
       closePop();
-      if (t.closest("[data-jyes]")) hideJobs(asked);
+      if (t.closest("[data-jyes]")) hideJobs(askedIds);
       return;
     }
     if ((b = t.closest("[data-jopen]"))) {
@@ -663,10 +653,6 @@ document.addEventListener("click", function (e) {
     return;
   }
   if (popFor && !t.closest("[aria-haspopup]") && !t.closest("#pop [data-act=wd-copy]") && !window.KEEP_POP) closePop();
-  if ((b = t.closest("#b-new"))) {
-    popFor === b ? closePop() : openPop(b, newJobMenu(), "pwide");
-    return;
-  }
   if ((b = t.closest("[data-menu]"))) {
     popFor === b ? closePop() : openPop(b, pageMenu(b.getAttribute("data-menu")), "pwide");
     return;

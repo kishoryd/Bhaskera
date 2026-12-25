@@ -44,19 +44,28 @@ class EvalError(Exception):
     """A problem the user can fix (shown without a traceback)."""
 
 
-def primary_metric(entry: dict) -> Optional[tuple[str, float, Optional[float]]]:
-    """(metric name, value, standard error) to show for one task's results, or None when it has no number."""
+def _primary_key(entry: dict) -> Optional[str]:
+    """The "metric,filter" key to show for one task's results, or None when it has no number."""
     # metric keys look like "acc,none" (metric, filter); other numbers in an entry, such as sample_len, are not scores
-    numbers = {k: v for k, v in entry.items() if "," in k and isinstance(v, (int, float)) and not isinstance(v, bool) and "_stderr" not in k}
+    numbers = [k for k, v in entry.items() if "," in k and isinstance(v, (int, float)) and not isinstance(v, bool) and "_stderr" not in k]
     if not numbers:
         return None
     for want in _PREFERRED:
-        for key in numbers:
-            if key.split(",")[0] == want:
-                se = entry.get(key.replace(",", "_stderr,", 1))
-                return key.split(",")[0], float(numbers[key]), float(se) if isinstance(se, (int, float)) else None
-    key = next(iter(numbers))
-    return key.split(",")[0], float(numbers[key]), None
+        # GSM8K and others score twice: "strict-match" wants the exact "#### 42" layout, which chat models rarely write;
+        # the other filter finds the final number wherever it is, so it measures the maths rather than the layout
+        found = sorted((k for k in numbers if k.split(",")[0] == want), key=lambda k: k.split(",", 1)[1] == "strict-match")
+        if found:
+            return found[0]
+    return numbers[0]
+
+
+def primary_metric(entry: dict) -> Optional[tuple[str, float, Optional[float]]]:
+    """(metric name, value, standard error) to show for one task's results, or None when it has no number."""
+    key = _primary_key(entry)
+    if key is None:
+        return None
+    se = entry.get(key.replace(",", "_stderr,", 1))
+    return key.split(",")[0], float(entry[key]), float(se) if isinstance(se, (int, float)) and not isinstance(se, bool) else None
 
 
 def flatten(results: dict) -> dict[str, dict]:
@@ -65,7 +74,7 @@ def flatten(results: dict) -> dict[str, dict]:
     for task, entry in (results or {}).items():
         pm = primary_metric(entry)
         if pm:
-            out[task] = {"metric": pm[0], "value": pm[1], "stderr": pm[2]}
+            out[task] = {"metric": pm[0], "value": pm[1], "stderr": pm[2], "filter": _primary_key(entry).split(",", 1)[1]}
     return out
 
 
@@ -247,18 +256,75 @@ def check_tasks(names: list[str], known: Optional[list[str]] = None, include: Op
         raise EvalError("; ".join(lines))
 
 
+def leaf_count(task_manager, name: str, _seen=None) -> int:
+    """How many single tasks a task name runs: 1 for a task, the sum of its parts for a group (MMLU: 57). The harness
+    applies --limit to each of them, so a group needs a smaller limit. Anything unreadable counts as 1."""
+    try:
+        idx = task_manager.task_index
+        entry = idx.get(name)
+        kind = getattr(getattr(entry, "kind", None), "name", "")
+        seen = _seen if _seen is not None else set()
+        if entry is None or name in seen:
+            return 1
+        seen.add(name)
+        if kind == "GROUP":
+            parts = (entry.cfg or {}).get("task") or []
+            parts = parts if isinstance(parts, list) else [parts]
+            return max(1, sum(leaf_count(task_manager, p, seen) if isinstance(p, str) else 1 for p in parts))
+        if kind == "TAG":
+            return max(1, sum(1 for e in idx.values()
+                              if name in (e.tags or ()) and getattr(e.kind, "name", "") in ("TASK", "PY_TASK")))
+    except Exception:  # noqa: BLE001 - a wrong count only changes how many questions a quick check asks
+        return 1
+    return 1
+
+
+def split_limit(tasks: list[str], limit: Optional[int], task_manager) -> dict:
+    """{limit per single task: [task names]} so that each name asks about ``limit`` questions in all, not per part."""
+    if not limit or task_manager is None:
+        return {limit: list(tasks)}
+    out: dict = {}
+    for t in tasks:
+        out.setdefault(max(1, -(-int(limit) // leaf_count(task_manager, t))), []).append(t)
+    return out
+
+
+def _merge_results(parts: list[dict]) -> dict:
+    """One harness result from several runs over different tasks: their per-task tables joined."""
+    out = dict(parts[0])
+    for part in parts[1:]:
+        for k, v in part.items():
+            if isinstance(v, dict) and isinstance(out.get(k), dict):
+                out[k] = {**out[k], **v}
+            elif k not in out:
+                out[k] = v
+    return out
+
+
 def evaluate_model(evaluator, args: str, tasks: list[str], limit: Optional[int], num_fewshot: Optional[int],
                    batch_size: str, device: Optional[str] = None, task_manager=None, log_samples: bool = False, backend: str = "hf") -> dict:
-    """One benchmark run; returns the harness' full result dict. backend "local-completions" asks a vLLM server instead of loading the model."""
+    """One benchmark run; returns the harness' full result dict. backend "local-completions" asks a vLLM server instead of loading the model.
+    With a limit, a group such as MMLU shares it among its parts (200 in all, not 200 for each of 57 subjects)."""
+    if limit and task_manager is None:
+        try:
+            from lm_eval.tasks import TaskManager
+            task_manager = TaskManager()
+        except Exception:  # noqa: BLE001 - no index: the limit applies per part, as the harness does
+            task_manager = None
     extra = {"task_manager": task_manager} if task_manager is not None else {}
-    return evaluator.simple_evaluate(model=backend, model_args=args, tasks=tasks, num_fewshot=num_fewshot, batch_size=batch_size,
-                                     limit=limit, device=device, log_samples=log_samples, **extra)
+    runs = [evaluator.simple_evaluate(model=backend, model_args=args, tasks=names, num_fewshot=num_fewshot, batch_size=batch_size,
+                                      limit=lim, device=device, log_samples=log_samples, **extra)
+            for lim, names in split_limit(tasks, limit, task_manager).items()]
+    return runs[0] if len(runs) == 1 else _merge_results(runs)
 
 
-def sample_records(task: str, samples: list[dict], metric: str) -> list[dict]:
-    """One compact line per example: id, prompt, expected answer, the model's response and its score."""
+def sample_records(task: str, samples: list[dict], metric: str, filt: Optional[str] = None) -> list[dict]:
+    """One compact line per example: id, prompt, expected answer, the model's response and its score. A task scored with
+    several filters lists each example once per filter: only the filter of the score shown is kept."""
     out = []
     for i, smp in enumerate(samples or []):
+        if filt and smp.get("filter") not in (None, filt):
+            continue
         arg = (smp.get("arguments") or [[None]])
         arg0 = arg[0] if isinstance(arg, list) and arg else arg
         prompt = arg0[0] if isinstance(arg0, (list, tuple)) and arg0 else smp.get("doc")
@@ -279,7 +345,7 @@ def save_samples(side: str, result: dict, flat: dict, folder: str | Path) -> int
     n = 0
     for task, smp in (result.get("samples") or {}).items():
         metric = (flat.get(task) or {}).get("metric", "")
-        rows = sample_records(task, smp, metric)
+        rows = sample_records(task, smp, metric, (flat.get(task) or {}).get("filter"))
         with open(folder / f"samples_{_clean(task)}_{side}.jsonl", "w") as f:
             for r in rows:
                 f.write(json.dumps(r) + "\n")
@@ -434,16 +500,19 @@ metadata:
   version: 1.0
 """
 
-_UTILS_TEMPLATE = """import re
+_UTILS_TEMPLATE = """import unicodedata
 
 
 def _words(text):
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", str(text).lower()).split())
+    # Letters, their vowel signs and digits of every script stay; punctuation becomes a space; invisible joiners go.
+    text = unicodedata.normalize("NFKC", str(text)).casefold()
+    kept = "".join(c if unicodedata.category(c)[0] in "LMN" else "" if unicodedata.category(c) == "Cf" else " " for c in text)
+    return " ".join(kept.split())
 
 
 def process_results(doc, results):
     got, want = _words(results[0]), _words(doc["{answer}"])
-    return {{"contains": float(bool(want) and want in got)}}
+    return {{"contains": float(bool(want) and f" {{want}} " in f" {{got}} ")}}      # whole words: 4 is not in 14
 """
 
 
@@ -577,6 +646,8 @@ def log_to_mlflow(result: dict, store: str, run_id: Optional[str], experiment: s
             client.log_metric(run_id, f"{prefix}_{_clean(task)}_{_clean(r['metric'])}_{side}", r["value"])
     for row in result.get("comparison", []):
         client.log_metric(run_id, f"{prefix}_{_clean(row['task'])}_{_clean(row['metric'])}_delta", row["delta"])
+        if row.get("stderr") is not None:         # the change's error margin: the page colours only a change bigger than twice it
+            client.log_metric(run_id, f"{prefix}_{_clean(row['task'])}_{_clean(row['metric'])}_noise", row["stderr"])
     if result.get("comparison"):
         rows = result["comparison"]
         client.log_table(run_id, data={k: [r[k] for r in rows] for k in ("task", "metric", "base", "tuned", "delta", "verdict")},

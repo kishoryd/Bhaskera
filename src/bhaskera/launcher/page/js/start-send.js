@@ -123,12 +123,13 @@ function formData(action) {
       if (sv.restart) f.auto_restart = true;
       if (f.engine === "vllm") {
         if (!(parseInt(sv.nodes, 10) > 1)) {
-          if (sv.spec) f.speculative = true;
+          if (sv.spec) f.speculative = sv.spec === true ? "ngram" : sv.spec;
           if (sv.cpu) f.cpu_cache = true;
         }
         if (sv.apart === false) f.mix_thinking = true;
       }
       f.four_bit = !!sv.four;
+      if (f.engine === "vllm" && sv.fp8 && !sv.four) f.fp8 = true;
       if (parseInt(sv.nodes, 10) > 1) f.nodes = sv.nodes;
       if (f.engine !== "auto" && (sv.gpus || sv.tp)) {
         var gp = gpuPlan(launchForm.opts, sv);
@@ -356,7 +357,7 @@ function send(action) {
     setTimeout(function () {
       if (launchForm.confirm) {
         launchForm.confirm = false;
-        $("#startgo").textContent = "Start";
+        $("#startgo").textContent = goLabel(launchForm.kind);
         $("#startgo").classList.remove("confirm");
       }
     }, 6000);

@@ -35,6 +35,7 @@ TEST_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,40}$")
 FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
 PLACEHOLDER = re.compile(r"<project>|<username>|REPLACE_")
 RESTARTABLE = ("serve", "eval")       # jobs whose start settings are kept so Restart can send them again
+SET_ASIDE = "_set_aside"              # not an environment variable: the checkpoint folder a training Restart moves aside before it submits
 HIDDEN_TAG = "exaai.hidden"           # set on a model version taken off the page; MLflow keeps the version
 KINDS = ("train", "restart", "serve", "eval", "resume", "register", "cancel", "recipe", "tokenize", "evaltask", "sweep", "tool")
 TOOLS = ("recommend", "export", "clean", "split", "judge")
@@ -165,6 +166,16 @@ def _context_parallel(recipe: Path) -> int:
         return 1
 
 
+def _save_dir(recipe: Path) -> str:
+    """Where a recipe keeps its checkpoints, or "" when it keeps none."""
+    try:
+        import yaml
+        ck = (yaml.safe_load(recipe.read_text()) or {}).get("checkpoint") or {}
+        return str(ck.get("save_dir") or "") if ck.get("enabled", True) else ""
+    except Exception:
+        return ""
+
+
 def _sweep_params(params, mode: str) -> dict:
     """The options a sweep varies, each with a list of values (or, in random mode, one range); refuses anything odd."""
     if not isinstance(params, dict) or not 1 <= len(params) <= 6:
@@ -236,10 +247,12 @@ class Launcher:
             if not r["ready"] and not r.get("tokenize"):
                 r["shared"] = self._shared_fill(Path(r["folder"]) / r["file"], catalog, caches) is not None
         runs = [{"run_id": r["run_id"], "name": r["name"], "status": r["status"], "steps": self._steps(r["run_id"])} for r in self._runs() if r.get("has_model", r.get("has_adapter"))]
+        dirs = self._model_dirs()
         return {"enabled": not reason, "reason": reason, "recipes": recipes, "runs": runs, "stopped": self._stopped(), "models": self._models(),
                 "caches": caches, "model_folders": self._model_folders(), "model_catalog": catalog, "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
                 "starters": self._starters(), "schema": self._schema(), "own_tests": self._own_tests(),
-                "datasets": self._datasets(), "downloaded": downloads.records(), "model_dirs": self._model_dirs(), "model_removed": [m for m in self._model_dirs(all_=True) if (self._model_marks().get(m["path"]) or {}).get("hidden")],
+                "datasets": self._datasets(), "downloaded": downloads.records(), "model_dirs": [m for m in dirs if m["source"] != "shared"],
+                "shared_models": [m for m in dirs if m["source"] == "shared"], "model_removed": [m for m in self._model_dirs(all_=True) if (self._model_marks().get(m["path"]) or {}).get("hidden")],
                 "partitions": rules, "starts_per_hour": STARTS_PER_HOUR, "vllm": _vllm_ready(self._env),
                 "gpus_per_node": prof.gpus_per_node, "default_hours": 2, "max_nodes": MAX_NODES, "max_hours": MAX_HOURS,
                 "gpu_types": self._gpu_types(), "default_gpu": getattr(prof, "gpu", "")}
@@ -727,7 +740,7 @@ class Launcher:
             if action == "status":
                 return {"ok": True, "task": self.downloads.status(), "tasks": self.downloads.tasks()}
             if action == "clear":
-                return {"ok": True, "task": {"state": "idle"}, "tasks": self.downloads.clear()}
+                return {"ok": True, "task": {"state": "idle"}, "tasks": self.downloads.clear(form.get("id") or None)}
         except (downloads.DownloadError, dataversions.DataError) as e:
             raise LaunchError(str(e))
         raise LaunchError("unknown action for downloads")
@@ -1077,8 +1090,18 @@ class Launcher:
             return []
         return [ln.split("|", 1)[0] for ln in out.splitlines() if path in ln]
 
+    def _shared_model_dirs(self) -> list[dict]:
+        """The models shared on this cluster, for the Models page: everybody can use them, nobody needs to download them again."""
+        try:
+            from . import recipes
+            shared = recipes.model_catalog(recipes.shared_folders(self._env, "models"), [])
+        except Exception:
+            return []
+        return [{"name": m["name"], "path": m["path"], "bytes": int(m.get("size_gb", 0) * 1e9), "date": 0, "source": "shared"}
+                for m in shared if m.get("group") == "shared"]
+
     def _model_dirs(self, all_: bool = False) -> list[dict]:
-        """Model folders of your own for the Models page: downloaded from Hugging Face and merged with Export."""
+        """Model folders for the Models page: downloaded from Hugging Face, merged with Export, added, and those shared on this cluster."""
         rows = [{"name": Path(r["path"]).name, "path": r["path"], "bytes": r.get("bytes") or 0, "date": r.get("date") or 0, "source": "huggingface",
                  "repo": r.get("repo", "")} for r in downloads.records() if r.get("kind") == "model" and Path(str(r.get("path", ""))).is_dir()]
         marks = self._model_marks()
@@ -1087,11 +1110,14 @@ class Launcher:
         merged = self._exports()
         seen |= {e["path"] for e in merged}
         added = [e for e in self._added_dirs() if e["path"] not in seen]
-        for e in sorted(rows + merged + added, key=lambda e: -(e["date"] or 0)):
+        seen |= {e["path"] for e in added}
+        shared = [e for e in self._shared_model_dirs() if e["path"] not in seen]
+        for e in sorted(rows + merged + added, key=lambda e: -(e["date"] or 0)) + sorted(shared, key=lambda e: e["name"].lower()):
             m = marks.get(e["path"]) or {}
             if m.get("hidden") and not all_:
                 continue
-            out.append({**e, "folder": e["name"], "name": m.get("name") or e["name"], "note": m.get("note", ""), "deletable": self._may_delete(Path(e["path"]))})
+            out.append({**e, "folder": e["name"], "name": m.get("name") or e["name"], "note": m.get("note", ""),
+                        "deletable": e["source"] != "shared" and self._may_delete(Path(e["path"]))})
         return out
 
     def _model_folders(self) -> list[str]:
@@ -1441,7 +1467,12 @@ class Launcher:
         config = hub_state.config_path_from_log(hub_state.read_head_tail(log)[0]) if log and log.is_file() else None
         if not config:
             raise LaunchError("the job's log does not name its recipe: start it again from Training")
-        return self._build_train({"recipe": Path(config).name, "nodes": job.get("node_count") or 1, "auto_restart": form.get("auto_restart")})
+        args, extra = self._build_train({"recipe": Path(config).name, "nodes": job.get("node_count") or 1, "auto_restart": form.get("auto_restart")})
+        from . import resume
+        save_dir = _save_dir(Path(args[0]))
+        if save_dir and resume.checkpoint_steps(save_dir):
+            extra[SET_ASIDE] = save_dir             # training resumes from any checkpoint it finds, so the old ones move aside first
+        return args, extra
 
     def _build_resume(self, form: dict) -> tuple[list[str], dict]:
         run = form.get("run")
@@ -1572,11 +1603,18 @@ class Launcher:
 
     def _vllm_args(self, form: dict, engine: str) -> list[str]:
         """The switches only vLLM has."""
-        args = ["--speculative"] if form.get("speculative") is True else []
+        spec = form.get("speculative")
+        if spec not in (None, False, True, "", "ngram", "mtp"):
+            raise LaunchError("speculative decoding is ngram or mtp")
+        args = ["--speculative"] + (["mtp"] if spec == "mtp" else []) if spec else []
         if form.get("cpu_cache") is True:
             args.append("--cpu-cache")
         if args and (_int(form.get("nodes"), "nodes", 1, 64, required=False) or 1) > 1:
             raise LaunchError("speculative decoding and the CPU cache work for a model on one node")
+        if form.get("fp8") is True:
+            if form.get("four_bit") is True:
+                raise LaunchError("choose 8-bit or 4-bit weights, not both")
+            args.append("--fp8")
         if form.get("mix_thinking") is True:
             args += ["--reasoning-parser", "none"]
         if args and engine != "vllm":
@@ -1651,7 +1689,7 @@ class Launcher:
         if tool == "recommend":
             return self._tool_recommend(form)
         if tool == "export":
-            args = self._export_args(form)
+            args = self._export_args(form, dry)
         elif tool == "clean":
             args = self._clean_args(form)
         elif tool == "split":
@@ -1714,15 +1752,23 @@ class Launcher:
                 pass
         return {"ok": done.returncode == 0, "job": None, "dry": True, "output": ((done.stdout or "") + (done.stderr or "")).strip()[-6000:]}
 
-    def _export_args(self, form: dict) -> list[str]:
-        """Merge a trained adapter into a full model, in exports/NAME."""
+    def _export_args(self, form: dict, dry: bool = False) -> list[str]:
+        """Merge a trained adapter into a full model, in exports/NAME. A folder of that name left by a merge that did not finish
+        (export_info.json is written last) is renamed aside, not deleted, so the name can be used again."""
         run = self._run_id(form.get("run"))
         name = form.get("name") or f"merged-{run[:8]}"
         if not isinstance(name, str) or not SAFE_NAME.match(name):
             raise LaunchError("the folder name is letters, digits, _ . and -")
         out = self.kit / "exports" / name
         if out.exists():
-            raise LaunchError(f"{out} already exists: choose another name")
+            if (out / "export_info.json").exists() or not out.is_dir():
+                raise LaunchError(f"{out} already exists: choose another name")
+            busy = self._jobs_using(str(out))
+            if busy:
+                raise LaunchError(f"job {busy[0]} is still writing {out}: wait for it, or choose another name")
+            if not dry:
+                kept = out.with_name(f"{name}.unfinished-{time.strftime('%Y%m%d-%H%M%S', time.localtime(self._clock()))}")
+                os.rename(out, kept)
         return ["tool", "export", "merge", "--run", run, "--out", str(out)]
 
     def _clean_args(self, form: dict) -> list[str]:
@@ -1818,6 +1864,18 @@ class Launcher:
             return {"ok": ok, "job": found.group(1) if found else None, "dry": dry, "output": out[-6000:], "command": command}
         finally:
             self._lock.release()
+
+    def _submit_fresh(self, args: list, extra: dict, save_dir: str) -> dict:
+        """Restart of a training job: rename its checkpoint folder (nothing is deleted), then submit, so the run starts at step 0."""
+        kept = f"{save_dir.rstrip('/')}.before-restart-{time.strftime('%Y%m%d-%H%M%S', time.localtime(self._clock()))}"
+        try:
+            os.rename(save_dir, kept)
+        except OSError as e:
+            raise LaunchError(f"could not move the old checkpoints aside ({e}), so the job would continue from them instead of "
+                              "starting over: move or rename the folder yourself, then restart") from e
+        out = self._submit(args, False, extra)
+        out["output"] = (out.get("output") or "") + f"\nThe old checkpoints are kept in {kept}"
+        return out
 
     def _eval_data_ready(self, args: list, extra: dict) -> Optional[dict]:
         """Compute nodes have no internet, so a benchmark whose test data is not in the cache fails at once. Check it here (offline) and
@@ -1924,12 +1982,15 @@ class Launcher:
         if isinstance(kind, str) and kind in own_handlers:
             return own_handlers[kind](form, dry)
         args, extra = self.build(form)
+        aside = extra.pop(SET_ASIDE, None)
         try:
             diskguard.floor(self.kit)                                  # logs and results need a little room, whatever the job is
         except diskguard.DiskError as e:
             raise LaunchError(str(e))
         if not dry and args and args[0] == "eval":
             work = lambda: self._eval_data_ready(args, extra) or self._submit(args, False, extra)     # noqa: E731
+        elif aside and not dry:
+            work = lambda: self._submit_fresh(args, extra, aside)                                   # noqa: E731
         else:
             work = lambda: self._submit(args, dry, extra)                                           # noqa: E731
         if not dry and self._bg and form.get("wait") is not True:

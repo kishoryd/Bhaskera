@@ -15,9 +15,11 @@ def m(params, layers=40, kv=8, hd=128, **kw):
     return {"name": "m", "params_b": params, "layers": layers, "kv_heads": kv, "head_dim": hd, **kw}
 
 
-def test_default_is_ray_for_a_model_that_fits_with_a_short_conversation_and_few_users():
+def test_default_is_vllm_for_a_text_model_that_fits_one_node_even_for_one_person():
     r = serve_pick.pick(m(14), 4096, 1, have=ALL)
-    assert r["engine"] == "ray" and r["nodes"] == 1 and "keeps every feature" in " ".join(r["why"])
+    assert r["engine"] == "vllm" and r["nodes"] == 1 and "even for one person" in " ".join(r["why"])
+    no_vllm = serve_pick.pick(m(14), 4096, 1, have={"ray": True, "transformers": True, "vllm": False})
+    assert no_vllm["engine"] == "ray" and no_vllm["fallback_from"] == "vllm"
 
 
 def test_multimodal_always_ray():
@@ -213,7 +215,7 @@ def test_an_omni_model_is_found_under_the_name_of_its_thinker(tmp_path, vllm_env
 
 def test_the_suggestion_for_small_large_and_impossible_models(tmp_path, vllm_env):
     small = serve_pick.advise(_model(tmp_path / "s", "ListedForCausalLM", 30), prof=_profile())
-    assert small["use"] == {"engine": "ray", "four_bit": False, "nodes": 1, "gpus": 1} and small["vllm"] == {"nodes": 1, "gpus": 1}
+    assert small["use"] == {"engine": "vllm", "four_bit": False, "nodes": 1, "gpus": 1} and small["ray"] == {"nodes": 1, "gpus": 1}
     assert serve_pick.advise(str(tmp_path / "s"), share=True, prof=_profile())["use"]["engine"] == "vllm"
     two = serve_pick.advise(_model(tmp_path / "t", "ListedForCausalLM", 100), prof=_profile())
     assert two["use"]["gpus"] == 2 and two["use"]["nodes"] == 1
@@ -235,3 +237,48 @@ def test_auto_does_not_choose_vllm_for_a_model_it_cannot_run(tmp_path, vllm_env)
     assert r["engine"] == "ray" and any("does not support this model" in w for w in r["warnings"])
     with pytest.raises(recommend.RecommendError, match="does not support this model"):
         serve_pick.resolve_args(["--model", _model(tmp_path / "big", "NewForCausalLM", 400), "--engine", "auto"])
+
+
+def test_vllm_fits_the_context_to_memory_when_it_can_and_no_length_is_chosen(vllm_env):
+    args = vllm_env / "lib" / "python3.11" / "site-packages" / "vllm" / "engine" / "arg_utils.py"
+    assert not serve_vllm.fits_context_itself()                       # an older vLLM: the model's own length, as before
+    args.parent.mkdir(parents=True)
+    args.write_text("kwargs[name]['type'] = human_readable_int_or_auto")
+    assert serve_vllm.fits_context_itself()
+    cmd = serve_vllm.build_command("py", "/m", None, 1, max_model_len=serve_vllm.AUTO_LEN)
+    assert cmd[cmd.index("--max-model-len") + 1] == "auto"
+    cmd = serve_vllm.build_command("py", "/m", None, 1, max_model_len=8192)
+    assert cmd[cmd.index("--max-model-len") + 1] == "8192"
+
+
+def _fake_transformers(tmp_path, monkeypatch, known=("llama",)):
+    """A stand-in transformers install that knows only ``known`` model types, so the test does not depend on the machine."""
+    import importlib.util
+    import types
+    root = tmp_path / "fake_tf" / "transformers"
+    (root / "models" / "auto").mkdir(parents=True)
+    (root / "__init__.py").write_text("")
+    (root / "models" / "auto" / "configuration_auto.py").write_text("\n".join(f'("{k}", "X")' for k in known))
+    real = importlib.util.find_spec
+
+    def find_spec(name, *args, **kwargs):
+        return types.SimpleNamespace(origin=str(root / "__init__.py")) if name == "transformers" else real(name, *args, **kwargs)
+    monkeypatch.setattr(importlib.util, "find_spec", find_spec)
+
+
+def test_a_model_type_transformers_does_not_know_gets_no_ray_suggestion(tmp_path, vllm_env, monkeypatch):
+    _fake_transformers(tmp_path, monkeypatch)
+    new = serve_pick.advise(_model(tmp_path / "n", "NewArchForCausalLM", 14, model_type="newarch"), prof=_profile())
+    assert new["ray"] is None and new["ray_4bit"] is None and "newarch" in new["ray_problem"] and new["use"] is None
+    known = serve_pick.advise(_model(tmp_path / "k", "LlamaForCausalLM", 14, model_type="llama"), prof=_profile())
+    assert known["ray_problem"] is None and known["ray"] is not None
+
+
+def test_the_suggestion_gives_the_8_bit_setup_and_whether_the_model_can_guess_ahead(tmp_path, vllm_env):
+    large = serve_pick.advise(_model(tmp_path / "l", "ListedForCausalLM", 140), prof=_profile())
+    assert large["vllm"]["nodes"] == 2 and large["vllm_fp8"] == {"nodes": 1, "gpus": 2}       # a 72B model: one node in 8 bits
+    mid = serve_pick.advise(_model(tmp_path / "m", "ListedForCausalLM", 100), prof=_profile())
+    assert mid["vllm"]["gpus"] == 2 and mid["vllm_fp8"] == {"nodes": 1, "gpus": 1}
+    assert not large["mtp"]
+    mtp = serve_pick.advise(_model(tmp_path / "t", "ListedForCausalLM", 54, text_config={"mtp_num_hidden_layers": 1}), prof=_profile())
+    assert mtp["mtp"]

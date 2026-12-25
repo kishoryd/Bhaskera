@@ -178,6 +178,18 @@ def test_bad_requests_and_strangers_are_refused(host):
         refused.shutdown()
 
 
+def test_options_this_server_cannot_carry_out_are_named_not_ignored(host):
+    srv = _run(host)
+    try:
+        status, body = _call(srv, "POST", "/v1/chat/completions", {**GREEDY, "stop": ["\n"], "seed": 7})
+        assert status == 400 and json.loads(body)["error"] == "this server does not support stop, seed: serve the model with --engine vllm to use them"
+        defaults = {**GREEDY, "n": 1, "stop": None, "presence_penalty": 0, "tool_choice": "auto", "response_format": {"type": "text"},
+                    "top_k": -1, "repetition_penalty": 1.0, "logprobs": False}       # what client libraries send when nothing is asked
+        assert _call(srv, "POST", "/v1/chat/completions", defaults)[0] == 200
+    finally:
+        srv.shutdown()
+
+
 def test_health_reports_metrics_and_replica_states():
     import threading
 
@@ -205,3 +217,17 @@ def test_health_reports_metrics_and_replica_states():
         assert json.loads(_call(failing, "GET", "/health")[1])["metrics"]["errors"] == 1
     finally:
         failing.shutdown()
+
+
+def test_stop_ends_a_transformers_answer_at_the_next_token():
+    import threading
+    torch = pytest.importorskip("torch")
+    from transformers import LlamaConfig, LlamaForCausalLM
+    m = LlamaForCausalLM(LlamaConfig(vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=1, num_attention_heads=2,
+                                     num_key_value_heads=2)).eval()
+    ids, stop = torch.tensor([[1, 2, 3]]), threading.Event()
+    run = lambda: m.generate(ids, max_new_tokens=12, do_sample=False, stopping_criteria=[serve._StopWhen(stop, torch)],    # noqa: E731
+                             pad_token_id=0, eos_token_id=None).shape[1] - 3
+    assert run() == 12
+    stop.set()
+    assert run() == 1

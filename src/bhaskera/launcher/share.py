@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import getpass
+import gzip
 import hashlib
 import hmac
 import ipaddress
@@ -452,12 +453,55 @@ def record_refused(user: str, model: str, status: int, code: str, n: int = 1, no
     _append({"request": "", "user": user, "model": model, "status": status, "code": code, "n": n}, now)
 
 
+PLAIN_DAYS = 7                                                    # older day files are kept gzipped
+
+
 def _append(record: dict, now: Optional[float]) -> None:
     now = time.time() if now is None else now
     d = root() / "usage"
     d.mkdir(mode=0o700, exist_ok=True)
-    with open(d / f"{_day(now)}.jsonl", "a") as f:
+    path = d / f"{_day(now)}.jsonl"
+    new_day = not path.exists()
+    with open(path, "a") as f:
         f.write(json.dumps({"t": round(now, 1), **record}) + "\n")
+    if new_day:
+        compress_old_days(d, now)
+
+
+def compress_old_days(d: Path, now: float) -> list[str]:
+    """Gzip the day files older than PLAIN_DAYS days. Nothing is lost: a day is read the same from its .gz.
+    Returns the days compressed."""
+    keep = _day(now - 86400 * PLAIN_DAYS)
+    done = []
+    for path in sorted(d.glob("????-??-??.jsonl")):
+        day = path.name[:10]
+        if day >= keep:
+            continue
+        gz, tmp = path.with_name(path.name + ".gz"), path.with_name(path.name + ".gz.tmp")
+        try:
+            with open(path, "rb") as src, gzip.open(tmp, "wb") as dst:
+                dst.write(src.read())
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, gz)
+            path.unlink()
+            done.append(day)
+        except OSError:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+    return done
+
+
+def day_file(day: str) -> Optional[Path]:
+    """The usage file of a day: the plain one, or its gzipped copy once it is older than PLAIN_DAYS."""
+    plain = folder() / "usage" / f"{day}.jsonl"
+    for path in (plain, plain.with_name(plain.name + ".gz")):
+        if path.exists():
+            return path
+    return None
+
+
+def read_day_bytes(path: Path) -> bytes:
+    return gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
 
 
 _READ: dict = {}                                                  # {file: (size, totals)}: a past day is read once
@@ -465,13 +509,15 @@ _READ: dict = {}                                                  # {file: (size
 
 def _read_day(day: str) -> dict:
     """{user: {requests, in, out, tokens, errors}} of one day."""
-    path = folder() / "usage" / f"{day}.jsonl"
+    path = day_file(day)
     try:
+        if path is None:
+            return {}
         size = path.stat().st_size
         if _READ.get(path, (None,))[0] == size:
             return _READ[path][1]
-        lines = path.read_text().splitlines()
-    except OSError:
+        lines = read_day_bytes(path).decode("utf-8", "replace").splitlines()
+    except (OSError, EOFError, zlib.error):
         return {}
     out: dict = {}
     for line in lines:

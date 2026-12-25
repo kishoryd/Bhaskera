@@ -7,10 +7,11 @@ var RF_TABS = {
     ["full", "Full models"],
     ["downloaded", "Downloaded"],
     ["added", "Added"],
+    ["shared", "Shared"],
   ],
   d: [
     ["all", "All"],
-    ["tokenized", "Tokenised"],
+    ["tokenized", "Tokenized"],
     ["raw", "Raw"],
   ],
 };
@@ -138,6 +139,7 @@ var MKIND = {
   huggingface: ["downloaded", "Downloaded"],
   folder: ["added", "Added folder"],
   upload: ["added", "Uploaded"],
+  shared: ["shared", "Shared"],
 };
 function mkind(m) {
   return MKIND[m.source] || ["added", "Added folder"];
@@ -150,9 +152,11 @@ function noteIc(n) {
     : "";
 }
 function modelDetails(path) {
-  var m = ((pathOpts && pathOpts.model_dirs) || []).filter(function (x) {
-    return x.path === path;
-  })[0];
+  var m = ((pathOpts && pathOpts.model_dirs) || [])
+    .concat((pathOpts && pathOpts.shared_models) || [])
+    .filter(function (x) {
+      return x.path === path;
+    })[0];
   var from = !m
     ? ""
     : m.source === "merged"
@@ -161,7 +165,9 @@ function modelDetails(path) {
         ? "Added folder"
         : m.source === "upload"
           ? "Uploaded"
-          : "Hugging Face · " + (m.repo || "");
+          : m.source === "shared"
+            ? "Shared on this cluster: ready to use, no download needed"
+            : "Hugging Face · " + (m.repo || "");
   var acts = [
     xb("", 'data-md="edit" data-p="' + esc(path) + '"', "Edit"),
     xb("x2", 'data-md="remove" data-p="' + esc(path) + '"', "Remove"),

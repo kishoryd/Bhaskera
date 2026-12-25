@@ -8,10 +8,11 @@ function evStats(r) {
     worst = null;
   ks.forEach(function (k) {
     var x = sc[k];
-    if (x && x.tuned != null && x.base != null) {
-      d.push(x.tuned - x.base);
-      if (!best || x.tuned - x.base > best.d) best = { k: k, d: x.tuned - x.base };
-      if (!worst || x.tuned - x.base < worst.d) worst = { k: k, d: x.tuned - x.base };
+    if (x && x.tuned != null && x.base != null && !lowerBetter(k)) {
+      var g = x.tuned - x.base;
+      d.push(g);
+      if (!best || g > best.d) best = { k: k, d: g, sig: x.sig };
+      if (!worst || g < worst.d) worst = { k: k, d: g, sig: x.sig };
     }
   });
   return {
@@ -25,11 +26,12 @@ function evStats(r) {
     worst: d.length > 1 ? worst : null,
   };
 }
-function evChange(v) {
+/* a change in points: green or red only when the test says it is bigger than the noise (sig) */
+function evChange(v, sig) {
   return v == null
     ? '<span class="muted">–</span>'
     : '<span class="' +
-        (v > 0.005 ? "evup" : v < -0.005 ? "evdown" : "muted") +
+        (sig === true ? (v > 0 ? "evup" : "evdown") : "muted") +
         '">' +
         (v >= 0 ? "+" : "") +
         (100 * v).toFixed(1) +
@@ -157,9 +159,7 @@ function renderEvJobs() {
     }),
   );
   $("#evjobs").innerHTML =
-    (rows.length
-      ? ""
-      : '<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>') +
+    (rows.length ? "" : emptyRow(5, "No jobs match", "Clear the filter to see all of them.")) +
     rows
       .map(function (r) {
         return (
@@ -250,7 +250,7 @@ function renderCompare() {
     return !q || (r.name + " " + base(r) + " " + (reg[r.run_id] || []).join(" ")).toLowerCase().indexOf(q) >= 0;
   });
   var one = function (x) {
-    return x ? '<span class="evn">' + evChange(x.d) + "</span>" + testName(x.k) : '<span class="muted">–</span>';
+    return x ? '<span class="evn">' + evChange(x.d, x.sig) + "</span>" + testName(x.k) : '<span class="muted">–</span>';
   };
   setHtml(
     $("#evrows"),
@@ -287,8 +287,7 @@ function renderCompare() {
           "</td></tr>"
         );
       })
-      .join("") ||
-      '<tr><td colspan="8" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>',
+      .join("") || emptyRow(8, "No results match", "Clear the filter to see all of them."),
   );
   sideMark();
   if (RS && RS.key.indexOf("eval|") === 0) sideRefresh();
@@ -307,12 +306,9 @@ function renderCompare() {
     });
   });
   keys.sort();
-  var pct = function (v) {
-      return (100 * v).toFixed(1);
-    },
-    w = function (v) {
-      return Math.max(0, Math.min(100, 100 * v)).toFixed(1) + "%";
-    };
+  var w = function (v) {
+    return Math.max(0, Math.min(100, 100 * v)).toFixed(1) + "%";
+  };
   $("#cmpsec").style.setProperty("--cmpw", 200 + chosen.length * 230 + "px");
   setHtml(
     $("#cmp"),
@@ -331,10 +327,14 @@ function renderCompare() {
       "</tr></thead><tbody>" +
       keys
         .map(function (k) {
-          var best = -1;
+          var low = lowerBetter(k),
+            shown = function (x) {
+              return x ? (x.tuned != null ? x.tuned : x.base) : null;
+            },
+            best = null;
           chosen.forEach(function (r) {
-            var x = r.lm_scores[k];
-            if (x && x.tuned != null && x.tuned > best) best = x.tuned;
+            var v = shown(r.lm_scores[k]);
+            if (v != null && (best == null || (low ? v < best : v > best))) best = v;
           });
           return (
             "<tr><td>" +
@@ -342,24 +342,25 @@ function renderCompare() {
             "</td>" +
             chosen
               .map(function (r) {
-                var x = r.lm_scores[k] || {};
-                if (x.tuned == null) return '<td class="muted">Not tested</td>';
+                var x = r.lm_scores[k] || {},
+                  v = shown(x),
+                  only = x.tuned == null; /* a base model benchmarked as it is */
+                if (v == null) return '<td class="muted">Not tested</td>';
                 return (
                   '<td><div class="cbar" title="' +
                   esc(r.name) +
                   ": " +
-                  pct(x.tuned) +
-                  (x.base != null ? ", base " + pct(x.base) : "") +
-                  '"><div class="t"><i style="width:' +
-                  w(x.tuned) +
-                  '"></i>' +
-                  (x.base != null ? '<u style="left:' + w(x.base) + '"></u>' : "") +
+                  scoreText(k, v) +
+                  (only ? " (base model)" : x.base != null ? ", base " + scoreText(k, x.base) : "") +
+                  '"><div class="t">' +
+                  (low ? "" : '<i style="width:' + w(v) + '"></i>') +
+                  (!low && !only && x.base != null ? '<u style="left:' + w(x.base) + '"></u>' : "") +
                   "</div><b" +
-                  (chosen.length > 1 && x.tuned === best ? ' class="hi"' : "") +
+                  (chosen.length > 1 && v === best ? ' class="hi"' : "") +
                   ">" +
-                  pct(x.tuned) +
+                  scoreText(k, v) +
                   "</b>" +
-                  (x.base != null ? evChange(x.tuned - x.base) : "<span></span>") +
+                  (only ? "<span></span>" : scoreChange(k, x)) +
                   "</div></td>"
                 );
               })

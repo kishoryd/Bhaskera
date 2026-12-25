@@ -252,19 +252,34 @@ def test_todays_tokens_survive_a_restart():
         gateway.People().begin({"name": "asha", "rpm": 0, "concurrent": 0, "tpm": 0, "tokens_per_day": 100}, 20)
 
 
-def test_requests_at_the_same_time(setup):
+def test_requests_at_the_same_time_wait_in_line(setup):
     c = setup.chat()
     c.echo.gate = threading.Event()
     g = setup.gate()
     _, key = user(concurrent=1)
     out = []
-    t = threading.Thread(target=lambda: out.append(call(g, key)))
-    t.start()
+    first = threading.Thread(target=lambda: out.append(call(g, key)))
+    first.start()
     wait(lambda: c.echo.calls == 1)
-    assert code(call(g, key)) == (429, "concurrent_requests_exceeded")
+    second = threading.Thread(target=lambda: out.append(call(g, key)))
+    second.start()
+    time.sleep(0.5)
+    assert c.echo.calls == 1 and not out                       # the second waits for the first instead of being refused
     c.echo.gate.set()
-    t.join()
-    assert out[0][0] == 200 and call(g, key)[0] == 200
+    first.join()
+    second.join()
+    assert [o[0] for o in out] == [200, 200] and c.echo.calls == 2
+
+
+def test_a_request_that_waits_too_long_for_a_place_is_refused():
+    p = gateway.People(queue_s=0.2)
+    u = {"name": "asha", "rpm": 0, "concurrent": 1, "tpm": 0, "tokens_per_day": 0}
+    p.begin(u, 10)
+    with pytest.raises(gateway.Refused) as e:
+        p.begin(u, 10)
+    assert e.value.status == 429 and e.value.code == "concurrent_requests_exceeded" and "waited" in e.value.message
+    p.end(u, 5, 10)
+    p.begin(u, 10)                                             # a place is free again
 
 
 # ---- answers ----

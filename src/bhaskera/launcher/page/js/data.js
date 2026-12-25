@@ -277,8 +277,9 @@ function renderDl() {
     (downloadState.what === "dataset"
       ? "/scratch/<project>/<you>/data/my-dataset"
       : "/scratch/<project>/<you>/models/Qwen3-14B") +
-    '" spellcheck="false" autocomplete="off"><div class="sub">Full path of the folder to save into. The folder is created if needed, and an interrupted download resumes here.</div></div>' +
-    '<div style="display:flex;gap:10px;align-items:center"><button class="btn" id="dl-prev" type="button"' +
+    '" spellcheck="false" autocomplete="off"><div class="sub">Full path of the folder to save into. The folder is created if needed, and an interrupted download resumes here.</div></div>';
+  var acts =
+    '<div class="dlg-act"><button class="btn" type="button" data-dlg-cancel>Cancel</button><button class="btn" id="dl-prev" type="button"' +
     (downloadState.busy || running ? " disabled" : "") +
     ">Check size</button>" +
     '<button class="btn primary" id="dl-go" type="button"' +
@@ -299,6 +300,11 @@ function renderDl() {
       " file" +
       (pv.files === 1 ? "" : "s") +
       (pv.license ? " · licence " + esc(pv.license) : "") +
+      (pv.skipped_bytes
+        ? '<div class="muted">Leaves out ' +
+          formatBytes(pv.skipped_bytes) +
+          " of other copies of the same weights.</div>"
+        : "") +
       "</div>" +
       (pv.gated
         ? pv.access === "granted"
@@ -338,7 +344,7 @@ function renderDl() {
         : "") +
       "</div>";
   }
-  $("#dlbody").innerHTML = h;
+  $("#dlbody").innerHTML = h + acts; /* the buttons last, as the dialog's footer */
   tipify($("#dlbody"));
   showTask();
 }
@@ -591,7 +597,7 @@ function dataRows() {
         ) +
         "</span>";
     var content = [
-      v.kind === "tokenized" ? "tokenised" : cleaned ? "cleaned" : "raw",
+      v.kind === "tokenized" ? "tokenized" : cleaned ? "cleaned" : "raw",
       v.layout || "",
       v.rows != null ? Number(v.rows).toLocaleString() + " rows" : "",
       v.seq_len ? "seq " + v.seq_len : "",
@@ -642,10 +648,10 @@ function dataRows() {
             "</button>" +
             '<button type="button" class="ria rdel" data-dv="delete"' +
             a +
-            ' aria-label="Delete" title="' +
+            /* Delete destroys the files; Remove only takes the version off the list */
             (v.deletable
-              ? "Delete this version and its files"
-              : "Delete this version from the list. Its files are outside your run folder or shared, so they stay") +
+              ? ' aria-label="Delete" title="Delete this version and its files'
+              : ' aria-label="Remove" title="Remove this version from the list. Its files are outside your run folder or shared, so they stay') +
             '">' +
             ic("trash") +
             "</button>" +
@@ -663,7 +669,7 @@ function dataRows() {
                           esc((v.parts && v.parts.val) || "") +
                           '" data-lay="' +
                           esc(v.layout || "") +
-                          '">Tokenise</button>',
+                          '">Tokenize</button>',
                       ]
                     : [],
                 )
@@ -686,15 +692,14 @@ function dataRows() {
   });
   $("#datacount").textContent = n;
   rfTabs("d", cnt);
-  if (!rows.length && n)
-    return '<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>';
+  if (!rows.length && n) return emptyRow(5, "No datasets match", "Clear the filter to see all of them.");
   return rows.length
     ? rows.join("")
     : TASKS.some(function (t) {
           return t.kind === "download" && t.what === "dataset" && live(t);
         })
       ? ""
-      : '<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">No dataset is registered yet.</td></tr>';
+      : emptyRow(5, "No datasets yet", "Use Add dataset to download, upload or add a folder of examples.");
 }
 function renderData() {
   $("#datarows").innerHTML = dataRows();
@@ -709,14 +714,14 @@ function renderDataDlg() {
   $("#databody").innerHTML =
     '<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" data-path="data" value="' +
     esc(datasetDraft.path) +
-    '" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenised cache folder, or your raw data. Every file is read once to fingerprint it, in the background. Files or folders named train, validation (val, dev) and test inside it are kept apart as those parts.</div></div>' +
+    '" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenized cache folder, or your raw data. Every file is read once to fingerprint it, in the background. Files or folders named train, validation (val, dev) and test inside it are kept apart as those parts.</div></div>' +
     '<div class="dlrow"><label for="dv-val">Validation (optional)</label><input id="dv-val" type="text" data-path="data" value="' +
     esc(datasetDraft.val || "") +
     '" placeholder="when it is not inside the folder above" spellcheck="false" autocomplete="off"></div>' +
     '<div class="dlrow"><label for="dv-test">Test (optional)</label><input id="dv-test" type="text" data-path="data" value="' +
     esc(datasetDraft.test || "") +
     '" placeholder="when it is not inside the folder above" spellcheck="false" autocomplete="off"><div class="sub">Held out: training never reads it. Score the finished model on it under Evaluation.</div></div>' +
-    '<div class="dlrow"><label><input id="dv-holdon" type="checkbox"' +
+    '<div class="dlrow"><label class="dlchk"><input id="dv-holdon" type="checkbox"' +
     (datasetDraft.hold ? " checked" : "") +
     "> Hold out the missing parts from the training rows</label>" +
     '<div class="chips" style="' +

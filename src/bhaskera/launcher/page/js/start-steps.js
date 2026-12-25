@@ -35,7 +35,7 @@ function prepareData() {
     f.modalities = r.mods;
     f.media_root = r.raw.media;
   }
-  showResult("", "Submitting the tokenising job …", "");
+  showResult("", "Submitting the tokenization job …", "");
   api("api/launch", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Requested-With": "bhaskera" },
@@ -501,7 +501,12 @@ $("#startfields").addEventListener("click", function (e) {
   }
 });
 $("#startfields").addEventListener("change", function (e) {
-  if (e.target.id === "f-runsel") {
+  if (e.target.id === "f-lang") {
+    launchForm.lang = e.target.value;
+    renderStart();
+    var lg = $("#f-lang");
+    if (lg) lg.focus();
+  } else if (e.target.id === "f-runsel") {
     launchForm.run = e.target.value;
     renderStart();
   } else if (e.target.id === "f-ckpt") {
@@ -514,8 +519,8 @@ $("#startfields").addEventListener("change", function (e) {
   } else if (e.target.classList.contains("svin")) {
     svRead(e.target);
     if (e.target.id === "f-gpus" && launchForm.sv.tp && launchForm.sv.gpus % launchForm.sv.tp) launchForm.sv.tp = "";
-    if (/^f-(engine|gpus|tp|snodes|4bit)$/.test(e.target.id)) launchForm.svOwn = true;
-    if (/^f-(engine|gpus|tp|snodes|servers|4bit|sctx|trust)$/.test(e.target.id)) {
+    if (/^f-(engine|gpus|tp|snodes|quant)$/.test(e.target.id)) launchForm.svOwn = true;
+    if (/^f-(engine|gpus|tp|snodes|servers|quant|sctx|trust)$/.test(e.target.id)) {
       var fid = e.target.id;
       renderStart();
       var fe = $("#" + fid);

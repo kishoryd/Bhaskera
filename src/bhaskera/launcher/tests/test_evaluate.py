@@ -20,11 +20,20 @@ TUNED = {"results": {
 }}
 
 
+@pytest.fixture(autouse=True)
+def no_real_task_index(request, monkeypatch):
+    """A limit makes evaluate_model read lm-eval's task index (half a minute); the fake harness needs none of it."""
+    if request.node.name == "test_the_real_task_index_counts_mmlu_subjects":
+        return
+    tasks = pytest.importorskip("lm_eval.tasks")
+    monkeypatch.setattr(tasks, "TaskManager", lambda *a, **k: type("Empty", (), {"task_index": {}})())
+
+
 class FakeHarness:
     def __init__(self):
         self.calls = []
 
-    def simple_evaluate(self, model, model_args, tasks, num_fewshot, batch_size, limit, device, log_samples):
+    def simple_evaluate(self, model, model_args, tasks, num_fewshot, batch_size, limit, device, log_samples, **kw):
         self.calls.append((model, model_args, tasks, limit, batch_size))
         self.backends = getattr(self, "backends", []) + [model]
         return TUNED if "peft=" in model_args else BASE
@@ -32,12 +41,23 @@ class FakeHarness:
 
 def test_the_metric_shown_per_task_is_the_usual_one():
     flat = ev.flatten(BASE["results"])
-    assert flat["arc_easy"] == {"metric": "acc_norm", "value": 0.65, "stderr": 0.01}          # acc_norm is preferred over acc
+    assert flat["arc_easy"] == {"metric": "acc_norm", "value": 0.65, "stderr": 0.01, "filter": "none"}          # acc_norm is preferred over acc
     assert flat["wikitext"]["metric"] == "word_perplexity" and flat["wikitext"]["stderr"] is None   # "N/A" is not a number
     assert ev.primary_metric({"alias": "x"}) is None and ev.primary_metric({"foo,none": 1.0})[0] == "foo"
     assert ev.primary_metric({"sample_len": 5, "alias": "x"}) is None          # a count in the entry is not a score
     real = {"name": "arc_easy", "alias": "arc_easy", "sample_len": 5, "acc,none": 0.2, "acc_stderr,none": 0.2}
     assert ev.primary_metric(real) == ("acc", 0.2, 0.2)
+
+
+def test_gsm8k_shows_the_score_that_finds_the_number_anywhere_and_keeps_its_examples_only():
+    entry = {"alias": "gsm8k", "exact_match,strict-match": 0.05, "exact_match_stderr,strict-match": 0.01,
+             "exact_match,flexible-extract": 0.62, "exact_match_stderr,flexible-extract": 0.02}
+    assert ev.primary_metric(entry) == ("exact_match", 0.62, 0.02)
+    assert ev.flatten({"gsm8k": entry})["gsm8k"]["filter"] == "flexible-extract"
+    samples = [{"doc_id": 0, "filter": "strict-match", "exact_match": 0.0, "resps": [["x"]]},
+               {"doc_id": 0, "filter": "flexible-extract", "exact_match": 1.0, "resps": [["x"]]}]
+    rows = ev.sample_records("gsm8k", samples, "exact_match", "flexible-extract")
+    assert len(rows) == 1 and rows[0]["score"] == 1.0
 
 
 def test_comparison_marks_only_changes_bigger_than_the_noise():
@@ -166,6 +186,9 @@ def test_init_task_writes_a_valid_definition(tmp_path, capsys):
     sp.loader.exec_module(mod)
     assert mod.process_results({"answer": "4"}, [" The answer is 4."]) == {"contains": 1.0} and mod.process_results({"answer": "4"}, [" What is 5+5?"]) == {"contains": 0.0}
     assert mod.process_results({"answer": "High performance computing"}, [" High-performance computing."]) == {"contains": 1.0}      # a hyphen is a space, not nothing
+    assert mod.process_results({"answer": "नई दिल्ली"}, [" भारत की राजधानी नई दिल्ली है।"]) == {"contains": 1.0}      # Hindi, vowel signs kept
+    assert mod.process_results({"answer": "ಬೆಂಗಳೂರು"}, [" ಉತ್ತರ: ಬೆಂಗಳೂರು."]) == {"contains": 1.0}
+    assert mod.process_results({"answer": "दिल्ली"}, [" मुंबई"]) == {"contains": 0.0} and mod.process_results({"answer": "4"}, [" 14"]) == {"contains": 0.0}
     assert "my_test" in capsys.readouterr().out
 
 
@@ -271,3 +294,36 @@ def test_the_benchmark_never_asks_the_hub_for_kernels(monkeypatch):
     except ev.EvalError:                   # the harness itself may be missing here
         pass
     assert os.environ["USE_HUB_KERNELS"] == "NO"
+
+
+class _Entry:
+    def __init__(self, kind, task=None, tags=()):
+        self.kind = type("K", (), {"name": kind})()
+        self.cfg = {"task": task} if task is not None else {}
+        self.tags = set(tags)
+
+
+class _Index:
+    task_index = {"arc_easy": _Entry("TASK"), "mmlu": _Entry("GROUP", ["mmlu_stem", "mmlu_other"]),
+                  "mmlu_stem": _Entry("GROUP", ["mmlu_stem_tasks"]), "mmlu_other": _Entry("GROUP", ["mmlu_other_tasks"]),
+                  **{f"s{i}": _Entry("TASK", tags=["mmlu_stem_tasks"]) for i in range(19)},
+                  **{f"o{i}": _Entry("TASK", tags=["mmlu_other_tasks"]) for i in range(38)},
+                  "mmlu_stem_tasks": _Entry("TAG"), "mmlu_other_tasks": _Entry("TAG")}
+
+
+def test_a_quick_check_asks_about_the_limit_in_all_for_a_group():
+    assert ev.leaf_count(_Index, "mmlu") == 57 and ev.leaf_count(_Index, "arc_easy") == 1 and ev.leaf_count(_Index, "nope") == 1
+    assert ev.split_limit(["arc_easy", "mmlu"], 200, _Index) == {200: ["arc_easy"], 4: ["mmlu"]}      # 57 x 4 = 228, not 9,183
+    assert ev.split_limit(["mmlu"], None, _Index) == {None: ["mmlu"]}
+
+
+def test_a_split_run_joins_its_results():
+    fake = FakeHarness()
+    out = ev.evaluate_model(fake, "pretrained=/m", ["arc_easy", "mmlu"], 200, None, "auto", task_manager=_Index)
+    assert [c[3] for c in fake.calls] == [200, 4] and set(out["results"]) >= set(BASE["results"])
+
+
+def test_the_real_task_index_counts_mmlu_subjects():
+    tasks = pytest.importorskip("lm_eval.tasks")
+    tm = tasks.TaskManager()
+    assert ev.leaf_count(tm, "mmlu") == 57 and ev.leaf_count(tm, "arc_easy") == 1

@@ -124,8 +124,10 @@ class People:
     """API keys and limits. users.json is read again when it changes, so a key can be given or revoked while the gateway runs.
     Limits belong to the person, not to the key: more keys do not give more."""
 
-    def __init__(self, clock=time.time):
+    def __init__(self, clock=time.time, queue_s: float = WAIT_S):
         self._clock, self._lock = clock, threading.Lock()
+        self._free = threading.Condition(self._lock)          # told when an answer ends, for requests waiting for a free place
+        self.queue_s = queue_s
         self._stamp, self._by_key = None, {}
         self._day = share._day(clock())
         self._use = {u: _Use(v["tokens"]) for u, v in share.usage(1, clock()).items()}
@@ -222,7 +224,7 @@ class People:
         with self._lock:
             use = self._use.setdefault(user["name"], _Use())
             use.forget(now)
-            self._check_requests(user, use, now)
+            self._check_rate(user, use, now)
             if use.reading >= (user["concurrent"] or MAX_CONNECTIONS):
                 raise Refused(429, "concurrent_requests_exceeded", f"already reading {use.reading} of your requests", 2)
             use.reading += 1
@@ -233,12 +235,22 @@ class People:
                 use.reading -= 1
 
     @staticmethod
-    def _check_requests(user: dict, use: _Use, now: float) -> None:
+    def _check_rate(user: dict, use: _Use, now: float) -> None:
         rpm = user["rpm"]
         if rpm and len(use.requests) >= rpm:
             raise Refused(429, "requests_per_minute_exceeded", f"your limit of {rpm} requests a minute is reached", 60 - (now - use.requests[0]))
-        if user["concurrent"] and use.active >= user["concurrent"]:
-            raise Refused(429, "concurrent_requests_exceeded", f"already answering {user['concurrent']} of your requests", 2)
+
+    def _wait_for_place(self, user: dict, use: _Use) -> None:
+        """More requests at once than the person may have: wait in line, up to queue_s, for one of theirs to finish (called with
+        the lock held; waiting lets it go). Programs that send many requests at once then slow down instead of failing."""
+        most = user["concurrent"]
+        until = time.monotonic() + self.queue_s
+        while most and use.active >= most:
+            left = until - time.monotonic()
+            if left <= 0:
+                raise Refused(429, "concurrent_requests_exceeded",
+                              f"already answering {most} of your requests; waited {self.queue_s:g} s for one of them to finish", 2)
+            self._free.wait(left)
 
     def busy(self) -> int:
         with self._lock:
@@ -251,6 +263,8 @@ class People:
         with self._lock:
             self._new_day(now)
             use = self._use.setdefault(user["name"], _Use())
+            self._wait_for_place(user, use)
+            now = self._clock()
             use.forget(now)
             rpm, tpm, day = user["rpm"], user["tpm"], user["tokens_per_day"]
             if day and use.today + use.reserved + expected > day:
@@ -259,7 +273,7 @@ class People:
                 raise Refused(429, "tokens_per_minute_exceeded", f"this request needs about {expected} tokens, more than your {tpm} a minute; shorten it or lower max_tokens", again=False)
             if tpm and use.minute() + expected > tpm:
                 raise Refused(429, "tokens_per_minute_exceeded", f"your limit of {tpm} tokens a minute is reached", use.wait(now, use.minute() + expected - tpm))
-            self._check_requests(user, use, now)
+            self._check_rate(user, use, now)
             use.requests.append(now)
             use.active += 1
             use.reserved += expected
@@ -280,6 +294,7 @@ class People:
             use.reserved -= expected
             use.today += tokens
             use.tokens.append((now, tokens))
+            self._free.notify_all()
 
     def over_limit(self, user: str, model: str, code: str) -> None:
         with self._lock:
@@ -1095,7 +1110,26 @@ def _parser() -> argparse.ArgumentParser:
     m.add_argument("--model", default="", metavar="NAME", help="only this shared model")
     m.add_argument("--requests", type=int, default=0, metavar="N", help="also list the last N requests")
     sub.add_parser("servers", help="the chat servers that announce themselves now")
+    t = sub.add_parser("tunnel", help="the command that lets your laptop reach the gateway at localhost:8443 (run it with your own cluster account)")
+    t.add_argument("--node", default="", help="login node of the gateway (default: read from the gateway, when you can see it)")
+    t.add_argument("--port", type=int, default=0, help="port of the gateway on that node (default: as --node)")
+    t.add_argument("--local", type=int, default=8443, help="port on your laptop (default 8443)")
     return p
+
+
+def _tunnel(a) -> int:
+    """Built for the account that runs it: the hop through another login node uses a socket file in that person's own home."""
+    from .dashboard import DashboardConfig, tunnel_command
+    g = None if (a.node and a.port) else share.gateway_state()
+    node, port = a.node or (g or {}).get("node", ""), a.port or (g or {}).get("port", 0)
+    if not node or not port:
+        print("The gateway's node and port are not known here: ask the person who shares the model, then run\n"
+              "  bhaskera-gateway tunnel --node <login node> --port <port>")
+        return 1
+    scheme = "https" if (g or {}).get("tls") else "http"
+    print(f"On your laptop, run this and leave it open:\n\n  {tunnel_command(DashboardConfig.load(), a.local, int(port), node=node)}\n\n"
+          f"Programs then use {scheme}://localhost:{a.local}/v1 with your API key" + ("" if g else " (https if the gateway has a certificate)") + ".")
+    return 0
 
 
 def _table(rows: list[tuple]) -> None:
@@ -1200,6 +1234,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         if a.cmd == "run":
             return run(a.host, a.port, a.cert, a.key, max(1, a.per_server), a.allow_http, a.trusted_proxy)
+        if a.cmd == "tunnel":
+            return _tunnel(a)
         if a.cmd == "stop":
             print(f"The gateway on {share.stop_gateway()} is stopped. API keys do not work until it runs again.")
         elif a.cmd == "users":

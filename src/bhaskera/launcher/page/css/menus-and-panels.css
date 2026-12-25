@@ -432,6 +432,9 @@ body.open #panel {
 .pbody > * {
   animation: cfade var(--mod) var(--in) both;
 }
+.pbody.settled > * {
+  animation: none;
+}
 .blk {
   padding: 24px 24px 0;
 }

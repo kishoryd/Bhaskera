@@ -409,7 +409,7 @@ function renderMenus() {
         })
         .join("") +
       "</ul>"
-    : '<div class="hempty">No runs yet.</div>';
+    : '<div class="xempty"><b>No runs yet</b>Use New training job on the Training page to start one.</div>';
   // recently added models and datasets, newest first
   var added = [];
   ((pathOpts && pathOpts.model_dirs) || []).forEach(function (m) {
@@ -447,7 +447,7 @@ function renderMenus() {
         " v" +
         esc(v.version) +
         "</b><span>" +
-        (v.kind === "tokenized" ? "Tokenised" : "Raw") +
+        (v.kind === "tokenized" ? "Tokenized" : "Raw") +
         (v.rows != null ? " · " + Number(v.rows).toLocaleString() + " rows" : "") +
         '</span></div><span class="hr">' +
         (v.created ? ago(v.created) : "") +
@@ -466,7 +466,12 @@ function renderMenus() {
         })
         .join("") +
       "</ul>"
-    : '<div class="hempty">No models or datasets yet.</div>';
+    : pathOpts
+      ? '<div class="xempty"><b>No models or datasets yet</b>Add them on the Models and Datasets pages.</div>'
+      : /* still asking: rows of the list's own height, so the card does not grow when they arrive */
+        '<ul class="hlist" aria-busy="true">' +
+        new Array(6).join('<li class="hph"><div class="hm"><b>&nbsp;</b><span>&nbsp;</span></div></li>') +
+        "</ul>";
 }
 document.addEventListener("click", function (e) {
   var t = e.target,

@@ -465,8 +465,9 @@ function drawNodes() {
     });
   if (!ps.length) {
     $("#nhd").removeAttribute("data-k");
-    $("#nhd").textContent = d ? "No GPU partition found" : "Updating…";
+    $("#nhd").textContent = d ? "No GPU partition found" : "Loading …";
     $("#ngrid").innerHTML = "";
+    $("#ngrid")._h = "";
     $("#cfree").textContent = d ? "GPUs: not known" : "GPUs: asking…";
     return;
   }
@@ -569,19 +570,26 @@ function drawNodes() {
         cells.push([k[0], k[1] + (per > 1 ? " · " + per + " nodes" : "")]);
     });
   fitNodes(cells.length);
-  $("#ngrid").innerHTML = cells
-    .map(function (c, i) {
-      return (
-        '<div class="nd ' +
-        c[0] +
-        '" style="animation-delay:' +
-        ((i % 16) * 12 + Math.floor(i / 16) * 30) +
-        'ms" title="' +
-        esc(c[1] + " · " + gpu) +
-        '"></div>'
-      );
-    })
-    .join("");
+  var grid = $("#ngrid"),
+    html = cells
+      .map(function (c, i) {
+        return (
+          '<div class="nd ' +
+          c[0] +
+          '" style="animation-delay:' +
+          ((i % 16) * 12 + Math.floor(i / 16) * 30) +
+          'ms" title="' +
+          esc(c[1] + " · " + gpu) +
+          '"></div>'
+        );
+      })
+      .join("");
+  if (grid._h !== html) {
+    /* rebuilt only when a node changed; the cells fade in on the first draw only */
+    if (grid._h != null) grid.classList.add("drawn");
+    grid.innerHTML = html;
+    grid._h = html;
+  }
   $("#ngrid").setAttribute(
     "aria-label",
     "Nodes of " +

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import http.server
+import json
 import os
 import subprocess
 from argparse import Namespace
@@ -23,15 +24,24 @@ def used(**kw):
 @pytest.fixture(autouse=True)
 def two_gpus(monkeypatch, tmp_path):
     monkeypatch.setenv("SLURM_GPUS_ON_NODE", "2")
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
     monkeypatch.setenv("BHASKERA_BAD_NODES", str(tmp_path / "bad"))
     monkeypatch.setattr(serve, "SHARE_AS", "")
 
 
 @pytest.mark.parametrize("given,want", [
-    ({}, (0, 0)), ({"gpus": 2}, (1, 2)), ({"gpus": 2, "tp": 2}, (2, 1)), ({"gpus": 1, "nodes": 3}, (1, 3)), ({"gpus": 2, "nodes": 3}, (1, 6)),
+    ({}, (0, 0)), ({"engine": "vllm"}, (0, 2)), ({"engine": "vllm", "tp": 2}, (2, 0)), ({"engine": "vllm", "nodes": 2}, (0, 0)),
+    ({"engine": "vllm", "replicas": 1}, (0, 1)), ({"gpus": 2}, (1, 2)), ({"gpus": 2, "tp": 2}, (2, 1)), ({"gpus": 1, "nodes": 3}, (1, 3)), ({"gpus": 2, "nodes": 3}, (1, 6)),
     ({"gpus": 2, "engine": "vllm"}, (1, 2)), ({"gpus": 2, "engine": "vllm", "nodes": 2}, (2, 0)), ({"gpus": 2, "engine": "transformers"}, (2, 0))])
 def test_gpus_become_copies_or_one_split_copy(given, want):
     assert used(**given) == want
+
+
+def test_a_server_handed_one_gpu_of_the_node_starts_one_copy(monkeypatch):
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")             # how a judge job starts its two servers
+    assert used(engine="vllm") == (0, 0)
+    with pytest.raises(serve._UsageError, match="this node has 1"):
+        used(gpus=2)
 
 
 @pytest.mark.parametrize("given,word", [({"gpus": 3}, "this node has 2"), ({"gpus": 1, "tp": 2}, "shared out"), ({"gpus": 2, "replicas": 2}, "not both"),
@@ -142,3 +152,27 @@ def test_a_model_vllm_cannot_run_is_refused_before_it_loads(capsys, monkeypatch,
     monkeypatch.setattr(serve, "_run_vllm", lambda *a: pytest.fail("started"))
     assert serve.main(["--model", str(tmp_path), "--engine", "vllm", *more]) == 1
     assert says in capsys.readouterr().out
+
+
+def test_speculative_method_and_8_bit_weights(tmp_path):
+    from bhaskera.launcher import serve_vllm
+    cmd = serve_vllm.build_command("py", "/m", None, 1, speculative="mtp", fp8=True)
+    assert json.loads(cmd[cmd.index("--speculative-config") + 1]) == {"method": "mtp", "num_speculative_tokens": 2}
+    assert cmd[cmd.index("--quantization") + 1] == "fp8"
+    with pytest.raises(serve_vllm.VllmError):
+        serve_vllm.build_command("py", "/m", None, 1, fp8=True, four_bit=True)
+    (tmp_path / "config.json").write_text(json.dumps({"text_config": {"mtp_num_hidden_layers": 1}}))
+    assert serve_vllm.has_mtp(str(tmp_path)) and not serve_vllm.has_mtp(str(tmp_path / "none"))
+    assert form(engine="vllm", speculative="mtp", fp8=True) == ["--engine", "vllm", "--speculative", "mtp", "--fp8"]
+    for bad in ({"engine": "vllm", "speculative": "eagle"}, {"engine": "vllm", "fp8": True, "four_bit": True}):
+        with pytest.raises(launch.LaunchError):
+            form(**bad)
+
+
+def test_models_whose_code_cannot_be_compiled_start_eagerly(tmp_path):
+    from bhaskera.launcher import serve_vllm
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "sarvam_moe"}))
+    assert "--enforce-eager" in serve_vllm.build_command("py", str(tmp_path), None, 1, trust_remote_code=True)
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen3"}))
+    assert "--enforce-eager" not in serve_vllm.build_command("py", str(tmp_path), None, 1)
+    assert "--enforce-eager" not in serve_vllm.build_command("py", str(tmp_path / "missing"), None, 1)

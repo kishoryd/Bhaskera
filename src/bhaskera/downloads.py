@@ -348,6 +348,13 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
                 continue
             raise DownloadError(_failure(e))
     files = sorted(((getattr(s, "rfilename", ""), int(getattr(s, "size", 0) or 0)) for s in (info.siblings or [])), key=lambda x: -x[1])
+    if kind == "model" and _gguf_only([n for n, _ in files]):
+        plain = re.sub(r"(?i)[-_.]?gguf$", "", repo)
+        raise DownloadError(f"{repo} holds only GGUF files, which are for llama.cpp and Ollama; ExaAI trains and serves Hugging Face model "
+                            f"folders (safetensors). Use the original repository instead" + (f", for example {plain}" if plain != repo else ""))
+    skip = skip_patterns(kind, [n for n, _ in files])
+    skipped = sum(s for n, s in files if _skipped(n, skip))
+    files = [(n, s) for n, s in files if not _skipped(n, skip)]
     total = sum(s for _, s in files)
     card = getattr(info, "card_data", None)
     lic = ""
@@ -360,7 +367,27 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
             "gated": gated, "private": bool(getattr(info, "private", False)), "license": lic,
             "access": _gate_access(kind, repo, tok, gated, info_fn is not None),     # also on the node that answers for a page without internet
             "page": f"https://huggingface.co/{'datasets/' if kind == 'dataset' else ''}{repo}",
-            "sha": str(getattr(info, "sha", "") or "")[:12], "large": total > LARGE_BYTES}
+            "sha": str(getattr(info, "sha", "") or "")[:12], "large": total > LARGE_BYTES, "skipped_bytes": skipped}
+
+
+# Other copies of the same weights, left out when a model has safetensors: nothing here reads them (Llama-3.3-70B: 131 GB instead of 263 GB)
+_DUPLICATES = ("*.bin", "*.pt", "*.pth", "*.ckpt", "*.h5", "*.msgpack", "*.gguf", "*.onnx", "*.onnx_data", "original/*", "consolidated*")
+
+
+def skip_patterns(kind: str, names: list[str]) -> list[str]:
+    """The files a download leaves out (patterns of huggingface_hub's ignore_patterns)."""
+    return list(_DUPLICATES) if kind == "model" and any(n.endswith(".safetensors") for n in names) else []
+
+
+def _skipped(name: str, patterns: list[str]) -> bool:
+    import fnmatch
+    return any(fnmatch.fnmatch(name, p) for p in patterns)
+
+
+def _gguf_only(names: list[str]) -> bool:
+    """A model repository with GGUF files and no Hugging Face weights."""
+    weights = (".safetensors", ".bin", ".pt", ".pth")
+    return any(n.lower().endswith(".gguf") for n in names) and not any(n.lower().endswith(weights) for n in names)
 
 
 def _gate_access(kind: str, repo: str, tok: Optional[str], gated: bool, offline: bool) -> str:
@@ -541,13 +568,13 @@ class Manager:
         _own_folder(dest, info["repo"])
         if info["large"] and not confirm_large:
             raise DownloadError(f"this is {info['bytes'] / 2**30:.0f} GB; confirm that you want a download this large on this machine")
-        try:
-            diskguard.require(dest, info["bytes"], "this download", margin=1.05)
+        try:      # a download started before continues where it stopped, so only the rest needs room
+            diskguard.require(dest, max(0, info["bytes"] - _tree_bytes(dest)), "this download", margin=1.05)
         except diskguard.DiskError as e:
             raise DownloadError(str(e))
         dest.mkdir(parents=True, exist_ok=True)
         tid, stop = self._begin({"kind": "download", "state": "running", "repo": info["repo"], "revision": info["revision"], "what": info["kind"], "target": str(dest),
-                     "total": info["bytes"], "done": _tree_bytes(dest), "message": "starting"})
+                     "name": name, "label": label, "total": info["bytes"], "done": _tree_bytes(dest), "message": "starting"})
         env = dict(self._env)
         tok = token(self._env)
         if tok:
@@ -636,10 +663,11 @@ class Manager:
         except Exception as e:
             self._set(tid, state="failed", message=_clean(str(e))[:400], finished=time.time())
 
-    def clear(self) -> list[dict]:
-        """Forget the finished tasks (done, failed, cancelled); running ones stay. The downloaded files are not touched."""
+    def clear(self, task_id: Optional[str] = None) -> list[dict]:
+        """Forget the finished tasks (done, failed, cancelled), or only the one with this id; running ones stay. The downloaded
+        files are not touched."""
         with self._lock:
-            for k in [k for k, t in self._tasks.items() if not self._live(t)]:
+            for k in [k for k, t in self._tasks.items() if not self._live(t) and (task_id is None or k == task_id)]:
                 self._tasks.pop(k, None); self._procs.pop(k, None); self._stops.pop(k, None)
             return [dict(t) for t in self._tasks.values()]
 
@@ -669,8 +697,13 @@ def _run(args) -> int:
         except OSError:
             tok = None
     tok = tok or token()
+    try:
+        from huggingface_hub import list_repo_files
+        skip = skip_patterns(args.kind, list_repo_files(args.repo, repo_type=args.kind, revision=args.revision, token=tok)) or None
+    except Exception:
+        skip = None                      # the list could not be read: everything, as before
     snapshot_download(repo_id=args.repo, repo_type=args.kind, revision=args.revision, local_dir=args.target, max_workers=int(MAX_WORKERS),
-                      token=tok)
+                      token=tok, ignore_patterns=skip)
     return 0
 
 

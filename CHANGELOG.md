@@ -6,6 +6,93 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 
 ### Next
 
+**Fixes**
+
+- Restart of a training job now really starts over. Before, it continued from the newest checkpoint, so restarting a
+  finished run trained nothing. The old checkpoints are moved to a folder next to them, not deleted.
+- The memory check before training counts gradients and optimizer state for full fine-tuning, so a job that cannot fit
+  is refused before it waits in the queue. Multimodal models are sized from their language part, so jobs that fit are
+  no longer refused.
+- Your own question-and-answer tests score answers in Hindi and every other script. Before, only a-z and 0-9 were
+  compared, so these answers always scored 0. The answer must now appear as whole words (4 no longer matches 14). Tests
+  made earlier keep the old scoring until they are made again.
+- Benchmark results on the page: a base model benchmarked on its own shows its scores instead of "Not tested".
+  Perplexity and bits per byte show the plain number, and lower counts as better. A change is green or red only when
+  it is bigger than the noise of the test; otherwise it stays grey.
+- A download that fails stays in the Models or Datasets table with the reason, and can be tried again or dismissed.
+  Before, it disappeared after a short message. Continuing a stopped download needs disk room only for the part still
+  missing.
+- Starting a chat server or a benchmark says the real time limit. When the chosen hours are more than the partition
+  allows for that many nodes, the form and the job's start message say so. A chat server still waiting in the queue is
+  shown as waiting, not as "No endpoint is running".
+- Chat: a long conversation goes on past 25 questions; the oldest turns are left out instead of the question being
+  refused. An answer cut at the length limit says so, through API keys too (`finish_reason: length`). The longest answer
+  is 1024 tokens by default, and 2048 can be chosen.
+- API keys: a request over the person's limit of requests at the same time waits in line, for up to a minute, until one
+  of theirs finishes. Before, it was refused at once, so programs sending many requests in parallel failed.
+- Start inference suggests vLLM for every text model that fits one node, not only for long conversations or many users:
+  it answers faster even for one person. Ray Serve is still suggested for pictures, video and sound, and when vLLM is
+  not installed. `./submit.sh serve` without `--engine` still uses Ray Serve.
+- vLLM on one node runs a copy of the model on every GPU of the node unless you choose fewer, as Ray Serve already did.
+  Before, a shared model left the second GPU of a node idle.
+- vLLM fits the context length to the GPU memory when none is chosen (`--max-model-len auto`, vLLM 0.12 and newer).
+  Before, a model whose own limit is longer than the memory holds did not start.
+- Stop in the chat now stops the Transformers engine at once. Before, it kept writing the answer to its end and the
+  next question waited for it.
+- Start another model, in the chat, checks the model's size first and starts it with the engine, nodes and GPUs it
+  needs, as Start inference does. A model too large for this cluster is not started.
+- Start inference no longer suggests Ray Serve for a model whose type the installed transformers does not know (and
+  whose folder brings no code of its own); it says why, and suggests vLLM when vLLM knows the model.
+- A model repository with only GGUF files is refused when you look it up, with the name of the original repository to
+  use. Before, the whole download ran first and was refused at the end.
+- Downloads of a model with safetensors weights leave out other copies of the same weights (`.bin`, `.pth`,
+  `original/`, GGUF). Llama-3.3-70B is 131 GB instead of 263 GB. The preview says how much is left out.
+- The Models page lists the models shared on this cluster, under a Shared tab, so nobody downloads them again. You can
+  give one a name and a note of your own or take it off your list; its files cannot be deleted from the page.
+- A merge that stopped half way no longer blocks its folder name. Starting it again moves the unfinished folder aside
+  (`NAME.unfinished-<time>`) and merges into the name you chose. A finished merge, or one still running, is never touched.
+- The merge, clean and split forms show what they really use: one CPU job of at most an hour. Before, they showed the
+  GPUs and partition of a training job.
+- The Benchmark form offers Indian-language tests: pick a language (Hindi, Bengali, Telugu, Tamil, Kannada, Malayalam,
+  Marathi, Gujarati, Punjabi, Odia, Assamese or Urdu) and tick Belebele, Global PIQA, Global MMLU or IndicParam. They
+  were already installed but had to be typed by name.
+- GSM8K shows the score that finds the final number wherever the answer puts it. Before, it showed the strict score,
+  which needs the exact `#### 42` layout, so chat models scored near zero even when their maths was right. The saved
+  examples match the score shown.
+- A chat server counts only the GPUs it was handed. A judge job gives each of its two servers one GPU; before, each
+  tried to start a copy on both.
+- A judge too big for one GPU runs on every GPU of the node: your model answers first, then stops, then the judge
+  loads. A judge too big for the whole node is refused at the start with its size and the node's memory, instead of
+  failing to load after the answers.
+- `bhaskera-gateway tunnel` prints the laptop command for someone with their own cluster account, including the hop to
+  the gateway's login node. The API access page shows it with the node and port filled in. Before, the documented
+  command assumed port 8443 on the gateway, which is wrong when the gateway took the next free port.
+- The example code on the API access page uses the address that works on your laptop (`localhost:8443`). Before, it
+  showed the gateway's port on the login node, which a laptop cannot reach.
+- A Transformers or Ray chat server refuses OpenAI options it cannot carry out (`stop`, `seed`, `logprobs`, penalties,
+  `top_k` and others) and names them, instead of ignoring them. Default values that client libraries send are accepted.
+- A training run that runs out of GPU memory stops at once. Ray used to retry it twice, reloading the model each time
+  only to run out again on the same step. Other worker failures keep the `--max-failures` retries.
+- The "200 · quick check" on MMLU and other grouped tests asks about 200 questions in all. The limit used to apply to
+  each subject, so MMLU asked 9,183.
+- API usage logs older than a week are kept gzipped, so the shared folder no longer grows by a full file a day. The
+  Monitoring page and `bhaskera-gateway usage` read them as before.
+- vLLM servers take `--fp8` (8-bit weights made while loading: half the memory, so a 72B model fits one node) and
+  `--speculative mtp` for models that ship extra prediction layers; `--speculative` alone still guesses from the
+  conversation. The suggested setup now also gives the smallest 8-bit setup and whether the model can use MTP.
+- The page no longer flickers: the cluster grid and the job panel are redrawn only when something changed (focus
+  stays on the button you were on), a loading placeholder appears only when data takes longer than 300 ms, the
+  content keeps its width whether a page scrolls or not, Home holds its height while its lists load, the GPU count
+  keeps its width, and every page title sits at the same height.
+- The page is consistent across pages: every dialog closes with the same × icon and has a Cancel button, the
+  main button names what it does (Start training, Start benchmark, Register model, …) and says why when it is
+  greyed out, Check first shows only where there is something to check, empty tables read the same everywhere,
+  one spelling (tokenize), Delete for things that are deleted, and small dialogs fit their content.
+- Start inference offers the speculative method (n-gram, or MTP when the model has a draft layer) and 8-bit
+  weights for vLLM, and the suggested setup says when 8-bit weights need fewer GPUs.
+- Sarvam-30B starts on vLLM again: its own model code cannot be compiled, so the server runs it eagerly
+  (one copy on each GPU).
+
 **Serving**
 
 - vLLM keeps what a model thinks apart from its answer, in the chat and through API keys. Turn on Think before answering

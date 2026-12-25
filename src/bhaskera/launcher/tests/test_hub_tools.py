@@ -53,6 +53,33 @@ def test_export_is_a_cpu_job_into_the_exports_folder(kit):
         make(kit, Fake()).launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN, "name": "../x"})
 
 
+def test_export_reuses_the_name_of_a_merge_that_did_not_finish(kit):
+    out = kit / "exports" / "merged-r"
+    out.mkdir(parents=True)
+    (out / "model-00001.safetensors").write_text("half")              # no export_info.json: the merge stopped
+    L = make(kit, Fake())
+    L._jobs_using = lambda path: []
+    L.launch({"kind": "tool", "tool": "export", "action": "check", "run": RUN, "name": "merged-r"})
+    assert (out / "model-00001.safetensors").exists()                  # Check first moves nothing
+    L.launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN, "name": "merged-r"})
+    kept = [p.name for p in (kit / "exports").iterdir()]
+    assert not out.exists() and kept == ["merged-r.unfinished-" + kept[0].split(".unfinished-")[1]]
+    assert (kit / "exports" / kept[0] / "model-00001.safetensors").read_text() == "half"   # moved aside, not deleted
+
+
+def test_export_refuses_a_finished_merge_or_one_still_running(kit):
+    out = kit / "exports" / "merged-r"
+    out.mkdir(parents=True)
+    L = make(kit, Fake())
+    L._jobs_using = lambda path: ["777"]
+    with pytest.raises(launch.LaunchError, match="777"):
+        L.launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN, "name": "merged-r"})
+    (out / "export_info.json").write_text("{}")
+    with pytest.raises(launch.LaunchError, match="already exists"):
+        L.launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN, "name": "merged-r"})
+    assert out.exists()
+
+
 def test_clean_checks_the_file_and_passes_the_options(kit, tmp_path):
     data = tmp_path / "train.parquet"
     data.write_text("x")
@@ -183,3 +210,29 @@ def test_an_ended_training_job_restarts_with_the_recipe_its_log_names(kit, monke
     for bad in ("78", "99", "x"):
         with pytest.raises(launch.LaunchError):
             L.build({"kind": "restart", "job": bad})
+
+
+def test_restart_of_a_training_job_moves_its_old_checkpoints_aside_so_it_starts_over(kit, monkeypatch, tmp_path):
+    from bhaskera.launcher import hub_state
+    fake = Fake()
+    L = make(kit, fake)
+    monkeypatch.setattr(L, "_check_data", lambda r: None)
+    monkeypatch.setattr(L, "_check_disk", lambda r: None)
+    ck = tmp_path / "ck"
+    (ck / "step_0000010").mkdir(parents=True)
+    (ck / "step_0000010" / ".complete").write_text("")
+    recipe = kit / "recipes" / "ok.yaml"
+    recipe.write_text(recipe.read_text() + f"checkpoint:\n  save_dir: {ck}\n")
+    log = tmp_path / "logs" / "bhaskera-train-ok_77.out"
+    log.parent.mkdir()
+    log.write_text("starting ['python', '-m', 'bhaskera.train', '--config', 'recipes/ok.yaml']\n")
+    monkeypatch.setattr(hub_state, "sacct_ended", lambda hours=24: [{"id": "77", "name": "bhaskera-train-ok", "kind": "train", "workdir": str(tmp_path), "node_count": 1}])
+    _, extra = L.build({"kind": "restart", "job": "77"})
+    assert launch.SET_ASIDE in extra and ck.is_dir()               # building alone moves nothing
+    out = L.launch({"action": "start", "kind": "restart", "job": "77", "wait": True})
+    kept = [p for p in tmp_path.iterdir() if p.name.startswith("ck.before-restart-")]
+    assert out["ok"] and not ck.exists() and len(kept) == 1 and (kept[0] / "step_0000010" / ".complete").exists()
+    assert str(kept[0]) in out["output"] and launch.SET_ASIDE not in fake.calls[-1][1]["env"]
+    L._last = 0                                                    # nothing to move the second time: submitted as it is
+    out = L.launch({"action": "start", "kind": "restart", "job": "77", "wait": True})
+    assert out["ok"] and "before-restart" not in out["output"]

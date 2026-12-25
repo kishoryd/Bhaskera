@@ -20,9 +20,11 @@ function renderStart() {
           split: "Split data",
           judge: "LLM judge",
         }[launchForm.tl.tool] || "Tool"
-      : cb
-        ? cb.textContent
-        : "Start a job";
+      : k === "serve" && launchForm.shareOn
+        ? "Share a model"
+        : cb
+          ? cb.textContent
+          : "Start a job";
   if (k === "tools")
     $("#startdesc").textContent =
       {
@@ -43,7 +45,16 @@ function renderStart() {
     $("#startdesc").textContent = "Turn raw files into training data";
   }
   renderSteps();
-  $("#startcheck").hidden = k === "recipe" && !!launchForm.rc.prepOnly;
+  /* Check first only where there is something to check: the partition limits of a job, and a recipe */
+  var tool = k === "tools" && launchForm.tl.tool;
+  $("#startcheck").hidden = !(
+    (k === "recipe" && !launchForm.rc.prepOnly) ||
+    /^(train|sweep|resume|eval|serve)$/.test(k) ||
+    tool === "judge"
+  );
+  $("#startcheck").title = /^(recipe|train|sweep|resume)$/.test(k)
+    ? "Checks the partition limits and the recipe; submits nothing"
+    : "Checks the partition limits; submits nothing";
   $("#startgo").hidden = false; /* Tokenization has no separate check */
   var note = $("#startnote");
   note.hidden = o.enabled;
@@ -217,6 +228,7 @@ function renderStart() {
         '<div class="srow"><label class="lbl req">Tests</label><div class="chips">' +
         testChips(o) +
         "</div>" +
+        langChips() +
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>' +
         evTd(o) +
         (launchForm.own.open
@@ -297,6 +309,22 @@ function renderStart() {
                   ? !launchForm.pick
                   : !(o.runs || []).length;
   $("#startcheck").disabled = $("#startgo").disabled = !o.enabled || launchForm.busy || none;
+  /* a disabled button says why */
+  $("#startgo").title = !o.enabled
+    ? o.reason || "Starting jobs is not possible here"
+    : launchForm.busy
+      ? "Working …"
+      : none
+        ? {
+            sweep: "Make a recipe first",
+            train: "Make a recipe first",
+            resume: "No stopped runs to resume",
+            eval: "Pick a model to test first",
+            serve: "Pick a model first",
+            tools: "No finished training runs yet",
+            register: "No finished training runs yet",
+          }[k] || ""
+        : "";
   if (k === "resume") loadResume();
 }
 function setTuningLr(t) {

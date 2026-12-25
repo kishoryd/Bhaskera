@@ -22,6 +22,9 @@ function renderChat() {
     }),
     ready = sj.filter(function (j) {
       return j.serve && j.serve.ready;
+    }),
+    queued = (state.jobs || []).filter(function (j) {
+      return j.kind === "serve" && j.state === "PENDING" && !j.share;
     });
   var info = $("#chat-info"),
     live = $("#chat-live");
@@ -48,22 +51,34 @@ function renderChat() {
                 .join(", #"),
             ) +
             ". Loading takes a few minutes. Then an Open chat button appears here."
-          : shared.length
-            ? "<b>" +
+          : queued.length
+            ? "<b>Waiting in the queue: " +
+              esc(queued.map(jobLabel).join(", ")) +
+              "</b>Job #" +
               esc(
-                shared
+                queued
                   .map(function (j) {
-                    return j.share;
+                    return j.id;
                   })
-                  .filter(function (n, i, a) {
-                    return a.indexOf(n) === i;
-                  })
-                  .join(", "),
+                  .join(", #"),
               ) +
-              ' is shared with API keys</b>People and programs use it through the gateway. To chat here, start a model with Chat on this dashboard.<div class="actions" style="justify-content:flex-start;margin-top:12px">' +
-              shareLink("btn small") +
-              "</div>"
-            : "<b>No endpoint is running</b>Use Start inference to load a model.") +
+              ". Slurm starts it when nodes are free; then the model loads and an Open chat button appears here."
+            : shared.length
+              ? "<b>" +
+                esc(
+                  shared
+                    .map(function (j) {
+                      return j.share;
+                    })
+                    .filter(function (n, i, a) {
+                      return a.indexOf(n) === i;
+                    })
+                    .join(", "),
+                ) +
+                ' is shared with API keys</b>People and programs use it through the gateway. To chat here, start a model with Chat on this dashboard.<div class="actions" style="justify-content:flex-start;margin-top:12px">' +
+                shareLink("btn small") +
+                "</div>"
+              : "<b>No endpoint is running</b>Use Start inference to load a model.") +
         "</div>",
     );
     renderDeploy();
@@ -276,7 +291,25 @@ function startCompare() {
       refresh();
     } else toast("Not started: " + (err || "see the Jobs list"), { ms: 9000 });
   };
-  postLaunch(f)
+  /* the same size check as Start inference: the engine, nodes and GPUs this model needs, or no start when nothing here can run it */
+  var ask = { kind: "tool", tool: "recommend", serve: true };
+  if (f.model) ask.model = f.model;
+  else ask.run = f.run;
+  postLaunch(ask)
+    .then(function (x) {
+      var u = x.j && x.j.ok && x.j.data ? x.j.data.use : undefined;
+      if (u === null) throw new Error("too large: nothing here can run this model");
+      if (u) {
+        if (u.engine !== "ray") f.engine = u.engine;
+        if (u.nodes > 1) f.nodes = String(u.nodes);
+        else if (u.gpus > 1) {
+          f.gpus = u.gpus;
+          f.tensor_parallel = u.gpus;
+        }
+        if (u.four_bit) f.four_bit = true;
+      }
+      return postLaunch(f);
+    })
     .then(function (r) {
       var j = r.j || {};
       if (j.error) return done(null, j.error);
@@ -298,8 +331,8 @@ function startCompare() {
         };
       look();
     })
-    .catch(function () {
-      done(null, "the page could not reach the hub");
+    .catch(function (e) {
+      done(null, e && e.message ? e.message : "the page could not reach the hub");
     });
 }
 function setMode(m) {
@@ -375,16 +408,20 @@ function thoughtBox(el) {
   el.appendChild(answer);
   return { body: body, answer: answer };
 }
+var CHAT_KEEP = 49; /* the newest messages sent with each question: a long chat goes on, its oldest turns left out */
 function streamAnswer(history, useAdapter, el, job) {
   var ctrl = new AbortController();
   chat.ctrls.push(ctrl);
   var text = "",
     out = el,
-    thought = null;
+    thought = null,
+    cut = false;
   function finish() {
     if (thought && !text)
       out.textContent =
         "[The model was still thinking when it ran out of room. Turn off Think before answering, or ask again.]";
+    else if (cut)
+      out.textContent = text + "\n\n[Cut off at the longest answer allowed. Choose a longer answer and ask again.]";
     return text;
   }
   return fetch("api/chat?job=" + encodeURIComponent(job || chat.job), {
@@ -392,7 +429,7 @@ function streamAnswer(history, useAdapter, el, job) {
     signal: ctrl.signal,
     headers: { "Content-Type": "application/json", "X-Requested-With": "bhaskera" },
     body: JSON.stringify({
-      messages: history,
+      messages: history.length > CHAT_KEEP ? history.slice(-CHAT_KEEP) : history,
       stream: true,
       use_adapter: useAdapter,
       max_tokens: parseInt($("#chat-max").value, 10),
@@ -425,6 +462,7 @@ function streamAnswer(history, useAdapter, el, job) {
             var j = JSON.parse(d);
             if (j.error) throw new Error(j.error);
             var delta = (j.choices && j.choices[0] && j.choices[0].delta) || {};
+            if (j.choices && j.choices[0] && j.choices[0].finish_reason === "length") cut = true;
             if (delta.reasoning) {
               if (!thought) {
                 thought = thoughtBox(el);

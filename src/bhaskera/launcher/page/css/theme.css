@@ -1237,3 +1237,7 @@ th.num {
   width: 14px;
   height: 14px;
 }
+/* a card's subtitle sits right after its title, as on the Jobs page; links and actions stay on the right */
+.hch h2 + span.muted {
+  margin: 0 auto 0 12px;
+}

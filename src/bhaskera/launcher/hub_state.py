@@ -431,19 +431,23 @@ def _lm_eval_deltas(metrics: Path) -> dict:
 
 
 def _lm_eval_scores(metrics: Path) -> dict:
-    """{task_metric: {base, tuned}} scores stored by bhaskera.launcher.evaluate (files lmeval_*_base and lmeval_*_tuned)."""
+    """{task_metric: {base, tuned, noise, sig}} stored by bhaskera.launcher.evaluate (files lmeval_*_base, _tuned and _noise).
+    sig: whether the change is bigger than twice its error margin (None when the test gave no margin)."""
     out: dict = {}
     try:
         for entry in os.scandir(metrics):
             if entry.name.startswith("lmeval_"):
-                for side in ("base", "tuned"):
+                for side in ("base", "tuned", "noise"):
                     if entry.name.endswith("_" + side):
                         value = _last_value(Path(entry.path))
                         if value is not None:
                             out.setdefault(entry.name[len("lmeval_"):-len(side) - 1], {})[side] = value
     except OSError:
         pass
-    return out
+    for x in out.values():
+        both = x.get("base") is not None and x.get("tuned") is not None
+        x["sig"] = abs(x["tuned"] - x["base"]) > 2 * x["noise"] if both and x.get("noise") is not None else None
+    return {k: x for k, x in out.items() if "base" in x or "tuned" in x}
 
 
 def _newest_mtime(metrics: Path, fallback: Path) -> float:

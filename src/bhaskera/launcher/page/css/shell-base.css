@@ -197,6 +197,9 @@ body {
   letter-spacing: 0.32px;
   color: var(--accent);
 }
+.view[data-view="home"] .phead::before {
+  content: "ExaAI  /  Jobs";
+}
 .view[data-view="train"] .phead::before {
   content: "ExaAI  /  Training";
 }

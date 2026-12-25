@@ -218,7 +218,7 @@ function gpuPlan(o, sv) {
     most = Math.max(1, parseInt(o.gpus_per_node, 10) || 8),
     nodes = Math.max(1, parseInt(sv.nodes, 10) || 1);
   var split = eng === "transformers" || (nodes > 1 && eng === "vllm"),
-    def = eng !== "transformers" && (eng === "ray" || split) ? most : 1;
+    def = eng === "transformers" ? 1 : most; /* Ray Serve and vLLM: a copy on every GPU of the node */
   var g = Math.min(most, parseInt(sv.gpus, 10) || Math.max(def, parseInt(sv.tp, 10) || 1)),
     per = split ? g : parseInt(sv.tp, 10) || 1;
   if (g % per) per = 1;
@@ -347,6 +347,7 @@ function useAdvice(u) {
   sv.gpus = "";
   sv.tp = u.nodes > 1 || u.gpus < 2 ? "" : String(u.gpus);
   sv.four = !!u.four_bit;
+  sv.fp8 = !!u.fp8;
 }
 function adviceSay(u, g) {
   return (
@@ -374,7 +375,7 @@ function adviceWrong(d, sv) {
   if (eng === "vllm") {
     if (!d.vllm) return d.vllm_problem.charAt(0).toUpperCase() + d.vllm_problem.slice(1) + ".";
     if (sv.four) return "";
-    need = d.vllm;
+    need = sv.fp8 && d.vllm_fp8 ? d.vllm_fp8 : d.vllm;
     return n * p.per < need.nodes * need.gpus
       ? "The choices below are too small: vLLM needs " +
           need.nodes +
@@ -386,9 +387,23 @@ function adviceWrong(d, sv) {
           "."
       : "";
   }
+  if (d.ray_problem) return d.ray_problem.charAt(0).toUpperCase() + d.ray_problem.slice(1) + ": choose vLLM.";
   need = sv.four ? d.ray_4bit || (d.ray && { nodes: 1, gpus: d.ray.gpus }) : d.ray;
   if (!need) return "The choices below do not fit: " + ENGINES[eng] + " keeps a whole copy of the model on one node.";
   return p.per < need.gpus ? "The choices below are too small: each copy needs " + need.gpus + " GPUs." : "";
+}
+/* a sentence when vLLM with 8-bit weights needs fewer GPUs than the suggestion */
+function fp8Say(u, d) {
+  var f = d.vllm_fp8,
+    v = d.vllm;
+  if (!f || !v || f.nodes * f.gpus >= v.nodes * v.gpus) return "";
+  return (
+    " With vLLM and 8-bit weights it needs " +
+    (f.nodes > 1 ? f.nodes + " nodes of " + f.gpus + " GPUs" : f.gpus === 1 ? "1 GPU" : f.gpus + " GPUs") +
+    " instead of " +
+    v.nodes * v.gpus +
+    "."
+  );
 }
 function adviceRow(o, sv) {
   var a = launchForm.advice;
@@ -406,7 +421,7 @@ function adviceRow(o, sv) {
       '<div class="sub keep" style="color:var(--warn)"><b>This model cannot be ' +
       (launchForm.shareOn ? "shared" : "run") +
       " here.</b> " +
-      esc(size) +
+      (d.ray_problem ? esc(d.ray_problem.charAt(0).toUpperCase() + d.ray_problem.slice(1)) + ". " : esc(size)) +
       (d.vllm_problem
         ? " To " +
           (d.ray || d.ray_4bit ? "share it" : "split it over nodes") +
@@ -432,6 +447,7 @@ function adviceRow(o, sv) {
       (u.engine === "vllm" && u.nodes > 1 && d.ray_4bit && !launchForm.shareOn
         ? " In 4-bit it fits on one node, with slightly lower accuracy."
         : "") +
+      fp8Say(u, d) +
       "</div>" +
       (wrong && !same ? '<div class="sub keep" id="f-advbad" style="color:var(--warn)">' + esc(wrong) + "</div>" : "");
   }
@@ -550,10 +566,24 @@ function serveRows(o, ckpt) {
       "Weight data type. bfloat16 is the default.",
     ) +
     row(
-      "f-4bit",
+      "f-quant",
       "Quantization",
-      '<label><input id="f-4bit" class="svin" type="checkbox"' + (sv.four ? " checked" : "") + "> 4-bit</label>",
-      "Less GPU memory, slightly lower accuracy. Uses bitsandbytes.",
+      '<select id="f-quant" class="svin">' +
+        [
+          ["", "None"],
+          ["fp8", "8-bit (vLLM)"],
+          ["4bit", "4-bit"],
+        ]
+          .filter(function (x) {
+            return x[0] !== "fp8" || big;
+          })
+          .map(function (x) {
+            var on = x[0] === "4bit" ? sv.four : x[0] === "fp8" ? sv.fp8 && !sv.four : !sv.four && !sv.fp8;
+            return '<option value="' + x[0] + '"' + (on ? " selected" : "") + ">" + x[1] + "</option>";
+          })
+          .join("") +
+        "</select>",
+      "Less GPU memory. 8-bit halves it with almost no change in answers (vLLM only); 4-bit uses a quarter, with slightly lower accuracy.",
     ) +
     row(
       "f-sctx",
@@ -598,12 +628,7 @@ function serveRows(o, ckpt) {
 function vllmRows(sv) {
   if (sv.engine !== "vllm" || parseInt(sv.nodes, 10) > 1) return "";
   return (
-    toggleRow(
-      "f-spec",
-      sv.spec,
-      "Speculative decoding",
-      "Guesses the next words from the conversation. Faster when answers repeat it, as in editing code or summarising, but slower for free writing with many people at once.",
-    ) +
+    specRow(sv) +
     toggleRow(
       "f-cpucache",
       sv.cpu,
@@ -612,6 +637,33 @@ function vllmRows(sv) {
     )
   );
 }
+/* speculative decoding: off, n-gram (guesses from the prompt) or MTP (the model's own draft layer, when it has one) */
+function specRow(sv) {
+  var a = launchForm.advice,
+    mtp = !!(a && a.data && a.data.mtp),
+    cur = sv.spec === true ? "ngram" : sv.spec || "";
+  if (cur === "mtp" && !mtp) cur = sv.spec = "";
+  var opts = [
+    ["", "Off"],
+    ["ngram", "From the prompt (n-gram)"],
+  ];
+  if (mtp) opts.push(["mtp", "The model's own draft layer (MTP)"]);
+  return (
+    '<div class="srow"><label class="lbl" for="f-spec">Speculative decoding</label><select id="f-spec" class="svin">' +
+    opts
+      .map(function (x) {
+        return '<option value="' + x[0] + '"' + (cur === x[0] ? " selected" : "") + ">" + x[1] + "</option>";
+      })
+      .join("") +
+    '</select><div class="sub">' +
+    SPEC_SAY +
+    (mtp ? " " + SPEC_MTP : "") +
+    "</div></div>"
+  );
+}
+var SPEC_SAY =
+  "N-gram guesses the next words from the prompt. It is faster when answers repeat the prompt, as in editing code or summarising, and slower for free writing with many people at once.";
+var SPEC_MTP = "MTP uses a small extra layer the model was trained with, and helps free writing too.";
 function toggleRow(id, on, label, sub) {
   return (
     '<div class="srow"><label class="tgl"><input id="' +
@@ -638,7 +690,6 @@ function svRead(el) {
     "f-cap": "cap",
     "f-users": "users",
     "f-trust": "trust",
-    "f-4bit": "four",
     "f-share": "share",
     "f-servers": "servers",
     "f-srestart": "restart",
@@ -646,7 +697,10 @@ function svRead(el) {
     "f-cpucache": "cpu",
     "f-apart": "apart",
   }[el.id];
-  if (k) sv[k] = el.type === "checkbox" ? el.checked : el.value.trim();
+  if (el.id === "f-quant") {
+    sv.four = el.value === "4bit";
+    sv.fp8 = el.value === "fp8";
+  } else if (k) sv[k] = el.type === "checkbox" ? el.checked : el.value.trim();
 }
 function hoursRow(opts, def) {
   var cur = launchForm.hours === "" ? def : launchForm.hours;

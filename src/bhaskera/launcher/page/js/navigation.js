@@ -116,22 +116,29 @@ function skelOn(host, top, html, ready) {
     );
   })();
 }
+/* A placeholder only while the data is really missing, and only when it takes longer than 300 ms: content that is
+   already here is shown at once (Carbon: skeletons are for a first load, never for a dialog that has its content). */
+function skelIfSlow(host, top, html, ready) {
+  if (ready()) return;
+  setTimeout(function () {
+    if (!ready() && !host.hidden && host.querySelector(":scope>.skel") == null) skelOn(host, top(), html, ready);
+  }, 300);
+}
 (function () {
   var show = HTMLDialogElement.prototype.showModal;
   HTMLDialogElement.prototype.showModal = function () {
     show.apply(this, arguments);
-    if (this.id === "bye") return;
-    var head = this.querySelector(".dlg-head"),
-      me = this;
-    skelOn(
+    if (this.id !== "startbox") return; /* the other dialogs have everything they show */
+    var head = this.querySelector(".dlg-head");
+    skelIfSlow(
       this,
-      head ? head.offsetHeight : 0,
+      function () {
+        return head ? head.offsetHeight : 0;
+      },
       SK_FORM,
-      me.id === "startbox"
-        ? function () {
-            return !!launchForm.opts;
-          }
-        : null,
+      function () {
+        return !!launchForm.opts;
+      },
     );
   };
 })();
@@ -146,11 +153,18 @@ function route() {
   if (r !== lastRoute) {
     lastRoute = r;
     var vw = document.querySelector('.view[data-view="' + r + '"]'),
-      ph = vw && vw.querySelector(".phead");
+      ph = vw && vw.querySelector(".phead, .ph");
     if (vw)
-      skelOn(vw, ph ? ph.offsetTop + ph.offsetHeight : 0, SK_PAGE, function () {
-        return !!state;
-      });
+      skelIfSlow(
+        vw,
+        function () {
+          return ph ? ph.offsetTop + ph.offsetHeight : 0;
+        },
+        SK_PAGE,
+        function () {
+          return !!state;
+        },
+      );
   }
   Array.prototype.forEach.call(document.querySelectorAll("#sidenav .ni"), function (g) {
     var on = g.getAttribute("data-nav") === r;
@@ -379,7 +393,7 @@ function offer() {
   });
   offers.dataadd = {
     ic: "folder",
-    t: "Register a folder",
+    t: "Add a folder",
     d: "Give files on the cluster a name and a version",
     attrs: 'data-act="data-register"',
   };
@@ -500,3 +514,12 @@ function offer() {
   offers.refs = refs.length;
   return offers;
 }
+/* Cancel in a dialog's footer does what its close icon does */
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-dlg-cancel]");
+  if (!b) return;
+  var d = b.closest("dialog"),
+    x = d && d.querySelector(".dlg-x");
+  if (x) x.click();
+  else if (d) d.close();
+});

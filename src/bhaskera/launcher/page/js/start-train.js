@@ -98,7 +98,7 @@ function mixRows(r, tr) {
               i +
               '" data-path="dir" type="text" value="' +
               esc(m.typed || "") +
-              '" placeholder="/path/to/the/tokenised/training/folder"' +
+              '" placeholder="/path/to/the/tokenized/training/folder"' +
               (tr.length ? ' style="margin-top:8px"' : "") +
               ">"
             : "") +
@@ -112,7 +112,7 @@ function mixRows(r, tr) {
       .join("") +
     '<div class="sub keep" id="f-mixsay">' +
     esc(mixSay(r)) +
-    '</div><div class="sub">Train on several datasets in one run. All of them must be tokenised for this model with the same sequence length. The shares are relative: 70 and 30 mean the same as 7 and 3.</div>' +
+    '</div><div class="sub">Train on several datasets in one run. All of them must be tokenized for this model with the same sequence length. The shares are relative: 70 and 30 mean the same as 7 and 3.</div>' +
     add +
     "</div>"
   );
@@ -481,7 +481,7 @@ function recipeForm(o) {
         (trOther
           ? '<input id="f-rtrain-path" data-path="dir" type="text" value="' +
             esc(r.trainPath) +
-            '" placeholder="/path/to/the/tokenised/training/folder"' +
+            '" placeholder="/path/to/the/tokenized/training/folder"' +
             (tr.length ? ' style="margin-top:8px"' : "") +
             ">"
           : "") +
@@ -500,7 +500,7 @@ function recipeForm(o) {
         (vaOther
           ? '<input id="f-rval-path" data-path="dir" type="text" value="' +
             esc(r.valPath) +
-            '" placeholder="/path/to/the/tokenised/validation/folder" style="margin-top:8px">'
+            '" placeholder="/path/to/the/tokenized/validation/folder" style="margin-top:8px">'
           : "") +
         '<div class="sub">Examples kept aside to check progress. The model never learns from them, so a better score here means it is really improving. Optional.</div></div>' +
         '<div class="srow"><button class="btn small" type="button" data-prepnew="1">Prepare new data</button></div>';

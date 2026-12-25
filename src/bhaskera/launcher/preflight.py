@@ -29,6 +29,7 @@ import sys
 
 _GIB = 1024 ** 3
 _DTYPE_BYTES = {"float32": 4, "float16": 2, "bfloat16": 2}
+_FULL_FT_BYTES = 16.0      # full fine-tuning: weights, gradients and Adam state per parameter (the same rule as recommend.py)
 
 
 class _Report:
@@ -351,6 +352,8 @@ class _MemoryModel:
     """Everything needed to estimate one GPU's memory use, worked out once from the config."""
 
     def __init__(self, cfg, model_cfg: dict, stored_bytes: int):
+        if isinstance(model_cfg.get("text_config"), dict):     # a multimodal model keeps the language model's sizes here
+            model_cfg = {**model_cfg, **model_cfg["text_config"]}
         dist = cfg.training.distributed
         self.strategy = dist.strategy.lower()
         self.fsdp = dist.fsdp
@@ -378,20 +381,26 @@ class _MemoryModel:
         self.activations_one_layer = batch * seq * train_elem * (12 * hidden + 3 * mlp_width + dispatch)
         self.logits = 0 if cfg.model.use_liger_kernel else batch * seq * vocab * 4
         self.overhead = 3.5 * _GIB  # CUDA context, NCCL buffers, LoRA params + AdamW state
+        # Every weight trained: its gradient and Adam state too, cut over the GPUs like the weights under FSDP.
+        self.full = not getattr(getattr(cfg, "lora", None), "enabled", True) and not self.qlora
+        self.state = self.weights / train_elem * (_FULL_FT_BYTES - train_elem) if self.full else 0.0
 
     def per_gpu(self, num_gpus: int) -> float:
         """Estimated bytes one GPU needs when the job runs on num_gpus."""
         if self.strategy == "ddp":
-            weights_here = self.weights
+            weights_here, state_here = self.weights, self.state
         elif self.strategy == "pipeline":  # each GPU holds one stage; first/last stage also holds embeddings
             weights_here = (self.weights - self.embed) / self.stages + self.embed
+            state_here = self.state / self.stages
         else:
             gathered = 2 * self.layer_unit  # current layer + prefetched/next
             root = self.embed if not self.fsdp.root_reshard_after_forward else 0
             weights_here = self.weights / num_gpus + gathered + root
+            state_here = self.state / num_gpus
         # Same order of addition as always, so the printed numbers never change in the last digit.
-        return (weights_here + self.activations_checkpointed + self.activations_one_layer
+        need = (weights_here + self.activations_checkpointed + self.activations_one_layer
                 + self.logits + self.overhead)
+        return need + state_here if state_here else need
 
 
 def _report_min_gpus(model: _MemoryModel, budget: float, rep: _Report) -> None:
@@ -400,14 +409,16 @@ def _report_min_gpus(model: _MemoryModel, budget: float, rep: _Report) -> None:
         fits = model.per_gpu(1) <= budget
         rep.add("PASS" if fits else "FAIL", "min GPUs (DDP)",
                 "any count (full replica fits)" if fits
-                else "full replica does not fit one GPU; use model.quantization: qlora or strategy: pipeline")
+                else "full replica does not fit one GPU; use " + ("LoRA, or strategy: fsdp" if model.full
+                                                                    else "model.quantization: qlora or strategy: pipeline"))
     elif model.strategy == "pipeline":
         fits = model.per_gpu(model.stages) <= budget
         rep.add("PASS" if fits else "FAIL", f"pipeline ({model.stages} stages)",
                 f"GPU count must be a multiple of {model.stages}")
     else:
-        fixed = model.per_gpu(1) - model.weights
-        min_n = math.inf if budget <= fixed else math.ceil(model.weights / (budget - fixed))
+        sharded = model.weights + model.state
+        fixed = model.per_gpu(1) - sharded
+        min_n = math.inf if budget <= fixed else math.ceil(sharded / (budget - fixed))
         rep.add("INFO", "min GPUs (FSDP est.)", "does not fit at any scale" if min_n == math.inf
                 else f"{min_n} (round up to a multiple of GPUs/node)")
 
@@ -422,6 +433,8 @@ def _estimate_memory(cfg, model_cfg: dict, args, rep: _Report) -> None:
     dtype_name = "4-bit NF4 (QLoRA)" if model.qlora else cfg.training.distributed.fsdp.param_dtype
     rep.add("INFO", "weights", f"{model.weights / 1e9:.1f} GB in {dtype_name} "
             f"({model.layers} layers, ~{model.layer_unit / 1e9:.2f} GB per layer unit)")
+    if model.full:
+        rep.add("INFO", "full fine-tuning", f"{model.state / 1e9:.1f} GB more for gradients and optimizer state")
     gpu_counts = [args.num_gpus] if args.num_gpus else [8, 16, 32, 64, 128, 256]
     for n in gpu_counts:
         need = model.per_gpu(n)

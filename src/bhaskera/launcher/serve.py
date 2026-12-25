@@ -130,6 +130,18 @@ def decode_media(kind: str, data) -> tuple[bytes, str]:
     return raw, ext
 
 
+# OpenAI options this server does not carry out, with the test for a value that asks for something. Silently ignoring
+# them gives wrong results with no warning (n=3 returns one answer; stop never stops), so such a request is refused.
+UNSUPPORTED = {"n": lambda v: v not in (None, 1), "stop": bool, "logprobs": bool, "top_logprobs": bool, "seed": lambda v: v is not None,
+               "response_format": lambda v: isinstance(v, dict) and v.get("type") not in (None, "text"), "tools": bool,
+               "tool_choice": lambda v: v not in (None, "none", "auto"), "presence_penalty": bool, "frequency_penalty": bool, "logit_bias": bool,
+               "top_k": lambda v: v not in (None, -1, 0), "min_p": bool, "repetition_penalty": lambda v: v not in (None, 1, 1.0)}
+
+
+def unsupported(body: dict) -> list[str]:
+    return [k for k, asks in UNSUPPORTED.items() if k in body and asks(body[k])]
+
+
 def parse_request(body: dict, cap: Optional[int] = None) -> dict:
     """Check a chat request and fill in defaults."""
     messages = body.get("messages")
@@ -317,6 +329,7 @@ class ModelHost:
                 keep.cleanup()
 
     def _generate(self, req, folder, contextlib, torch, TextIteratorStreamer) -> Iterator[str]:
+        asked = req                                               # the caller's request: req["finish"] tells it why the answer ended
         streamer = TextIteratorStreamer(self.tokenizer, skip_prompt=True, skip_special_tokens=True)
         sampling = req["temperature"] > 0
         if folder is not None:
@@ -332,14 +345,18 @@ class ModelHost:
             gen["eos_token_id"] = self.stop_ids                  # end of the turn, not only end of text (Qwen2.5-Omni ran on past <|im_end|>)
         if sampling:
             gen.update(temperature=req["temperature"], top_p=req["top_p"])
+        stop = threading.Event()                  # set when the caller goes away (Stop on the page): generation ends at the next token
+        gen["stopping_criteria"] = [_StopWhen(stop, torch)]
         use_adapter = req["use_adapter"] or not self.has_adapter
         errors: list[BaseException] = []
+        made: list[int] = []
 
         def run():
             ctx = contextlib.nullcontext() if use_adapter else self.model.disable_adapter()
             try:
                 with ctx, torch.inference_mode():
-                    self.model.generate(**gen)
+                    out = self.model.generate(**gen)
+                made.append(int(out.shape[-1]) - int(gen["input_ids"].shape[-1]) if "input_ids" in gen else 0)
             except BaseException as e:           # reported to the caller; the streamer must still end
                 errors.append(e)
                 streamer.end()
@@ -347,11 +364,26 @@ class ModelHost:
         with self.lock:
             worker = threading.Thread(target=run, daemon=True)
             worker.start()
-            for piece in streamer:
-                yield piece
-            worker.join()
+            try:
+                for piece in streamer:
+                    yield piece
+            finally:                              # also when the caller stopped reading: the GPU is free before the next question
+                stop.set()
+                worker.join()
         if errors:
             raise RuntimeError(str(errors[0])[:300])
+        if made and made[0] >= req["max_tokens"]:
+            asked["finish"] = "length"                            # cut at the longest answer allowed, not finished
+
+
+class _StopWhen:
+    """A stopping criterion of generate(): stop every sequence once the event is set."""
+
+    def __init__(self, event: threading.Event, torch):
+        self.event, self.torch = event, torch
+
+    def __call__(self, input_ids, scores, **kwargs):
+        return self.torch.full((input_ids.shape[0],), self.event.is_set(), dtype=self.torch.bool, device=input_ids.device)
 
 
 def _is_thought(piece: str) -> bool:
@@ -511,8 +543,10 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
                 self._json(413, {"error": "request too large"})
                 return None
             body = json.loads(self.rfile.read(length) or b"{}")
-            if self.from_gateway and isinstance(body, dict) and body.get("tools"):
-                raise RequestError("tools need a model served with --engine vllm")
+            asked = unsupported(body) if isinstance(body, dict) else []
+            if asked:
+                raise RequestError(f"this server does not support {', '.join(asked)}: serve the model with --engine vllm to use "
+                                   + ("them" if len(asked) > 1 else "it"))
             return parse_request(body, self.cap)
         except (ValueError, RequestError) as e:
             self._json(400, {"error": str(e)})
@@ -612,7 +646,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
                 progress.tokens += 1
                 self.wfile.write(_chunk(piece))
                 self.wfile.flush()
-            self.wfile.write(_chunk("", "stop") + b"data: [DONE]\n\n")
+            self.wfile.write(_chunk("", req.get("finish") or "stop") + b"data: [DONE]\n\n")
             progress.tokens = req.get("tokens") or progress.tokens
             progress.ok = True
         except (BrokenPipeError, ConnectionResetError):
@@ -638,7 +672,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
         if thoughts:
             message["reasoning"] = thoughts
         self._json(200, {"object": "chat.completion", "model": self.info.get("model"),
-                         "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+                         "choices": [{"index": 0, "message": message, "finish_reason": req.get("finish") or "stop"}],
                          "bhaskera": {"adapter": req["use_adapter"] and bool(self.info.get("adapter")),
                                       "seconds": round(time.monotonic() - started, 2), "tokens": progress.tokens}})
 
@@ -754,7 +788,7 @@ def _build_parser() -> argparse.ArgumentParser:
                         "transformers: one plain copy, one answer at a time")
     p.add_argument("--replicas", type=int, default=0, help="copies of the model: ray (default one per GPU of the Ray cluster), vllm (data parallel on one node)")
     p.add_argument("--tensor-parallel", type=int, default=0, dest="tp", help="GPUs one copy of the model uses, for every engine (default 1; all GPUs of a node for a model split over several nodes)")
-    p.add_argument("--gpus", type=int, default=0, help="GPUs to use on each node: as many copies of the model as fit, --tensor-parallel GPUs each (default: all for ray, one copy for the others)")
+    p.add_argument("--gpus", type=int, default=0, help="GPUs to use on each node: as many copies of the model as fit, --tensor-parallel GPUs each (default: all for ray and for vllm on one node, one copy for the others)")
     p.add_argument("--nodes", type=int, default=1, help="nodes of the job (the model is split over them with vllm; ray spreads copies over them)")
     p.add_argument("--max-model-len", type=int, default=0, dest="max_len", help="longest prompt plus answer in tokens, for every engine (default: the model's); older turns are left out to fit")
     p.add_argument("--context-len", type=int, default=4096, dest="context_len", help="auto: the longest conversation you need, in tokens")
@@ -763,13 +797,19 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--share", default="", metavar="NAME", help="let other people use this model under NAME, through bhaskera-gateway and their API keys")
     p.add_argument("--tool-parser", default="auto", metavar="PARSER", help="with --share and vllm: how the model writes tool calls, as a vLLM parser name, or none (default: read from the model)")
     p.add_argument("--reasoning-parser", default="auto", metavar="PARSER", help="vllm: how the model marks its thinking, which is then kept apart from the answer, as a vLLM parser name, or none (default: read from the model)")
-    p.add_argument("--speculative", action="store_true", help="vllm: guess the next words from the conversation; faster when answers repeat it, as in editing code or summarising, but slower for free writing with many people at once")
+    p.add_argument("--speculative", nargs="?", const="ngram", default=None, choices=("ngram", "mtp"),
+                   help="vllm: guess several words at a time. ngram (the default) guesses from the conversation: faster when answers repeat it, as in "
+                        "editing code or summarising. mtp uses the model's own extra prediction layers, for models that ship them")
+    p.add_argument("--fp8", action="store_true", help="vllm: keep the weights in 8 bits (made while loading): half the memory, so fewer GPUs, about the same answers")
     p.add_argument("--cpu-cache", type=int, nargs="?", const=0, default=None, metavar="GIB", help="vllm: keep earlier conversations in this much CPU memory, so that long ones continue faster (without a number: a quarter of the node's memory)")
     return p
 
 
 def _gpus_on_node() -> int:
-    return int(os.environ.get("SLURM_GPUS_ON_NODE", "1") or 1)
+    """GPUs this server may use: those it was handed in CUDA_VISIBLE_DEVICES (a judge job gives each of its two servers one
+    GPU of the node), else all the GPUs of the node that Slurm gave the job."""
+    seen = [d for d in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if d.strip()]
+    return len(seen) if seen else int(os.environ.get("SLURM_GPUS_ON_NODE", "1") or 1)
 
 
 def _model_and_adapter(args) -> tuple:
@@ -835,7 +875,8 @@ def _run_vllm(args, model, adapter, port, tp, nodes) -> int:
     return serve_vllm.run(model, adapter, port, tensor_parallel=gpus_per_copy, pipeline_parallel=nodes,
                           max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
                           four_bit=args.four_bit, replicas=args.replicas, tool_parser=args.tool_parser,
-                          reasoning_parser=args.reasoning_parser, speculative=args.speculative, cpu_cache=args.cpu_cache)
+                          reasoning_parser=args.reasoning_parser, speculative=args.speculative or False, cpu_cache=args.cpu_cache,
+                          fp8=args.fp8)
 
 
 def _check_replicas(replicas: int, gpus_per_copy: int, nodes: int) -> None:
@@ -853,6 +894,10 @@ def _use_gpus(args) -> None:
     if args.gpus < 0:
         raise _UsageError("--gpus is 1 or more")
     if not args.gpus:
+        per_copy = args.tp or 1          # vLLM on one node, nothing asked: a copy on every free GPU of the node, which the job holds anyway
+        have = _gpus_on_node() if os.environ.get("SLURM_GPUS_ON_NODE") else 0
+        if args.engine == "vllm" and args.nodes == 1 and not args.replicas and have >= 2 * per_copy:
+            args.replicas = have // per_copy
         return
     if args.replicas:
         raise _UsageError("give --gpus or --replicas, not both: --gpus works out the copies")
@@ -903,8 +948,14 @@ def _serve(args) -> int:
         print(serve_pick.render(choice, os.path.basename(model.rstrip("/"))), flush=True)
         engine, tp, nodes = choice["engine"], choice["tensor_parallel"], max(nodes, choice["nodes"])
         args.max_len = args.max_len or args.context_len
-    if args.engine != "vllm" and (args.speculative or args.cpu_cache is not None):
-        raise _UsageError("--speculative and --cpu-cache need --engine vllm")
+    if args.engine != "vllm" and (args.speculative or args.cpu_cache is not None or args.fp8):
+        raise _UsageError("--speculative, --cpu-cache and --fp8 need --engine vllm")
+    if args.fp8 and args.four_bit:
+        raise _UsageError("choose --fp8 or --4bit, not both")
+    if args.speculative == "mtp":
+        from .serve_vllm import has_mtp
+        if not has_mtp(model):
+            raise _UsageError("this model has no multi-token prediction layers: use --speculative ngram")
     if engine == "vllm":
         from .serve_vllm import model_problem
         problem = model_problem(model)

@@ -65,13 +65,16 @@ command again to connect to the new port.
 Several people can share one cluster account. They all run the same command and get the same dashboard, which stays open when the person who
 started it leaves. It stops after 30 minutes without use, or with `bhaskera-dashboard ray --stop`. Give each person their own API key.
 
-People with their own account on the cluster open their own tunnel to the login node where the gateway runs, and leave it open:
+People with their own account on the cluster run this on the cluster, with the login node and port shown on the API access page
+(or by `bhaskera-gateway servers`):
 
 ```bash
-ssh -N -L 8443:localhost:8443 <login>@<login node of the gateway>
+bhaskera-gateway tunnel --node <login node of the gateway> --port <port of the gateway>
 ```
 
-Their programs then use `http://localhost:8443/v1` with their API key. `bhaskera-gateway servers` shows the login node and the port.
+It prints the ssh command to run on their laptop, made for their own account, including the hop to the gateway's login node when
+the cluster address lands them on another one. They leave it open, and their programs use `http://localhost:8443/v1` with their
+API key.
 
 Select a person to change their limits, switch them off, or create, replace and revoke their keys. The page also shows which
 servers are answering, how much each person has used, example code for connecting, and recent changes.
@@ -136,7 +139,7 @@ Limits belong to a person, so a second key does not give more. `0` means no limi
 | Option | Limits | For a new person |
 |---|---|---|
 | `--rpm` | requests per minute | 60 |
-| `--concurrent` | requests at the same time | 4 |
+| `--concurrent` | requests at the same time; more wait in line for up to a minute | 4 |
 | `--tpm` | tokens per minute | no limit |
 | `--tokens-per-day` | tokens per day | no limit |
 

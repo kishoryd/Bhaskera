@@ -356,10 +356,9 @@
       <div class="content" id="content"
         ><div class="inner">
           <div class="view" data-view="home" id="jobs">
-            <div class="crumb"><a href="#/home">ExaAI</a><span>/</span><span>Jobs</span></div>
-            <div class="ph">
-              <div><h1>Jobs</h1></div>
-            </div>
+            <div class="phead"
+              ><div><h1>Jobs</h1></div></div
+            >
             <div class="warnbar" id="diskwarn" hidden></div>
             <div class="xnote gone" id="fnote" role="status"
               ><div
@@ -579,9 +578,10 @@
                     <label for="chat-max">Longest answer</label>
                     <select id="chat-max" aria-label="Longest answer in tokens"
                       ><option value="128">128 tokens</option
-                      ><option value="256" selected>256 tokens</option
+                      ><option value="256">256 tokens</option
                       ><option value="512">512 tokens</option
-                      ><option value="1024">1024 tokens</option></select
+                      ><option value="1024" selected>1024 tokens</option
+                      ><option value="2048">2048 tokens</option></select
                     >
                     <label class="tgl" id="chat-thinkrow" hidden
                       ><input id="chat-think" type="checkbox" role="switch" /><span
@@ -1187,8 +1187,9 @@
             <path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg
           >Back</button
         ><b id="starttitle">Start a job</b><span class="spacer" style="flex: 1"></span
-        ><button class="btn" id="startclose" type="button">Close</button></div
-      >
+        ><button class="xbtn ghost dlg-x" id="startclose" type="button" aria-label="Close" title="Close"
+          ><svg class="ic"><use href="#i-close" /></svg></button
+      ></div>
       <ol class="steps" id="startsteps" aria-label="Training steps" hidden></ol>
       <div class="choices" id="startkind" role="tablist" aria-label="What to start">
         <button type="button" class="choice" data-k="recipe"
@@ -1225,7 +1226,7 @@
         <aside id="nodepane" aria-label="Nodes on the cluster" hidden></aside>
       </div>
       <div class="dlg-foot"
-        ><div class="ssum" id="startsum"></div
+        ><div class="ssum" id="startsum"></div><button class="btn" type="button" data-dlg-cancel>Cancel</button
         ><button
           class="btn"
           id="startcheck"
@@ -1239,32 +1240,42 @@
     <dialog id="dlbox">
       <div class="dlg-head"
         ><b id="dltitle">Download from Hugging Face</b><span class="spacer" style="flex: 1"></span
-        ><button class="btn" id="dlclose" type="button">Close</button></div
-      >
+        ><button class="xbtn ghost dlg-x" id="dlclose" type="button" aria-label="Close" title="Close"
+          ><svg class="ic"><use href="#i-close" /></svg></button
+      ></div>
       <div class="dlgbody" id="dlbody" style="padding: 16px 22px 18px"></div>
     </dialog>
     <dialog id="anabox">
       <div class="dlg-head"
         ><b id="anatitle">Analysis</b><span class="spacer" style="flex: 1"></span
-        ><button class="btn" id="anaclose" type="button">Close</button></div
-      >
+        ><button class="xbtn ghost dlg-x" id="anaclose" type="button" aria-label="Close" title="Close"
+          ><svg class="ic"><use href="#i-close" /></svg></button
+      ></div>
       <div class="dlgbody" id="anabody" style="padding: 16px 22px 20px"></div>
     </dialog>
     <dialog id="acbox" class="small">
       <div class="dlg-head"
         ><b id="actitle"></b><span class="spacer" style="flex: 1"></span
-        ><button class="btn" id="acclose" type="button">Close</button></div
-      >
+        ><button class="xbtn ghost dlg-x" id="acclose" type="button" aria-label="Close" title="Close"
+          ><svg class="ic"><use href="#i-close" /></svg></button
+      ></div>
       <div class="dlgbody" id="acbody" style="padding: 16px 22px 18px"></div>
-      <div class="dlg-foot"><button class="btn primary" id="acgo" type="button"></button></div>
+      <div class="dlg-foot"
+        ><button class="btn" type="button" data-dlg-cancel>Cancel</button
+        ><button class="btn primary" id="acgo" type="button"></button
+      ></div>
     </dialog>
     <dialog id="databox" class="small">
       <div class="dlg-head"
-        ><b>Register dataset</b><span class="spacer" style="flex: 1"></span
-        ><button class="btn" id="dataclose" type="button">Close</button></div
-      >
+        ><b>Add a dataset folder</b><span class="spacer" style="flex: 1"></span
+        ><button class="xbtn ghost dlg-x" id="dataclose" type="button" aria-label="Close" title="Close"
+          ><svg class="ic"><use href="#i-close" /></svg></button
+      ></div>
       <div class="dlgbody" id="databody" style="padding: 16px 22px 18px"></div>
-      <div class="dlg-foot"><button class="btn primary" id="datago" type="button">Register</button></div>
+      <div class="dlg-foot"
+        ><button class="btn" type="button" data-dlg-cancel>Cancel</button
+        ><button class="btn primary" id="datago" type="button">Add</button></div
+      >
     </dialog>
     <dialog id="bye" class="small">
       <div class="dlg-head"><b>Log out</b></div>
@@ -1272,28 +1283,29 @@
         ><p id="bye-text" style="margin: 0 0 10px; line-height: 1.6"></p
       ></div>
       <div class="dlg-foot"
-        ><button class="btn" id="bye-cancel" type="button">Stay</button
+        ><button class="btn" id="bye-cancel" type="button">Cancel</button
         ><button class="btn primary" id="bye-ok" type="button">Log out</button></div
       >
     </dialog>
     <dialog id="guide" class="small">
       <div class="dlg-head"
         ><b>Glossary</b><span class="spacer" style="flex: 1"></span
-        ><button class="btn" id="guideclose" type="button">Close</button></div
-      >
+        ><button class="xbtn ghost dlg-x" id="guideclose" type="button" aria-label="Close" title="Close"
+          ><svg class="ic"><use href="#i-close" /></svg></button
+      ></div>
       <div class="dlgbody" style="padding: 6px 22px 18px"
         ><dl class="gloss">
-          <dt>Run</dt><dd>One training session. Each one is a row under Runs.</dd> <dt>Recipe</dt
+          <dt>Run</dt><dd>One training session. Each one is a row on the Training page.</dd> <dt>Recipe</dt
           ><dd
-            >The saved list of choices for one training run: which model, which examples, how long. Make one under
-            Create recipe.</dd
+            >The saved list of choices for one training run: which model, which examples, how long. Make one with New
+            training job on the Training page.</dd
           >
           <dt>Fine-tuning</dt
           ><dd
             >Teaching a model that already exists more about your subject or your style, instead of building one from
             nothing.</dd
           >
-          <dt>Tokenised data</dt
+          <dt>Tokenized data</dt
           ><dd
             >Your examples turned into the numbers a model reads. It is done once, with Tokenization, and reused by
             every run.</dd
@@ -1306,8 +1318,8 @@
           <dt>QLoRA</dt><dd>LoRA with the original model squeezed to 4 bits, so it needs much less memory.</dd>
           <dt>Method (DDP, FSDP2, HSDP, Pipeline)</dt
           ><dd
-            >How the model is spread over the GPUs. QLoRA is the usual start. The Create recipe page says when each of
-            the others fits.</dd
+            >How the model is spread over the GPUs. QLoRA is the usual start. The New training job dialog says when each
+            of the others fits.</dd
           >
           <dt>Step</dt><dd>One update of the model from one batch of examples. A run is a number of steps.</dd>
           <dt>Validation data and eval loss</dt
@@ -1336,8 +1348,10 @@
         <label class="muted" style="display: flex; align-items: center; gap: 6px"
           ><input type="checkbox" id="follow" checked /> follow</label
         >
-        <button class="btn" id="copylog">Copy</button><button class="btn" id="closelog">Close</button></div
-      >
+        <button class="btn" id="copylog">Copy</button
+        ><button class="xbtn ghost dlg-x" id="closelog" type="button" aria-label="Close" title="Close"
+          ><svg class="ic"><use href="#i-close" /></svg></button
+      ></div>
       <div class="logpath" id="logpath" hidden
         ><span class="muted">Stored on the cluster at</span> <code id="logfile"></code
         ><button class="btn" id="copypath" title="Copy the path">Copy path</button></div

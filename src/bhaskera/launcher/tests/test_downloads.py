@@ -758,3 +758,59 @@ def test_delete_removes_files_only_inside_the_run_folder(launcher, tmp_path, mon
     assert L.launch({"kind": "dataset", "action": "list"})["datasets"] == []
     with pytest.raises(launch.LaunchError):
         L.launch({"kind": "dataset", "action": "delete", "name": "mine", "version": 1})
+
+
+def test_a_failed_download_can_be_dismissed_alone_and_a_restart_needs_room_only_for_the_rest(world, tmp_path, monkeypatch):
+    m = dl.Manager(popen=lambda cmd, **kw: Proc(Path(cmd[cmd.index("--target") + 1]), 1, lines=["error: connection reset"]))
+    m.start_download("model", "a/b", "main", str(tmp_path / "t1"), name="n", info_fn=lambda *a: info(*a, size=10))
+    failed = wait_for(m, ("done", "failed"))
+    assert failed["state"] == "failed" and failed["name"] == "n"
+    m.start_download("model", "a/c", "main", str(tmp_path / "t2"), info_fn=lambda *a: info(*a, size=10))
+    other = wait_for(m, ("done", "failed"))
+    assert [t["id"] for t in m.clear(failed["id"])] == [other["id"]]          # only that one is forgotten
+    asked = []
+    monkeypatch.setattr(dl.diskguard, "require", lambda path, need, what, margin=1.0: asked.append(need))
+    part = tmp_path / "t3"
+    (part / ".cache" / "huggingface").mkdir(parents=True)                      # an earlier download of it stopped part way
+    (part / "w.bin").write_bytes(b"x" * 60)                                    # 60 of 100 bytes already there
+    m.start_download("model", "a/d", "main", str(part), info_fn=lambda *a: info(*a, size=100))
+    assert asked == [40]
+
+
+def test_a_gguf_only_repository_is_refused_before_anything_downloads(world):
+    files = lambda *names: lambda *a: NS(siblings=[NS(rfilename=n, size=10) for n in names], gated=False, private=False,    # noqa: E731
+                                         card_data=None, sha="x")
+    with pytest.raises(dl.DownloadError, match="only GGUF files.*for example Qwen/Qwen3-8B$"):
+        dl.preview("model", "Qwen/Qwen3-8B-GGUF", None, info_fn=files("README.md", "Qwen3-8B-Q4_K_M.gguf"))
+    assert dl.preview("model", "a/b", None, info_fn=files("config.json", "model.safetensors", "extra.gguf"))["files"] == 2
+    assert dl.preview("dataset", "a/b", None, info_fn=files("data.gguf"))["files"] == 1                    # datasets are not checked
+
+
+def test_other_copies_of_the_weights_are_left_out_of_a_model_with_safetensors(world):
+    files = lambda *pairs: lambda *a: NS(siblings=[NS(rfilename=n, size=z) for n, z in pairs], gated=False, private=False,     # noqa: E731
+                                         card_data=None, sha="x")
+    llama = files(("config.json", 1), ("model-00001.safetensors", 130), ("original/consolidated.00.pth", 130), ("pytorch_model.bin", 5),
+                  ("pytorch_model.bin.index.json", 1))
+    p = dl.preview("model", "meta-llama/Llama-3.3-70B-Instruct", None, info_fn=llama)
+    assert p["bytes"] == 132 and p["skipped_bytes"] == 135 and p["files"] == 3
+    old = files(("config.json", 1), ("pytorch_model.bin", 50))                 # no safetensors: the .bin weights are the model
+    assert dl.preview("model", "a/b", None, info_fn=old)["bytes"] == 51
+    assert dl.skip_patterns("dataset", ["x.safetensors", "y.bin"]) == []
+
+
+def test_models_shared_on_the_cluster_are_listed_but_never_deletable(world, tmp_path, monkeypatch):
+    shared = tmp_path / "shared-models" / "Qwen3-14B"
+    shared.mkdir(parents=True)
+    (shared / "config.json").write_text('{"architectures": ["Qwen3ForCausalLM"]}')
+    (shared / "model.safetensors").write_bytes(b"0" * 10)
+    kit = tmp_path / "kit"
+    (kit / "recipes").mkdir(parents=True)
+    (kit / "submit.sh").write_text("")
+    L = launch.Launcher(kit, runs=lambda: [], env={"BHASKERA_MODELS": str(shared.parent)})
+    row = [m for m in L._model_dirs() if m["source"] == "shared"][0]
+    assert row["path"] == str(shared) and row["name"] == "Qwen3-14B" and not row["deletable"]
+    L.launch({"kind": "modeldir", "action": "edit", "path": str(shared), "name": "Qwen 14B", "note": "for the helpdesk"})
+    assert L._model_dirs()[0]["name"] == "Qwen 14B"                   # a name and note of your own, the shared files untouched
+    with pytest.raises(launch.LaunchError, match="cannot be deleted"):
+        L.launch({"kind": "modeldir", "action": "delete", "path": str(shared), "confirm": "Qwen3-14B"})
+    assert shared.is_dir()

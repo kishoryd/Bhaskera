@@ -195,8 +195,7 @@ function renderDeploy() {
     );
   });
   if (!eps.length && dc.all)
-    $("#deprows").innerHTML =
-      '<tr><td colspan="6" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>';
+    $("#deprows").innerHTML = emptyRow(6, "No endpoints match", "Clear the filter to see all of them.");
   else
     $("#deprows").innerHTML = pageOf("dep", eps)
       .map(function (r) {
@@ -350,8 +349,7 @@ function renderDeploy() {
     return (RDF.tab === "all" || x.k === RDF.tab) && (!rq || x.n.toLowerCase().indexOf(rq) >= 0);
   });
   if (!ready.length && rc.all) {
-    $("#readyrows").innerHTML =
-      '<tr><td colspan="4" class="muted" style="text-align:center;padding:22px">Nothing matches the filter.</td></tr>';
+    $("#readyrows").innerHTML = emptyRow(4, "No models match", "Clear the filter to see all of them.");
     return;
   }
   $("#readyrows").innerHTML = pageOf("ready", ready)
