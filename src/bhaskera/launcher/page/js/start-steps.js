@@ -519,8 +519,8 @@ $("#startfields").addEventListener("change", function (e) {
   } else if (e.target.classList.contains("svin")) {
     svRead(e.target);
     if (e.target.id === "f-gpus" && launchForm.sv.tp && launchForm.sv.gpus % launchForm.sv.tp) launchForm.sv.tp = "";
-    if (/^f-(engine|gpus|tp|snodes|4bit)$/.test(e.target.id)) launchForm.svOwn = true;
-    if (/^f-(engine|gpus|tp|snodes|servers|4bit|sctx|trust)$/.test(e.target.id)) {
+    if (/^f-(engine|gpus|tp|snodes|quant)$/.test(e.target.id)) launchForm.svOwn = true;
+    if (/^f-(engine|gpus|tp|snodes|servers|quant|sctx|trust)$/.test(e.target.id)) {
       var fid = e.target.id;
       renderStart();
       var fe = $("#" + fid);

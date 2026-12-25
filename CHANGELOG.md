@@ -88,6 +88,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   main button names what it does (Start training, Start benchmark, Register model, …) and says why when it is
   greyed out, Check first shows only where there is something to check, empty tables read the same everywhere,
   one spelling (tokenize), Delete for things that are deleted, and small dialogs fit their content.
+- Start inference offers the speculative method (n-gram, or MTP when the model has a draft layer) and 8-bit
+  weights for vLLM, and the suggested setup says when 8-bit weights need fewer GPUs.
 
 **Serving**
 
