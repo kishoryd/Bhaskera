@@ -39,6 +39,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   Before, a model whose own limit is longer than the memory holds did not start.
 - Stop in the chat now stops the Transformers engine at once. Before, it kept writing the answer to its end and the
   next question waited for it.
+- Start another model, in the chat, checks the model's size first and starts it with the engine, nodes and GPUs it
+  needs, as Start inference does. A model too large for this cluster is not started.
 
 **Serving**
 

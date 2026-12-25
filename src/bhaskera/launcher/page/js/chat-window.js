@@ -291,7 +291,25 @@ function startCompare() {
       refresh();
     } else toast("Not started: " + (err || "see the Jobs list"), { ms: 9000 });
   };
-  postLaunch(f)
+  /* the same size check as Start inference: the engine, nodes and GPUs this model needs, or no start when nothing here can run it */
+  var ask = { kind: "tool", tool: "recommend", serve: true };
+  if (f.model) ask.model = f.model;
+  else ask.run = f.run;
+  postLaunch(ask)
+    .then(function (x) {
+      var u = x.j && x.j.ok && x.j.data ? x.j.data.use : undefined;
+      if (u === null) throw new Error("too large: nothing here can run this model");
+      if (u) {
+        if (u.engine !== "ray") f.engine = u.engine;
+        if (u.nodes > 1) f.nodes = String(u.nodes);
+        else if (u.gpus > 1) {
+          f.gpus = u.gpus;
+          f.tensor_parallel = u.gpus;
+        }
+        if (u.four_bit) f.four_bit = true;
+      }
+      return postLaunch(f);
+    })
     .then(function (r) {
       var j = r.j || {};
       if (j.error) return done(null, j.error);
@@ -313,8 +331,8 @@ function startCompare() {
         };
       look();
     })
-    .catch(function () {
-      done(null, "the page could not reach the hub");
+    .catch(function (e) {
+      done(null, e && e.message ? e.message : "the page could not reach the hub");
     });
 }
 function setMode(m) {
