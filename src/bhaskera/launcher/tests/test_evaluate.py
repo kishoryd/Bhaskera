@@ -24,7 +24,7 @@ class FakeHarness:
     def __init__(self):
         self.calls = []
 
-    def simple_evaluate(self, model, model_args, tasks, num_fewshot, batch_size, limit, device, log_samples):
+    def simple_evaluate(self, model, model_args, tasks, num_fewshot, batch_size, limit, device, log_samples, **kw):
         self.calls.append((model, model_args, tasks, limit, batch_size))
         self.backends = getattr(self, "backends", []) + [model]
         return TUNED if "peft=" in model_args else BASE
@@ -285,3 +285,36 @@ def test_the_benchmark_never_asks_the_hub_for_kernels(monkeypatch):
     except ev.EvalError:                   # the harness itself may be missing here
         pass
     assert os.environ["USE_HUB_KERNELS"] == "NO"
+
+
+class _Entry:
+    def __init__(self, kind, task=None, tags=()):
+        self.kind = type("K", (), {"name": kind})()
+        self.cfg = {"task": task} if task is not None else {}
+        self.tags = set(tags)
+
+
+class _Index:
+    task_index = {"arc_easy": _Entry("TASK"), "mmlu": _Entry("GROUP", ["mmlu_stem", "mmlu_other"]),
+                  "mmlu_stem": _Entry("GROUP", ["mmlu_stem_tasks"]), "mmlu_other": _Entry("GROUP", ["mmlu_other_tasks"]),
+                  **{f"s{i}": _Entry("TASK", tags=["mmlu_stem_tasks"]) for i in range(19)},
+                  **{f"o{i}": _Entry("TASK", tags=["mmlu_other_tasks"]) for i in range(38)},
+                  "mmlu_stem_tasks": _Entry("TAG"), "mmlu_other_tasks": _Entry("TAG")}
+
+
+def test_a_quick_check_asks_about_the_limit_in_all_for_a_group():
+    assert ev.leaf_count(_Index, "mmlu") == 57 and ev.leaf_count(_Index, "arc_easy") == 1 and ev.leaf_count(_Index, "nope") == 1
+    assert ev.split_limit(["arc_easy", "mmlu"], 200, _Index) == {200: ["arc_easy"], 4: ["mmlu"]}      # 57 x 4 = 228, not 9,183
+    assert ev.split_limit(["mmlu"], None, _Index) == {None: ["mmlu"]}
+
+
+def test_a_split_run_joins_its_results():
+    fake = FakeHarness()
+    out = ev.evaluate_model(fake, "pretrained=/m", ["arc_easy", "mmlu"], 200, None, "auto", task_manager=_Index)
+    assert [c[3] for c in fake.calls] == [200, 4] and set(out["results"]) >= set(BASE["results"])
+
+
+def test_the_real_task_index_counts_mmlu_subjects():
+    tasks = pytest.importorskip("lm_eval.tasks")
+    tm = tasks.TaskManager()
+    assert ev.leaf_count(tm, "mmlu") == 57 and ev.leaf_count(tm, "arc_easy") == 1

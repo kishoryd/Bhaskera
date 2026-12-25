@@ -73,6 +73,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   `top_k` and others) and names them, instead of ignoring them. Default values that client libraries send are accepted.
 - A training run that runs out of GPU memory stops at once. Ray used to retry it twice, reloading the model each time
   only to run out again on the same step. Other worker failures keep the `--max-failures` retries.
+- The "200 · quick check" on MMLU and other grouped tests asks about 200 questions in all. The limit used to apply to
+  each subject, so MMLU asked 9,183.
 
 **Serving**
 

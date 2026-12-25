@@ -256,12 +256,66 @@ def check_tasks(names: list[str], known: Optional[list[str]] = None, include: Op
         raise EvalError("; ".join(lines))
 
 
+def leaf_count(task_manager, name: str, _seen=None) -> int:
+    """How many single tasks a task name runs: 1 for a task, the sum of its parts for a group (MMLU: 57). The harness
+    applies --limit to each of them, so a group needs a smaller limit. Anything unreadable counts as 1."""
+    try:
+        idx = task_manager.task_index
+        entry = idx.get(name)
+        kind = getattr(getattr(entry, "kind", None), "name", "")
+        seen = _seen if _seen is not None else set()
+        if entry is None or name in seen:
+            return 1
+        seen.add(name)
+        if kind == "GROUP":
+            parts = (entry.cfg or {}).get("task") or []
+            parts = parts if isinstance(parts, list) else [parts]
+            return max(1, sum(leaf_count(task_manager, p, seen) if isinstance(p, str) else 1 for p in parts))
+        if kind == "TAG":
+            return max(1, sum(1 for e in idx.values()
+                              if name in (e.tags or ()) and getattr(e.kind, "name", "") in ("TASK", "PY_TASK")))
+    except Exception:  # noqa: BLE001 - a wrong count only changes how many questions a quick check asks
+        return 1
+    return 1
+
+
+def split_limit(tasks: list[str], limit: Optional[int], task_manager) -> dict:
+    """{limit per single task: [task names]} so that each name asks about ``limit`` questions in all, not per part."""
+    if not limit or task_manager is None:
+        return {limit: list(tasks)}
+    out: dict = {}
+    for t in tasks:
+        out.setdefault(max(1, -(-int(limit) // leaf_count(task_manager, t))), []).append(t)
+    return out
+
+
+def _merge_results(parts: list[dict]) -> dict:
+    """One harness result from several runs over different tasks: their per-task tables joined."""
+    out = dict(parts[0])
+    for part in parts[1:]:
+        for k, v in part.items():
+            if isinstance(v, dict) and isinstance(out.get(k), dict):
+                out[k] = {**out[k], **v}
+            elif k not in out:
+                out[k] = v
+    return out
+
+
 def evaluate_model(evaluator, args: str, tasks: list[str], limit: Optional[int], num_fewshot: Optional[int],
                    batch_size: str, device: Optional[str] = None, task_manager=None, log_samples: bool = False, backend: str = "hf") -> dict:
-    """One benchmark run; returns the harness' full result dict. backend "local-completions" asks a vLLM server instead of loading the model."""
+    """One benchmark run; returns the harness' full result dict. backend "local-completions" asks a vLLM server instead of loading the model.
+    With a limit, a group such as MMLU shares it among its parts (200 in all, not 200 for each of 57 subjects)."""
+    if limit and task_manager is None:
+        try:
+            from lm_eval.tasks import TaskManager
+            task_manager = TaskManager()
+        except Exception:  # noqa: BLE001 - no index: the limit applies per part, as the harness does
+            task_manager = None
     extra = {"task_manager": task_manager} if task_manager is not None else {}
-    return evaluator.simple_evaluate(model=backend, model_args=args, tasks=tasks, num_fewshot=num_fewshot, batch_size=batch_size,
-                                     limit=limit, device=device, log_samples=log_samples, **extra)
+    runs = [evaluator.simple_evaluate(model=backend, model_args=args, tasks=names, num_fewshot=num_fewshot, batch_size=batch_size,
+                                      limit=lim, device=device, log_samples=log_samples, **extra)
+            for lim, names in split_limit(tasks, limit, task_manager).items()]
+    return runs[0] if len(runs) == 1 else _merge_results(runs)
 
 
 def sample_records(task: str, samples: list[dict], metric: str, filt: Optional[str] = None) -> list[dict]:
