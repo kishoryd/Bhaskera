@@ -167,3 +167,12 @@ def test_speculative_method_and_8_bit_weights(tmp_path):
     for bad in ({"engine": "vllm", "speculative": "eagle"}, {"engine": "vllm", "fp8": True, "four_bit": True}):
         with pytest.raises(launch.LaunchError):
             form(**bad)
+
+
+def test_models_whose_code_cannot_be_compiled_start_eagerly(tmp_path):
+    from bhaskera.launcher import serve_vllm
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "sarvam_moe"}))
+    assert "--enforce-eager" in serve_vllm.build_command("py", str(tmp_path), None, 1, trust_remote_code=True)
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "qwen3"}))
+    assert "--enforce-eager" not in serve_vllm.build_command("py", str(tmp_path), None, 1)
+    assert "--enforce-eager" not in serve_vllm.build_command("py", str(tmp_path / "missing"), None, 1)

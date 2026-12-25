@@ -222,6 +222,20 @@ def has_mtp(model: str) -> bool:
     return False
 
 
+# Model types vLLM runs through its Transformers backend with the model's own code, where that code cannot be compiled
+# (Sarvam-30B calls a deprecated transformers helper that warns, and torch.compile stops at the warning). They run eagerly.
+EAGER = ("sarvam_moe",)
+
+
+def needs_eager(model: str) -> bool:
+    """True when the model's own code breaks vLLM's torch.compile, so the server must start with --enforce-eager."""
+    try:
+        cfg = json.loads((Path(model) / "config.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return cfg.get("model_type") in EAGER
+
+
 def model_media(model: str, trust_remote_code: bool = False) -> list[str]:
     """What files a model folder reads, from its config: image and video for a vision tower, audio for an audio tower."""
     try:
@@ -263,6 +277,8 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
         cmd += ["--enable-lora", "--lora-modules", f"{TUNED_NAME}={adapter}", "--max-lora-rank", str(max(8, adapter_rank(adapter)))]
     if trust_remote_code:
         cmd.append("--trust-remote-code")
+    if needs_eager(model):
+        cmd.append("--enforce-eager")
     if reasoning_parser:
         cmd += ["--reasoning-parser", reasoning_parser]
     if fp8 and four_bit:
