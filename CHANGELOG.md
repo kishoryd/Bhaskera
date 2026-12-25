@@ -80,6 +80,10 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - vLLM servers take `--fp8` (8-bit weights made while loading: half the memory, so a 72B model fits one node) and
   `--speculative mtp` for models that ship extra prediction layers; `--speculative` alone still guesses from the
   conversation. The suggested setup now also gives the smallest 8-bit setup and whether the model can use MTP.
+- The page no longer flickers: the cluster grid and the job panel are redrawn only when something changed (focus
+  stays on the button you were on), a loading placeholder appears only when data takes longer than 300 ms, the
+  content keeps its width whether a page scrolls or not, Home holds its height while its lists load, the GPU count
+  keeps its width, and every page title sits at the same height.
 
 **Serving**
 

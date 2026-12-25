@@ -302,6 +302,20 @@
   cursor: pointer;
   min-width: 0;
 }
+.hlist li.hph {
+  cursor: default;
+}
+.hlist li.hph .hm b,
+.hlist li.hph .hm span {
+  display: block;
+  width: 40%;
+  background: var(--l2);
+  color: transparent;
+}
+.hlist li.hph .hm span {
+  width: 25%;
+  margin-top: 4px;
+}
 .hlist li:last-child {
   border-bottom: 0;
 }
@@ -580,6 +594,9 @@
 }
 .phead.phbtn::before {
   flex-basis: 100%;
+}
+.phead.phbtn > div:first-child {
+  align-self: flex-start; /* the title sits at the same height on every page, buttons or not */
 }
 .phact {
   display: flex;

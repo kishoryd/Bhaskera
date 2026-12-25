@@ -466,7 +466,12 @@ function renderMenus() {
         })
         .join("") +
       "</ul>"
-    : '<div class="hempty">No models or datasets yet.</div>';
+    : pathOpts
+      ? '<div class="hempty">No models or datasets yet.</div>'
+      : /* still asking: rows of the list's own height, so the card does not grow when they arrive */
+        '<ul class="hlist" aria-busy="true">' +
+        new Array(6).join('<li class="hph"><div class="hm"><b>&nbsp;</b><span>&nbsp;</span></div></li>') +
+        "</ul>";
 }
 document.addEventListener("click", function (e) {
   var t = e.target,

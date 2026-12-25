@@ -879,14 +879,33 @@ function drawPanel(refresh) {
   var tabs = jtabs(r);
   if (tabs.indexOf(JS.ptab) < 0) JS.ptab = "Summary";
   if (refresh && $("#panel .pbody") && $("#panel").getAttribute("data-for") === String(r.id)) {
+    /* each part is replaced only when it changed, without its entry animation, and focus stays where it was */
+    var pb = $("#panel .pbody");
+    pb.classList.add("settled");
     if (JS.ptab !== "Logs" && JS.ptab !== "Metrics") {
-      var pb = $("#panel .pbody"),
-        top = pb.scrollTop;
-      pb.innerHTML = jbody(r);
-      pb.scrollTop = top;
+      var body = jbody(r);
+      if (pb._h !== body) {
+        var top = pb.scrollTop;
+        pb.innerHTML = body;
+        pb._h = body;
+        pb.scrollTop = top;
+      }
     }
-    $("#panel .pfoot").innerHTML = jactions(r);
-    $("#panel .phd .st").outerHTML = jTag(r);
+    var pf = $("#panel .pfoot"),
+      acts = jactions(r);
+    if (pf._h !== acts) {
+      var foc = pf.contains(document.activeElement) ? document.activeElement.textContent : null;
+      pf.innerHTML = acts;
+      pf._h = acts;
+      if (foc != null)
+        [].some.call(pf.querySelectorAll("button"), function (b) {
+          if (b.textContent === foc) b.focus();
+          return b.textContent === foc;
+        });
+    }
+    var tag = jTag(r),
+      st = $("#panel .phd .st");
+    if (st && st.outerHTML !== tag) st.outerHTML = tag;
     var rs = jreason(r),
       rb = $("#panel .prsn");
     if (rb && rb._h !== rs) {

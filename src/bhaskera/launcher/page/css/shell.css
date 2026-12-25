@@ -743,6 +743,7 @@ main {
 .content {
   height: 100%;
   overflow: auto;
+  scrollbar-gutter: stable; /* the width stays the same whether a page scrolls or not */
   min-width: 0;
   container-type: inline-size;
   container-name: content;
@@ -992,6 +993,9 @@ main {
   animation: cgrow var(--slow) var(--in) both;
   transition: width var(--slow) var(--std);
 }
+.dt tbody tr:not(.in) .meter i {
+  animation: none; /* a refresh moves the bar; it grows from nothing only when the row first appears */
+}
 .cnodes {
   min-width: 0;
   overflow: hidden;
@@ -1119,6 +1123,9 @@ main {
   box-shadow: inset 0 0 0 1px var(--bdi);
   animation: cfadeonly var(--slow) var(--std) both;
 }
+.ngrid.drawn .nd {
+  animation: none;
+}
 .nd.me {
   background: var(--ac);
   box-shadow: none;
@@ -1161,4 +1168,11 @@ main {
   font-weight: 400;
   color: var(--tx);
   font-family: var(--mono);
+}
+
+/* the GPU count in the header keeps its width while it loads, so the icons beside it stay put */
+#cfree {
+  display: inline-block;
+  min-width: 17ch;
+  font-variant-numeric: tabular-nums;
 }
