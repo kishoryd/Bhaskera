@@ -15,9 +15,11 @@ def m(params, layers=40, kv=8, hd=128, **kw):
     return {"name": "m", "params_b": params, "layers": layers, "kv_heads": kv, "head_dim": hd, **kw}
 
 
-def test_default_is_ray_for_a_model_that_fits_with_a_short_conversation_and_few_users():
+def test_default_is_vllm_for_a_text_model_that_fits_one_node_even_for_one_person():
     r = serve_pick.pick(m(14), 4096, 1, have=ALL)
-    assert r["engine"] == "ray" and r["nodes"] == 1 and "keeps every feature" in " ".join(r["why"])
+    assert r["engine"] == "vllm" and r["nodes"] == 1 and "even for one person" in " ".join(r["why"])
+    no_vllm = serve_pick.pick(m(14), 4096, 1, have={"ray": True, "transformers": True, "vllm": False})
+    assert no_vllm["engine"] == "ray" and no_vllm["fallback_from"] == "vllm"
 
 
 def test_multimodal_always_ray():
@@ -213,7 +215,7 @@ def test_an_omni_model_is_found_under_the_name_of_its_thinker(tmp_path, vllm_env
 
 def test_the_suggestion_for_small_large_and_impossible_models(tmp_path, vllm_env):
     small = serve_pick.advise(_model(tmp_path / "s", "ListedForCausalLM", 30), prof=_profile())
-    assert small["use"] == {"engine": "ray", "four_bit": False, "nodes": 1, "gpus": 1} and small["vllm"] == {"nodes": 1, "gpus": 1}
+    assert small["use"] == {"engine": "vllm", "four_bit": False, "nodes": 1, "gpus": 1} and small["ray"] == {"nodes": 1, "gpus": 1}
     assert serve_pick.advise(str(tmp_path / "s"), share=True, prof=_profile())["use"]["engine"] == "vllm"
     two = serve_pick.advise(_model(tmp_path / "t", "ListedForCausalLM", 100), prof=_profile())
     assert two["use"]["gpus"] == 2 and two["use"]["nodes"] == 1

@@ -14,8 +14,8 @@ The rules (the memory figures are estimates: weights 2 bytes a parameter, the ke
 
 1. A model that takes images, video or audio: ``ray`` (the others serve text only here).
 2. A model whose weights do not fit the GPUs of one node: ``vllm`` over as many nodes as needed.
-3. Otherwise, when the conversation is long (32,000 tokens or more, or the key/value cache of one conversation takes over 8 % of a GPU) or there are many users (8 or more): ``vllm``.
-4. Otherwise ``ray``: a model that fits a GPU, a short conversation and a few users need no batching, and Ray Serve keeps every feature.
+3. Otherwise ``vllm``: it answers faster even for one person (2.4 s against 47 s for 16 people in the docs' test), and much faster for long
+   conversations and many users. Ray Serve stays the choice for comparing the tuned and the base model side by side.
 
 If the engine the rules pick is not installed, the answer says so and falls back to the best one that is. Nothing here was benchmarked on this cluster: it is
 an informed starting point, and the vLLM and Ray Serve numbers in the docs are from a 0.6B test model.
@@ -93,11 +93,10 @@ def pick(model: dict, context_len: int = 4096, users: int = 1, gpus_per_node: in
                    "(vLLM) uses that memory far better than Ray Serve's plain cache, and holds more conversations at once")
     if users >= MANY_USERS:
         why.append(f"{users} users at once: continuous batching (vLLM) answers them together on a GPU, where Ray Serve answers one question per copy at a time")
-    if long_conv or users >= MANY_USERS:
-        out["engine"] = "vllm"
-        return _finish(out, have, why)
-    why.append("the model fits one node's GPUs, the conversation is short and the users are few: Ray Serve needs no batching and keeps every feature "
-               "(images, video, audio, tuned / base / both)")
+    if not (long_conv or users >= MANY_USERS):
+        why.append("the model fits one node's GPUs: vLLM answers faster than Ray Serve even for one person; choose Ray Serve to compare the tuned "
+                   "and the base model side by side")
+    out["engine"] = "vllm"
     return _finish(out, have, why)
 
 
