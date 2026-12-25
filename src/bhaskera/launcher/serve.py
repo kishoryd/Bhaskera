@@ -333,6 +333,8 @@ class ModelHost:
             gen["eos_token_id"] = self.stop_ids                  # end of the turn, not only end of text (Qwen2.5-Omni ran on past <|im_end|>)
         if sampling:
             gen.update(temperature=req["temperature"], top_p=req["top_p"])
+        stop = threading.Event()                  # set when the caller goes away (Stop on the page): generation ends at the next token
+        gen["stopping_criteria"] = [_StopWhen(stop, torch)]
         use_adapter = req["use_adapter"] or not self.has_adapter
         errors: list[BaseException] = []
         made: list[int] = []
@@ -350,13 +352,26 @@ class ModelHost:
         with self.lock:
             worker = threading.Thread(target=run, daemon=True)
             worker.start()
-            for piece in streamer:
-                yield piece
-            worker.join()
+            try:
+                for piece in streamer:
+                    yield piece
+            finally:                              # also when the caller stopped reading: the GPU is free before the next question
+                stop.set()
+                worker.join()
         if errors:
             raise RuntimeError(str(errors[0])[:300])
         if made and made[0] >= req["max_tokens"]:
             asked["finish"] = "length"                            # cut at the longest answer allowed, not finished
+
+
+class _StopWhen:
+    """A stopping criterion of generate(): stop every sequence once the event is set."""
+
+    def __init__(self, event: threading.Event, torch):
+        self.event, self.torch = event, torch
+
+    def __call__(self, input_ids, scores, **kwargs):
+        return self.torch.full((input_ids.shape[0],), self.event.is_set(), dtype=self.torch.bool, device=input_ids.device)
 
 
 def _is_thought(piece: str) -> bool:

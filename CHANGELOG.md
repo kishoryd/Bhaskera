@@ -37,6 +37,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   Before, a shared model left the second GPU of a node idle.
 - vLLM fits the context length to the GPU memory when none is chosen (`--max-model-len auto`, vLLM 0.12 and newer).
   Before, a model whose own limit is longer than the memory holds did not start.
+- Stop in the chat now stops the Transformers engine at once. Before, it kept writing the answer to its end and the
+  next question waited for it.
 
 **Serving**
 

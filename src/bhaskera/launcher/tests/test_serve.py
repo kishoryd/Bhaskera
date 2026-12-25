@@ -205,3 +205,17 @@ def test_health_reports_metrics_and_replica_states():
         assert json.loads(_call(failing, "GET", "/health")[1])["metrics"]["errors"] == 1
     finally:
         failing.shutdown()
+
+
+def test_stop_ends_a_transformers_answer_at_the_next_token():
+    import threading
+    torch = pytest.importorskip("torch")
+    from transformers import LlamaConfig, LlamaForCausalLM
+    m = LlamaForCausalLM(LlamaConfig(vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=1, num_attention_heads=2,
+                                     num_key_value_heads=2)).eval()
+    ids, stop = torch.tensor([[1, 2, 3]]), threading.Event()
+    run = lambda: m.generate(ids, max_new_tokens=12, do_sample=False, stopping_criteria=[serve._StopWhen(stop, torch)],    # noqa: E731
+                             pad_token_id=0, eos_token_id=None).shape[1] - 3
+    assert run() == 12
+    stop.set()
+    assert run() == 1
