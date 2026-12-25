@@ -22,6 +22,9 @@ function renderChat() {
     }),
     ready = sj.filter(function (j) {
       return j.serve && j.serve.ready;
+    }),
+    queued = (state.jobs || []).filter(function (j) {
+      return j.kind === "serve" && j.state === "PENDING" && !j.share;
     });
   var info = $("#chat-info"),
     live = $("#chat-live");
@@ -48,22 +51,34 @@ function renderChat() {
                 .join(", #"),
             ) +
             ". Loading takes a few minutes. Then an Open chat button appears here."
-          : shared.length
-            ? "<b>" +
+          : queued.length
+            ? "<b>Waiting in the queue: " +
+              esc(queued.map(jobLabel).join(", ")) +
+              "</b>Job #" +
               esc(
-                shared
+                queued
                   .map(function (j) {
-                    return j.share;
+                    return j.id;
                   })
-                  .filter(function (n, i, a) {
-                    return a.indexOf(n) === i;
-                  })
-                  .join(", "),
+                  .join(", #"),
               ) +
-              ' is shared with API keys</b>People and programs use it through the gateway. To chat here, start a model with Chat on this dashboard.<div class="actions" style="justify-content:flex-start;margin-top:12px">' +
-              shareLink("btn small") +
-              "</div>"
-            : "<b>No endpoint is running</b>Use Start inference to load a model.") +
+              ". Slurm starts it when nodes are free; then the model loads and an Open chat button appears here."
+            : shared.length
+              ? "<b>" +
+                esc(
+                  shared
+                    .map(function (j) {
+                      return j.share;
+                    })
+                    .filter(function (n, i, a) {
+                      return a.indexOf(n) === i;
+                    })
+                    .join(", "),
+                ) +
+                ' is shared with API keys</b>People and programs use it through the gateway. To chat here, start a model with Chat on this dashboard.<div class="actions" style="justify-content:flex-start;margin-top:12px">' +
+                shareLink("btn small") +
+                "</div>"
+              : "<b>No endpoint is running</b>Use Start inference to load a model.") +
         "</div>",
     );
     renderDeploy();

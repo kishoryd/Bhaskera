@@ -168,7 +168,10 @@ if [[ "${1:-}" == "eval" || "${1:-}" == "serve" || "${1:-}" == "judge" ]]; then
     for ((i = 1; i <= $#; i++)); do if [[ "${!i}" == "--nodes" ]]; then j=$((i + 1)); NODES="${!j}"; fi; done
     read -r part max gpn cpn net mem gres cons venv <<< "$(python -m bhaskera.launcher.cluster_profile plan "$NODES")"
     if [[ "$what" == "eval" ]]; then hours="${EVAL_HOURS:-2}"; elif [[ "$what" == "judge" ]]; then hours="${JUDGE_HOURS:-2}"; else hours="${SERVE_HOURS:-2}"; fi
-    [[ "$max" != "-" ]] && (( hours > ${max%.*} )) && hours=${max%.*}
+    if [[ "$max" != "-" ]] && (( hours > ${max%.*} )); then
+        echo "time limit: ${max%.*} h instead of ${hours} h, the longest a job of ${NODES} node(s) may run on partition ${part}"
+        hours=${max%.*}
+    fi
     EXTRA=(--nodes="$NODES")
     [[ "$part" != "-" ]] && EXTRA+=(--partition="$part")
     [[ "$gpn" != "-" ]]  && EXTRA+=(--gres="$gres")

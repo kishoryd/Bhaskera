@@ -22,6 +22,9 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - A download that fails stays in the Models or Datasets table with the reason, and can be tried again or dismissed.
   Before, it disappeared after a short message. Continuing a stopped download needs disk room only for the part still
   missing.
+- Starting a chat server or a benchmark says the real time limit. When the chosen hours are more than the partition
+  allows for that many nodes, the form and the job's start message say so. A chat server still waiting in the queue is
+  shown as waiting, not as "No endpoint is running".
 
 **Serving**
 

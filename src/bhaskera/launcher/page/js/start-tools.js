@@ -600,12 +600,17 @@ function showSum() {
   }
   var hrs = launchForm.hours === "" ? (p && p.max_hours ? p.max_hours : "") : launchForm.hours;
   if (launchForm.kind === "train") bits.push(hrs ? "up to " + hrs + " h" : "time limit of the partition");
-  else
+  else {
+    /* the partition's own limit wins: submit.sh asks Slurm for no more than it allows */
+    var want = Number(launchForm.hours || o.default_hours || 2),
+      cap = p && p.max_hours && want > p.max_hours ? p.max_hours : 0;
     bits.push(
-      (launchForm.hours || o.default_hours || 2) +
+      (cap || want) +
         " h at most" +
+        (cap ? " (the longest a job of this size may run here)" : "") +
         (launchForm.kind === "serve" ? "; loading takes a few minutes" : ""),
     );
+  }
   el.className = "ssum" + (warn ? " warn" : "");
   el.textContent = bits.join("  ·  ") + slotSay(sq);
 }
