@@ -501,7 +501,12 @@ $("#startfields").addEventListener("click", function (e) {
   }
 });
 $("#startfields").addEventListener("change", function (e) {
-  if (e.target.id === "f-runsel") {
+  if (e.target.id === "f-lang") {
+    launchForm.lang = e.target.value;
+    renderStart();
+    var lg = $("#f-lang");
+    if (lg) lg.focus();
+  } else if (e.target.id === "f-runsel") {
     launchForm.run = e.target.value;
     renderStart();
   } else if (e.target.id === "f-ckpt") {

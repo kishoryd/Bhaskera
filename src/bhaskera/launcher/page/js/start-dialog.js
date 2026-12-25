@@ -217,6 +217,7 @@ function renderStart() {
         '<div class="srow"><label class="lbl req">Tests</label><div class="chips">' +
         testChips(o) +
         "</div>" +
+        langChips() +
         '<div style="margin-top:8px"><input id="f-more" type="text" placeholder="other test names, separated by commas"></div>' +
         evTd(o) +
         (launchForm.own.open

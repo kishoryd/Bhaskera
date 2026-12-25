@@ -53,6 +53,9 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   (`NAME.unfinished-<time>`) and merges into the name you chose. A finished merge, or one still running, is never touched.
 - The merge, clean and split forms show what they really use: one CPU job of at most an hour. Before, they showed the
   GPUs and partition of a training job.
+- The Benchmark form offers Indian-language tests: pick a language (Hindi, Bengali, Telugu, Tamil, Kannada, Malayalam,
+  Marathi, Gujarati, Punjabi, Odia, Assamese or Urdu) and tick Belebele, Global PIQA, Global MMLU or IndicParam. They
+  were already installed but had to be typed by name.
 
 **Serving**
 
