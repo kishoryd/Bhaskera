@@ -16,8 +16,7 @@ echo "creating $DEST with vLLM $VLLM_VERSION (several GB; a few minutes) ..."
 "$DEST/bin/pip" install --upgrade pip --quiet
 "$DEST/bin/pip" install --no-cache-dir "vllm[audio]==$VLLM_VERSION" "ray[cgraph]" vllm-bnb-plugin "transformers>=5.26.0" tiktoken
 # FlashInfer kernels built in advance: compute nodes without nvcc cannot build them (Qwen4 needs them)
-"$DEST/bin/pip" install --no-cache-dir "flashinfer-cubin==$FLASHINFER_VERSION" "flashinfer-jit-cache==$FLASHINFER_VERSION" \
-    --index-url https://flashinfer.ai/whl/cu130 --extra-index-url https://pypi.org/simple
+"$DEST/bin/pip" install --no-cache-dir "flashinfer-jit-cache==$FLASHINFER_VERSION" --extra-index-url https://flashinfer.ai/whl/cu130
 # vLLM 0.36 runs Param2 through its transformers backend, which fails on Param2's own code: put back vLLM 0.35's Param2 model
 PLUGIN="$(dirname "$0")/vllm-plugins/param2"
 [[ -d "$PLUGIN" ]] || PLUGIN="${BHASKERA_HOME:-}/src/slurm/vllm-plugins/param2"
