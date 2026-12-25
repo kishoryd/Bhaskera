@@ -8,6 +8,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 
 **Fixes**
 
+- LoRA on Nemotron-H and other models with Mamba layers: the automatic targets leave out the Mamba out_proj and
+  conv1d, which PEFT refuses, so training no longer stops while the adapters are set up.
 - Restart of a training job now really starts over. Before, it continued from the newest checkpoint, so restarting a
   finished run trained nothing. The old checkpoints are moved to a folder next to them, not deleted.
 - The memory check before training counts gradients and optimizer state for full fine-tuning, so a job that cannot fit
