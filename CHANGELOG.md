@@ -59,6 +59,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - GSM8K shows the score that finds the final number wherever the answer puts it. Before, it showed the strict score,
   which needs the exact `#### 42` layout, so chat models scored near zero even when their maths was right. The saved
   examples match the score shown.
+- A chat server counts only the GPUs it was handed. A judge job gives each of its two servers one GPU; before, each
+  tried to start a copy on both.
 
 **Serving**
 

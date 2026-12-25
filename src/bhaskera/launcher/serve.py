@@ -789,7 +789,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _gpus_on_node() -> int:
-    return int(os.environ.get("SLURM_GPUS_ON_NODE", "1") or 1)
+    """GPUs this server may use: those it was handed in CUDA_VISIBLE_DEVICES (a judge job gives each of its two servers one
+    GPU of the node), else all the GPUs of the node that Slurm gave the job."""
+    seen = [d for d in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if d.strip()]
+    return len(seen) if seen else int(os.environ.get("SLURM_GPUS_ON_NODE", "1") or 1)
 
 
 def _model_and_adapter(args) -> tuple:

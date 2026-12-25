@@ -23,6 +23,7 @@ def used(**kw):
 @pytest.fixture(autouse=True)
 def two_gpus(monkeypatch, tmp_path):
     monkeypatch.setenv("SLURM_GPUS_ON_NODE", "2")
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
     monkeypatch.setenv("BHASKERA_BAD_NODES", str(tmp_path / "bad"))
     monkeypatch.setattr(serve, "SHARE_AS", "")
 
@@ -33,6 +34,13 @@ def two_gpus(monkeypatch, tmp_path):
     ({"gpus": 2, "engine": "vllm"}, (1, 2)), ({"gpus": 2, "engine": "vllm", "nodes": 2}, (2, 0)), ({"gpus": 2, "engine": "transformers"}, (2, 0))])
 def test_gpus_become_copies_or_one_split_copy(given, want):
     assert used(**given) == want
+
+
+def test_a_server_handed_one_gpu_of_the_node_starts_one_copy(monkeypatch):
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")             # how a judge job starts its two servers
+    assert used(engine="vllm") == (0, 0)
+    with pytest.raises(serve._UsageError, match="this node has 1"):
+        used(gpus=2)
 
 
 @pytest.mark.parametrize("given,word", [({"gpus": 3}, "this node has 2"), ({"gpus": 1, "tp": 2}, "shared out"), ({"gpus": 2, "replicas": 2}, "not both"),
