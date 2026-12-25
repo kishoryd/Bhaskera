@@ -797,7 +797,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--share", default="", metavar="NAME", help="let other people use this model under NAME, through bhaskera-gateway and their API keys")
     p.add_argument("--tool-parser", default="auto", metavar="PARSER", help="with --share and vllm: how the model writes tool calls, as a vLLM parser name, or none (default: read from the model)")
     p.add_argument("--reasoning-parser", default="auto", metavar="PARSER", help="vllm: how the model marks its thinking, which is then kept apart from the answer, as a vLLM parser name, or none (default: read from the model)")
-    p.add_argument("--speculative", action="store_true", help="vllm: guess the next words from the conversation; faster when answers repeat it, as in editing code or summarising, but slower for free writing with many people at once")
+    p.add_argument("--speculative", nargs="?", const="ngram", default=None, choices=("ngram", "mtp"),
+                   help="vllm: guess several words at a time. ngram (the default) guesses from the conversation: faster when answers repeat it, as in "
+                        "editing code or summarising. mtp uses the model's own extra prediction layers, for models that ship them")
+    p.add_argument("--fp8", action="store_true", help="vllm: keep the weights in 8 bits (made while loading): half the memory, so fewer GPUs, about the same answers")
     p.add_argument("--cpu-cache", type=int, nargs="?", const=0, default=None, metavar="GIB", help="vllm: keep earlier conversations in this much CPU memory, so that long ones continue faster (without a number: a quarter of the node's memory)")
     return p
 
@@ -872,7 +875,8 @@ def _run_vllm(args, model, adapter, port, tp, nodes) -> int:
     return serve_vllm.run(model, adapter, port, tensor_parallel=gpus_per_copy, pipeline_parallel=nodes,
                           max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
                           four_bit=args.four_bit, replicas=args.replicas, tool_parser=args.tool_parser,
-                          reasoning_parser=args.reasoning_parser, speculative=args.speculative, cpu_cache=args.cpu_cache)
+                          reasoning_parser=args.reasoning_parser, speculative=args.speculative or False, cpu_cache=args.cpu_cache,
+                          fp8=args.fp8)
 
 
 def _check_replicas(replicas: int, gpus_per_copy: int, nodes: int) -> None:
@@ -944,8 +948,14 @@ def _serve(args) -> int:
         print(serve_pick.render(choice, os.path.basename(model.rstrip("/"))), flush=True)
         engine, tp, nodes = choice["engine"], choice["tensor_parallel"], max(nodes, choice["nodes"])
         args.max_len = args.max_len or args.context_len
-    if args.engine != "vllm" and (args.speculative or args.cpu_cache is not None):
-        raise _UsageError("--speculative and --cpu-cache need --engine vllm")
+    if args.engine != "vllm" and (args.speculative or args.cpu_cache is not None or args.fp8):
+        raise _UsageError("--speculative, --cpu-cache and --fp8 need --engine vllm")
+    if args.fp8 and args.four_bit:
+        raise _UsageError("choose --fp8 or --4bit, not both")
+    if args.speculative == "mtp":
+        from .serve_vllm import has_mtp
+        if not has_mtp(model):
+            raise _UsageError("this model has no multi-token prediction layers: use --speculative ngram")
     if engine == "vllm":
         from .serve_vllm import model_problem
         problem = model_problem(model)

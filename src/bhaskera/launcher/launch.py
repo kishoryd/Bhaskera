@@ -1603,11 +1603,18 @@ class Launcher:
 
     def _vllm_args(self, form: dict, engine: str) -> list[str]:
         """The switches only vLLM has."""
-        args = ["--speculative"] if form.get("speculative") is True else []
+        spec = form.get("speculative")
+        if spec not in (None, False, True, "", "ngram", "mtp"):
+            raise LaunchError("speculative decoding is ngram or mtp")
+        args = ["--speculative"] + (["mtp"] if spec == "mtp" else []) if spec else []
         if form.get("cpu_cache") is True:
             args.append("--cpu-cache")
         if args and (_int(form.get("nodes"), "nodes", 1, 64, required=False) or 1) > 1:
             raise LaunchError("speculative decoding and the CPU cache work for a model on one node")
+        if form.get("fp8") is True:
+            if form.get("four_bit") is True:
+                raise LaunchError("choose 8-bit or 4-bit weights, not both")
+            args.append("--fp8")
         if form.get("mix_thinking") is True:
             args += ["--reasoning-parser", "none"]
         if args and engine != "vllm":

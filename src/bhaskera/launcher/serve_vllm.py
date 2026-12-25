@@ -196,6 +196,32 @@ _MIME = {"jpg": "jpeg", "jpeg": "jpeg", "png": "png", "gif": "gif", "webp": "web
          "wav": "wav", "flac": "flac", "mp3": "mpeg", "ogg": "ogg"}
 
 
+SPECULATIVE = ("ngram", "mtp")
+
+
+def speculative_config(method) -> dict:
+    """ngram guesses the next words from the conversation itself; mtp uses the extra prediction layers some models ship
+    (see ``has_mtp``). Neither needs a second model."""
+    method = "ngram" if method is True else method
+    if method == "ngram":
+        return {"method": "ngram", "num_speculative_tokens": 4, "prompt_lookup_max": 4}
+    if method == "mtp":
+        return {"method": "mtp", "num_speculative_tokens": 2}
+    raise VllmError(f"speculative decoding is one of {', '.join(SPECULATIVE)}, not {method}")
+
+
+def has_mtp(model: str) -> bool:
+    """True when the model ships multi-token prediction layers (Qwen3.5 and later, DeepSeek V3, GLM 4.5 and others)."""
+    try:
+        cfg = json.loads((Path(model) / "config.json").read_text())
+    except (OSError, ValueError):
+        return False
+    for c in (cfg, cfg.get("text_config") or {}):
+        if any(int(c.get(k) or 0) > 0 for k in ("mtp_num_hidden_layers", "num_nextn_predict_layers", "num_mtp_modules")):
+            return True
+    return False
+
+
 def model_media(model: str, trust_remote_code: bool = False) -> list[str]:
     """What files a model folder reads, from its config: image and video for a vision tower, audio for an audio tower."""
     try:
@@ -216,7 +242,7 @@ def free_port() -> int:
 def build_command(python: str, model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, max_model_len: int = 0,
                   dtype: str = "bfloat16", gpu_memory: float = 0.90, trust_remote_code: bool = False, extra: Optional[list] = None,
                   pipeline_parallel: int = 1, media: Optional[list] = None, four_bit: bool = False, replicas: int = 0,
-                  reasoning_parser: Optional[str] = None, speculative: bool = False, cpu_cache: int = 0) -> list[str]:
+                  reasoning_parser: Optional[str] = None, speculative=False, cpu_cache: int = 0, fp8: bool = False) -> list[str]:
     """The vLLM server command: the base model under the name ``base`` and, with an adapter, the adapter as ``tuned``."""
     if tensor_parallel < 1:
         raise VllmError("--tensor-parallel must be at least 1")
@@ -239,8 +265,12 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
         cmd.append("--trust-remote-code")
     if reasoning_parser:
         cmd += ["--reasoning-parser", reasoning_parser]
-    if speculative:                                # guesses the next words from the conversation itself; needs no second model
-        cmd += ["--speculative-config", json.dumps({"method": "ngram", "num_speculative_tokens": 4, "prompt_lookup_max": 4})]
+    if fp8 and four_bit:
+        raise VllmError("choose 8-bit or 4-bit weights, not both")
+    if fp8:                                        # 8-bit weights, made while loading: half the memory of bf16, about the same answers
+        cmd += ["--quantization", "fp8"]
+    if speculative:
+        cmd += ["--speculative-config", json.dumps(speculative_config(speculative))]
     if cpu_cache:
         cmd += ["--kv-offloading-size", str(cpu_cache)]
     if media:                                      # files per question: as the chat window allows (serve.MAX_MEDIA_ITEMS in all)
@@ -449,8 +479,8 @@ def compiler_env(python: str, env: Optional[dict] = None, system_headers: Option
 
 def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, pipeline_parallel: int = 1, max_model_len: int = 0, dtype: str = "bfloat16",
         gpu_memory: float = 0.90, trust_remote_code: bool = False, cap: Optional[int] = None, label: Optional[str] = None, four_bit: bool = False, replicas: int = 0,
-        tool_parser: str = "auto", reasoning_parser: str = "auto", speculative: bool = False, cpu_cache: Optional[int] = None,
-        env: Optional[dict] = None, spawn: Callable = subprocess.Popen) -> int:
+        tool_parser: str = "auto", reasoning_parser: str = "auto", speculative=False, cpu_cache: Optional[int] = None,
+        fp8: bool = False, env: Optional[dict] = None, spawn: Callable = subprocess.Popen) -> int:
     from . import openai_api
     from . import serve as serve_mod
     python = vllm_python(env)
@@ -473,7 +503,7 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
         cmd = build_command(python, model, adapter, backend_port, tensor_parallel=tensor_parallel, pipeline_parallel=pipeline_parallel, max_model_len=max_model_len, dtype=dtype,
                             gpu_memory=gpu_memory, trust_remote_code=trust_remote_code, extra=extra, media=media,
                             four_bit=four_bit, replicas=replicas, reasoning_parser=thinking, speculative=speculative,
-                            cpu_cache=cpu_cache_gib(cpu_cache, replicas))
+                            cpu_cache=cpu_cache_gib(cpu_cache, replicas), fp8=fp8)
     except VllmError as e:
         print(f"error: {e}")
         return 1

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import http.server
+import json
 import os
 import subprocess
 from argparse import Namespace
@@ -151,3 +152,18 @@ def test_a_model_vllm_cannot_run_is_refused_before_it_loads(capsys, monkeypatch,
     monkeypatch.setattr(serve, "_run_vllm", lambda *a: pytest.fail("started"))
     assert serve.main(["--model", str(tmp_path), "--engine", "vllm", *more]) == 1
     assert says in capsys.readouterr().out
+
+
+def test_speculative_method_and_8_bit_weights(tmp_path):
+    from bhaskera.launcher import serve_vllm
+    cmd = serve_vllm.build_command("py", "/m", None, 1, speculative="mtp", fp8=True)
+    assert json.loads(cmd[cmd.index("--speculative-config") + 1]) == {"method": "mtp", "num_speculative_tokens": 2}
+    assert cmd[cmd.index("--quantization") + 1] == "fp8"
+    with pytest.raises(serve_vllm.VllmError):
+        serve_vllm.build_command("py", "/m", None, 1, fp8=True, four_bit=True)
+    (tmp_path / "config.json").write_text(json.dumps({"text_config": {"mtp_num_hidden_layers": 1}}))
+    assert serve_vllm.has_mtp(str(tmp_path)) and not serve_vllm.has_mtp(str(tmp_path / "none"))
+    assert form(engine="vllm", speculative="mtp", fp8=True) == ["--engine", "vllm", "--speculative", "mtp", "--fp8"]
+    for bad in ({"engine": "vllm", "speculative": "eagle"}, {"engine": "vllm", "fp8": True, "four_bit": True}):
+        with pytest.raises(launch.LaunchError):
+            form(**bad)

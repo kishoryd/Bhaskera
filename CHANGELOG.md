@@ -77,6 +77,9 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   each subject, so MMLU asked 9,183.
 - API usage logs older than a week are kept gzipped, so the shared folder no longer grows by a full file a day. The
   Monitoring page and `bhaskera-gateway usage` read them as before.
+- vLLM servers take `--fp8` (8-bit weights made while loading: half the memory, so a 72B model fits one node) and
+  `--speculative mtp` for models that ship extra prediction layers; `--speculative` alone still guesses from the
+  conversation. The suggested setup now also gives the smallest 8-bit setup and whether the model can use MTP.
 
 **Serving**
 

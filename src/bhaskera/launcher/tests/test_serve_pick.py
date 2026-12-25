@@ -256,3 +256,13 @@ def test_a_model_type_transformers_does_not_know_gets_no_ray_suggestion(tmp_path
     assert new["ray"] is None and new["ray_4bit"] is None and "newarch" in new["ray_problem"] and new["use"] is None
     known = serve_pick.advise(_model(tmp_path / "k", "LlamaForCausalLM", 14, model_type="llama"), prof=_profile())
     assert known["ray_problem"] is None and known["ray"] is not None
+
+
+def test_the_suggestion_gives_the_8_bit_setup_and_whether_the_model_can_guess_ahead(tmp_path, vllm_env):
+    large = serve_pick.advise(_model(tmp_path / "l", "ListedForCausalLM", 140), prof=_profile())
+    assert large["vllm"]["nodes"] == 2 and large["vllm_fp8"] == {"nodes": 1, "gpus": 2}       # a 72B model: one node in 8 bits
+    mid = serve_pick.advise(_model(tmp_path / "m", "ListedForCausalLM", 100), prof=_profile())
+    assert mid["vllm"]["gpus"] == 2 and mid["vllm_fp8"] == {"nodes": 1, "gpus": 1}
+    assert not large["mtp"]
+    mtp = serve_pick.advise(_model(tmp_path / "t", "ListedForCausalLM", 54, text_config={"mtp_num_hidden_layers": 1}), prof=_profile())
+    assert mtp["mtp"]
