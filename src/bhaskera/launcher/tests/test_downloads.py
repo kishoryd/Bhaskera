@@ -782,5 +782,17 @@ def test_a_gguf_only_repository_is_refused_before_anything_downloads(world):
                                          card_data=None, sha="x")
     with pytest.raises(dl.DownloadError, match="only GGUF files.*for example Qwen/Qwen3-8B$"):
         dl.preview("model", "Qwen/Qwen3-8B-GGUF", None, info_fn=files("README.md", "Qwen3-8B-Q4_K_M.gguf"))
-    assert dl.preview("model", "a/b", None, info_fn=files("config.json", "model.safetensors", "extra.gguf"))["files"] == 3
+    assert dl.preview("model", "a/b", None, info_fn=files("config.json", "model.safetensors", "extra.gguf"))["files"] == 2
     assert dl.preview("dataset", "a/b", None, info_fn=files("data.gguf"))["files"] == 1                    # datasets are not checked
+
+
+def test_other_copies_of_the_weights_are_left_out_of_a_model_with_safetensors(world):
+    files = lambda *pairs: lambda *a: NS(siblings=[NS(rfilename=n, size=z) for n, z in pairs], gated=False, private=False,     # noqa: E731
+                                         card_data=None, sha="x")
+    llama = files(("config.json", 1), ("model-00001.safetensors", 130), ("original/consolidated.00.pth", 130), ("pytorch_model.bin", 5),
+                  ("pytorch_model.bin.index.json", 1))
+    p = dl.preview("model", "meta-llama/Llama-3.3-70B-Instruct", None, info_fn=llama)
+    assert p["bytes"] == 132 and p["skipped_bytes"] == 135 and p["files"] == 3
+    old = files(("config.json", 1), ("pytorch_model.bin", 50))                 # no safetensors: the .bin weights are the model
+    assert dl.preview("model", "a/b", None, info_fn=old)["bytes"] == 51
+    assert dl.skip_patterns("dataset", ["x.safetensors", "y.bin"]) == []

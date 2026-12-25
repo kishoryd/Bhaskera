@@ -299,6 +299,11 @@ function renderDl() {
       " file" +
       (pv.files === 1 ? "" : "s") +
       (pv.license ? " · licence " + esc(pv.license) : "") +
+      (pv.skipped_bytes
+        ? '<div class="muted">Leaves out ' +
+          formatBytes(pv.skipped_bytes) +
+          " of other copies of the same weights.</div>"
+        : "") +
       "</div>" +
       (pv.gated
         ? pv.access === "granted"

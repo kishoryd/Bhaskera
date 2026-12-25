@@ -45,6 +45,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   whose folder brings no code of its own); it says why, and suggests vLLM when vLLM knows the model.
 - A model repository with only GGUF files is refused when you look it up, with the name of the original repository to
   use. Before, the whole download ran first and was refused at the end.
+- Downloads of a model with safetensors weights leave out other copies of the same weights (`.bin`, `.pth`,
+  `original/`, GGUF). Llama-3.3-70B is 131 GB instead of 263 GB. The preview says how much is left out.
 
 **Serving**
 

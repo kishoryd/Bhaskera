@@ -352,6 +352,9 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
         plain = re.sub(r"(?i)[-_.]?gguf$", "", repo)
         raise DownloadError(f"{repo} holds only GGUF files, which are for llama.cpp and Ollama; ExaAI trains and serves Hugging Face model "
                             f"folders (safetensors). Use the original repository instead" + (f", for example {plain}" if plain != repo else ""))
+    skip = skip_patterns(kind, [n for n, _ in files])
+    skipped = sum(s for n, s in files if _skipped(n, skip))
+    files = [(n, s) for n, s in files if not _skipped(n, skip)]
     total = sum(s for _, s in files)
     card = getattr(info, "card_data", None)
     lic = ""
@@ -364,7 +367,21 @@ def preview(kind, repo, revision, env: Optional[dict] = None, info_fn: Optional[
             "gated": gated, "private": bool(getattr(info, "private", False)), "license": lic,
             "access": _gate_access(kind, repo, tok, gated, info_fn is not None),     # also on the node that answers for a page without internet
             "page": f"https://huggingface.co/{'datasets/' if kind == 'dataset' else ''}{repo}",
-            "sha": str(getattr(info, "sha", "") or "")[:12], "large": total > LARGE_BYTES}
+            "sha": str(getattr(info, "sha", "") or "")[:12], "large": total > LARGE_BYTES, "skipped_bytes": skipped}
+
+
+# Other copies of the same weights, left out when a model has safetensors: nothing here reads them (Llama-3.3-70B: 131 GB instead of 263 GB)
+_DUPLICATES = ("*.bin", "*.pt", "*.pth", "*.ckpt", "*.h5", "*.msgpack", "*.gguf", "*.onnx", "*.onnx_data", "original/*", "consolidated*")
+
+
+def skip_patterns(kind: str, names: list[str]) -> list[str]:
+    """The files a download leaves out (patterns of huggingface_hub's ignore_patterns)."""
+    return list(_DUPLICATES) if kind == "model" and any(n.endswith(".safetensors") for n in names) else []
+
+
+def _skipped(name: str, patterns: list[str]) -> bool:
+    import fnmatch
+    return any(fnmatch.fnmatch(name, p) for p in patterns)
 
 
 def _gguf_only(names: list[str]) -> bool:
@@ -680,8 +697,13 @@ def _run(args) -> int:
         except OSError:
             tok = None
     tok = tok or token()
+    try:
+        from huggingface_hub import list_repo_files
+        skip = skip_patterns(args.kind, list_repo_files(args.repo, repo_type=args.kind, revision=args.revision, token=tok)) or None
+    except Exception:
+        skip = None                      # the list could not be read: everything, as before
     snapshot_download(repo_id=args.repo, repo_type=args.kind, revision=args.revision, local_dir=args.target, max_workers=int(MAX_WORKERS),
-                      token=tok)
+                      token=tok, ignore_patterns=skip)
     return 0
 
 
