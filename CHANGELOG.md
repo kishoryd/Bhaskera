@@ -56,6 +56,9 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - The Benchmark form offers Indian-language tests: pick a language (Hindi, Bengali, Telugu, Tamil, Kannada, Malayalam,
   Marathi, Gujarati, Punjabi, Odia, Assamese or Urdu) and tick Belebele, Global PIQA, Global MMLU or IndicParam. They
   were already installed but had to be typed by name.
+- GSM8K shows the score that finds the final number wherever the answer puts it. Before, it showed the strict score,
+  which needs the exact `#### 42` layout, so chat models scored near zero even when their maths was right. The saved
+  examples match the score shown.
 
 **Serving**
 

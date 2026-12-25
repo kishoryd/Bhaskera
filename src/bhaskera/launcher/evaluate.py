@@ -44,19 +44,28 @@ class EvalError(Exception):
     """A problem the user can fix (shown without a traceback)."""
 
 
-def primary_metric(entry: dict) -> Optional[tuple[str, float, Optional[float]]]:
-    """(metric name, value, standard error) to show for one task's results, or None when it has no number."""
+def _primary_key(entry: dict) -> Optional[str]:
+    """The "metric,filter" key to show for one task's results, or None when it has no number."""
     # metric keys look like "acc,none" (metric, filter); other numbers in an entry, such as sample_len, are not scores
-    numbers = {k: v for k, v in entry.items() if "," in k and isinstance(v, (int, float)) and not isinstance(v, bool) and "_stderr" not in k}
+    numbers = [k for k, v in entry.items() if "," in k and isinstance(v, (int, float)) and not isinstance(v, bool) and "_stderr" not in k]
     if not numbers:
         return None
     for want in _PREFERRED:
-        for key in numbers:
-            if key.split(",")[0] == want:
-                se = entry.get(key.replace(",", "_stderr,", 1))
-                return key.split(",")[0], float(numbers[key]), float(se) if isinstance(se, (int, float)) else None
-    key = next(iter(numbers))
-    return key.split(",")[0], float(numbers[key]), None
+        # GSM8K and others score twice: "strict-match" wants the exact "#### 42" layout, which chat models rarely write;
+        # the other filter finds the final number wherever it is, so it measures the maths rather than the layout
+        found = sorted((k for k in numbers if k.split(",")[0] == want), key=lambda k: k.split(",", 1)[1] == "strict-match")
+        if found:
+            return found[0]
+    return numbers[0]
+
+
+def primary_metric(entry: dict) -> Optional[tuple[str, float, Optional[float]]]:
+    """(metric name, value, standard error) to show for one task's results, or None when it has no number."""
+    key = _primary_key(entry)
+    if key is None:
+        return None
+    se = entry.get(key.replace(",", "_stderr,", 1))
+    return key.split(",")[0], float(entry[key]), float(se) if isinstance(se, (int, float)) and not isinstance(se, bool) else None
 
 
 def flatten(results: dict) -> dict[str, dict]:
@@ -65,7 +74,7 @@ def flatten(results: dict) -> dict[str, dict]:
     for task, entry in (results or {}).items():
         pm = primary_metric(entry)
         if pm:
-            out[task] = {"metric": pm[0], "value": pm[1], "stderr": pm[2]}
+            out[task] = {"metric": pm[0], "value": pm[1], "stderr": pm[2], "filter": _primary_key(entry).split(",", 1)[1]}
     return out
 
 
@@ -255,10 +264,13 @@ def evaluate_model(evaluator, args: str, tasks: list[str], limit: Optional[int],
                                      limit=limit, device=device, log_samples=log_samples, **extra)
 
 
-def sample_records(task: str, samples: list[dict], metric: str) -> list[dict]:
-    """One compact line per example: id, prompt, expected answer, the model's response and its score."""
+def sample_records(task: str, samples: list[dict], metric: str, filt: Optional[str] = None) -> list[dict]:
+    """One compact line per example: id, prompt, expected answer, the model's response and its score. A task scored with
+    several filters lists each example once per filter: only the filter of the score shown is kept."""
     out = []
     for i, smp in enumerate(samples or []):
+        if filt and smp.get("filter") not in (None, filt):
+            continue
         arg = (smp.get("arguments") or [[None]])
         arg0 = arg[0] if isinstance(arg, list) and arg else arg
         prompt = arg0[0] if isinstance(arg0, (list, tuple)) and arg0 else smp.get("doc")
@@ -279,7 +291,7 @@ def save_samples(side: str, result: dict, flat: dict, folder: str | Path) -> int
     n = 0
     for task, smp in (result.get("samples") or {}).items():
         metric = (flat.get(task) or {}).get("metric", "")
-        rows = sample_records(task, smp, metric)
+        rows = sample_records(task, smp, metric, (flat.get(task) or {}).get("filter"))
         with open(folder / f"samples_{_clean(task)}_{side}.jsonl", "w") as f:
             for r in rows:
                 f.write(json.dumps(r) + "\n")

@@ -32,12 +32,23 @@ class FakeHarness:
 
 def test_the_metric_shown_per_task_is_the_usual_one():
     flat = ev.flatten(BASE["results"])
-    assert flat["arc_easy"] == {"metric": "acc_norm", "value": 0.65, "stderr": 0.01}          # acc_norm is preferred over acc
+    assert flat["arc_easy"] == {"metric": "acc_norm", "value": 0.65, "stderr": 0.01, "filter": "none"}          # acc_norm is preferred over acc
     assert flat["wikitext"]["metric"] == "word_perplexity" and flat["wikitext"]["stderr"] is None   # "N/A" is not a number
     assert ev.primary_metric({"alias": "x"}) is None and ev.primary_metric({"foo,none": 1.0})[0] == "foo"
     assert ev.primary_metric({"sample_len": 5, "alias": "x"}) is None          # a count in the entry is not a score
     real = {"name": "arc_easy", "alias": "arc_easy", "sample_len": 5, "acc,none": 0.2, "acc_stderr,none": 0.2}
     assert ev.primary_metric(real) == ("acc", 0.2, 0.2)
+
+
+def test_gsm8k_shows_the_score_that_finds_the_number_anywhere_and_keeps_its_examples_only():
+    entry = {"alias": "gsm8k", "exact_match,strict-match": 0.05, "exact_match_stderr,strict-match": 0.01,
+             "exact_match,flexible-extract": 0.62, "exact_match_stderr,flexible-extract": 0.02}
+    assert ev.primary_metric(entry) == ("exact_match", 0.62, 0.02)
+    assert ev.flatten({"gsm8k": entry})["gsm8k"]["filter"] == "flexible-extract"
+    samples = [{"doc_id": 0, "filter": "strict-match", "exact_match": 0.0, "resps": [["x"]]},
+               {"doc_id": 0, "filter": "flexible-extract", "exact_match": 1.0, "resps": [["x"]]}]
+    rows = ev.sample_records("gsm8k", samples, "exact_match", "flexible-extract")
+    assert len(rows) == 1 and rows[0]["score"] == 1.0
 
 
 def test_comparison_marks_only_changes_bigger_than_the_noise():
