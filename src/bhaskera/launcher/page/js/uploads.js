@@ -1010,7 +1010,7 @@ function renderModels() {
       });
     });
   });
-  ((pathOpts && pathOpts.model_dirs) || []).forEach(function (m) {
+  ((pathOpts && pathOpts.model_dirs) || []).concat((pathOpts && pathOpts.shared_models) || []).forEach(function (m) {
     if (busy[m.path]) return;
     var k = mkind(m);
     var from =
@@ -1018,7 +1018,9 @@ function renderModels() {
         ? m.base || ""
         : m.source === "huggingface"
           ? m.repo || ""
-          : m.path.split("/").slice(-2).join("/");
+          : m.source === "shared"
+            ? "Shared on this cluster"
+            : m.path.split("/").slice(-2).join("/");
     all.push({
       kind: k[0],
       path: m.path,

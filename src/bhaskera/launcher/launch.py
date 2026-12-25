@@ -247,10 +247,12 @@ class Launcher:
             if not r["ready"] and not r.get("tokenize"):
                 r["shared"] = self._shared_fill(Path(r["folder"]) / r["file"], catalog, caches) is not None
         runs = [{"run_id": r["run_id"], "name": r["name"], "status": r["status"], "steps": self._steps(r["run_id"])} for r in self._runs() if r.get("has_model", r.get("has_adapter"))]
+        dirs = self._model_dirs()
         return {"enabled": not reason, "reason": reason, "recipes": recipes, "runs": runs, "stopped": self._stopped(), "models": self._models(),
                 "caches": caches, "model_folders": self._model_folders(), "model_catalog": catalog, "methods": {k: {"label": v["label"], "about": v["about"], "kinds": list(v["kinds"])} for k, v in _methods().items()},
                 "starters": self._starters(), "schema": self._schema(), "own_tests": self._own_tests(),
-                "datasets": self._datasets(), "downloaded": downloads.records(), "model_dirs": self._model_dirs(), "model_removed": [m for m in self._model_dirs(all_=True) if (self._model_marks().get(m["path"]) or {}).get("hidden")],
+                "datasets": self._datasets(), "downloaded": downloads.records(), "model_dirs": [m for m in dirs if m["source"] != "shared"],
+                "shared_models": [m for m in dirs if m["source"] == "shared"], "model_removed": [m for m in self._model_dirs(all_=True) if (self._model_marks().get(m["path"]) or {}).get("hidden")],
                 "partitions": rules, "starts_per_hour": STARTS_PER_HOUR, "vllm": _vllm_ready(self._env),
                 "gpus_per_node": prof.gpus_per_node, "default_hours": 2, "max_nodes": MAX_NODES, "max_hours": MAX_HOURS,
                 "gpu_types": self._gpu_types(), "default_gpu": getattr(prof, "gpu", "")}
@@ -1088,8 +1090,18 @@ class Launcher:
             return []
         return [ln.split("|", 1)[0] for ln in out.splitlines() if path in ln]
 
+    def _shared_model_dirs(self) -> list[dict]:
+        """The models shared on this cluster, for the Models page: everybody can use them, nobody needs to download them again."""
+        try:
+            from . import recipes
+            shared = recipes.model_catalog(recipes.shared_folders(self._env, "models"), [])
+        except Exception:
+            return []
+        return [{"name": m["name"], "path": m["path"], "bytes": int(m.get("size_gb", 0) * 1e9), "date": 0, "source": "shared"}
+                for m in shared if m.get("group") == "shared"]
+
     def _model_dirs(self, all_: bool = False) -> list[dict]:
-        """Model folders of your own for the Models page: downloaded from Hugging Face and merged with Export."""
+        """Model folders for the Models page: downloaded from Hugging Face, merged with Export, added, and those shared on this cluster."""
         rows = [{"name": Path(r["path"]).name, "path": r["path"], "bytes": r.get("bytes") or 0, "date": r.get("date") or 0, "source": "huggingface",
                  "repo": r.get("repo", "")} for r in downloads.records() if r.get("kind") == "model" and Path(str(r.get("path", ""))).is_dir()]
         marks = self._model_marks()
@@ -1098,11 +1110,14 @@ class Launcher:
         merged = self._exports()
         seen |= {e["path"] for e in merged}
         added = [e for e in self._added_dirs() if e["path"] not in seen]
-        for e in sorted(rows + merged + added, key=lambda e: -(e["date"] or 0)):
+        seen |= {e["path"] for e in added}
+        shared = [e for e in self._shared_model_dirs() if e["path"] not in seen]
+        for e in sorted(rows + merged + added, key=lambda e: -(e["date"] or 0)) + sorted(shared, key=lambda e: e["name"].lower()):
             m = marks.get(e["path"]) or {}
             if m.get("hidden") and not all_:
                 continue
-            out.append({**e, "folder": e["name"], "name": m.get("name") or e["name"], "note": m.get("note", ""), "deletable": self._may_delete(Path(e["path"]))})
+            out.append({**e, "folder": e["name"], "name": m.get("name") or e["name"], "note": m.get("note", ""),
+                        "deletable": e["source"] != "shared" and self._may_delete(Path(e["path"]))})
         return out
 
     def _model_folders(self) -> list[str]:

@@ -796,3 +796,21 @@ def test_other_copies_of_the_weights_are_left_out_of_a_model_with_safetensors(wo
     old = files(("config.json", 1), ("pytorch_model.bin", 50))                 # no safetensors: the .bin weights are the model
     assert dl.preview("model", "a/b", None, info_fn=old)["bytes"] == 51
     assert dl.skip_patterns("dataset", ["x.safetensors", "y.bin"]) == []
+
+
+def test_models_shared_on_the_cluster_are_listed_but_never_deletable(world, tmp_path, monkeypatch):
+    shared = tmp_path / "shared-models" / "Qwen3-14B"
+    shared.mkdir(parents=True)
+    (shared / "config.json").write_text('{"architectures": ["Qwen3ForCausalLM"]}')
+    (shared / "model.safetensors").write_bytes(b"0" * 10)
+    kit = tmp_path / "kit"
+    (kit / "recipes").mkdir(parents=True)
+    (kit / "submit.sh").write_text("")
+    L = launch.Launcher(kit, runs=lambda: [], env={"BHASKERA_MODELS": str(shared.parent)})
+    row = [m for m in L._model_dirs() if m["source"] == "shared"][0]
+    assert row["path"] == str(shared) and row["name"] == "Qwen3-14B" and not row["deletable"]
+    L.launch({"kind": "modeldir", "action": "edit", "path": str(shared), "name": "Qwen 14B", "note": "for the helpdesk"})
+    assert L._model_dirs()[0]["name"] == "Qwen 14B"                   # a name and note of your own, the shared files untouched
+    with pytest.raises(launch.LaunchError, match="cannot be deleted"):
+        L.launch({"kind": "modeldir", "action": "delete", "path": str(shared), "confirm": "Qwen3-14B"})
+    assert shared.is_dir()
