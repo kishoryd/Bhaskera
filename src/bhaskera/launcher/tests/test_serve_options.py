@@ -28,7 +28,8 @@ def two_gpus(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("given,want", [
-    ({}, (0, 0)), ({"gpus": 2}, (1, 2)), ({"gpus": 2, "tp": 2}, (2, 1)), ({"gpus": 1, "nodes": 3}, (1, 3)), ({"gpus": 2, "nodes": 3}, (1, 6)),
+    ({}, (0, 0)), ({"engine": "vllm"}, (0, 2)), ({"engine": "vllm", "tp": 2}, (2, 0)), ({"engine": "vllm", "nodes": 2}, (0, 0)),
+    ({"engine": "vllm", "replicas": 1}, (0, 1)), ({"gpus": 2}, (1, 2)), ({"gpus": 2, "tp": 2}, (2, 1)), ({"gpus": 1, "nodes": 3}, (1, 3)), ({"gpus": 2, "nodes": 3}, (1, 6)),
     ({"gpus": 2, "engine": "vllm"}, (1, 2)), ({"gpus": 2, "engine": "vllm", "nodes": 2}, (2, 0)), ({"gpus": 2, "engine": "transformers"}, (2, 0))])
 def test_gpus_become_copies_or_one_split_copy(given, want):
     assert used(**given) == want

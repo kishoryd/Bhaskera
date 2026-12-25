@@ -33,6 +33,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - Start inference suggests vLLM for every text model that fits one node, not only for long conversations or many users:
   it answers faster even for one person. Ray Serve is still suggested for pictures, video and sound, and when vLLM is
   not installed. `./submit.sh serve` without `--engine` still uses Ray Serve.
+- vLLM on one node runs a copy of the model on every GPU of the node unless you choose fewer, as Ray Serve already did.
+  Before, a shared model left the second GPU of a node idle.
 
 **Serving**
 

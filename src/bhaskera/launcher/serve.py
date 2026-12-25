@@ -759,7 +759,7 @@ def _build_parser() -> argparse.ArgumentParser:
                         "transformers: one plain copy, one answer at a time")
     p.add_argument("--replicas", type=int, default=0, help="copies of the model: ray (default one per GPU of the Ray cluster), vllm (data parallel on one node)")
     p.add_argument("--tensor-parallel", type=int, default=0, dest="tp", help="GPUs one copy of the model uses, for every engine (default 1; all GPUs of a node for a model split over several nodes)")
-    p.add_argument("--gpus", type=int, default=0, help="GPUs to use on each node: as many copies of the model as fit, --tensor-parallel GPUs each (default: all for ray, one copy for the others)")
+    p.add_argument("--gpus", type=int, default=0, help="GPUs to use on each node: as many copies of the model as fit, --tensor-parallel GPUs each (default: all for ray and for vllm on one node, one copy for the others)")
     p.add_argument("--nodes", type=int, default=1, help="nodes of the job (the model is split over them with vllm; ray spreads copies over them)")
     p.add_argument("--max-model-len", type=int, default=0, dest="max_len", help="longest prompt plus answer in tokens, for every engine (default: the model's); older turns are left out to fit")
     p.add_argument("--context-len", type=int, default=4096, dest="context_len", help="auto: the longest conversation you need, in tokens")
@@ -858,6 +858,10 @@ def _use_gpus(args) -> None:
     if args.gpus < 0:
         raise _UsageError("--gpus is 1 or more")
     if not args.gpus:
+        per_copy = args.tp or 1          # vLLM on one node, nothing asked: a copy on every free GPU of the node, which the job holds anyway
+        have = _gpus_on_node() if os.environ.get("SLURM_GPUS_ON_NODE") else 0
+        if args.engine == "vllm" and args.nodes == 1 and not args.replicas and have >= 2 * per_copy:
+            args.replicas = have // per_copy
         return
     if args.replicas:
         raise _UsageError("give --gpus or --replicas, not both: --gpus works out the copies")

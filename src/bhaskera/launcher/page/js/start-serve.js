@@ -218,7 +218,7 @@ function gpuPlan(o, sv) {
     most = Math.max(1, parseInt(o.gpus_per_node, 10) || 8),
     nodes = Math.max(1, parseInt(sv.nodes, 10) || 1);
   var split = eng === "transformers" || (nodes > 1 && eng === "vllm"),
-    def = eng !== "transformers" && (eng === "ray" || split) ? most : 1;
+    def = eng === "transformers" ? 1 : most; /* Ray Serve and vLLM: a copy on every GPU of the node */
   var g = Math.min(most, parseInt(sv.gpus, 10) || Math.max(def, parseInt(sv.tp, 10) || 1)),
     per = split ? g : parseInt(sv.tp, 10) || 1;
   if (g % per) per = 1;
