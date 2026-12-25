@@ -1682,7 +1682,7 @@ class Launcher:
         if tool == "recommend":
             return self._tool_recommend(form)
         if tool == "export":
-            args = self._export_args(form)
+            args = self._export_args(form, dry)
         elif tool == "clean":
             args = self._clean_args(form)
         elif tool == "split":
@@ -1745,15 +1745,23 @@ class Launcher:
                 pass
         return {"ok": done.returncode == 0, "job": None, "dry": True, "output": ((done.stdout or "") + (done.stderr or "")).strip()[-6000:]}
 
-    def _export_args(self, form: dict) -> list[str]:
-        """Merge a trained adapter into a full model, in exports/NAME."""
+    def _export_args(self, form: dict, dry: bool = False) -> list[str]:
+        """Merge a trained adapter into a full model, in exports/NAME. A folder of that name left by a merge that did not finish
+        (export_info.json is written last) is renamed aside, not deleted, so the name can be used again."""
         run = self._run_id(form.get("run"))
         name = form.get("name") or f"merged-{run[:8]}"
         if not isinstance(name, str) or not SAFE_NAME.match(name):
             raise LaunchError("the folder name is letters, digits, _ . and -")
         out = self.kit / "exports" / name
         if out.exists():
-            raise LaunchError(f"{out} already exists: choose another name")
+            if (out / "export_info.json").exists() or not out.is_dir():
+                raise LaunchError(f"{out} already exists: choose another name")
+            busy = self._jobs_using(str(out))
+            if busy:
+                raise LaunchError(f"job {busy[0]} is still writing {out}: wait for it, or choose another name")
+            if not dry:
+                kept = out.with_name(f"{name}.unfinished-{time.strftime('%Y%m%d-%H%M%S', time.localtime(self._clock()))}")
+                os.rename(out, kept)
         return ["tool", "export", "merge", "--run", run, "--out", str(out)]
 
     def _clean_args(self, form: dict) -> list[str]:

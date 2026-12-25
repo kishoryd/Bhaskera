@@ -49,6 +49,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
   `original/`, GGUF). Llama-3.3-70B is 131 GB instead of 263 GB. The preview says how much is left out.
 - The Models page lists the models shared on this cluster, under a Shared tab, so nobody downloads them again. You can
   give one a name and a note of your own or take it off your list; its files cannot be deleted from the page.
+- A merge that stopped half way no longer blocks its folder name. Starting it again moves the unfinished folder aside
+  (`NAME.unfinished-<time>`) and merges into the name you chose. A finished merge, or one still running, is never touched.
 
 **Serving**
 

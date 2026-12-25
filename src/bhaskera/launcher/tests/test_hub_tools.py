@@ -53,6 +53,33 @@ def test_export_is_a_cpu_job_into_the_exports_folder(kit):
         make(kit, Fake()).launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN, "name": "../x"})
 
 
+def test_export_reuses_the_name_of_a_merge_that_did_not_finish(kit):
+    out = kit / "exports" / "merged-r"
+    out.mkdir(parents=True)
+    (out / "model-00001.safetensors").write_text("half")              # no export_info.json: the merge stopped
+    L = make(kit, Fake())
+    L._jobs_using = lambda path: []
+    L.launch({"kind": "tool", "tool": "export", "action": "check", "run": RUN, "name": "merged-r"})
+    assert (out / "model-00001.safetensors").exists()                  # Check first moves nothing
+    L.launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN, "name": "merged-r"})
+    kept = [p.name for p in (kit / "exports").iterdir()]
+    assert not out.exists() and kept == ["merged-r.unfinished-" + kept[0].split(".unfinished-")[1]]
+    assert (kit / "exports" / kept[0] / "model-00001.safetensors").read_text() == "half"   # moved aside, not deleted
+
+
+def test_export_refuses_a_finished_merge_or_one_still_running(kit):
+    out = kit / "exports" / "merged-r"
+    out.mkdir(parents=True)
+    L = make(kit, Fake())
+    L._jobs_using = lambda path: ["777"]
+    with pytest.raises(launch.LaunchError, match="777"):
+        L.launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN, "name": "merged-r"})
+    (out / "export_info.json").write_text("{}")
+    with pytest.raises(launch.LaunchError, match="already exists"):
+        L.launch({"kind": "tool", "tool": "export", "action": "start", "run": RUN, "name": "merged-r"})
+    assert out.exists()
+
+
 def test_clean_checks_the_file_and_passes_the_options(kit, tmp_path):
     data = tmp_path / "train.parquet"
     data.write_text("x")
