@@ -32,3 +32,17 @@ def test_scripts_have_no_syntax_errors(tmp_path):
     for path in [whole, *(hub_ui.PAGE / "js" / f"{n}.js" for n in hub_ui.SCRIPTS)]:
         done = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr[:600]
+
+
+def test_the_page_server_does_not_load_torch():
+    """The dashboard serves a web page; torch and transformers would add about 500 MB to every one of them on a login node."""
+    import subprocess
+    import sys
+    code = ("import sys, bhaskera.launcher.dashboard as d; d._make_hub(d.DashboardConfig(), None, 8265, None); "
+            "print(sorted(m for m in ('torch', 'transformers', 'triton') if m in sys.modules))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert out.stdout.strip().splitlines()[-1] == "[]"
+    import os
+    from bhaskera.launcher import serve                                    # noqa: F401  (sets the default on import)
+    assert os.environ.get("USE_HUB_KERNELS")

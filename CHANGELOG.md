@@ -9,6 +9,8 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 **Fixes**
 - Jobs can run in a Slurm reservation: `./submit.sh --reservation <name> ...` (or `BHASKERA_RESERVATION`) and a Reservation field on the Start forms for training, inference and benchmarks.
 - Monitoring shows time per token (TPOT), 99th percentiles, people asking and a live 15-minute view (`bhaskera-gateway monitor --period live --watch 10`); shared models get more or fewer copies on other nodes, by hand or by themselves with traffic (Copies on the Inference and API access pages, `bhaskera-gateway scale`).
+- The Monitoring page stays quick when many people have it open: everybody who asks for the same view within 5 seconds gets the same answer, and only one of them works it out.
+- Each dashboard uses about 500 MB less memory on the login node: the page server no longer loads PyTorch and transformers, which it never used.
 
 - LoRA on Nemotron-H and other models with Mamba layers: the automatic targets leave out the Mamba out_proj and
   conv1d, which PEFT refuses, so training no longer stops while the adapters are set up.

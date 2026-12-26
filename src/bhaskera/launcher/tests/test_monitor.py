@@ -266,3 +266,32 @@ def test_command_live_shows_minutes_and_tpot(capsys):
     assert gateway.main(["monitor", "--period", "live"]) == 0
     out = capsys.readouterr().out
     assert "MINUTE" in out and "TPOT P50" in out and ("50 ms" in out or "51 ms" in out)       # times are kept 5 % apart
+
+
+def test_the_page_shares_one_answer_among_everybody_who_asks_at_once(monkeypatch):
+    import threading
+    made, gate = [], threading.Event()
+
+    def slow_report(period, user, model):
+        made.append((period, user, model))
+        gate.wait(5)
+        return {"period": period, "n": len(made)}
+    monkeypatch.setattr(monitor, "report", slow_report)
+    t = [0.0]
+    clock = lambda: t[0]                                                   # noqa: E731
+    got = []
+    askers = [threading.Thread(target=lambda: got.append(monitor.page_report("month", clock=clock))) for _ in range(20)]
+    for a in askers:
+        a.start()
+    gate.set()
+    for a in askers:
+        a.join(5)
+    assert len(made) == 1 and len(got) == 20 and all(g == {"period": "month", "n": 1} for g in got)
+    assert monitor.page_report("day", clock=clock)["n"] == 2                # another view is worked out on its own
+    t[0] = monitor.PAGE_REUSE_S - 0.1
+    assert monitor.page_report("month", clock=clock)["n"] == 1              # still fresh
+    t[0] = monitor.PAGE_REUSE_S + 0.1
+    assert monitor.page_report("month", clock=clock)["n"] == 3              # worked out again
+    monkeypatch.undo()
+    with pytest.raises(share.ShareError):
+        monitor.page_report("year")                                         # a wrong period is still refused

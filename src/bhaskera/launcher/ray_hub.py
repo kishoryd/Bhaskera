@@ -701,7 +701,7 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         from . import monitor, share
         args = _query_args(query)
         try:
-            self._json(monitor.report(args.get("period", "day"), args.get("user", ""), args.get("model", "")))
+            self._json(monitor.page_report(args.get("period", "day"), args.get("user", ""), args.get("model", "")))
         except (share.ShareError, OSError) as e:
             self._json({"error": str(e)}, 400)
 
