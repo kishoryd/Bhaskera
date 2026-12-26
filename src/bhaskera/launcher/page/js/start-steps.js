@@ -723,6 +723,9 @@ $("#startfields").addEventListener("input", function (e) {
   } else if (e.target.id === "f-nodelist") {
     launchForm.nodelist = e.target.value;
     drawNodePane();
+  } else if (e.target.id === "f-resv") {
+    launchForm.resv = e.target.value.trim();
+    localStorage.setItem("exaai.reservation", launchForm.resv);
   } else if (/^f-ev(bs|dt|gp|td|nd)$/.test(e.target.id)) {
     launchForm.evx = launchForm.evx || {};
     launchForm.evx[e.target.id.slice(4)] = e.target.value.trim();
