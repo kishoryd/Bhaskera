@@ -75,9 +75,12 @@ def _shard_native(block: nn.Module, ep: EPGroup) -> int:
         raise ValueError(f"{total} experts cannot be shared out evenly over {ep.size} GPUs")
     local = total // ep.size
     lo, hi = ep.rank * local, (ep.rank + 1) * local
+    sliced = {}
     for key, p in list(experts._parameters.items()):
         if p is not None and p.dim() >= 1 and p.shape[0] == total:
             experts._parameters[key] = nn.Parameter(p.detach()[lo:hi].clone(), requires_grad=False)
+            sliced[key] = (lo, total)
+    experts._bk_sliced = sliced                    # which experts this rank kept: the streamed load reads only those
     experts.num_experts = local
     block._bk_ep = ep
     block._bk_total_experts = total
@@ -99,6 +102,7 @@ def shard_experts(block: nn.Module, ep: EPGroup) -> int:
     lo, hi = ep.rank * local, (ep.rank + 1) * local
     for key in ("_bk_gate", "_bk_up", "_bk_down"):
         setattr(block, key, getattr(block, key)[lo:hi].clone())        # clone: free the full tensor
+    block._bk_sliced = {key: (lo, total) for key in ("_bk_gate", "_bk_up", "_bk_down")}
     block._bk_ep = ep
     block._bk_total_experts = total
     block._bk_num_experts = local
@@ -129,6 +133,89 @@ def apply_expert_parallel(model: nn.Module, ep: EPGroup, mode: str = "auto") -> 
         shard_experts(block, ep)
         done += 1
     return done
+
+
+def _full_shape_views(model: nn.Module) -> tuple[list, dict, list]:
+    """Every tensor still to be loaded, as (name, tensor) with expert slices shown at their full size (a meta
+    tensor with E rows); name -> first expert this rank holds; and the saved buffers that already have a value
+    (from the model's __init__), which are read from the checkpoint too when it has them. Tied tensors are listed once."""
+    named, first, seen, optional = [], {}, set(), []
+    for mname, mod in model.named_modules():
+        sliced = getattr(mod, "_bk_sliced", {})
+        for store in (mod._parameters, mod._buffers):
+            for key, t in store.items():
+                if t is None or id(t) in seen:
+                    continue
+                seen.add(id(t))
+                name = f"{mname}.{key}" if mname else key
+                if key in sliced:
+                    lo, total = sliced[key]
+                    named.append((name, torch.empty((total,) + tuple(t.shape[1:]), dtype=t.dtype, device="meta")))
+                    first[name] = lo
+                elif t.is_meta:
+                    named.append((name, t))
+                elif store is mod._buffers and key not in getattr(mod, "_non_persistent_buffers_set", set()):
+                    optional.append((name, t))
+    return named, first, optional
+
+
+def missing_from_checkpoint(model: nn.Module, ckpt_dir: str) -> list[str]:
+    """Names of the empty tensors that the checkpoint files cannot fill (an empty list: the streamed load can be used)."""
+    from .fsdp import _sharded_load_plan, _stacked_sources
+    named, _, _ = _full_shape_views(model)
+    plan = _sharded_load_plan(named, ckpt_dir, _stacked_sources(model))
+    return [n for n, _ in named if n not in plan]
+
+
+def fill_from_checkpoint(model: nn.Module, ckpt_dir: str, device: torch.device) -> int:
+    """Expert parallelism for models bigger than a node's memory: the model was built empty (meta device) and its
+    experts already shared out, so give every empty tensor storage on this rank's GPU and read it straight from the
+    safetensors files, this rank's experts only. Nothing larger than one checkpoint tensor passes through host RAM
+    (the old way loaded the whole bf16 model on the CPU in every rank: 470 GB for Qwen3-235B, twice per node).
+    Returns the number of tensors read."""
+    from .fsdp import _read_shard_from_checkpoint, _read_stacked_shard, _sharded_load_plan, _stacked_sources
+    named, first, optional = _full_shape_views(model)
+    plan = _sharded_load_plan(named + optional, ckpt_dir, _stacked_sources(model))
+    left = [n for n, _ in named if n not in plan]
+    named += [(n, t) for n, t in optional if n in plan]
+    if left:
+        raise RuntimeError(f"expert parallelism: {len(left)} tensors are not in the checkpoint files in a known layout, "
+                           f"e.g. {left[:3]}. Set BHASKERA_EP_STREAMED_LOAD=0 to load the whole model on the CPU instead.")
+    new: dict[int, torch.Tensor] = {}               # old tensor -> its replacement on the GPU (keeps tied weights tied)
+    for mod in model.modules():
+        for store, is_param in ((mod._parameters, True), (mod._buffers, False)):
+            for key, t in list(store.items()):
+                if t is None:
+                    continue
+                if id(t) not in new:
+                    if t.is_meta:
+                        data = torch.empty(t.shape, dtype=t.dtype, device=device)
+                    else:
+                        data = t.detach().to(device)        # buffers made in __init__ (RoPE inv_freq) and the like
+                    new[id(t)] = nn.Parameter(data, requires_grad=t.requires_grad) if is_param else data
+                store[key] = new[id(t)]
+    live = dict(model.named_parameters(remove_duplicate=False))
+    live.update(dict(model.named_buffers(remove_duplicate=False)))
+    open_files: dict = {}
+    try:
+        for name, _view in named:
+            src, dst = plan[name], live[name]
+            if name in first and isinstance(src, list):          # one checkpoint tensor (or pair) per expert
+                lo = first[name]
+                _read_stacked_shard(dst, open_files, src[lo:lo + dst.shape[0]], device)
+            elif name in first:                                    # all experts in one stacked checkpoint tensor
+                lo, (fname, key) = first[name], src
+                if fname not in open_files:
+                    from safetensors import safe_open
+                    open_files[fname] = safe_open(fname, framework="pt", device="cpu")
+                with torch.no_grad():
+                    dst.copy_(open_files[fname].get_slice(key)[lo:lo + dst.shape[0]].to(device=device, dtype=dst.dtype))
+            else:
+                fname, key = (src, None) if isinstance(src, list) else src
+                _read_shard_from_checkpoint(dst, open_files, fname, key, device)
+    finally:
+        open_files.clear()
+    return len(named)
 
 
 def _all_to_all(x: torch.Tensor, out_splits: list[int], in_splits: list[int], group) -> torch.Tensor:

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Callable, Tuple
+from typing import Callable, Optional, Tuple
 
 import torch
 from transformers import AutoConfig
@@ -355,6 +355,19 @@ def _expert_parallel(cfg) -> bool:
     return int(getattr(cfg.training.distributed, "expert_parallel", 1) or 1) > 1
 
 
+def _ep_checkpoint_dir(cfg, model_kind: str, trust_remote_code: bool) -> Optional[str]:
+    """The safetensors folder an expert-parallel rank can read its own experts from, or None for the old way (the
+    whole model on the CPU first). Text models in transformers' own code only; BHASKERA_EP_STREAMED_LOAD=0 turns it off."""
+    if not _expert_parallel(cfg) or os.environ.get("BHASKERA_EP_STREAMED_LOAD", "1") == "0":
+        return None
+    d = cfg.model.name
+    if trust_remote_code or model_kind == "multimodal" or not d or not os.path.isdir(d):
+        return None
+    if not any(os.path.exists(os.path.join(d, f)) for f in ("model.safetensors.index.json", "model.safetensors")):
+        return None
+    return d
+
+
 def _load_weights(cfg, device: torch.device, rank: int, kwargs: dict, meta_build: bool):
     """Load the model; returns (model, model_config, share_experts). A registered custom loader has no model_config."""
     name = cfg.model.name
@@ -376,13 +389,31 @@ def _load_weights(cfg, device: torch.device, rank: int, kwargs: dict, meta_build
         logger.info(f"Model kind: {model_kind} ({auto_cls.__name__})")
     # max_position_embeddings and output_router_logits are deliberately not set here: the tokenizer truncates to
     # seq_len, and the training loop asks for router logits per forward when the MoE aux loss needs them.
-    if meta_build:
+    ep_dir = None if meta_build else _ep_checkpoint_dir(cfg, model_kind, trust_remote_code)
+    model = None
+    if meta_build or ep_dir:
         # Same arguments as rank 0's from_pretrained, so the module trees match for fully_shard.
         meta_kwargs = {k: v for k, v in kwargs.items() if k != "low_cpu_mem_usage"}
         if meta_kwargs["torch_dtype"] == "auto":   # from_pretrained reads the checkpoint's dtype; an empty model needs it spelled out
             meta_kwargs["torch_dtype"] = _checkpoint_dtype(build_config)
         model = _build_empty_model(build_config, meta_kwargs, auto_cls)
-    else:
+        if ep_dir:
+            # Expert parallelism: build empty, share the experts out, then read this rank's part from the files
+            # (build_model). Only when the files hold every tensor in a layout the reader knows.
+            from bhaskera.distributed.expert_parallel import missing_from_checkpoint
+            left = missing_from_checkpoint(model, ep_dir)
+            if left:
+                if rank == 0:
+                    logger.warning(f"expert parallelism: {len(left)} tensors are not in the checkpoint in a known layout "
+                                   f"(e.g. {left[:2]}); loading the whole model on the CPU first instead")
+                model, ep_dir = None, None
+            else:
+                from .compat import grouped_mm_bf16_only
+                grouped_mm_bf16_only()
+                model._bk_ep_ckpt = ep_dir
+                if rank == 0:
+                    logger.info("expert parallelism: every GPU reads only its own experts from the checkpoint files")
+    if model is None:
         quant_cfg = build_quantization_config(cfg)   # raises under FSDP
         if quant_cfg is not None:
             # Quantize shard by shard straight onto this rank's GPU. Loading to CPU first (the bf16 DDP path) would
@@ -476,7 +507,11 @@ def build_model(
         # Expert parallelism: the model is still on the CPU. Keep this rank's slice of every MoE layer's experts (the profile above was read from the
         # full model), then move only that to the GPU.
         _share_experts(model, cfg)
-        if device.type != "cpu":
+        ep_dir = getattr(model, "_bk_ep_ckpt", None)
+        if ep_dir:
+            from bhaskera.distributed.expert_parallel import fill_from_checkpoint
+            fill_from_checkpoint(model, ep_dir, device)
+        elif device.type != "cpu":
             model = model.to(device)
 
     param_count = sum(param_numel(p) for p in model.parameters())

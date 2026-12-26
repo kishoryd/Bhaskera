@@ -214,6 +214,20 @@ def wrap_fsdp2(
 
 
 _CHECKPOINT_PREFIXES = ("thinker.",)
+# model name -> checkpoint name, for checkpoints older than the model class (transformers 5 renames them at load time)
+_CHECKPOINT_RENAMES = ((".mlp.", ".block_sparse_moe."),)     # Mixtral
+
+
+def _in_checkpoint(key: str, weight_map: dict) -> Optional[str]:
+    """The checkpoint's name for a model tensor name: as is, under a known prefix, or with a known renaming. None if absent."""
+    if key in weight_map:
+        return key
+    names = [key] + [key.replace(a, b) for a, b in _CHECKPOINT_RENAMES if a in key]
+    for k in names:
+        for p in ("",) + _CHECKPOINT_PREFIXES:
+            if p + k in weight_map:
+                return p + k
+    return None
 
 
 def _check_same_tensors_on_all_ranks(named: list) -> None:
@@ -330,9 +344,8 @@ def _sharded_load_plan(named: list, ckpt_dir: Optional[str], stacked: Optional[d
     plan = {}
     for name, tensor in named:
         key = _checkpoint_key(name)
-        if key not in weight_map:
-            # Omni checkpoints store the thinker (what ExaAI trains) under "thinker."
-            key = next((p + key for p in _CHECKPOINT_PREFIXES if p + key in weight_map), key)
+        # Omni checkpoints store the thinker (what ExaAI trains) under "thinker."; Mixtral's under older names
+        key = _in_checkpoint(key, weight_map) or key
         if key in weight_map and shapes.get(key) == tuple(tensor.shape):
             plan[name] = (os.path.join(ckpt_dir, weight_map[key]), key)
         elif name in stacked and tensor.dim() == 3:
@@ -341,8 +354,7 @@ def _sharded_load_plan(named: list, ckpt_dir: Optional[str], stacked: Optional[d
             keys = []
             for e in range(tensor.shape[0]):
                 k = f"{base}.{attr}.{e}.{proj}.weight"
-                if k not in weight_map:
-                    k = next((p + k for p in _CHECKPOINT_PREFIXES if p + k in weight_map), k)
+                k = _in_checkpoint(k, weight_map) or k
                 keys.append(k if k in weight_map and shapes.get(k) == tuple(tensor.shape[1:]) else None)
             if all(keys):
                 plan[name] = [(os.path.join(ckpt_dir, weight_map[k]), k) for k in keys]
@@ -353,8 +365,9 @@ def _sharded_load_plan(named: list, ckpt_dir: Optional[str], stacked: Optional[d
     return plan
 
 
-# transformers 5 stacked expert weight -> the per-expert checkpoint tensors it is made of (concatenated on dim 0)
-_NATIVE_EXPERT_PARTS = {"gate_up_proj": ("gate_proj", "up_proj"), "down_proj": ("down_proj",)}
+# transformers 5 stacked expert weight -> the per-expert checkpoint tensors it is made of (concatenated on dim 0),
+# in each naming the checkpoints use: Qwen-MoE style, then Mixtral (w1 = gate, w3 = up, w2 = down)
+_NATIVE_EXPERT_PARTS = {"gate_up_proj": (("gate_proj", "up_proj"), ("w1", "w3")), "down_proj": (("down_proj",), ("w2",))}
 
 
 def _native_expert_sources(key: str, tensor: torch.Tensor, weight_map: dict, shapes: dict, ckpt_dir: str):
@@ -363,21 +376,19 @@ def _native_expert_sources(key: str, tensor: torch.Tensor, weight_map: dict, sha
     pairs whose concatenation is that expert's slice, or None when the checkpoint is laid out differently (the tensor
     then comes from rank 0, which loaded it through transformers)."""
     base, proj = key.rsplit(".", 1)
-    out = []
-    for e in range(tensor.shape[0]):
-        keys = []
-        for part in _NATIVE_EXPERT_PARTS[proj]:
-            k = f"{base}.{e}.{part}.weight"
-            if k not in weight_map:
-                k = next((p + k for p in _CHECKPOINT_PREFIXES if p + k in weight_map), None)
-            if k is None:
-                return None
-            keys.append(k)
-        rows = sum(shapes[k][0] for k in keys)
-        if any(tuple(shapes[k][1:]) != tuple(tensor.shape[2:]) for k in keys) or rows != tensor.shape[1]:
-            return None
-        out.append(tuple((os.path.join(ckpt_dir, weight_map[k]), k) for k in keys))
-    return out
+    for parts in _NATIVE_EXPERT_PARTS[proj]:
+        out = []
+        for e in range(tensor.shape[0]):
+            keys = [_in_checkpoint(f"{base}.{e}.{part}.weight", weight_map) for part in parts]
+            if None in keys:
+                break
+            rows = sum(shapes[k][0] for k in keys)
+            if any(tuple(shapes[k][1:]) != tuple(tensor.shape[2:]) for k in keys) or rows != tensor.shape[1]:
+                break
+            out.append(tuple((os.path.join(ckpt_dir, weight_map[k]), k) for k in keys))
+        else:
+            return out
+    return None
 
 
 def _build_device_mesh(fsdp_cfg):
