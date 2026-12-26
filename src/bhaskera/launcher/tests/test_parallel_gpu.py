@@ -152,7 +152,7 @@ def _cpmoe_case(rank: int, impl: str, seq: int) -> str:
     import torch.nn.functional as F
     from types import SimpleNamespace as NS
     from bhaskera.distributed import context_parallel as cpx
-    from bhaskera.trainer.moe import RouterCapture, global_balance_loss
+    from bhaskera.trainer.moe import RouterCapture, global_balance_loss, router_z_loss
     os.environ["BHASKERA_CP_IMPL"] = impl
     cfg, weight = _tiny_moe_config(), 0.1
     torch.manual_seed(0)
@@ -165,15 +165,17 @@ def _cpmoe_case(rank: int, impl: str, seq: int) -> str:
     out = model(input_ids=ids, output_router_logits=True, use_cache=False)
     ce = F.cross_entropy(out.logits.float().reshape(-1, 96), target.reshape(-1), ignore_index=-100, reduction="sum") / (target != -100).sum()
     aux = global_balance_loss(list(out.router_logits), 8, 2)
-    (ce + weight * aux).backward()
+    z = sum(router_z_loss(t) for t in out.router_logits) / len(out.router_logits)
+    (ce + weight * aux + weight * z).backward()
     ref = {n: p.grad.clone() for n, p in model.named_parameters()}
     model.zero_grad(set_to_none=True)
 
     profile = NS(is_moe=True, router_module_names=["mlp.gate"], num_experts=8)
-    moe = cpx.MoEBalance(RouterCapture(model, profile), 8, 2, weight)
+    moe = cpx.MoEBalance(RouterCapture(model, profile), 8, 2, weight, z_weight=weight)
     part = cpx.forward_loss(model, ids, labels, cp, moe=moe)
     got_ce = cpx.reduce_part(part, cp).item()
     got_aux = cpx.reduce_part(moe.part.detach(), cp).item()
+    got_z = cpx.reduce_part(moe.z_part.detach(), cp).item()
     for p in model.parameters():
         if p.grad is None:
             p.grad = torch.zeros_like(p)
@@ -183,6 +185,7 @@ def _cpmoe_case(rank: int, impl: str, seq: int) -> str:
     print(f"cpmoe CASE rank {rank} {msg}", flush=True)
     assert abs(got_ce - ce.item()) < 2e-3 * max(1.0, ce.item()), (got_ce, ce.item())
     assert abs(got_aux - aux.item()) < 1e-4 * max(1.0, aux.item()), (got_aux, aux.item())
+    assert abs(got_z - z.item()) < 1e-4 * max(1.0, z.item()), (got_z, z.item())
     assert worst < 5e-3, f"largest relative gradient difference {worst}"
     return msg
 

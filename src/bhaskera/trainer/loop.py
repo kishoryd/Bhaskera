@@ -753,6 +753,8 @@ def _forward_backward_cp(model, batch, cp, s: _Settings, timer, last: bool, wind
         window.losses.append(cpx.reduce_part(part, cp))
         if moe is not None:
             window.aux_losses.append(cpx.reduce_part(moe.part.detach(), cp))
+            if moe.z_part is not None:
+                window.z_losses.append(cpx.reduce_part(moe.z_part.detach(), cp))
             window.last_output = SimpleNamespace(router_logits=moe.last_logits)
 
 
@@ -766,7 +768,7 @@ def _cp_balance(model, batch, cp, turn: int, s: _Settings, device, profile):
         raise RuntimeError("context_parallel on a mixture-of-experts model needs router modules it can hook, and this model "
                            "has none that give router logits; train it without context_parallel")
     mask = cpx.share_mask(batch, cp, turn, device)
-    return cpx.MoEBalance(cap, profile.num_experts, profile.experts_per_token, s.aux_loss_weight, mask)
+    return cpx.MoEBalance(cap, profile.num_experts, profile.experts_per_token, s.aux_loss_weight, mask, z_weight=s.z_loss_weight)
 
 
 def _clip_gradients(model, max_norm: float) -> float:

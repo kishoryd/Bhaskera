@@ -1,5 +1,6 @@
-"""Context parallelism on mixture-of-experts models: the members' parts of the router balance loss add up to the loss of
-the whole sequence, with the same gradients (distributed/context_parallel.balance_loss_part). Two CPU processes, gloo."""
+"""Context parallelism on mixture-of-experts models: the members' parts of the router balance loss and of the router z-loss
+add up to the loss of the whole sequence, with the same gradients (distributed/context_parallel.balance_loss_part,
+z_loss_part). Two CPU processes, gloo."""
 import datetime
 import os
 import subprocess
@@ -11,7 +12,7 @@ torch = pytest.importorskip("torch")
 import torch.distributed as dist
 
 from bhaskera.distributed import context_parallel as cpx
-from bhaskera.trainer.moe import global_balance_loss
+from bhaskera.trainer.moe import global_balance_loss, router_z_loss
 
 LAYERS, TOKENS, EXPERTS, TOP_K = 3, 12, 6, 2
 
@@ -25,12 +26,18 @@ def _inputs():
     return logits, mask
 
 
+def _whole_loss(logits, mask):
+    """Balance loss + z-loss of the whole sequence, as the trainer computes them without context parallelism."""
+    z = sum(router_z_loss(t, mask) for t in logits) / len(logits)
+    return global_balance_loss(logits, EXPERTS, TOP_K, mask) + z
+
+
 def _reference(mask):
     """The loss and the gradient of every layer's logits, on the whole sequence."""
     logits, _ = _inputs()
     for t in logits:
         t.requires_grad_(True)
-    loss = global_balance_loss(logits, EXPERTS, TOP_K, mask)
+    loss = _whole_loss(logits, mask)
     loss.backward()
     return loss.item(), [t.grad for t in logits]
 
@@ -50,7 +57,8 @@ def _run(rank, size, port, use_mask, result_dir):
         group = cpx.CPGroup(None, dist.group.WORLD, size, rank, list(range(size)))
         logits, mask = _inputs()
         mine = [_member_rows(t, rank, size).clone().requires_grad_(True) for t in logits]
-        part = cpx.balance_loss_part(mine, EXPERTS, TOP_K, mask if use_mask else None, group)
+        piece_mask = mask if use_mask else None
+        part = cpx.balance_loss_part(mine, EXPERTS, TOP_K, piece_mask, group) + cpx.z_loss_part(mine, piece_mask, group)
         part.backward()
         total = part.detach().clone()
         dist.all_reduce(total, group=group.group)

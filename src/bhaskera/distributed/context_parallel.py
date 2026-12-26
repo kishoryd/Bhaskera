@@ -17,10 +17,11 @@ tokens of the whole batch, so that the pieces' gradients add up to the gradient 
 
 Mixture-of-experts models: the router balance loss needs the share of tokens each expert got over the WHOLE sequence, but a
 rank sees only its piece. The expert counts are summed over the group first (they carry no gradient), and every rank adds the
-probability part of its own tokens, so the parts again add up to the loss of the whole batch (see balance_loss_part).
+probability part of its own tokens, so the parts again add up to the loss of the whole batch (see balance_loss_part). The router
+z-loss is a mean over tokens, so each rank adds its own tokens over the group's token count (z_loss_part).
 
 Limits: no padding mask in attention (the attention is causal and padding is on the right, so it never reaches a real token),
-no sequence packing, no multimodal inputs, no router z-loss, no pipeline strategy, bf16/fp16/fp32 on GPUs with an SDPA kernel
+no sequence packing, no multimodal inputs, no pipeline strategy, bf16/fp16/fp32 on GPUs with an SDPA kernel
 for ring attention. Works with DDP (also QLoRA), FSDP2, HSDP and expert parallelism: they see each piece as an ordinary batch.
 """
 from __future__ import annotations
@@ -80,17 +81,8 @@ def validate(cfg, profile=None) -> None:
         raise ValueError("context_parallel cannot be combined with data.runtime_packing yet")
     if profile is not None and getattr(profile, "is_multimodal", False):
         raise ValueError("context_parallel is for text models for now (not multimodal models)")
-    if profile is not None and getattr(profile, "is_moe", False):
-        _check_moe(cfg)
     if getattr(cfg.data, "seq_len", 0):
         check_sequence(int(cfg.data.seq_len), cp)
-
-
-def _check_moe(cfg) -> None:
-    """Mixture-of-experts settings the context-parallel path does not handle yet."""
-    moe = getattr(cfg, "moe", None)
-    if float(getattr(moe, "router_z_loss_weight", 0.0) or 0.0) > 0:
-        raise ValueError("context_parallel does not use the router z-loss yet: set moe.router_z_loss_weight: 0")
 
 
 @dataclass
@@ -101,7 +93,9 @@ class MoEBalance:
     top_k: int
     weight: float                       # moe.aux_loss_weight
     mask: Optional[torch.Tensor] = None # [b, s] attention mask of the whole batch (1 = real token), or None
+    z_weight: float = 0.0               # moe.router_z_loss_weight (0 = off)
     part: Optional[torch.Tensor] = None                  # set by forward_loss: this rank's part of the balance loss
+    z_part: Optional[torch.Tensor] = None                # set by forward_loss: this rank's part of the z-loss (None when off)
     last_logits: list = field(default_factory=list)      # set by forward_loss: the routers' logits (for expert statistics)
 
 
@@ -131,6 +125,23 @@ def balance_loss_part(layers: list, num_experts: int, top_k: int, mask: Optional
     return (share * mean_prob_part).sum() * num_experts
 
 
+def z_loss_part(layers: list, mask: Optional[torch.Tensor], cp: CPGroup) -> torch.Tensor:
+    """This member's part of the router z-loss: per layer the mean over the WHOLE sequence's tokens of logsumexp(logits)^2,
+    averaged over layers (trainer.moe.router_z_loss). Each member sums its own tokens and divides by the group's token count."""
+    weights = None
+    if mask is not None:
+        weights = _piece(mask, cp).reshape(-1).to(layers[0].device, torch.float32)
+    local_tokens = layers[0].reshape(-1, layers[0].shape[-1]).shape[0]
+    count = weights.sum().reshape(1) if weights is not None else torch.tensor([float(local_tokens)], device=layers[0].device)
+    dist.all_reduce(count, op=dist.ReduceOp.SUM, group=cp.group)
+    total = None
+    for layer in layers:
+        z = torch.logsumexp(layer.reshape(-1, layer.shape[-1]).float(), dim=-1).pow(2)
+        z_sum = (z * weights).sum() if weights is not None else z.sum()
+        total = z_sum if total is None else total + z_sum
+    return total / (count[0].clamp(min=1.0) * len(layers))
+
+
 def share_mask(batch: dict, cp: CPGroup, src: int, device) -> Optional[torch.Tensor]:
     """The attention mask of group member ``src``'s batch, on every member (None if the batches carry no mask)."""
     has = torch.tensor([1 if batch.get("attention_mask") is not None else 0], device=device)
@@ -146,10 +157,12 @@ def share_mask(batch: dict, cp: CPGroup, src: int, device) -> Optional[torch.Ten
     return mask
 
 
-def _loss_with_balance(model, target, valid, cp: CPGroup, moe: Optional[MoEBalance], **inputs) -> torch.Tensor:
-    """_model_loss, plus the weighted balance-loss part when ``moe`` is given (kept in moe.part for the log)."""
+def _loss_with_balance(model, target, valid, cp: CPGroup, moe: Optional[MoEBalance], **inputs) -> tuple:
+    """(next-token loss part, the part to train on): _model_loss, plus the weighted balance-loss and z-loss parts when ``moe``
+    is given (kept in moe.part and moe.z_part for the log)."""
     if moe is None:
-        return _model_loss(model, target, valid, **inputs)
+        part = _model_loss(model, target, valid, **inputs)
+        return part, part
     moe.capture.start()
     try:
         part = _model_loss(model, target, valid, **inputs)
@@ -162,7 +175,11 @@ def _loss_with_balance(model, target, valid, cp: CPGroup, moe: Optional[MoEBalan
         raise RuntimeError("context_parallel: the MoE router hooks recorded no router logits, so the balance loss cannot be "
                            "computed; check the model's router modules (bhaskera-diag shows router_modules)")
     moe.part = balance_loss_part(layers, moe.num_experts, moe.top_k, moe.mask, cp)
-    return part + moe.weight * moe.part
+    total = part + moe.weight * moe.part
+    if moe.z_weight > 0:
+        moe.z_part = z_loss_part(layers, moe.mask, cp)
+        total = total + moe.z_weight * moe.z_part
+    return part, total
 
 
 def shifted_labels(labels: torch.Tensor) -> torch.Tensor:
@@ -347,8 +364,7 @@ def forward_loss(model, input_ids: torch.Tensor, labels: torch.Tensor, cp: CPGro
     restore_mask = _no_mask()
     try:
         with context_parallel(cp.mesh, buffers=[ids, positions, target], buffer_seq_dims=[1, 1, 1]):
-            total = _loss_with_balance(model, target, valid, cp, moe, input_ids=ids, position_ids=positions, use_cache=False)
-            part = total if moe is None else total - moe.weight * moe.part
+            part, total = _loss_with_balance(model, target, valid, cp, moe, input_ids=ids, position_ids=positions, use_cache=False)
             if backward:
                 (total * scale).backward()
     finally:
@@ -371,8 +387,7 @@ def _forward_loss_allgather(model, input_ids, target, valid, cp: CPGroup, scale:
     restore_mask = _no_mask()
     restore_attn = _use_allgather_attention(cp)
     try:
-        total = _loss_with_balance(model, tgt, valid, cp, moe, input_ids=ids, position_ids=positions, use_cache=False)
-        part = total if moe is None else total - moe.weight * moe.part
+        part, total = _loss_with_balance(model, tgt, valid, cp, moe, input_ids=ids, position_ids=positions, use_cache=False)
         if backward:
             (total * scale).backward()
     finally:

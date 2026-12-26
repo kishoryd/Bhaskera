@@ -287,9 +287,6 @@ def _context_parallel_problems(cfg, cp: int, experts: int, multimodal: bool, str
         problems.append("context_parallel cannot be combined with data.runtime_packing yet")
     if multimodal:
         problems.append("context_parallel is for text models for now (not multimodal models)")
-    moe = getattr(cfg, "moe", None)
-    if experts and float(getattr(moe, "router_z_loss_weight", 0.0) or 0.0) > 0:
-        problems.append("context_parallel does not use the router z-loss yet: set moe.router_z_loss_weight: 0")
     if getattr(cfg.data, "seq_len", 0) and int(cfg.data.seq_len) % cp:
         problems.append(f"context_parallel={cp} needs data.seq_len divisible by {cp}; it is {cfg.data.seq_len}")
     if num_gpus and num_gpus % cp:

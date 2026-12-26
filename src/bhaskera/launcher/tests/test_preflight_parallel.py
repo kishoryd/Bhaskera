@@ -52,7 +52,7 @@ def test_context_parallel(monkeypatch):
     assert fails(cfg(cp=2), MOE, gpus=4) == []                                     # MoE text models: allowed
     with_z = cfg(cp=2)
     with_z.moe = NS(router_z_loss_weight=0.001)
-    assert any("z-loss" in f for f in fails(with_z, MOE, 4))
+    assert fails(with_z, MOE, 4) == []                                             # the router z-loss works too
     monkeypatch.delenv("BHASKERA_EXPERIMENTAL")
     assert any("experimental" in f for f in fails(cfg(cp=2), DENSE, 4))
 
