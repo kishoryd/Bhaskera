@@ -166,6 +166,28 @@ def test_ssh_config_block(monkeypatch):
     assert "module load bhaskera/1.1.0" in block and "ServerAliveInterval 30" in block
 
 
+def test_ssh_config_block_goes_on_to_a_chosen_login_node(monkeypatch, capsys):
+    monkeypatch.setenv("BHASKERA_LOGIN_HOST", "login.example.org")
+    monkeypatch.setenv("BHASKERA_LOGIN_PORT", "4422")
+    monkeypatch.setenv("BHASKERA_MODULE", "bhaskera/1.1.0")
+    monkeypatch.setenv("USER", "alice")
+    cfg = dashboard.DashboardConfig()
+    port, api = dashboard.hub_port(), dashboard.api_port()
+    hop, hop_api = (f"{dashboard.os.path.expanduser('~')}/.bhaskera/sockets/hop-{p}.sock" for p in (port, api))
+    block = dashboard.ssh_config_block(cfg, node="login01")
+    assert f"LocalForward 8265 {hop}" in block and f"LocalForward 8443 {hop_api}" in block and block.count("LocalForward") == 2
+    remote = next(line for line in block.splitlines() if "RemoteCommand" in line)
+    assert f"-L {hop}:localhost:{port} -L {hop_api}:localhost:{api} login01 \"bash -lc 'module load bhaskera/1.1.0 && bhaskera-dashboard ray" in remote
+    assert "\\" not in remote and "RequestTTY force" in block and "ssh -J" not in block
+    # the same steps as the command line, which only adds a level of quoting
+    pinned = dashboard.laptop_command(cfg, node="login01")
+    assert remote.split("RemoteCommand ", 1)[1].replace('"', '\\"') in pinned
+    assert dashboard.ssh_config_block(cfg, node="login") == dashboard.ssh_config_block(cfg)      # already that node: one hop
+    monkeypatch.setattr(dashboard.sys, "argv", ["bhaskera-dashboard", "ssh-config", "--node", "login01"])
+    dashboard.main()
+    assert f"LocalForward 8265 {hop}" in capsys.readouterr().out
+
+
 def test_remote_command_without_module_uses_tool_path(monkeypatch):
     monkeypatch.delenv("BHASKERA_MODULE", raising=False)
     monkeypatch.setattr(dashboard.shutil, "which", lambda name: "/home/u/venv/bin/bhaskera-dashboard")

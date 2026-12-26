@@ -289,14 +289,22 @@ def tunnel_command(cfg: DashboardConfig, local_port: int, remote_port: int, node
     if not node or node == target.rpartition("@")[2].split(".")[0]:
         cmd = f"ssh {opts}{'-t ' if remote else ''}{' '.join(f'-L {a}:localhost:{b}' for a, b in forwards)} {target}"
         return cmd + (f" \"{remote}\"" if remote else "")
-    # The middle hop is a socket file in your home folder that only you can open (a port there could be opened by every user of that node).
-    def hop(port: int) -> str:
-        return f"{os.path.expanduser('~')}/.bhaskera/sockets/hop-{port}.sock"
-    first = " ".join(f"-L {a}:{hop(b)}" for a, b in forwards)
-    second = " ".join(f"-L {hop(b)}:localhost:{b}" for _, b in forwards)
-    inner = (f"mkdir -p -m 700 ~/.bhaskera/sockets && ssh -t -t -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes {second} {node}"
-             + (f" \\\"{remote}\\\"" if remote else ""))
+    first = " ".join(f"-L {a}:{_hop(b)}" for a, b in forwards)
+    inner = _second_hop(node, forwards, remote).replace('"', '\\"')
     return f"ssh {opts}-t -t {first} {target} \"{inner}\""
+
+
+def _hop(port: int) -> str:
+    """The middle of a two-hop tunnel: a socket file in your home folder that only you can open (a port there could be opened by every
+    user of that login node)."""
+    return f"{os.path.expanduser('~')}/.bhaskera/sockets/hop-{port}.sock"
+
+
+def _second_hop(node: str, forwards, remote: str = "") -> str:
+    """What runs on the login node the address hands out: ssh on to ``node``, forwarding the socket files to its ports."""
+    second = " ".join(f"-L {_hop(b)}:localhost:{b}" for _, b in forwards)
+    return (f"mkdir -p -m 700 ~/.bhaskera/sockets && ssh -t -t -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes {second} {node}"
+            + (f' "{remote}"' if remote else ""))
 
 
 def _print_tunnel(cfg: DashboardConfig, *, verbose: bool = False) -> None:
@@ -557,8 +565,9 @@ def laptop_command(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT, node: s
     return tunnel_command(cfg, local_port, hub_port(), node=node, remote=_remote_command(hub_port(), also[0][1] if also else None), also=also)
 
 
-def ssh_config_block(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT) -> str:
-    """A `~/.ssh/config` entry for the laptop, so that `ssh bhaskera-ray` replaces the long command."""
+def ssh_config_block(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT, node: str = "") -> str:
+    """A `~/.ssh/config` entry for the laptop, so that `ssh bhaskera-ray` replaces the long command. With ``node`` it goes on to that
+    login node, like ``laptop_command`` does."""
     target = ssh_target(cfg)
     user, _, host = target.rpartition("@")
     lines = ["Host bhaskera-ray", f"    HostName {host}"]
@@ -568,16 +577,21 @@ def ssh_config_block(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT) -> st
     if opts:
         lines.append(f"    Port {opts[1]}")
     also = api_forwards(local_port)
-    lines += [*(f"    LocalForward {a} localhost:{b}" for a, b in ((local_port, hub_port()), *also)),
-              f"    RemoteCommand {_remote_command(hub_port(), also[0][1] if also else None)}",
-              "    RequestTTY yes", "    ServerAliveInterval 30"]
+    forwards = ((local_port, hub_port()), *also)
+    remote = _remote_command(hub_port(), also[0][1] if also else None)
+    if node and node != host.split(".")[0]:
+        lines += [*(f"    LocalForward {a} {_hop(b)}" for a, b in forwards),
+                  f"    RemoteCommand {_second_hop(node, forwards, remote)}", "    RequestTTY force"]
+    else:
+        lines += [*(f"    LocalForward {a} localhost:{b}" for a, b in forwards), f"    RemoteCommand {remote}", "    RequestTTY yes"]
+    lines.append("    ServerAliveInterval 30")
     return "\n".join(lines)
 
 
-def cmd_ssh_config(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT) -> None:
+def cmd_ssh_config(cfg: DashboardConfig, local_port: int = _LAPTOP_PORT, node: str = "") -> None:
     print("Add this to ~/.ssh/config on your laptop (once):")
     print()
-    print(ssh_config_block(cfg, local_port))
+    print(ssh_config_block(cfg, local_port, node))
     print()
     print("From then on, this is all you type:")
     print()
@@ -1059,8 +1073,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--node",
         default="",
         metavar="LOGIN_NODE",
-        help="With 'ray': the login node to run the page on, for example login01 (the one with internet). The printed command logs in "
-             "and goes on to that node.",
+        help="With 'ray' or 'ssh-config': the login node to run the page on, for example login01 (one with internet). The printed command "
+             "or ssh entry logs in and goes on to that node.",
     )
     p.add_argument(
         "--user",
@@ -1164,7 +1178,7 @@ def _run_action(args, cfg: DashboardConfig) -> None:
     elif args.action == "tunnel":
         cmd_tunnel(cfg)
     elif args.action == "ssh-config":
-        cmd_ssh_config(cfg, args.ray_port)
+        cmd_ssh_config(cfg, args.ray_port, args.node)
     elif args.action == "ray":
         if args.stop:
             return cmd_ray_stop()
