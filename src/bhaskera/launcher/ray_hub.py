@@ -711,7 +711,7 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         from . import scale, share
         try:
             if self.command == "GET":
-                return self._json({"models": scale.overview_with_live(), "gateway": bool(share.gateway_state())})
+                return self._json({"models": scale.overview(), "gateway": bool(share.gateway_state())})
             form = self._posted_form()
             if form is not None:
                 self._json(_scale_act(form))

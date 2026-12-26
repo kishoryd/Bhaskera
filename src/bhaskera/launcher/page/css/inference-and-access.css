@@ -217,7 +217,12 @@ dialog#acbox {
 }
 /* Monitoring */
 .mokpi {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+@media (max-width: 1599px) {
+  .mokpi {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .mogrid {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -327,7 +332,7 @@ g.on .mcross {
 .mbar.full i {
   background: var(--warn);
 }
-/* Traffic and copies (scaling.js), on the Inference and API access pages */
+/* Copies (scaling.js), on the Inference and API access pages */
 .sctab td {
   vertical-align: middle;
 }

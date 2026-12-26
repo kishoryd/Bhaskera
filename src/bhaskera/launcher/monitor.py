@@ -245,7 +245,6 @@ def report(period: str = "day", user: str = "", model: str = "", last: int = LAS
     since = end - length
     bars, models, people, recent = [_Cell() for _ in range(length // width)], {}, {}, {}
     bar_people: list = [set() for _ in bars]                     # who asked something in each bar
-    model_people: dict = {}                                      # who asked each model
     total, names = _Cell(), (set(), set())
     days = _days(since, now)
     with _LOCK:
@@ -262,7 +261,6 @@ def report(period: str = "day", user: str = "", model: str = "", last: int = LAS
                     continue
                 at = min(len(bars) - 1, int((t - since) // width))
                 bar_people[at].add(u)
-                model_people.setdefault(m, set()).add(u)
                 for c in (total, bars[at], models.setdefault(m, _Cell()), people.setdefault(u, _Cell())):
                     c.join(cell)
     servers = _servers(now)
@@ -270,8 +268,7 @@ def report(period: str = "day", user: str = "", model: str = "", last: int = LAS
     if model:
         servers = [s for s in servers if s["share"] == model]
     return {"period": period, "used": True, "width": width, "total": total.show(), "bars": [_bar(since + i * width, width, b, bar_people[i]) for i, b in enumerate(bars)],
-            "models": [{"name": n, **c.show(), "users": len(model_people.get(n, ()))}
-                       for n, c in sorted(models.items(), key=lambda x: -sum(x[1].n.values()))],
+            "models": [{"name": n, **c.show()} for n, c in sorted(models.items(), key=lambda x: -sum(x[1].n.values()))],
             "people": [{"name": n, **c.show()} for n, c in sorted(people.items(), key=lambda x: -sum(x[1].n.values()))],
             "reasons": [{"why": REASONS.get(k, k), "n": n} for k, n in sorted(total.reasons.items(), key=lambda x: -x[1])],
             "servers": servers, "warnings": warnings, "requests": _last_requests(days, since, user, model, last), "names": {"people": sorted(names[0]), "models": sorted(names[1])}}

@@ -806,6 +806,7 @@
                 ><select class="vsel" id="mo-model" aria-label="Model"></select
                 ><select class="vsel" id="mo-user" aria-label="Person"></select
                 ><select class="vsel" id="mo-period" aria-label="Period"
+                  ><option value="live">Last 15 minutes, live</option
                   ><option value="hour">Last hour</option
                   ><option value="day" selected>Last 24 hours</option
                   ><option value="week">Last 7 days</option
@@ -828,6 +829,8 @@
                   ><span>Time to the first word</span><b id="mo-k-w">–</b><div class="sub" id="mo-k-w-s"></div></div
                 ><div class="kpi"
                   ><span>Time for the whole answer</span><b id="mo-k-a">–</b><div class="sub" id="mo-k-a-s"></div></div
+                ><div class="kpi"
+                  ><span>Time per token</span><b id="mo-k-p">–</b><div class="sub" id="mo-k-p-s"></div></div
                 ><div class="kpi"><span>Tokens</span><b id="mo-k-t">–</b><div class="sub" id="mo-k-t-s"></div></div
               ></section>
               <div class="hgrid mogrid"
@@ -864,6 +867,20 @@
                       ><span><i class="mkey a"></i>Typical</span><span><i class="mkey g"></i>Slowest 5%</span></span
                     ></div
                   ><div class="vbody" id="mo-c-total"></div></section
+                ><section class="hcard vcard"
+                  ><div class="hch"
+                    ><div><h2>Time per token</h2><span class="vsub">Between words once the answer has begun</span></div
+                    ><span class="mkeys"
+                      ><span><i class="mkey a"></i>Typical</span><span><i class="mkey g"></i>Slowest 5%</span></span
+                    ></div
+                  ><div class="vbody" id="mo-c-tpot"></div></section
+                ><section class="hcard vcard"
+                  ><div class="hch"
+                    ><div
+                      ><h2>People asking</h2
+                      ><span class="vsub">Different people who sent a request in each bar</span></div
+                    ></div
+                  ><div class="vbody" id="mo-c-users"></div></section
               ></div>
               <section class="dt" aria-labelledby="mo-srv-h"
                 ><div class="dth"

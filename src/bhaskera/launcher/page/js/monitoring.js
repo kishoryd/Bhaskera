@@ -44,6 +44,12 @@ function moSecs(v) {
   if (v < 119.5) return Math.round(v) + " s";
   return Math.floor(v / 60) + " min" + (Math.round(v % 60) ? " " + Math.round(v % 60) + " s" : "");
 }
+function moMs(v) {
+  return v == null ? "–" : v < 1 ? Math.round(v * 1000) + " ms" : moSecs(v);
+}
+function moMsAxis(v) {
+  return v < 1 ? Math.round(v * 1000) + " ms" : +v.toFixed(2) + " s";
+}
 function moShare(part, all) {
   var p = all ? (100 * part) / all : 0;
   return (p && p < 0.1 ? "<0.1" : p.toFixed(p && p < 10 ? 1 : 0)) + "%";
@@ -361,16 +367,34 @@ function drawMonitoring() {
       },
     ],
   });
+  moChart("mo-c-users", {
+    label: "People asking",
+    none: "Nobody asked in this period.",
+    axis: function (v) {
+      return v % 1 ? "" : big(v);
+    },
+    show: num,
+    series: [
+      {
+        n: "People",
+        c: "a",
+        v: function (b) {
+          return b.users;
+        },
+      },
+    ],
+  });
   [
     ["mo-c-first", "Time to the first word", "first", "Not measured in this period."],
     ["mo-c-total", "Time for the whole answer", "total", "No answers in this period."],
+    ["mo-c-tpot", "Time per token", "tpot", "No answers of more than one token in this period."],
   ].forEach(function (c) {
     moChart(c[0], {
       label: c[1],
       none: c[3],
       lines: true,
-      axis: axisS,
-      show: moSecs,
+      axis: c[2] === "tpot" ? moMsAxis : axisS,
+      show: c[2] === "tpot" ? moMs : moSecs,
       series: [
         {
           n: "Slowest 5%",
@@ -444,6 +468,8 @@ function renderMonitoring() {
     $("#mo-k-" + k[0] + "-s").textContent =
       t[k[1] + "_slow"] == null ? "" : "Slowest 5%: " + moSecs(t[k[1] + "_slow"]) + " or more";
   });
+  $("#mo-k-p").textContent = moMs(t.tpot_typical);
+  $("#mo-k-p-s").textContent = t.tpot_slow == null ? "" : "Slowest 5%: " + moMs(t.tpot_slow) + " or more";
   $("#mo-k-t").textContent = big(t.in + t.out);
   $("#mo-k-t-s").textContent = big(t.in) + " question, " + big(t.out) + " answer";
   drawMonitoring();

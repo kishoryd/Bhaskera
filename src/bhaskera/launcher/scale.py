@@ -235,18 +235,6 @@ def overview(now: Optional[float] = None) -> list[dict]:
     return out
 
 
-LIVE_FIELDS = ("requests", "failed", "users", "first_typical", "first_slow", "tpot_typical", "tpot_slow")
-
-
-def overview_with_live(now: Optional[float] = None) -> list[dict]:
-    """overview() plus each name's last 15 minutes: requests, people, first word and time per token."""
-    from . import monitor
-    now = time.time() if now is None else now
-    live = {m["name"]: m for m in monitor.report("live", last=0, now=now)["models"]}
-    empty = dict.fromkeys(LIVE_FIELDS)
-    return [{**o, "live": {k: live.get(o["name"], empty).get(k) for k in LIVE_FIELDS}} for o in overview(now)]
-
-
 def _all_servers(now: float) -> list[dict]:
     from . import monitor
     return monitor._servers(now)

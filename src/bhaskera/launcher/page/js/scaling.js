@@ -1,5 +1,5 @@
-/* ---- Traffic and copies of each shared model (api/scale), on the Inference and API access pages: the last
-   15 minutes per model, one copy more or less, and scaling by itself. ---- */
+/* ---- Copies of each shared model (api/scale), on the Inference and API access pages: one copy more or less,
+   and scaling by itself. The numbers about speed and use are on the Monitoring page. ---- */
 var SC = null,
   SCBUSY = false,
   SCEDIT = "";
@@ -37,12 +37,6 @@ window.addEventListener("xroute", function () {
   SCEDIT = "";
   scLoad();
 });
-function scTime(v) {
-  return v == null ? "–" : v < 1 ? Math.round(v * 1000) + " ms" : (v < 10 ? v.toFixed(1) : Math.round(v)) + " s";
-}
-function scTwo(main, slow) {
-  return main == null ? "–" : scTime(main) + '<span class="sb">Slowest 5%: ' + scTime(slow) + "</span>";
-}
 function scCopies(m) {
   var starting = m.copies - m.ready;
   return m.copies + (starting > 0 ? '<span class="sb">' + starting + " starting</span>" : "");
@@ -71,20 +65,13 @@ function scButtons(m) {
   );
 }
 function scRow(m) {
-  var L = m.live || {};
   return (
     '<tr><td><b style="font-weight:500">' +
     esc(m.name) +
     '</b></td><td class="num">' +
     scCopies(m) +
     '</td><td class="num">' +
-    (L.users == null ? 0 : L.users) +
-    '</td><td class="num">' +
     m.waiting +
-    '</td><td class="num">' +
-    scTwo(L.first_typical, L.first_slow) +
-    '</td><td class="num">' +
-    scTwo(L.tpot_typical, L.tpot_slow) +
     "</td><td>" +
     scRule(m) +
     "</td>" +
@@ -95,7 +82,7 @@ function scRow(m) {
 }
 function scEditor(m) {
   return (
-    '<tr class="scedit"><td colspan="8"><div class="scform">' +
+    '<tr class="scedit"><td colspan="5"><div class="scform">' +
     '<div class="srow"><label class="tgl"><input type="checkbox" role="switch" id="sc-auto"' +
     (m.auto ? " checked" : "") +
     '><span class="tgl-t" aria-hidden="true"></span><span>Scale by itself</span></label>' +
@@ -121,14 +108,13 @@ function scSection(id) {
   return (
     '<div class="dth"><h2 id="' +
     id +
-    '-h">Traffic and copies</h2><span>Last 15 minutes. When people wait, add a copy on another node.</span></div>' +
+    '-h">Copies</h2><span>When requests wait, add a copy on another node. Speed and use are on Monitoring.</span></div>' +
     (auto && !SC.gateway
       ? '<div class="acwarn"><span>Scaling by itself needs the gateway. Start it on the API access page.</span></div>'
       : "") +
-    '<div class="tw"><table class="mtab sctab"><colgroup><col /><col style="width:9%" /><col style="width:7%" />' +
-    '<col style="width:7%" /><col style="width:12%" /><col style="width:12%" /><col style="width:12%" />' +
-    '<col style="width:330px" /></colgroup><thead><tr><th>Name</th><th class="num">Copies</th><th class="num">People</th>' +
-    '<th class="num">Waiting</th><th class="num">First word</th><th class="num">Time per token</th><th>Scaling</th>' +
+    '<div class="tw"><table class="mtab sctab"><colgroup><col /><col style="width:10%" /><col style="width:10%" />' +
+    '<col style="width:16%" /><col style="width:330px" /></colgroup><thead><tr><th>Name</th>' +
+    '<th class="num">Copies</th><th class="num">Waiting</th><th>Scaling</th>' +
     '<th><span class="vh">Actions</span></th></tr></thead><tbody>' +
     SC.models.map(scRow).join("") +
     "</tbody></table></div>"
