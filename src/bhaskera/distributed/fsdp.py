@@ -316,7 +316,8 @@ def _sharded_load_plan(named: list, ckpt_dir: Optional[str], stacked: Optional[d
     straight from the checkpoint with a matching shape. Every rank computes the
     same plan from the same files, so the remaining broadcasts stay in lockstep.
     Returns {} (all-broadcast, the old behaviour) whenever the checkpoint is not
-    a local safetensors directory. Stacked experts map to a list of (file, key), one per expert.
+    a local safetensors directory. Stacked experts map to a list of (file, key), one per expert, and stacked
+    experts that the checkpoint stores with the last two axes swapped to (file, key, True).
     """
     stacked = stacked or {}
     if not ckpt_dir or not os.path.isdir(ckpt_dir):
@@ -348,6 +349,8 @@ def _sharded_load_plan(named: list, ckpt_dir: Optional[str], stacked: Optional[d
         key = _in_checkpoint(key, weight_map) or key
         if key in weight_map and shapes.get(key) == tuple(tensor.shape):
             plan[name] = (os.path.join(ckpt_dir, weight_map[key]), key)
+        elif key in weight_map and _transposed_in_checkpoint(key, tensor, shapes):
+            plan[name] = (os.path.join(ckpt_dir, weight_map[key]), key, True)
         elif name in stacked and tensor.dim() == 3:
             attr, proj, _ = stacked[name]
             base = key.rsplit(".", 1)[0]
@@ -368,6 +371,45 @@ def _sharded_load_plan(named: list, ckpt_dir: Optional[str], stacked: Optional[d
 # transformers 5 stacked expert weight -> the per-expert checkpoint tensors it is made of (concatenated on dim 0),
 # in each naming the checkpoints use: Qwen-MoE style, then Mixtral (w1 = gate, w3 = up, w2 = down)
 _NATIVE_EXPERT_PARTS = {"gate_up_proj": (("gate_proj", "up_proj"), ("w1", "w3")), "down_proj": (("down_proj",), ("w2",))}
+# Stacked experts that some checkpoints store with the last two axes swapped ([E, in, out], Qwen3-VL-MoE). transformers
+# transposes them while loading (Transpose(1, 2) in its conversion mapping), only when the shapes differ; so does this.
+_TRANSPOSED_EXPERTS = (".experts.gate_up_proj", ".experts.down_proj")
+
+
+def _transposed_in_checkpoint(key: str, tensor: torch.Tensor, shapes: dict) -> bool:
+    """Whether the checkpoint holds this stacked expert tensor with its last two axes swapped."""
+    s = shapes.get(key)
+    return (tensor.dim() == 3 and key.endswith(_TRANSPOSED_EXPERTS) and s is not None
+            and s == (tensor.shape[0], tensor.shape[2], tensor.shape[1]))
+
+
+_SAFETENSORS_DTYPES = {"BF16": torch.bfloat16, "F16": torch.float16, "F32": torch.float32, "F64": torch.float64,
+                       "I64": torch.int64, "I32": torch.int32, "I16": torch.int16, "I8": torch.int8, "U8": torch.uint8,
+                       "BOOL": torch.bool}
+
+
+def _read_rows(fname: str, key: str, lo: int, hi: int) -> torch.Tensor:
+    """Rows lo:hi (dim 0) of one checkpoint tensor, as stored, read with plain file reads into host RAM.
+    For blocks of stacked experts. safetensors hands out slices as views of the memory-mapped file, and on a Lustre
+    file system page faults on such a view read slowly (a few MB/s) or many times the block when copied in strides
+    (18 GB read for a 192 MB block); one plain read of the block's byte range runs at the disk's speed."""
+    import struct
+    with open(fname, "rb", buffering=0) as f:
+        n = struct.unpack("<Q", f.read(8))[0]
+        meta = json.loads(f.read(n))[key]
+        shape, dtype = meta["shape"], _SAFETENSORS_DTYPES[meta["dtype"]]
+        row = dtype.itemsize
+        for s in shape[1:]:
+            row *= s
+        out = torch.empty((hi - lo) * row, dtype=torch.uint8)
+        f.seek(8 + n + meta["data_offsets"][0] + lo * row)
+        view, got = memoryview(out.numpy()), 0
+        while got < len(view):
+            k = f.readinto(view[got:])
+            if not k:
+                raise EOFError(f"{fname}: {key} ends early")
+            got += k
+    return out.view(dtype).view(hi - lo, *shape[1:])
 
 
 def _native_expert_sources(key: str, tensor: torch.Tensor, weight_map: dict, shapes: dict, ckpt_dir: str):
@@ -488,8 +530,10 @@ def _flush_bucket(bucket: list, pg, bucket_bytes: int) -> None:
     bucket.clear()
 
 
-def _read_shard_from_checkpoint(tensor: torch.Tensor, open_files: dict, fname: str, key: str, device: torch.device) -> None:
-    """Read just this rank's slice of one tensor straight from the safetensors file into the parameter."""
+def _read_shard_from_checkpoint(tensor: torch.Tensor, open_files: dict, fname: str, key: str, device: torch.device,
+                                transposed: bool = False) -> None:
+    """Read just this rank's slice of one tensor straight from the safetensors file into the parameter.
+    transposed: the file holds the tensor with its last two axes swapped; the matching block is read and swapped back."""
     from safetensors import safe_open
     from torch.distributed.tensor import DTensor
 
@@ -504,7 +548,13 @@ def _read_shard_from_checkpoint(tensor: torch.Tensor, open_files: dict, fname: s
         slices, dst = tuple(slice(None) for _ in tensor.shape), tensor.detach()
     if dst.numel():
         with torch.no_grad():
-            dst.copy_(open_files[fname].get_slice(key)[slices].to(device=device, dtype=dst.dtype))
+            if transposed:
+                s0 = slices[0]                  # stored [E, in, out]: read the rows, then swap and take the rest
+                rows = _read_rows(fname, key, s0.start or 0, tensor.shape[0] if s0.stop is None else s0.stop)
+                block = rows.transpose(-1, -2)[(slice(None),) + tuple(slices[1:])]
+            else:
+                block = open_files[fname].get_slice(key)[slices]
+            dst.copy_(block.to(device=device, dtype=dst.dtype))
 
 
 def _read_stacked_shard(tensor: torch.Tensor, open_files: dict, sources: list, device: torch.device) -> None:
@@ -601,8 +651,10 @@ def _broadcast_pretrained_weights(
     for name, tensor in named:
         if name in plan:
             entry = plan[name]
-            fname, key = (entry, None) if isinstance(entry, list) else entry
-            _read_shard_from_checkpoint(tensor, open_files, fname, key, device)
+            if isinstance(entry, list):
+                _read_shard_from_checkpoint(tensor, open_files, entry, None, device)
+            else:
+                _read_shard_from_checkpoint(tensor, open_files, entry[0], entry[1], device, transposed=len(entry) > 2)
             continue
         full = _full_tensor_for_broadcast(name, tensor, sd, rank, device, missing)
         bucket.append((name, tensor, full))

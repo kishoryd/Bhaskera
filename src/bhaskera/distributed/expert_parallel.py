@@ -173,7 +173,7 @@ def fill_from_checkpoint(model: nn.Module, ckpt_dir: str, device: torch.device) 
     safetensors files, this rank's experts only. Nothing larger than one checkpoint tensor passes through host RAM
     (the old way loaded the whole bf16 model on the CPU in every rank: 470 GB for Qwen3-235B, twice per node).
     Returns the number of tensors read."""
-    from .fsdp import _read_shard_from_checkpoint, _read_stacked_shard, _sharded_load_plan, _stacked_sources
+    from .fsdp import _read_rows, _read_shard_from_checkpoint, _read_stacked_shard, _sharded_load_plan, _stacked_sources
     named, first, optional = _full_shape_views(model)
     plan = _sharded_load_plan(named + optional, ckpt_dir, _stacked_sources(model))
     left = [n for n, _ in named if n not in plan]
@@ -204,15 +204,16 @@ def fill_from_checkpoint(model: nn.Module, ckpt_dir: str, device: torch.device) 
                 lo = first[name]
                 _read_stacked_shard(dst, open_files, src[lo:lo + dst.shape[0]], device)
             elif name in first:                                    # all experts in one stacked checkpoint tensor
-                lo, (fname, key) = first[name], src
-                if fname not in open_files:
-                    from safetensors import safe_open
-                    open_files[fname] = safe_open(fname, framework="pt", device="cpu")
+                lo = first[name]
                 with torch.no_grad():
-                    dst.copy_(open_files[fname].get_slice(key)[lo:lo + dst.shape[0]].to(device=device, dtype=dst.dtype))
+                    block = _read_rows(src[0], src[1], lo, lo + dst.shape[0])
+                    if len(src) > 2:                               # stored [E, in, out] (Qwen3-VL-MoE): swap back
+                        block = block.transpose(1, 2)
+                    dst.copy_(block.to(device=device, dtype=dst.dtype))
+            elif isinstance(src, list):
+                _read_shard_from_checkpoint(dst, open_files, src, None, device)
             else:
-                fname, key = (src, None) if isinstance(src, list) else src
-                _read_shard_from_checkpoint(dst, open_files, fname, key, device)
+                _read_shard_from_checkpoint(dst, open_files, src[0], src[1], device, transposed=len(src) > 2)
     finally:
         open_files.clear()
     return len(named)
