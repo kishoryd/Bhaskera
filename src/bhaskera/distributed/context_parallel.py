@@ -1,7 +1,7 @@
 """
 bhaskera.distributed.context_parallel
 =====================================
-Context (sequence) parallelism for strategy: ddp: one sequence is cut into ``cp`` pieces over a group of GPUs,
+Context (sequence) parallelism for strategy: ddp or fsdp: one sequence is cut into ``cp`` pieces over a group of GPUs,
 and attention runs as ring attention across the group, so sequences ``cp`` times longer fit in memory.
 
 Built on torch.distributed.tensor.experimental.context_parallel (PyTorch >= 2.6, needs attn_implementation: sdpa).
@@ -15,14 +15,20 @@ The loss is computed here, not by the model: HF shifts labels inside a sequence,
 shifted on the whole sequence first, every rank sums the cross-entropy of its pieces and divides by the number of
 tokens of the whole batch, so that the pieces' gradients add up to the gradient of the batch loss.
 
-Limits: no padding mask is used (the attention is causal and padding is on the right, so it never reaches a real token),
-no sequence packing, no multimodal inputs, no MoE auxiliary loss, bf16/fp16/fp32 on GPUs with an SDPA kernel for ring attention.
+Mixture-of-experts models: the router balance loss needs the share of tokens each expert got over the WHOLE sequence, but a
+rank sees only its piece. The expert counts are summed over the group first (they carry no gradient), and every rank adds the
+probability part of its own tokens, so the parts again add up to the loss of the whole batch (see balance_loss_part).
+
+Limits: no padding mask in attention (the attention is causal and padding is on the right, so it never reaches a real token),
+no sequence packing, no multimodal inputs, no router z-loss, no pipeline strategy, bf16/fp16/fp32 on GPUs with an SDPA kernel
+for ring attention. Works with DDP (also QLoRA), FSDP2, HSDP and expert parallelism: they see each piece as an ordinary batch.
 """
 from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Optional
 
 import torch
 import torch.distributed as dist
@@ -66,18 +72,97 @@ def validate(cfg, profile=None) -> None:
         return
     if os.environ.get("BHASKERA_EXPERIMENTAL") != "1":
         raise ValueError("context_parallel is experimental (checked on small models only, not at real sizes, with evaluation, or for speed): set BHASKERA_EXPERIMENTAL=1 in the job to use it")
-    if d.strategy.lower() != "ddp":
-        raise ValueError("context_parallel works with strategy: ddp")
+    if d.strategy.lower() not in ("ddp", "fsdp"):
+        raise ValueError("context_parallel works with strategy: ddp or fsdp (FSDP2 and HSDP), not pipeline")
     if str(getattr(cfg.model, "attn_impl", "") or "").lower() != "sdpa":
         raise ValueError("context_parallel needs model.attn_impl: sdpa (ring attention is built on PyTorch's SDPA)")
     if getattr(cfg.data, "runtime_packing", False):
         raise ValueError("context_parallel cannot be combined with data.runtime_packing yet")
-    if int(getattr(d, "expert_parallel", 1) or 1) > 1:
-        raise ValueError("context_parallel and expert_parallel cannot be used together yet")
-    if profile is not None and (getattr(profile, "is_moe", False) or getattr(profile, "is_multimodal", False)):
-        raise ValueError("context_parallel is for dense text models for now (not mixture-of-experts or multimodal models)")
+    if profile is not None and getattr(profile, "is_multimodal", False):
+        raise ValueError("context_parallel is for text models for now (not multimodal models)")
+    if profile is not None and getattr(profile, "is_moe", False):
+        _check_moe(cfg)
     if getattr(cfg.data, "seq_len", 0):
         check_sequence(int(cfg.data.seq_len), cp)
+
+
+def _check_moe(cfg) -> None:
+    """Mixture-of-experts settings the context-parallel path does not handle yet."""
+    moe = getattr(cfg, "moe", None)
+    if float(getattr(moe, "router_z_loss_weight", 0.0) or 0.0) > 0:
+        raise ValueError("context_parallel does not use the router z-loss yet: set moe.router_z_loss_weight: 0")
+
+
+@dataclass
+class MoEBalance:
+    """What forward_loss needs for the router balance loss of a mixture-of-experts model."""
+    capture: object                     # trainer.moe.RouterCapture: records the routers' logits during the forward
+    num_experts: int
+    top_k: int
+    weight: float                       # moe.aux_loss_weight
+    mask: Optional[torch.Tensor] = None # [b, s] attention mask of the whole batch (1 = real token), or None
+    part: Optional[torch.Tensor] = None                  # set by forward_loss: this rank's part of the balance loss
+    last_logits: list = field(default_factory=list)      # set by forward_loss: the routers' logits (for expert statistics)
+
+
+def _piece(t: torch.Tensor, cp: CPGroup) -> torch.Tensor:
+    """This member's contiguous piece of a [b, s] tensor."""
+    sl = t.shape[1] // cp.size
+    return t[:, cp.rank * sl:(cp.rank + 1) * sl]
+
+
+def balance_loss_part(layers: list, num_experts: int, top_k: int, mask: Optional[torch.Tensor], cp: CPGroup) -> torch.Tensor:
+    """This member's part of the router balance loss E x sum_e f_e x p_e (transformers' load_balancing_loss_func, every layer's
+    tokens together). f_e, the share of picks that went to expert e, has no gradient: it is summed over the group so every member
+    uses the whole sequence's value. p_e, the mean router probability, is a sum over tokens: each member adds its own tokens,
+    divided by the token count of the whole sequence. Summed over the group the parts give exactly the loss of the whole batch."""
+    logits = torch.cat([layer.reshape(-1, layer.shape[-1]).to(layers[0].device) for layer in layers], dim=0)   # (L*T, E)
+    probs = torch.softmax(logits, dim=-1, dtype=torch.float32)
+    k = max(1, min(top_k or 1, logits.shape[-1]))
+    chosen = torch.zeros_like(probs).scatter_(1, probs.topk(k, dim=-1).indices, 1.0)
+    weights = torch.ones(probs.shape[0], 1, device=probs.device)
+    if mask is not None:
+        weights = _piece(mask, cp).reshape(-1).to(probs.device, torch.float32).repeat(len(layers)).unsqueeze(1)
+    counts = torch.cat([(chosen * weights).sum(dim=0), weights.sum().reshape(1)]).detach()
+    dist.all_reduce(counts, op=dist.ReduceOp.SUM, group=cp.group)
+    tokens = counts[-1].clamp(min=1.0)
+    share = counts[:-1] / tokens                                     # f_e over the whole sequence
+    mean_prob_part = (probs * weights).sum(dim=0) / tokens            # this member's part of p_e
+    return (share * mean_prob_part).sum() * num_experts
+
+
+def share_mask(batch: dict, cp: CPGroup, src: int, device) -> Optional[torch.Tensor]:
+    """The attention mask of group member ``src``'s batch, on every member (None if the batches carry no mask)."""
+    has = torch.tensor([1 if batch.get("attention_mask") is not None else 0], device=device)
+    dist.all_reduce(has, op=dist.ReduceOp.MIN, group=cp.group)
+    if not int(has.item()):
+        return None
+    mask = batch["attention_mask"].to(device=device, dtype=torch.long).contiguous() if cp.rank == src else None
+    shape = torch.tensor(list(mask.shape) if mask is not None else [0, 0], device=device, dtype=torch.int64)
+    dist.broadcast(shape, src=cp.ranks[src], group=cp.group)
+    if mask is None:
+        mask = torch.empty(tuple(int(v) for v in shape.tolist()), dtype=torch.long, device=device)
+    dist.broadcast(mask, src=cp.ranks[src], group=cp.group)
+    return mask
+
+
+def _loss_with_balance(model, target, valid, cp: CPGroup, moe: Optional[MoEBalance], **inputs) -> torch.Tensor:
+    """_model_loss, plus the weighted balance-loss part when ``moe`` is given (kept in moe.part for the log)."""
+    if moe is None:
+        return _model_loss(model, target, valid, **inputs)
+    moe.capture.start()
+    try:
+        part = _model_loss(model, target, valid, **inputs)
+    finally:
+        moe.capture.stop()
+    layers = moe.capture.full_logits()
+    moe.capture.records = []
+    moe.last_logits = [layer.detach() for layer in layers]
+    if not layers:
+        raise RuntimeError("context_parallel: the MoE router hooks recorded no router logits, so the balance loss cannot be "
+                           "computed; check the model's router modules (bhaskera-diag shows router_modules)")
+    moe.part = balance_loss_part(layers, moe.num_experts, moe.top_k, moe.mask, cp)
+    return part + moe.weight * moe.part
 
 
 def shifted_labels(labels: torch.Tensor) -> torch.Tensor:
@@ -234,16 +319,16 @@ def _model_loss(model, target: torch.Tensor, valid: torch.Tensor, **inputs) -> t
 
 
 def forward_loss(model, input_ids: torch.Tensor, labels: torch.Tensor, cp: CPGroup, scale: float = 1.0,
-                 backward: bool = True) -> torch.Tensor:
+                 backward: bool = True, moe: Optional[MoEBalance] = None) -> torch.Tensor:
     """Run one batch with its sequence cut over the group. Returns this rank's part of the loss (summed over the group it is the batch's
     mean loss), already multiplied by ``scale``; with ``backward`` the gradient has been computed too (inside the context, as ring
-    attention's backward needs)."""
+    attention's backward needs). With ``moe`` the router balance loss is trained too and its part is left in moe.part."""
     b, s = input_ids.shape
     check_sequence(s, cp.size)
     target = shifted_labels(labels)
     valid = (target != -100).sum().clamp(min=1)
     if cp_impl(s // cp.size) == "allgather":
-        return _forward_loss_allgather(model, input_ids, target, valid, cp, scale, backward)
+        return _forward_loss_allgather(model, input_ids, target, valid, cp, scale, backward, moe)
     from torch.distributed.tensor.experimental import _attention as cp_attention, context_parallel
     # Each piece gets its own rotary positions. Ring attention takes no mask and is causal, so the sdpa mask builder
     # returns none while the pieces run (see _no_mask).
@@ -262,10 +347,10 @@ def forward_loss(model, input_ids: torch.Tensor, labels: torch.Tensor, cp: CPGro
     restore_mask = _no_mask()
     try:
         with context_parallel(cp.mesh, buffers=[ids, positions, target], buffer_seq_dims=[1, 1, 1]):
-            part = _model_loss(model, target, valid, input_ids=ids, position_ids=positions, use_cache=False)
-            loss = part * scale
+            total = _loss_with_balance(model, target, valid, cp, moe, input_ids=ids, position_ids=positions, use_cache=False)
+            part = total if moe is None else total - moe.weight * moe.part
             if backward:
-                loss.backward()
+                (total * scale).backward()
     finally:
         cp_attention._cp_options.enable_load_balance = balanced
         if gqa is not None:
@@ -274,7 +359,8 @@ def forward_loss(model, input_ids: torch.Tensor, labels: torch.Tensor, cp: CPGro
     return part.detach()
 
 
-def _forward_loss_allgather(model, input_ids, target, valid, cp: CPGroup, scale: float, backward: bool) -> torch.Tensor:
+def _forward_loss_allgather(model, input_ids, target, valid, cp: CPGroup, scale: float, backward: bool,
+                            moe: Optional[MoEBalance] = None) -> torch.Tensor:
     """forward_loss with the all-gather attention: this member takes its contiguous piece of the sequence and runs the model on it."""
     b, s = input_ids.shape
     sl = s // cp.size
@@ -285,9 +371,10 @@ def _forward_loss_allgather(model, input_ids, target, valid, cp: CPGroup, scale:
     restore_mask = _no_mask()
     restore_attn = _use_allgather_attention(cp)
     try:
-        part = _model_loss(model, tgt, valid, input_ids=ids, position_ids=positions, use_cache=False)
+        total = _loss_with_balance(model, tgt, valid, cp, moe, input_ids=ids, position_ids=positions, use_cache=False)
+        part = total if moe is None else total - moe.weight * moe.part
         if backward:
-            (part * scale).backward()
+            (total * scale).backward()
     finally:
         restore_attn()
         restore_mask()
