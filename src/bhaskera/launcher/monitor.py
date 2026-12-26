@@ -232,6 +232,27 @@ def _bar(start: float, width: int, cell: _Cell, who: set) -> dict:
     return {"t": start, **cell.show(), "users": len(who), "tok_s": round(cell.tokens_out / width, 1)}
 
 
+PAGE_REUSE_S = 5.0                     # the page asks every 8 s: one answer serves everybody who asks within this time
+_page_lock = threading.Lock()
+_page: dict = {}                       # (folder, period, user, model) -> [made at, answer or None, lock held while it is made]
+
+
+def page_report(period: str = "day", user: str = "", model: str = "", clock=time.monotonic) -> dict:
+    """``report`` for the dashboard. Everybody who asks for the same view within PAGE_REUSE_S seconds gets the same answer, and when
+    many ask at once only the first works it out: a month of traffic takes a second or more, and the page server is one process."""
+    key = (str(share.folder()), period, user, model)
+    with _page_lock:
+        slot = _page.setdefault(key, [0.0, None, threading.Lock()])
+    with slot[2]:                                          # the others wait here for the first one's answer
+        if slot[1] is None or clock() - slot[0] >= PAGE_REUSE_S:
+            slot[1], slot[0] = report(period, user, model), clock()
+        answer = slot[1]
+    with _page_lock:                                       # forget views nobody asked for in a while
+        for k in [k for k, v in _page.items() if k != key and clock() - v[0] > 10 * PAGE_REUSE_S and not v[2].locked()]:
+            del _page[k]
+    return answer
+
+
 def report(period: str = "day", user: str = "", model: str = "", last: int = LAST, now: Optional[float] = None) -> dict:
     if period not in PERIODS:
         raise share.ShareError(f"the period is one of {', '.join(PERIODS)}")
