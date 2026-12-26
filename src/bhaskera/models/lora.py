@@ -58,6 +58,25 @@ from bhaskera.introspect import _EXPERT_LEAF_NAMES, ModelProfile
 logger = logging.getLogger(__name__)
 
 
+# PEFT refuses an adapter on these Mamba layer parts (their fused kernels read the weights directly).
+MAMBA_NO_LORA = ("out_proj", "conv1d")
+
+
+def _has_mamba(model: nn.Module) -> bool:
+    """True when the model has Mamba layers (Nemotron-H, Jamba, ...)."""
+    return any("mamba" in type(module).__name__.lower() for module in model.modules())
+
+
+def _without_mamba_parts(model: nn.Module, targets: Optional[list[str]]) -> Optional[list[str]]:
+    """The targets less the Mamba parts PEFT refuses, when the model has Mamba layers."""
+    if not targets or not _has_mamba(model):
+        return targets
+    kept = [name for name in targets if name not in MAMBA_NO_LORA]
+    if len(kept) < len(targets):
+        logger.info(f"LoRA: left out {sorted(set(targets) - set(kept))}, which PEFT does not allow on Mamba layers")
+    return kept
+
+
 def _auto_targets(cfg) -> bool:
     return cfg.lora.target_modules == ["auto"] or cfg.lora.target_modules == "auto"
 
@@ -69,6 +88,7 @@ def _lora_targets(model: nn.Module, cfg, profile: ModelProfile) -> Optional[list
         targets: Optional[list[str]] = list(profile.lora_targets) if profile.lora_targets else None
         if targets is None:
             logger.warning("Auto LoRA targets: introspection found nothing, falling back to PEFT defaults")
+        targets = _without_mamba_parts(model, targets)
     else:
         targets = list(configured)
 

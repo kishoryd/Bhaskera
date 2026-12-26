@@ -4,7 +4,8 @@
 #     bash install-vllm.sh [<install folder>]        # default: $BHASKERA_HOME/vllm
 set -euo pipefail
 DEST="${1:-${BHASKERA_VLLM_HOME:-${BHASKERA_HOME:?load the module first (module load bhaskera/1.0.0) or give an install folder}/vllm}}"
-VLLM_VERSION="${VLLM_VERSION:-0.35.0}"
+VLLM_VERSION="${VLLM_VERSION:-0.36.0}"
+FLASHINFER_VERSION="${FLASHINFER_VERSION:-0.7.6.post1}"     # the one this vLLM asks for
 PYTHON="${BHASKERA_PYTHON:-${BHASKERA_HOME:+$BHASKERA_HOME/venv/bin/python}}"
 PYTHON="${PYTHON:-python3}"
 if ! timeout 20 "$PYTHON" -c "import urllib.request as u; u.urlopen('https://pypi.org/simple/pip/', timeout=15)" 2>/dev/null; then
@@ -13,7 +14,17 @@ fi
 echo "creating $DEST with vLLM $VLLM_VERSION (several GB; a few minutes) ..."
 "$PYTHON" -m venv "$DEST"
 "$DEST/bin/pip" install --upgrade pip --quiet
-"$DEST/bin/pip" install --no-cache-dir "vllm[audio]==$VLLM_VERSION" "ray[cgraph]" vllm-bnb-plugin
+"$DEST/bin/pip" install --no-cache-dir "vllm[audio]==$VLLM_VERSION" "ray[cgraph]" vllm-bnb-plugin "transformers>=5.26.0" tiktoken
+# FlashInfer kernels built in advance: compute nodes without nvcc cannot build them (Qwen4 needs them)
+"$DEST/bin/pip" install --no-cache-dir "flashinfer-jit-cache==$FLASHINFER_VERSION" --extra-index-url https://flashinfer.ai/whl/cu130
+# vLLM 0.36 runs Param2 through its transformers backend, which fails on Param2's own code: put back vLLM 0.35's Param2 model
+PLUGIN="$(dirname "$0")/vllm-plugins/param2"
+[[ -d "$PLUGIN" ]] || PLUGIN="${BHASKERA_HOME:-}/src/slurm/vllm-plugins/param2"
+if [[ -d "$PLUGIN" ]]; then
+    "$DEST/bin/pip" install --no-cache-dir "$PLUGIN"
+else
+    echo "warning: the Param2 plugin (slurm/vllm-plugins/param2) was not found; Param2 will not start on this vLLM"
+fi
 if [[ -f /usr/include/stdlib.h ]]; then
     rm -rf "$DEST/c-include" && cp -rL /usr/include "$DEST/c-include" 2>/dev/null || true
     echo "C headers copied to $DEST/c-include (used when a compute node has none)"

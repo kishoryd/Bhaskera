@@ -8,6 +8,12 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 
 **Fixes**
 
+- LoRA on Nemotron-H and other models with Mamba layers: the automatic targets leave out the Mamba out_proj and
+  conv1d, which PEFT refuses, so training no longer stops while the adapters are set up.
+- Param2 still starts on vLLM 0.36, which runs it through the transformers backend and stops on Param2's own code:
+  install-vllm.sh adds a small vLLM plugin with the Param2 model code of vLLM 0.35 (slurm/vllm-plugins/param2).
+- Qwen4 can be served with vLLM 0.36: tool calls and thinking use vLLM's qwen4 parsers, since Qwen4 has no chat
+  template to read them from, and the Start inference form asks for Trust remote code, which its tokenizer needs.
 - Restart of a training job now really starts over. Before, it continued from the newest checkpoint, so restarting a
   finished run trained nothing. The old checkpoints are moved to a folder next to them, not deleted.
 - The memory check before training counts gradients and optimizer state for full fine-tuning, so a job that cannot fit

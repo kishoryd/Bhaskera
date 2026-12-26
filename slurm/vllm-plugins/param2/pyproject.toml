@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "exaai-vllm-param2"
+version = "0.1.0"
+description = "Serve Param2 on vLLM 0.36+ with vLLM's own Param2 model code (taken from vLLM 0.35, Apache-2.0)"
+requires-python = ">=3.10"
+
+[project.entry-points."vllm.general_plugins"]
+param2 = "param2_vllm:register"
+
+[tool.setuptools]
+packages = ["param2_vllm"]

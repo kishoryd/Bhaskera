@@ -152,7 +152,7 @@ def advise(model_path: str, adapter: Optional[str] = None, context_len: int = 40
            "ray": on_one_node(P * BF16),
            # transformers keeps the experts of the models it knows in one tensor, which bitsandbytes leaves in bf16
            "ray_4bit": on_one_node(P * recommend.NF4_BYTES) if not info.get("moe") or own_code else None,
-           "vllm": None if problem else {"nodes": big["nodes"], "gpus": big["tensor_parallel"]}, "vllm_problem": problem, "own_code": own_code, "use": None,
+           "vllm": None if problem else {"nodes": big["nodes"], "gpus": big["tensor_parallel"]}, "vllm_problem": problem, "own_code": own_code or _own_text_code(model_path), "use": None,
            # 8-bit weights (--fp8): half the memory of bf16, so often fewer GPUs or one node instead of several
            "vllm_fp8": None if problem else _setup(pick({**info, "multimodal": False, "params_b": P / 2}, context_len, MANY_USERS, g, mem, 10 ** 6)),
            "mtp": serve_vllm.has_mtp(model_path),
@@ -201,6 +201,17 @@ def _own_code(model_path: str) -> bool:
     except (OSError, ValueError, AttributeError):
         return False
     return bool(config.get("auto_map")) and not (root / "models" / str(config.get("model_type"))).is_dir()
+
+
+def _own_text_code(model_path: str) -> bool:
+    """True when the tokenizer or processor is the folder's own Python code (Qwen4): vLLM then needs --trust-remote-code too."""
+    for name in ("tokenizer_config.json", "processor_config.json"):
+        try:
+            if json.loads((Path(model_path) / name).read_text()).get("auto_map"):
+                return True
+        except (OSError, ValueError, AttributeError):
+            continue
+    return False
 
 
 def _finish(out: dict, have: dict, why: list) -> dict:

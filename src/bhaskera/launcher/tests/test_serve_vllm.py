@@ -402,3 +402,10 @@ def test_a_thinking_parser_the_installed_vllm_lacks(tmp_path):
     assert serve_vllm.pick_reasoning_parser(str(model), "none", env) is None
     with pytest.raises(serve_vllm.VllmError, match="gemma4"):
         serve_vllm.pick_reasoning_parser(str(model), "gemma4", env)
+
+
+def test_media_of_a_model_type_transformers_does_not_know_come_from_its_config(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "not_a_known_type_yet", "vision_config": {"depth": 2}, "text_config": {}}))
+    assert serve_vllm.model_media(str(tmp_path)) == ["image", "video"]
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "not_a_known_type_yet", "text_config": {}}))
+    assert serve_vllm.model_media(str(tmp_path)) == []

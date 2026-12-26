@@ -19,6 +19,9 @@ MAX_TOOL_TEXT = 512 * 1024      # of all tools together
 ROLES = ("system", "developer", "user", "assistant", "tool")
 MEDIA = {"image_url": ("image", "url"), "video_url": ("video", "url"), "audio_url": ("audio", "url"), "input_audio": ("audio", "data")}
 ALWAYS_THINK = ("param2moe", "sarvam_moe")      # model types that think even when their template says not to
+# Models that build their prompts in Python instead of a chat template, so the template tells nothing.
+# Model type -> vLLM's (tool call parser, thinking parser) for them.
+CODE_FORMAT_PARSERS = {"qwen4_moe": ("qwen4", "qwen4")}
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 MAX_MESSAGES = 2000
 MAX_TOOLS = 256
@@ -180,6 +183,8 @@ def _model_type(model: str) -> Optional[str]:
 
 def reasoning_parser(model: str) -> Optional[str]:
     """How this model marks its thinking, as the name of vLLM's parser, read from its chat template. None: it does not think before it answers."""
+    if _model_type(model) in CODE_FORMAT_PARSERS:
+        return CODE_FORMAT_PARSERS[_model_type(model)][1]
     text = chat_template(model)
     for mark, name in (("to=self", "muse_glimmer"), ("<|channel>", "gemma4"), ("<|channel|>", "openai_gptoss"), ("[THINK]", "mistral"), ("<arg_key>", "glm45")):
         if mark in text:
@@ -208,6 +213,8 @@ def thinking_options(on: bool, switch: str = "on-off") -> dict:
 
 def tool_parser(model: str) -> Optional[str]:
     """How this model writes a tool call, as the name of vLLM's parser, read from its chat template. None: it was not trained to call tools."""
+    if _model_type(model) in CODE_FORMAT_PARSERS:
+        return CODE_FORMAT_PARSERS[_model_type(model)][0]
     text = chat_template(model)
     for mark, name in (("<arg_key>", "glm45"), ("<function=", "qwen3_coder"), ("<tool_call>", "hermes"), ("[TOOL_CALLS]", "mistral"),
                        ("<|python_tag|>", "llama3_json"), ("<|channel|>", "openai")):
