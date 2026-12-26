@@ -13,6 +13,7 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - Each dashboard uses about 500 MB less memory on the login node: the page server no longer loads PyTorch and transformers, which it never used.
 - Expert parallelism works for MoE models bigger than a node's memory (Qwen3-235B-A22B, Mixtral-8x22B): every GPU reads only its own experts and the shared layers from the checkpoint files, instead of each loading the whole model on the CPU first. FSDP's sharded load now reads Mixtral checkpoints as well.
 - Expert parallelism trains the right model: DDP no longer copies rank 0's experts over every other GPU's own experts when it starts (the run trained, but with loss 4.9 instead of 0.7 on Qwen3-30B-A3B).
+- Expert parallelism no longer crashes with Liger on: Liger's fused MoE kernel stopped with a CUDA illegal memory access on each GPU's share of the experts, so it stays off when expert parallelism is on (Liger's other kernels are kept).
 
 - LoRA on Nemotron-H and other models with Mamba layers: the automatic targets leave out the Mamba out_proj and
   conv1d, which PEFT refuses, so training no longer stops while the adapters are set up.

@@ -72,8 +72,14 @@ def _maybe_apply_liger_kernel(model: torch.nn.Module, cfg) -> bool:
         return False
 
     model_type = getattr(getattr(model, "config", None), "model_type", "") or "<unknown>"
+    kwargs = {}
+    if _expert_parallel(cfg):
+        # Liger's fused MoE kernel crashes (CUDA illegal memory access) on the experts that expert parallelism
+        # leaves on each GPU, so those stay on transformers' own kernel; Liger's other kernels are kept.
+        kwargs["swiglu"] = False
+        logger.info("Liger Kernel: its fused MoE kernel stays off with expert parallelism (transformers' own is used).")
     try:
-        _apply_liger_kernel_to_instance(model=model)
+        _apply_liger_kernel_to_instance(model=model, **kwargs)
     except Exception as e:
         # Liger raises for model types it doesn't patch. This is expected for
         # custom / research architectures and must NOT abort training.
