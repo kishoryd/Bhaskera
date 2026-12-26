@@ -67,6 +67,19 @@ class LaunchError(ValueError):
     """The form is not acceptable; the text says why, in words for the person who filled it in."""
 
 
+RESERVATION_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+
+def _reservation(form: dict) -> dict:
+    """A Slurm reservation typed on the page (nodes an administrator set aside): passed to submit.sh for this job."""
+    name = form.get("reservation") or ""
+    if not name:
+        return {}
+    if not isinstance(name, str) or not RESERVATION_NAME.fullmatch(name.strip()):
+        raise LaunchError("a reservation name is letters, digits, '.', '-' and '_' (ask your administrator for it)")
+    return {"BHASKERA_RESERVATION": name.strip()}
+
+
 def find_kit(env: Optional[dict] = None, cwd: Optional[Path] = None) -> Optional[Path]:
     """The run folder (the one with submit.sh): $BHASKERA_WORKDIR, the current folder, the run folder used last, then the user's own default
     folder (see ``paths.default_folder``), which is made from the shared kit when it does not exist yet. The shared kit itself is never used as
@@ -1391,6 +1404,7 @@ class Launcher:
             if count > nodes:
                 raise LaunchError(f"you named {count} nodes for a job of {nodes}: name at most {nodes}, or raise the node count")
             out["BHASKERA_JOB_NODELIST"] = names
+        out.update(_reservation(form))
         return out
 
     def _launched_file(self) -> Path:
@@ -1483,7 +1497,7 @@ class Launcher:
             value = _int(form.get(field), field, low, high, required=False)
             if value:
                 args += [flag, str(value)]
-        return args, {}
+        return args, _reservation(form)
 
     def _build_serve_or_eval(self, kind: str, form: dict) -> tuple[list[str], dict]:
         """A chat server ("serve") or a benchmark ("eval"), of a trained run or of a base model."""

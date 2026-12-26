@@ -7,6 +7,7 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 ### Next
 
 **Fixes**
+- Jobs can run in a Slurm reservation: `./submit.sh --reservation <name> ...` (or `BHASKERA_RESERVATION`) and a Reservation field on the Start forms for training, inference and benchmarks.
 
 - LoRA on Nemotron-H and other models with Mamba layers: the automatic targets leave out the Mamba out_proj and
   conv1d, which PEFT refuses, so training no longer stops while the adapters are set up.

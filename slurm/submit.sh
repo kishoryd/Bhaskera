@@ -14,16 +14,22 @@
 #   ./submit.sh recommend <model folder or name> [--tokens N --hours H] [--full]
 #                                                  advice: method, parallelism, nodes and the recipe to start from (submits nothing)
 #   ./submit.sh --gpu h100 <any of the above>      on a cluster with several GPU types (cluster profile gpu_types): which one
+#   ./submit.sh --reservation <name> <any of the above>   run on nodes an administrator reserved for you
 #
 # Needs:  export BHASKERA_DIR=/scratch/<project>/<username>/ExaAI
 #         SLURM_ACCOUNT is optional. If you do not set it, your account is looked up in Slurm (your login name if it is an account,
 #         otherwise your default account). To use another one: export SLURM_ACCOUNT=<account>
 # Optional: export BHASKERA_EXCLUDE=node1,node2  keep jobs off faulty nodes (passed as sbatch --exclude)
+#           export BHASKERA_RESERVATION=<name>  every job goes to that Slurm reservation (same as --reservation)
 set -euo pipefail
 cd "$(dirname "$0")"
 if [[ "${1:-}" == "--gpu" ]]; then
     [[ -n "${2:-}" ]] || { echo "usage: ./submit.sh --gpu <type> <the usual arguments>  (types: python -m bhaskera.launcher.cluster_profile gpus)"; exit 1; }
     export BHASKERA_GPU="$2"; shift 2
+fi
+if [[ "${1:-}" == "--reservation" ]]; then
+    [[ -n "${2:-}" ]] || { echo "usage: ./submit.sh --reservation <name> <the usual arguments>  (your reservations: scontrol show reservation)"; exit 1; }
+    export BHASKERA_RESERVATION="$2"; shift 2
 fi
 export BHASKERA_WORKDIR="$PWD"
 if [[ -z "${BHASKERA_REFRESHED:-}" ]] && command -v python >/dev/null; then
@@ -70,6 +76,22 @@ arg_value() {  # <option> <args...>: the value after the option (--run abc or --
     done
 }
 
+RESV=()
+if [[ -n "${BHASKERA_RESERVATION:-}" ]]; then
+    [[ "$BHASKERA_RESERVATION" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || { echo "reservation names are letters, digits, '.', '-' and '_': $BHASKERA_RESERVATION"; exit 1; }
+    if command -v scontrol >/dev/null && ! scontrol show reservation "$BHASKERA_RESERVATION" >/dev/null 2>&1; then
+        echo "Slurm has no reservation called $BHASKERA_RESERVATION. Check the name with: scontrol show reservation"
+        exit 1
+    fi
+    RESV=(--reservation="$BHASKERA_RESERVATION")
+    echo "reservation: $BHASKERA_RESERVATION"
+fi
+qos_ok() {     # <nodes> <hours>: partition limits; with a reservation they are only a note (the reservation sets the rules)
+    python -m bhaskera.launcher.qos check "$@" && return 0
+    [[ ${#RESV[@]} -gt 0 ]] && { echo "(submitting anyway: the job runs in reservation $BHASKERA_RESERVATION)"; return 0; }
+    return 1
+}
+
 sb() {
     if [[ "${DRY_RUN:-0}" == 1 ]]; then
         echo "dry run: every check passed; nothing was submitted" >&2
@@ -77,7 +99,7 @@ sb() {
         return 0
     fi
     local output
-    if output=$(sbatch --parsable "$@" 2>&1); then
+    if output=$(sbatch --parsable "${RESV[@]}" "$@" 2>&1); then
         echo "$output"
         return 0
     fi
@@ -136,7 +158,7 @@ if [[ -n "$RECIPE_GPU" ]]; then
         echo "note: $(basename "$cfg") was made for $RECIPE_GPU GPUs; this job asks for $BHASKERA_GPU (batch size and parallelism may need changing)"
     fi
 fi
-    out="$(sbatch -A "$SLURM_ACCOUNT" "${EXCL[@]}" --job-name="$(job_name tokenize "$(basename "$cfg" .yaml)")" tokenize.sbatch "$cfg")" || { echo "$out"; exit 1; }
+    out="$(sbatch -A "$SLURM_ACCOUNT" "${RESV[@]}" "${EXCL[@]}" --job-name="$(job_name tokenize "$(basename "$cfg" .yaml)")" tokenize.sbatch "$cfg")" || { echo "$out"; exit 1; }
     echo "$out"
     jid="$(grep -o '[0-9]\+$' <<<"$out" | tail -1)"
     echo "submitted job $jid: tokenization (CPU)"
@@ -181,7 +203,7 @@ if [[ "${1:-}" == "eval" || "${1:-}" == "serve" || "${1:-}" == "judge" ]]; then
     [[ "$mem" != "-" ]]  && EXTRA+=(--mem="$mem")
     if [[ "$what" == "serve" ]] && printf '%s\n' "$@" | grep -qx -- '--auto-restart'; then EXTRA+=(--requeue); fi     # Slurm starts it again when the node itself fails
     if [[ -n "${BHASKERA_JOB_NODELIST:-}" ]]; then EXTRA+=(--nodelist="$BHASKERA_JOB_NODELIST"); EXCL=(); fi
-    python -m bhaskera.launcher.qos check "$NODES" "$hours" || { echo "not submitted: see the note above"; exit 1; }
+    qos_ok "$NODES" "$hours" || { echo "not submitted: see the note above"; exit 1; }
     target="$(arg_value --model "$@")"; target="${target%/}"; target="${target##*/}"
     [[ -z "$target" ]] && { target="$(arg_value --run "$@")"; target="${target:0:8}"; }
     jname="$(job_name "$what" "$target")"
@@ -230,7 +252,7 @@ if [[ -n "$gpus_total" ]] && grep -qE '^[[:space:]]*strategy:[[:space:]]*"?pipel
 fi
 
 echo "== partition limits =="
-if ! python -m bhaskera.launcher.qos check "$nodes" "$hours"; then
+if ! qos_ok "$nodes" "$hours"; then
     echo "not submitted: see the note above (SKIP_QOS_CHECK=1 submits anyway)"
     [[ "${SKIP_QOS_CHECK:-0}" == 1 ]] || exit 1
 fi

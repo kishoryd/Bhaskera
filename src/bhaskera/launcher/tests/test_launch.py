@@ -344,6 +344,25 @@ def test_training_on_a_chosen_partition_and_named_nodes(kit, monkeypatch):
             m._placement(form, nodes)
 
 
+def test_a_reservation_goes_to_every_kind_of_job(kit, monkeypatch):
+    from bhaskera.launcher import cluster_profile
+    rules = [cluster_profile.PartitionRule(4, "debug", 2.0), cluster_profile.PartitionRule(16, "small", 24.0)]
+    monkeypatch.setattr(cluster_profile, "current", lambda: type("P", (), {"partitions": rules, "gpus_per_node": 2})())
+    m = make(kit)
+    assert m._placement({"reservation": " exaai_demo "}, 2) == {"BHASKERA_RESERVATION": "exaai_demo"}
+    assert launch._reservation({}) == {}
+    for bad in ("two words", "x;rm -rf", "a" * 65, 7):
+        with pytest.raises(launch.LaunchError, match="reservation"):
+            launch._reservation({"reservation": bad})
+
+
+def test_submit_sh_passes_the_reservation_to_every_sbatch():
+    text = (Path(launch.__file__).resolve().parents[3] / "slurm" / "submit.sh").read_text()
+    assert 'sbatch --parsable "${RESV[@]}"' in text                    # every job submitted through sb()
+    assert 'sbatch -A "$SLURM_ACCOUNT" "${RESV[@]}"' in text           # tokenize, which calls sbatch itself
+    assert "--reservation" in text and "BHASKERA_RESERVATION" in text
+
+
 def test_serve_and_benchmark_on_a_chosen_partition_and_named_nodes(kit, monkeypatch):
     from bhaskera.launcher import cluster_profile
     rules = [cluster_profile.PartitionRule(4, "debug", 2.0), cluster_profile.PartitionRule(16, "small", 24.0)]

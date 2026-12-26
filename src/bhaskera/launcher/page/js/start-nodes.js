@@ -59,7 +59,17 @@ function placementRows(o) {
     '<div class="srow"><label class="lbl" for="f-nodelist">Run on these nodes</label><input id="f-nodelist" type="text" value="' +
     esc(launchForm.nodelist || "") +
     '" placeholder="Any free nodes. Or names, for example gpu001,gpu002 or gpu[001-004]" autocomplete="off">' +
-    '<div class="sub">Leave empty and Slurm picks free nodes. Named nodes must belong to the partition; when you name fewer than the node count, Slurm adds the rest. Pick them from See nodes.</div></div>'
+    '<div class="sub">Leave empty and Slurm picks free nodes. Named nodes must belong to the partition; when you name fewer than the node count, Slurm adds the rest. Pick them from See nodes.</div></div>' +
+    reservationRow()
+  );
+}
+function reservationRow() {
+  if (launchForm.resv === undefined) launchForm.resv = localStorage.getItem("exaai.reservation") || "";
+  return (
+    '<div class="srow"><label class="lbl" for="f-resv">Reservation</label><input id="f-resv" type="text" value="' +
+    esc(launchForm.resv || "") +
+    '" placeholder="None. Or the name your administrator gave you" autocomplete="off" spellcheck="false">' +
+    '<div class="sub">When an administrator has reserved nodes for you, type the reservation name. The job then runs on those nodes only. The page remembers it for your next jobs.</div></div>'
   );
 }
 var NP = { open: false, d: null, busy: false, exp: {} };

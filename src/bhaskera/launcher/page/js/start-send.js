@@ -62,12 +62,14 @@ function formData(action) {
     f.step = launchForm.step || "";
     f.nodes = val("f-nodes");
     f.hours = val("f-hours");
+    if (launchForm.resv) f.reservation = launchForm.resv;
   } else if (launchForm.kind === "train") {
     f.recipe = val("f-recipe");
     f.nodes = val("f-nodes");
     if (launchForm.gpu) f.gpu = launchForm.gpu;
     if (launchForm.part) f.partition = launchForm.part;
     if (nodeNames().length) f.nodelist = nodeNames().join(",");
+    if (launchForm.resv) f.reservation = launchForm.resv;
     f.hours = val("f-hours") || launchForm.hours;
     if ($("#f-autorestart")) f.auto_restart = $("#f-autorestart").checked;
   } else if (launchForm.kind === "tools") {
@@ -159,6 +161,7 @@ function formData(action) {
       if (launchForm.gpu) f.gpu = launchForm.gpu;
       if (launchForm.part) f.partition = launchForm.part;
       if (nodeNames().length) f.nodelist = nodeNames().join(",");
+      if (launchForm.resv) f.reservation = launchForm.resv;
     }
   }
   return f;
