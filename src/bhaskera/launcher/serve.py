@@ -24,18 +24,20 @@ reaches it through an SSH link. One answer is generated at a time; others wait t
 """
 from __future__ import annotations
 
+import os
+
 from bhaskera import paths
 
-from bhaskera.models.compat import hub_kernels_off_by_default
-
-hub_kernels_off_by_default()
+# Keep the model's own layers, not kernels downloaded from the Hugging Face Hub (see bhaskera.models.compat). Set here and not
+# imported from there: importing bhaskera.models loads torch and transformers, about 500 MB in every dashboard that only needs
+# port_for_job from this file.
+os.environ.setdefault("USE_HUB_KERNELS", "NO")
 
 import argparse
 import hmac
 import http.client
 import http.server
 import json
-import os
 import secrets
 import socket
 import sys
