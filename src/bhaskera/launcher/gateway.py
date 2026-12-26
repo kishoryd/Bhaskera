@@ -488,6 +488,11 @@ class Pool:
                 e.up = False                                   # the next check brings it back if it answers again
             self._cond.notify_all()                            # the ones who wait may want different models
 
+    def queued(self) -> dict[str, int]:
+        """Requests waiting here for a free place, by shared name (those inside a chat server are in its own load)."""
+        with self._cond:
+            return {n: len(line) for n, line in self._line.items() if line}
+
     def state(self) -> list[dict]:
         with self._cond:
             return [{"id": e.id, "share": e.rec["share"], "model": e.rec.get("model"), "up": e.up, "active": e.active, "load": e.load} for e in self._all.values()]
@@ -1009,7 +1014,7 @@ def run(host: str, port: int, cert: str = "", key: str = "", per_endpoint: int =
 
     def note():
         people.save()
-        share.save_gateway({**record, "servers": pool.state()})
+        share.save_gateway({**record, "servers": pool.state(), "queued": pool.queued()})
         try:
             for line in scale.tick():                      # shared models set to scale by themselves
                 _say(line)

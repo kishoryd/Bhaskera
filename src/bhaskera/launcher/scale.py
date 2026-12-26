@@ -81,6 +81,12 @@ def servers(name: str, now: Optional[float] = None) -> list[dict]:
     return [s for s in monitor._servers(time.time() if now is None else now) if s["share"] == name]
 
 
+def queued(name: str, now: Optional[float] = None) -> int:
+    """Requests the gateway holds for this name because every copy is full."""
+    st = share.gateway_state(time.time() if now is None else now) or {}
+    return int((st.get("queued") or {}).get(name) or 0)
+
+
 def _source_job(name: str, srv: list[dict], added: list[str]) -> str:
     """The job a new copy is made from: the one started by hand if it still runs, else any running copy."""
     jobs = [s["job"] for s in srv if str(s["job"]).isdigit()]
@@ -175,10 +181,11 @@ def _since(began: Optional[float], now: float) -> float:
     return now if began is None else began
 
 
-def decide(s: dict, srv: list[dict], first_slow: Optional[float], now: float) -> tuple[str, str]:
-    """("add" | "remove" | "", why) for one shared name. Pure: the state it keeps goes into ``s``."""
+def decide(s: dict, srv: list[dict], first_slow: Optional[float], now: float, held: int = 0) -> tuple[str, str]:
+    """("add" | "remove" | "", why) for one shared name. Pure: the state it keeps goes into ``s``.
+    ``held`` is what waits in the gateway itself; ``waiting`` of each server is what waits inside it."""
     ready = [x for x in srv if x.get("up")]
-    waiting = sum(x.get("waiting") or 0 for x in srv)
+    waiting = held + sum(x.get("waiting") or 0 for x in srv)
     working = sum((x.get("running") or x.get("active") or 0) for x in srv) + waiting
     copies = len({x["job"] for x in srv} | set(s.get("added", [])))
     loading = copies - len(ready)
@@ -188,7 +195,7 @@ def decide(s: dict, srv: list[dict], first_slow: Optional[float], now: float) ->
     if s.get("changed") is not None and now - s["changed"] < COOLDOWN_S:
         return "", "waiting after the last change"
     if busy and now - s["busy_since"] >= UP_FOR_S and copies < s["max"] and loading == 0:
-        reason = f"{waiting} requests wait for {len(ready)} copies" if waiting else f"first word takes {first_slow:.0f} s"
+        reason = f"{waiting} requests wait for {len(ready)} {'copy' if len(ready) == 1 else 'copies'}" if waiting else f"first word takes {first_slow:.0f} s"
         return "add", reason
     if s["idle_since"] is not None and now - s["idle_since"] >= DOWN_IDLE_S and copies > s["min"] and s.get("added"):
         return "remove", f"no request for {round((now - s['idle_since']) / 60)} minutes"
@@ -210,7 +217,7 @@ def tick(now: Optional[float] = None, runner=None) -> list[str]:
         alive = _queued(s.get("added", []), runner)
         s["added"] = [j for j in s.get("added", []) if j in alive]      # copies that ended are no longer counted
         first_slow = monitor.report("live", model=name, last=0, now=now)["total"].get("first_slow")
-        action, why = decide(settings(data, name), srv, first_slow, now)
+        action, why = decide(settings(data, name), srv, first_slow, now, queued(name, now))
         save(data)
         if not action:
             continue
@@ -230,7 +237,7 @@ def overview(now: Optional[float] = None) -> list[dict]:
         s = settings(data, name)
         srv = servers(name, now)
         out.append({"name": name, "copies": len({x["job"] for x in srv} | set(s["added"])), "ready": sum(1 for x in srv if x.get("up")),
-                    "waiting": sum(x.get("waiting") or 0 for x in srv), "auto": s["auto"], "min": s["min"], "max": s["max"],
+                    "waiting": queued(name, now) + sum(x.get("waiting") or 0 for x in srv), "auto": s["auto"], "min": s["min"], "max": s["max"],
                     "added": list(s["added"])})
     return out
 

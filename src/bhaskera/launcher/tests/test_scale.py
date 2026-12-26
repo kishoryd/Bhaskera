@@ -163,3 +163,35 @@ def test_the_page_lists_copies_and_changes_settings(monkeypatch):
     finally:
         page.shutdown()
         page.server_close()
+
+
+def test_requests_held_in_the_gateway_count_as_waiting(monkeypatch):
+    """The gateway gives each copy only so many answers at once; the rest wait in the gateway, not in vLLM."""
+    import threading
+    import time
+    from bhaskera.launcher import gateway
+    recs = [{"id": "77", "share": "helpdesk", "host": "x", "port": 1, "started": 1}]
+    pool = gateway.Pool(per_endpoint=1, find=lambda: recs)
+    pool._healthy = lambda e: True
+    pool.refresh()
+    first = pool.take("helpdesk", set())
+    held = [threading.Thread(target=lambda: pool.give_back(pool.take("helpdesk", set())), daemon=True) for _ in range(5)]
+    for t in held:
+        t.start()
+    for _ in range(100):
+        if pool.queued() == {"helpdesk": 5}:
+            break
+        time.sleep(0.02)
+    assert pool.queued() == {"helpdesk": 5}
+    share.save_gateway({"pid": 1, "node": "elsewhere", "queued": pool.queued()})
+    assert scale.queued("helpdesk") == 5 and scale.queued("coder") == 0
+    s = scale.settings({}, "helpdesk")
+    busy = [srv("77", running=1)]                                         # vLLM itself has nothing waiting
+    scale.decide(s, busy, None, 0.0, held=5)
+    assert scale.decide(s, busy, None, scale.UP_FOR_S, held=5) == ("add", "5 requests wait for 1 copy")
+    servers(monkeypatch, busy)
+    assert scale.overview()[0]["waiting"] == 5
+    pool.give_back(first)
+    for t in held:
+        t.join(5)
+    assert pool.queued() == {}
