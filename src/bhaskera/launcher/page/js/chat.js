@@ -211,6 +211,12 @@ function renderDeploy() {
           '</td><td><b style="font-weight:500">' +
           esc(String(model).split("/").filter(Boolean).pop() || model) +
           "</b>" +
+          (r.st === "serving" && !(r.j && r.j.share)
+            ? " " +
+              ti(
+                "Only you use this one, in the chat window. Share it under API access to see its traffic on Monitoring and add copies.",
+              )
+            : "") +
           (sv.adapter || sv.engine || (r.j && r.j.share)
             ? '<span class="sb">' +
               esc(

@@ -16,8 +16,8 @@ from typing import Iterator, Optional
 
 from . import share
 
-SLOT = 300                                    # records are added up in slots of five minutes
-PERIODS = {"hour": (3600, 300), "day": (86400, 3600), "week": (7 * 86400, 6 * 3600), "month": (30 * 86400, 86400)}       # length and width of one bar, in seconds
+SLOT = 60                                     # records are added up in slots of one minute
+PERIODS = {"live": (900, 60), "hour": (3600, 300), "day": (86400, 3600), "week": (7 * 86400, 6 * 3600), "month": (30 * 86400, 86400)}       # length and width of one bar, in seconds
 LAST = 200                                    # requests in the list
 TAIL = 1 << 20                                # bytes read from the end of a day's file for the list
 STEP = 1.05                                   # times are kept in classes 5 % apart, enough for a median and a 95th percentile
@@ -44,6 +44,7 @@ class _Cell:
         self.tokens_in = self.tokens_out = 0
         self.first: dict = {}
         self.total: dict = {}
+        self.tpot: dict = {}                  # time per answer token after the first one
         self.reasons: dict = {}
 
     def add(self, r: dict) -> None:
@@ -55,6 +56,7 @@ class _Cell:
         if kind == "ok":
             _class(self.total, r.get("s"))
             _class(self.first, r.get("first"))
+            _class(self.tpot, _per_token(r))
         elif kind != "left":
             why = r.get("code") or str(status)
             self.reasons[why] = self.reasons.get(why, 0) + count
@@ -62,7 +64,8 @@ class _Cell:
     def join(self, other: "_Cell") -> None:
         self.tokens_in += other.tokens_in
         self.tokens_out += other.tokens_out
-        for mine, theirs in ((self.n, other.n), (self.first, other.first), (self.total, other.total), (self.reasons, other.reasons)):
+        for mine, theirs in ((self.n, other.n), (self.first, other.first), (self.total, other.total), (self.tpot, other.tpot),
+                             (self.reasons, other.reasons)):
             for k, v in theirs.items():
                 mine[k] = mine.get(k, 0) + v
 
@@ -70,7 +73,19 @@ class _Cell:
         asked = sum(self.n.values())
         return {"requests": asked, **self.n, "in": self.tokens_in, "out": self.tokens_out, "failed_share": round(self.n["failed"] / asked, 4) if asked else 0,
                 "first_typical": _percentile(self.first, 0.5), "first_slow": _percentile(self.first, 0.95),
-                "total_typical": _percentile(self.total, 0.5), "total_slow": _percentile(self.total, 0.95)}
+                "first_p99": _percentile(self.first, 0.99),
+                "total_typical": _percentile(self.total, 0.5), "total_slow": _percentile(self.total, 0.95),
+                "total_p99": _percentile(self.total, 0.99),
+                "tpot_typical": _percentile(self.tpot, 0.5), "tpot_slow": _percentile(self.tpot, 0.95),
+                "tpot_p99": _percentile(self.tpot, 0.99)}
+
+
+def _per_token(r: dict) -> Optional[float]:
+    """Seconds per answer token after the first (TPOT), or None when the request does not tell."""
+    out, total, first = int(r.get("out") or 0), r.get("s"), r.get("first")
+    if out < 2 or total is None or first is None or total < first:
+        return None
+    return (float(total) - float(first)) / (out - 1)
 
 
 def _class(classes: dict, seconds) -> None:
@@ -212,6 +227,11 @@ def _warnings(now: float, servers: list[dict], recent: dict) -> Iterator[dict]:
                        "person": name}
 
 
+def _bar(start: float, width: int, cell: _Cell, who: set) -> dict:
+    """One bar of the charts: the cell's numbers, how many people asked, and answer tokens a second."""
+    return {"t": start, **cell.show(), "users": len(who), "tok_s": round(cell.tokens_out / width, 1)}
+
+
 def report(period: str = "day", user: str = "", model: str = "", last: int = LAST, now: Optional[float] = None) -> dict:
     if period not in PERIODS:
         raise share.ShareError(f"the period is one of {', '.join(PERIODS)}")
@@ -224,6 +244,7 @@ def report(period: str = "day", user: str = "", model: str = "", last: int = LAS
     end = (int(now - shift) // width + 1) * width + shift
     since = end - length
     bars, models, people, recent = [_Cell() for _ in range(length // width)], {}, {}, {}
+    bar_people: list = [set() for _ in bars]                     # who asked something in each bar
     total, names = _Cell(), (set(), set())
     days = _days(since, now)
     with _LOCK:
@@ -238,13 +259,15 @@ def report(period: str = "day", user: str = "", model: str = "", last: int = LAS
                     recent.setdefault(m, _Cell()).join(cell)
                 if not _matches(u, m, user, model):
                     continue
-                for c in (total, bars[min(len(bars) - 1, int((t - since) // width))], models.setdefault(m, _Cell()), people.setdefault(u, _Cell())):
+                at = min(len(bars) - 1, int((t - since) // width))
+                bar_people[at].add(u)
+                for c in (total, bars[at], models.setdefault(m, _Cell()), people.setdefault(u, _Cell())):
                     c.join(cell)
     servers = _servers(now)
     warnings = list(_warnings(now, servers, recent))
     if model:
         servers = [s for s in servers if s["share"] == model]
-    return {"period": period, "used": True, "width": width, "total": total.show(), "bars": [{"t": since + i * width, **b.show()} for i, b in enumerate(bars)],
+    return {"period": period, "used": True, "width": width, "total": total.show(), "bars": [_bar(since + i * width, width, b, bar_people[i]) for i, b in enumerate(bars)],
             "models": [{"name": n, **c.show()} for n, c in sorted(models.items(), key=lambda x: -sum(x[1].n.values()))],
             "people": [{"name": n, **c.show()} for n, c in sorted(people.items(), key=lambda x: -sum(x[1].n.values()))],
             "reasons": [{"why": REASONS.get(k, k), "n": n} for k, n in sorted(total.reasons.items(), key=lambda x: -x[1])],

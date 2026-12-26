@@ -217,7 +217,12 @@ dialog#acbox {
 }
 /* Monitoring */
 .mokpi {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+@media (max-width: 1599px) {
+  .mokpi {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .mogrid {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -326,4 +331,47 @@ g.on .mcross {
 }
 .mbar.full i {
   background: var(--warn);
+}
+/* Copies (scaling.js), on the Inference and API access pages */
+.sctab td {
+  vertical-align: middle;
+}
+.sctab th.num,
+.sctab td.num {
+  text-align: right;
+}
+.sctab td .sb {
+  white-space: nowrap;
+  overflow: visible;
+}
+.sctab .scact {
+  text-align: right;
+  white-space: nowrap;
+}
+.sctab .scact .btn + .btn {
+  margin-left: 8px;
+}
+.sctab tr.scedit > td {
+  background: var(--l2);
+  padding: 16px 16px 20px;
+}
+.scform {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 32px;
+}
+.scform .srow {
+  margin: 0;
+}
+.scform input[type="number"] {
+  width: 120px;
+}
+.scbtns {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+[data-sc-host] .acwarn {
+  margin: 0 16px 8px;
 }

@@ -20,7 +20,7 @@ STYLES = (
 SCRIPTS = (
     "core", "job-cards", "runs", "data", "analyse", "record-panel", "models", "lists", "list-filters", "uploads",
     "navigation", "account-menu", "evaluation", "run-panel", "refresh", "log-window", "chat", "api-access",
-    "home-charts", "monitoring", "chat-window", "cancel", "start", "start-serve", "path-boxes", "start-nodes", "start-dialog",
+    "home-charts", "monitoring", "scaling", "chat-window", "cancel", "start", "start-serve", "path-boxes", "start-nodes", "start-dialog",
     "start-train", "start-tools", "start-send", "start-steps", "jobs-page", "nodes", "job-panel", "job-drawing",
     "side-menu", "job-metrics", "menus", "search", "startup",
 )

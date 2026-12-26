@@ -33,7 +33,7 @@ import urllib.parse
 from collections import deque
 from typing import Optional
 
-from . import asker, hub_guard, openai_api, share
+from . import asker, hub_guard, openai_api, scale, share
 
 MAX_BODY = 64 * 1024 * 1024      # less than a chat server takes (serve.MAX_BODY), so that none refuses what the gateway let through
 MAX_TEXT = 8 * 1024 * 1024       # while no shared model reads pictures, sound or video
@@ -487,6 +487,11 @@ class Pool:
             if failed:
                 e.up = False                                   # the next check brings it back if it answers again
             self._cond.notify_all()                            # the ones who wait may want different models
+
+    def queued(self) -> dict[str, int]:
+        """Requests waiting here for a free place, by shared name (those inside a chat server are in its own load)."""
+        with self._cond:
+            return {n: len(line) for n, line in self._line.items() if line}
 
     def state(self) -> list[dict]:
         with self._cond:
@@ -1009,7 +1014,12 @@ def run(host: str, port: int, cert: str = "", key: str = "", per_endpoint: int =
 
     def note():
         people.save()
-        share.save_gateway({**record, "servers": pool.state()})
+        share.save_gateway({**record, "servers": pool.state(), "queued": pool.queued()})
+        try:
+            for line in scale.tick():                      # shared models set to scale by themselves
+                _say(line)
+        except (OSError, ValueError, share.ShareError) as e:
+            _say(f"automatic scaling could not look: {e}")
     note()
     threading.Thread(target=pool.watch, args=(note,), daemon=True).start()
 
@@ -1105,11 +1115,21 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("usage", help="requests and tokens per person")
     s.add_argument("--days", type=int, default=1, help="how many days back, today included (default 1)")
     m = sub.add_parser("monitor", help="speed, load, failures and warnings of the shared models")
-    m.add_argument("--period", choices=("hour", "day", "week", "month"), default="day", help="how far back (default day)")
+    m.add_argument("--period", choices=("live", "hour", "day", "week", "month"), default="day",
+                   help="how far back (default day; live = the last 15 minutes, minute by minute)")
+    m.add_argument("--watch", type=int, default=0, metavar="S", help="show it again every S seconds until Ctrl-C")
     m.add_argument("--user", default="", metavar="NAME", help="only this person")
     m.add_argument("--model", default="", metavar="NAME", help="only this shared model")
     m.add_argument("--requests", type=int, default=0, metavar="N", help="also list the last N requests")
     sub.add_parser("servers", help="the chat servers that announce themselves now")
+    c = sub.add_parser("scale", help="more or fewer copies of a shared model, by hand or by itself when traffic changes")
+    c.add_argument("name", nargs="?", help="the shared name; without it, every shared model is listed")
+    act = c.add_mutually_exclusive_group()
+    act.add_argument("--add", action="store_true", help="start one more copy now (the first job submitted again)")
+    act.add_argument("--remove", action="store_true", help="stop the newest copy added by scaling")
+    c.add_argument("--auto", choices=("on", "off"), help="scale by itself while the gateway runs")
+    c.add_argument("--min", type=int, help="fewest copies (default 1)")
+    c.add_argument("--max", type=int, help="most copies (default 4)")
     t = sub.add_parser("tunnel", help="the command that lets your laptop reach the gateway at localhost:8443 (run it with your own cluster account)")
     t.add_argument("--node", default="", help="login node of the gateway (default: read from the gateway, when you can see it)")
     t.add_argument("--port", type=int, default=0, help="port of the gateway on that node (default: as --node)")
@@ -1205,14 +1225,43 @@ def _audit(last: int) -> None:
 
 
 def _monitor(a) -> None:
+    """bhaskera-gateway monitor, once or every --watch seconds."""
+    while True:
+        if a.watch:
+            print("\033[2J\033[H" + time.strftime("%H:%M:%S") + f"  (every {a.watch} s, Ctrl-C stops)")
+        _monitor_once(a)
+        if not a.watch:
+            return
+        try:
+            time.sleep(max(2, a.watch))
+        except KeyboardInterrupt:
+            return
+
+
+def _minutes(bars: list[dict]) -> None:
+    """The live view: one line a minute with people, requests, tokens a second and the slow first words."""
+    s = lambda v: "–" if v is None else f"{v:.2f} s"                                              # noqa: E731
+    rows = [("MINUTE", "PEOPLE", "REQUESTS", "FAILED", "TOKENS/S", "TTFT P50", "TTFT P95", "TPOT P50")]
+    for b in bars:
+        rows.append((time.strftime("%H:%M", time.localtime(b["t"])), b["users"], b["requests"], b["failed"], b["tok_s"], s(b["first_typical"]),
+                     s(b["first_slow"]), "–" if b["tpot_typical"] is None else f"{b['tpot_typical'] * 1000:.0f} ms"))
+    _table(rows)
+
+
+def _monitor_once(a) -> None:
     from . import monitor
     r = monitor.report(a.period, a.user, a.model, min(max(0, a.requests), 1000))
+    if a.period == "live":
+        _minutes(r["bars"])
+        print()
     s = lambda v: "–" if v is None else f"{v:.2f} s" if v < 10 else f"{v:.0f} s"                # noqa: E731
     for w in r["warnings"]:
         print(("PROBLEM  " if w["level"] == "bad" else "WARNING  ") + w["text"])
-    rows = [("MODEL", "REQUESTS", "FAILED", "OVER A LIMIT", "FIRST WORD", "SLOWEST 5%", "WHOLE ANSWER", "SLOWEST 5%", "ANSWER TOKENS")]
+    ms = lambda v: "–" if v is None else f"{v * 1000:.0f} ms"                                     # noqa: E731
+    rows = [("MODEL", "REQUESTS", "FAILED", "OVER A LIMIT", "TTFT P50", "P95", "P99", "TPOT P50", "P95", "WHOLE ANSWER", "P95", "ANSWER TOKENS")]
     for m in r["models"] + ([{"name": "all", **r["total"]}] if len(r["models"]) > 1 else []):
-        rows.append((m["name"] or "(unknown)", m["requests"], f"{m['failed']} ({m['failed_share']:.1%})", m["limited"], s(m["first_typical"]), s(m["first_slow"]), s(m["total_typical"]), s(m["total_slow"]), m["out"]))
+        rows.append((m["name"] or "(unknown)", m["requests"], f"{m['failed']} ({m['failed_share']:.1%})", m["limited"], s(m["first_typical"]), s(m["first_slow"]),
+                     s(m["first_p99"]), ms(m["tpot_typical"]), ms(m["tpot_slow"]), s(m["total_typical"]), s(m["total_slow"]), m["out"]))
     _table(rows) if len(rows) > 1 else print("No requests in this period.")
     if r["servers"]:
         print()
@@ -1227,6 +1276,24 @@ def _monitor(a) -> None:
         _table([("WHEN", "NAME", "MODEL", "TOKENS", "FIRST WORD", "TIME", "RESULT")] + [
             (time.strftime("%F %T", time.localtime(q["t"])), q["user"], q["model"], f"{q['in']} + {q['out']}", s(q["first"]), s(q["s"]),
              {"ok": "answered", "left": "caller left"}.get(q["outcome"], q["why"] or str(q["status"])) + (f" ({q['n']} times)" if q["n"] > 1 else "")) for q in r["requests"]])
+
+
+def _scale(a) -> None:
+    """bhaskera-gateway scale: list, add or remove a copy, or change the settings."""
+    if a.name and (a.auto or a.min is not None or a.max is not None):
+        s = scale.configure(a.name, None if a.auto is None else a.auto == "on", a.min, a.max)
+        print(f"{a.name}: {'scales by itself' if s['auto'] else 'scaled by hand'}, {s['min']} to {s['max']} copies")
+    if a.name and a.add:
+        print(f"{a.name}: copy submitted as job {scale.add(a.name)}. It loads the model, then the gateway sends it requests.")
+    elif a.name and a.remove:
+        print(f"{a.name}: copy {scale.remove(a.name)} stopped.")
+    elif not a.name:
+        rows = [("NAME", "COPIES", "READY", "WAITING", "SCALING", "FEWEST", "MOST", "ADDED HERE")] + [
+            (o["name"], o["copies"], o["ready"], o["waiting"], "by itself" if o["auto"] else "by hand", o["min"], o["max"], ",".join(o["added"]) or "–")
+            for o in scale.overview()]
+        _table(rows) if len(rows) > 1 else print("No shared chat server is running: ./submit.sh serve ... --share <name>")
+        if any(o["auto"] for o in scale.overview()) and not share.gateway_state():
+            print("Automatic scaling needs the gateway: bhaskera-gateway run")
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -1246,6 +1313,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             _audit(a.last)
         elif a.cmd == "monitor":
             _monitor(a)
+        elif a.cmd == "scale":
+            _scale(a)
         elif a.cmd == "usage":
             rows = [("NAME", "REQUESTS", "QUESTION TOKENS", "ANSWER TOKENS", "ERRORS")] + [(n, v["requests"], v["in"], v["out"], v["errors"]) for n, v in sorted(share.usage(max(1, a.days)).items())]
             _table(rows) if len(rows) > 1 else print("No requests in this period.")

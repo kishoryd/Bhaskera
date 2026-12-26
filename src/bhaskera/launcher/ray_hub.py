@@ -281,6 +281,23 @@ class Hub:
             f"<a href='http://mlflow.localhost:{self.laptop_port}/'>MLflow</a></p>")
 
 
+def _scale_act(form: dict) -> dict:
+    """What a Scale button on the Monitoring page asked for."""
+    from . import scale, share
+    name = share.check_name(str(form.get("name") or ""))
+    action = form.get("action")
+    if action == "add":
+        return {"ok": True, "job": scale.add(name), "text": f"A copy of {name} is starting. It answers once the model has loaded."}
+    if action == "remove":
+        return {"ok": True, "job": scale.remove(name), "text": f"A copy of {name} is stopping."}
+    if action == "settings":
+        low = None if form.get("min") in (None, "") else int(form["min"])
+        high = None if form.get("max") in (None, "") else int(form["max"])
+        s = scale.configure(name, bool(form.get("auto")), low, high)
+        return {"ok": True, "settings": s}
+    raise share.ShareError("action is add, remove or settings")
+
+
 def _query_args(query: str) -> dict:
     """"a=1&b=2" as {"a": "1", "b": "2"}. Not URL-decoded: the page only sends ids and numbers this way."""
     return dict(part.split("=", 1) for part in query.split("&") if "=" in part)
@@ -490,6 +507,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._api_share()
         if path == "/api/monitor":
             return self._api_monitor(query)
+        if path == "/api/scale":
+            return self._api_scale()
         if path == "/api/logout":
             return self._api_logout()
         if path == "/api/resume":
@@ -684,6 +703,19 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         try:
             self._json(monitor.report(args.get("period", "day"), args.get("user", ""), args.get("model", "")))
         except (share.ShareError, OSError) as e:
+            self._json({"error": str(e)}, 400)
+
+    def _api_scale(self) -> None:
+        """/api/scale: GET lists the copies of each shared model; POST {name, action: add|remove|settings, auto, min, max}
+        changes them (see scale.py)."""
+        from . import scale, share
+        try:
+            if self.command == "GET":
+                return self._json({"models": scale.overview(), "gateway": bool(share.gateway_state())})
+            form = self._posted_form()
+            if form is not None:
+                self._json(_scale_act(form))
+        except (share.ShareError, OSError, ValueError, TypeError) as e:
             self._json({"error": str(e)}, 400)
 
     def _launch_options(self, launcher) -> None:

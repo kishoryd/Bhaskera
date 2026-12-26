@@ -239,3 +239,30 @@ def test_old_days_are_gzipped_and_still_counted(folder):
     assert share._read_day(old)["asha"]["tokens"] == 15        # read the same from the .gz
     r = monitor.report("month", now=NOW)
     assert r["total"]["requests"] == 3 and len(r["requests"]) == 3
+
+
+# ---- live view: time per token, people, minute bars ----
+
+def test_time_per_token_comes_from_the_answer_after_its_first_word():
+    use(30, seconds=5.5, first=0.5, tokens=(100, 101))           # 5 s for the 100 tokens after the first: 50 ms each
+    use(20, seconds=2.0, first=0.5, tokens=(100, 1))              # one token: says nothing about the time per token
+    t = monitor.report("hour", now=NOW)["total"]
+    assert 0.045 <= t["tpot_typical"] <= 0.055 and t["tpot_slow"] == t["tpot_typical"] == t["tpot_p99"]
+    assert t["first_p99"] is not None and t["total_p99"] is not None
+
+
+def test_live_shows_the_last_15_minutes_minute_by_minute_with_the_people():
+    for who in ("asha", "ravi", "asha"):
+        use(5, who=who, tokens=(10, 120))
+    use(16 * 60)                                                  # before the window
+    r = monitor.report("live", now=NOW)
+    minute = [b for b in r["bars"] if b["t"] <= NOW - 5 < b["t"] + 60][0]
+    assert len(r["bars"]) == 15 and r["width"] == 60 and r["total"]["requests"] == 3
+    assert minute["users"] == 2 and minute["tok_s"] == 6.0 and r["bars"][-1]["t"] <= NOW < r["bars"][-1]["t"] + 60
+
+
+def test_command_live_shows_minutes_and_tpot(capsys):
+    share.record_use("asha", "k", "helpdesk", 10, 41, 3.0, 200, "77", "req_1", first=1.0)
+    assert gateway.main(["monitor", "--period", "live"]) == 0
+    out = capsys.readouterr().out
+    assert "MINUTE" in out and "TPOT P50" in out and ("50 ms" in out or "51 ms" in out)       # times are kept 5 % apart
