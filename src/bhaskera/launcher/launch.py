@@ -428,7 +428,10 @@ class Launcher:
     def path_hints(self, prefix: str, kind: str) -> list[str]:
         """Completions for a path box on the page (see pathhint)."""
         from . import pathhint
-        return pathhint.suggest(prefix, kind if kind in ("dir", "data", "file") else "dir", pathhint.starts(self.kit, self._env), pathhint.hidden_roots(self._env))
+        from .recipes import shared_folders
+        shared = [str(p) for k in ("models", "data") for p in shared_folders(self._env, k)]
+        return pathhint.suggest(prefix, kind if kind in ("dir", "data", "file") else "dir", pathhint.starts(self.kit, self._env),
+                                pathhint.hidden_roots(self._env), shared)
 
     def refresh_models(self) -> list[dict]:
         """Load the registry list now (at start-up in the background, and right after a model is registered)."""

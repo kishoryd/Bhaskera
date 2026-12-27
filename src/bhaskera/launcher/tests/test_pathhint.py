@@ -46,3 +46,18 @@ def test_install_folders_and_folders_you_cannot_open_are_not_offered(tmp_path):
         shut.chmod(0o755)
     # the install folder is never a starting point (checked by path: a home folder may itself have "bhaskera" in its name)
     assert not any(s.startswith(str(tmp_path / "apps")) for s in pathhint.starts(None, {"USER": "x", "BHASKERA_DATA": str(apps)}))
+
+
+def test_shared_models_and_data_next_to_the_install_are_offered(tmp_path):
+    """The shared models and data often sit next to the install (/home/apps/bhaskera/{models,data}): they stay visible while the install
+    folders themselves (and other versions next to them) are left out."""
+    top = tmp_path / "apps" / "bhaskera"
+    home = top / "1.0.0"
+    for d in (home / "src", top / "1.0.1", top / "models" / "text" / "Qwen3-14B", top / "data" / "text" / "nemotron-chat_train"):
+        d.mkdir(parents=True)
+    hide = pathhint.hidden_roots({"BHASKERA_HOME": str(home)})
+    shared = [str(top / "models"), str(top / "data")]
+    assert pathhint.suggest(str(tmp_path / "apps") + "/", "dir", [], hide, shared) == [str(tmp_path / "apps") + "/bhaskera/"]
+    assert pathhint.suggest(str(top) + "/", "dir", [], hide, shared) == [str(top) + "/data/", str(top) + "/models/"]
+    assert pathhint.suggest(str(top / "data" / "text") + "/nemo", "dir", [], hide, shared) == [str(top / "data" / "text") + "/nemotron-chat_train/"]
+    assert pathhint.suggest(str(top) + "/", "dir", [], hide) == []                        # without shared folders: as before
