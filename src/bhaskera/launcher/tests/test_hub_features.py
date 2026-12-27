@@ -77,8 +77,7 @@ def test_own_tests_are_added_listed_and_handed_to_the_job(world):
 def test_registered_versions_are_offered_with_their_run_and_note(world, monkeypatch):
     work, L, _ = world
     from bhaskera.launcher import register
-    monkeypatch.setattr(register, "make_client", lambda store: object())
-    monkeypatch.setattr(register, "listing", lambda c: [{"name": "m", "versions": [{"version": "2", "run_id": RUN, "aliases": ["live"],
+    monkeypatch.setattr(register, "listing_in_store", lambda store: [{"name": "m", "versions": [{"version": "2", "run_id": RUN, "aliases": ["live"],
                                                                                     "tags": {"framework": "bhaskera", "run_name": "r", "eval_loss": "1.0"}, "description": "note text"},
                                                                                     {"version": "3", "run_id": "d" * 32, "aliases": [], "tags": {"run_name": "foreign"}, "description": ""}]},
                                                        {"name": "not-ours", "versions": [{"version": "1", "run_id": "e" * 32, "aliases": [], "tags": {}, "description": ""}]}])

@@ -322,7 +322,7 @@ def test_a_registered_cache_carries_its_version_without_touching_its_own_dataset
 
 # ---- taking runs off the page
 def test_runs_can_be_removed_but_never_a_running_one_or_one_that_is_not_ours(world, tmp_path, monkeypatch):
-    from bhaskera.launcher import register
+    from bhaskera.launcher import mlflow_child
     kit = tmp_path / "kit"
     (kit / "recipes").mkdir(parents=True)
     (kit / "submit.sh").write_text("")
@@ -331,7 +331,7 @@ def test_runs_can_be_removed_but_never_a_running_one_or_one_that_is_not_ours(wor
     runs = [{"run_id": ids["a"], "status": "FINISHED"}, {"run_id": ids["b"], "status": "FAILED"},
             {"run_id": ids["c"], "status": "RUNNING", "stale": False}, {"run_id": ids["d"], "status": "RUNNING", "stale": True}]
     deleted, changed = [], []
-    monkeypatch.setattr(register, "make_client", lambda store: NS(delete_run=lambda i: deleted.append(i)))
+    monkeypatch.setattr(mlflow_child, "call", lambda store, op, **a: (op == "delete_runs" and deleted.extend(a["runs"])) or {"ok": True, "done": a["runs"], "failed": {}})
     L = launch.Launcher(kit, runs=lambda: runs, env={})
     L.after_change = lambda: changed.append(1)
     r = L.launch({"kind": "runs", "action": "remove", "runs": [ids["a"], ids["b"], ids["c"], ids["d"], ids["e"], ids["a"]]})
@@ -347,18 +347,18 @@ def test_runs_can_be_removed_but_never_a_running_one_or_one_that_is_not_ours(wor
 
 
 def test_a_registered_model_version_is_hidden_not_deleted_and_only_ours(world, tmp_path, monkeypatch):
-    from bhaskera.launcher import register
+    from bhaskera.launcher import mlflow_child, register
     kit = tmp_path / "kit"
     (kit / "recipes").mkdir(parents=True)
     (kit / "submit.sh").write_text("")
     monkeypatch.setattr(cluster_profile, "current", lambda: NS(gpus_per_node=4, partitions=[]))
     tags = {"1": {"framework": "bhaskera"}, "2": {"framework": "bhaskera"}}
-    listing = lambda client: [{"name": "sup", "versions": [{"version": v, "run_id": "r" * 32, "aliases": [], "tags": dict(t)} for v, t in tags.items()]}]
+    listing = lambda store: [{"name": "sup", "versions": [{"version": v, "run_id": "r" * 32, "aliases": [], "tags": dict(t)} for v, t in tags.items()]}]
     set_tags = []
     def set_tag(n, v, k, val):
         set_tags.append((n, v, k, val)); tags[v][k] = val
-    monkeypatch.setattr(register, "listing", listing)
-    monkeypatch.setattr(register, "make_client", lambda store: NS(set_model_version_tag=set_tag))
+    monkeypatch.setattr(register, "listing_in_store", listing)
+    monkeypatch.setattr(mlflow_child, "call", lambda store, op, **a: (op == "tag_version" and set_tag(a["name"], a["version"], a["key"], a["value"])) or {"ok": True})
     L = launch.Launcher(kit, runs=lambda: [], env={})
     assert [r["version"] for r in L._models()[0]["refs"]] == ["1", "2"]
     r = L.launch({"kind": "regmodel", "action": "remove", "name": "sup", "version": "2"})

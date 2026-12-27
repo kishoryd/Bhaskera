@@ -442,7 +442,7 @@ class Launcher:
         """The models already in the registry (name, number of versions, aliases), to offer when registering another version."""
         try:
             from . import register
-            ours = [{**m, "versions": [v for v in m["versions"] if v["tags"].get("framework") == "bhaskera" and v["tags"].get(HIDDEN_TAG) != "1"]} for m in register.listing(register.make_client(self._store or register._store_default()))]
+            ours = [{**m, "versions": [v for v in m["versions"] if v["tags"].get("framework") == "bhaskera" and v["tags"].get(HIDDEN_TAG) != "1"]} for m in register.listing_in_store(self._store or register._store_default())]
             return [{"name": m["name"], "versions": len(m["versions"]), "aliases": sorted({a for v in m["versions"] for a in v["aliases"]}),
                      "refs": [{"ref": f"{m['name']}:{v['version']}", "version": v["version"], "run_id": v["run_id"], "aliases": v["aliases"],
                                "run_name": v["tags"].get("run_name", ""), "base_model": v["tags"].get("base_model", ""),
@@ -796,11 +796,10 @@ class Launcher:
             raise LaunchError("choose the model version to remove")
         if not any(m["name"] == name and any(str(v["version"]) == ver for v in m["refs"]) for m in self._models()):
             raise LaunchError(f"{name} v{ver} is not one of your ExaAI models")
-        from . import register
-        client = register.make_client(self._store or register._store_default())
-        try:
-            client.set_model_version_tag(name, ver, HIDDEN_TAG, "1")
-        except Exception as e:
+        from . import mlflow_child, register
+        try:                                      # in a short-lived process: the page itself never loads MLflow (mlflow_child.py)
+            mlflow_child.call(self._store or register._store_default(), "tag_version", name=name, version=ver, key=HIDDEN_TAG, value="1")
+        except mlflow_child.MlflowChildError as e:
             raise LaunchError(f"could not remove {name} v{ver}: {str(e)[:160]}")
         self.refresh_models()
         if self.after_change:
@@ -814,9 +813,8 @@ class Launcher:
         if not isinstance(ids, list) or not ids or len(ids) > 500 or not all(isinstance(i, str) and RUN_ID.match(i) for i in ids):
             raise LaunchError("choose the runs to remove")
         known = {r["run_id"]: r for r in self._runs()}
-        from . import register
-        client = register.make_client(self._store or register._store_default())
-        removed, skipped = [], []
+        from . import mlflow_child, register
+        removed, skipped, chosen = [], [], []
         for i in dict.fromkeys(ids):
             r = known.get(i)
             if r is None:
@@ -824,11 +822,14 @@ class Launcher:
             elif r.get("status") == "RUNNING" and not r.get("stale"):
                 skipped.append({"run_id": i, "reason": "still running"})
             else:
-                try:
-                    client.delete_run(i)
-                    removed.append(i)
-                except Exception as e:
-                    skipped.append({"run_id": i, "reason": str(e)[:120]})
+                chosen.append(i)
+        if chosen:
+            try:                                  # in a short-lived process: the page itself never loads MLflow (mlflow_child.py)
+                out = mlflow_child.call(self._store or register._store_default(), "delete_runs", runs=chosen)
+                removed = [i for i in chosen if i in out.get("done", [])]
+                skipped += [{"run_id": i, "reason": out.get("failed", {}).get(i, "not removed")} for i in chosen if i not in removed]
+            except mlflow_child.MlflowChildError as e:
+                skipped += [{"run_id": i, "reason": str(e)[:120]} for i in chosen]
         if removed and self.after_change:
             self.after_change()
         return {"ok": True, "removed": len(removed), "skipped": skipped}
