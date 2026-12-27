@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
-from . import hub_guard, launch
+from . import hub_guard, launch, timing
 from .serve import port_for_job
 
 _MAX_PAGE = 4 * 1024 * 1024    # an HTML page larger than this is passed through unchanged
@@ -338,6 +338,9 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         if self.close_connection or (waiting and not getattr(self, "_consumed", False)):
             self.close_connection = True
             self.send_header("Connection", "close")
+        t0 = getattr(self, "_t0", None)
+        if t0 is not None:                       # how long this answer took to make (timing.py); a browser's network panel shows it
+            self.send_header("Server-Timing", timing.header((time.perf_counter() - t0) * 1000, getattr(self, "_parts", None)))
         super().end_headers()
 
     def _read(self, length: int) -> bytes:
@@ -347,6 +350,14 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+    def log_request(self, code="-", size="-"):
+        """With BHASKERA_TIMING_LOG set: one line per request (address without its query, status, milliseconds to the answer's start)."""
+        t0 = getattr(self, "_t0", None)
+        if t0 is None or not timing.log_file():
+            return
+        host = (self.headers.get("Host", "") if getattr(self, "headers", None) else "").split(":")[0]
+        timing.write(f"request {self.command} {host} {self.path.split('?')[0]} {code} {(time.perf_counter() - t0) * 1000:.1f}ms")
 
 
     def _send_security_headers(self) -> None:
@@ -370,6 +381,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def _json(self, payload: dict, code: int = 200) -> None:
+        if isinstance(payload, dict) and isinstance(payload.get("timing"), dict):
+            self._parts = payload["timing"]          # the refresh names its parts in the Server-Timing header
         try:
             text = json.dumps(payload, default=str)
         except (TypeError, ValueError):
@@ -405,6 +418,7 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
 
 
     def _handle(self) -> None:
+        self._t0, self._parts = time.perf_counter(), None
         hub = self.hub
         self._drop_portal_prefix()
         if not self._access_allowed():
