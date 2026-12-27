@@ -299,11 +299,13 @@ def build_speculative_decoder(
         from transformers import AutoModelForCausalLM
 
         target_dtype = next(target_model.parameters()).dtype
-        draft_model = AutoModelForCausalLM.from_pretrained(
-            cfg.draft_model_name,
-            torch_dtype=target_dtype,
-            device_map=str(device),
-        )
+        from bhaskera.models.fast_load import fast_from_pretrained
+        with fast_from_pretrained(cfg.draft_model_name, str(device)):
+            draft_model = AutoModelForCausalLM.from_pretrained(
+                cfg.draft_model_name,
+                torch_dtype=target_dtype,
+                device_map=str(device),
+            )
         draft_model.eval()
         logger.info(f"Draft model loaded: {cfg.draft_model_name}")
     except Exception as e:

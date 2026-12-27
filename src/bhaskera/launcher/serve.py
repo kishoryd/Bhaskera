@@ -261,10 +261,13 @@ class ModelHost:
             from transformers import BitsAndBytesConfig
             kwargs["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=getattr(torch, dtype),
                                                                bnb_4bit_quant_type="nf4")
-        if self.multimodal:
-            self.model = cls.from_pretrained(model, config=build_config, **{k: v for k, v in kwargs.items() if k != "trust_remote_code"})
-        else:
-            self.model = AutoModelForCausalLM.from_pretrained(model, **kwargs)
+        from bhaskera.models.fast_load import fast_from_pretrained
+        with fast_from_pretrained(model, kwargs.get("device_map")):
+            if self.multimodal:
+                self.model = cls.from_pretrained(model, config=build_config,
+                                                 **{k: v for k, v in kwargs.items() if k != "trust_remote_code"})
+            else:
+                self.model = AutoModelForCausalLM.from_pretrained(model, **kwargs)
         self.has_adapter = bool(adapter)
         if adapter:
             from peft import PeftModel

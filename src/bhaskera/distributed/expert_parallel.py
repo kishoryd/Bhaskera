@@ -173,7 +173,7 @@ def fill_from_checkpoint(model: nn.Module, ckpt_dir: str, device: torch.device) 
     safetensors files, this rank's experts only. Nothing larger than one checkpoint tensor passes through host RAM
     (the old way loaded the whole bf16 model on the CPU in every rank: 470 GB for Qwen3-235B, twice per node).
     Returns the number of tensors read."""
-    from .fsdp import _read_rows, _read_shard_from_checkpoint, _read_stacked_shard, _sharded_load_plan, _stacked_sources
+    from .fsdp import _block_reader, _copy_block, _sharded_load_plan, _stacked_sources
     named, first, optional = _full_shape_views(model)
     plan = _sharded_load_plan(named + optional, ckpt_dir, _stacked_sources(model))
     left = [n for n, _ in named if n not in plan]
@@ -196,26 +196,22 @@ def fill_from_checkpoint(model: nn.Module, ckpt_dir: str, device: torch.device) 
                 store[key] = new[id(t)]
     live = dict(model.named_parameters(remove_duplicate=False))
     live.update(dict(model.named_buffers(remove_duplicate=False)))
-    open_files: dict = {}
-    try:
-        for name, _view in named:
-            src, dst = plan[name], live[name]
-            if name in first and isinstance(src, list):          # one checkpoint tensor (or pair) per expert
-                lo = first[name]
-                _read_stacked_shard(dst, open_files, src[lo:lo + dst.shape[0]], device)
-            elif name in first:                                    # all experts in one stacked checkpoint tensor
-                lo = first[name]
-                with torch.no_grad():
-                    block = _read_rows(src[0], src[1], lo, lo + dst.shape[0])
-                    if len(src) > 2:                               # stored [E, in, out] (Qwen3-VL-MoE): swap back
-                        block = block.transpose(1, 2)
-                    dst.copy_(block.to(device=device, dtype=dst.dtype))
-            elif isinstance(src, list):
-                _read_shard_from_checkpoint(dst, open_files, src, None, device)
-            else:
-                _read_shard_from_checkpoint(dst, open_files, src[0], src[1], device, transposed=len(src) > 2)
-    finally:
-        open_files.clear()
+    # Every piece is read with plain reads in background threads, several files at once.
+    items = []
+    for name, _view in named:
+        src, dst = plan[name], live[name]
+        whole = tuple(slice(None) for _ in dst.shape)
+        if name in first and isinstance(src, list):          # one checkpoint tensor (or pair) per expert
+            lo = first[name]
+            items.append((dst, dst.shape, src[lo:lo + dst.shape[0]], whole))
+        elif name in first:                                    # all experts in one stacked checkpoint tensor
+            lo = first[name]                                   # (stored [E, in, out] for Qwen3-VL-MoE: swapped back)
+            rows = (slice(lo, lo + dst.shape[0]),) + whole[1:]
+            items.append((dst, (lo + dst.shape[0],) + tuple(dst.shape[1:]), src, rows))
+        else:
+            items.append((dst, dst.shape, src, whole))
+    for dst, block in _block_reader(items, {}):
+        _copy_block(dst, block)
     return len(named)
 
 
