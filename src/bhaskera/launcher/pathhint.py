@@ -43,9 +43,11 @@ def starts(kit: Optional[Path], env: dict) -> list[str]:
     return found
 
 
-def suggest(prefix: str, kind: str, start_dirs: Iterable[str], hide: Iterable[str] = ()) -> list[str]:
+def suggest(prefix: str, kind: str, start_dirs: Iterable[str], hide: Iterable[str] = (), shared: Iterable[str] = ()) -> list[str]:
     """Up to MAX_RESULTS paths that complete ``prefix``: folders end with '/'. ``kind`` is dir (folders only), data (folders and data files)
-    or file (folders and every file)."""
+    or file (folders and every file). Folders under ``hide`` are left out, except the ``shared`` folders (models and data offered to
+    everyone, often kept next to the install), what is inside them and the folders that lead to them."""
+    shared = [os.path.realpath(p).rstrip("/") + "/" for p in shared]
     prefix = (prefix or "").strip()
     if not prefix:
         return list(start_dirs)[:MAX_RESULTS]
@@ -73,7 +75,7 @@ def suggest(prefix: str, kind: str, start_dirs: Iterable[str], hide: Iterable[st
                     continue
                 if is_dir:
                     real = os.path.realpath(os.path.join(folder, name)).rstrip("/") + "/"
-                    if any(real.startswith(h) for h in hide):
+                    if any(real.startswith(h) for h in hide) and not any(real.startswith(a) or a.startswith(real) for a in shared):
                         continue                                          # the software's own install folders
                     if not os.access(os.path.join(folder, name), os.R_OK | os.X_OK):
                         continue                                          # someone else's folder you cannot open
