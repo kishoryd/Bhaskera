@@ -94,7 +94,8 @@ def test_tags_are_sorted_by_date_and_number(repo):
 
 def test_notes_are_the_entries_of_that_release(repo):
     assert release.notes(repo, "v1.0.0-2026-01-01") == "- first"
-    for tag in ("v1.0.0-2026-05-05", "v1.1.0-2026-01-01", "v1.0.0", "v1.0.0-Next"):
+    assert release.notes(repo, "v1.0.0") == "- first"                          # the version tag: its newest dated entries
+    for tag in ("v1.0.0-2026-05-05", "v1.1.0-2026-01-01", "v1.1.0", "v1.0.0-Next"):
         with pytest.raises(SystemExit):
             release.notes(repo, tag)
 

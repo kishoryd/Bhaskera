@@ -1,7 +1,7 @@
 #!/bin/bash
 # Update the shared install in place from GitHub. Run on a login node with internet, as the install's owner.
 #
-#     bash scripts/update_central.sh            # the newest release
+#     bash scripts/update_central.sh            # the release (the tag v<NAME>, or else the newest dated build v<NAME>-<date>)
 #     bash scripts/update_central.sh <tag>      # another release, or main
 #
 # Only a version that passed every check on GitHub is installed. The folder to update is the one the module points at.
@@ -39,7 +39,11 @@ git clone -q "$REPO" "$WORK"
 cp "$WORK/scripts/release.py" "$WORK-check.py"           # the check comes from main, not from the version it judges
 NOW="$(git -C "$P/src" rev-parse HEAD)"
 if [[ -z "$REF" ]]; then
-    REF="$(git -C "$WORK" tag -l "v$NAME-*" | sort -V | tail -1)"
+    if git -C "$WORK" rev-parse -q --verify "refs/tags/v$NAME" >/dev/null; then
+        REF="v$NAME"
+    else
+        REF="$(git -C "$WORK" tag -l "v$NAME-*" | sort -V | tail -1)"
+    fi
     [[ -n "$REF" ]] || { echo "There is no release yet. Name what to install, for example: bash scripts/update_central.sh main"; exit 1; }
     if git -C "$WORK" merge-base --is-ancestor "$REF" "$NOW" 2>/dev/null; then
         echo "Nothing to do: the install (${NOW:0:7}) already has everything in the newest release, $REF."

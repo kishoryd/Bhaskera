@@ -1,12 +1,12 @@
 # Changelog
 
-What changed for people who use ExaAI. The version stays 1.0.0, and each release of it is named by its date.
+What changed for people who use ExaAI. The release of 27 December 2026 is v1.0.0; the dated sections before it were test builds of 1.0.0. The next release is v1.0.1.
 
 ## [1.0.0]
 
-### Next
+### 2026-12-27
 
-**Fixes**
+**Changes and fixes**
 - Jobs can run in a Slurm reservation: `./submit.sh --reservation <name> ...` (or `BHASKERA_RESERVATION`) and a Reservation field on the Start forms for training, inference and benchmarks.
 - Monitoring shows time per token (TPOT), 99th percentiles, people asking and a live 15-minute view (`bhaskera-gateway monitor --period live --watch 10`); shared models get more or fewer copies on other nodes, by hand or by themselves with traffic (Copies on the Inference and API access pages, `bhaskera-gateway scale`).
 - The Monitoring page stays quick when many people have it open: everybody who asks for the same view within 5 seconds gets the same answer, and only one of them works it out.

@@ -1327,8 +1327,8 @@ training:
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `strategy` | str | `fsdp` | how the GPUs share the work: ddp, fsdp (FSDP2; HSDP with fsdp.sharding_strategy: HYBRID_SHARD) or pipeline |
-| `expert_parallel` | int | `1` | Expert parallelism (strategy: ddp, mixture-of-experts models, LoRA with frozen experts): the experts of every MoE layer are shared out over groups of this many GPUs, so each GPU holds 1/N of them. 1 = off. Must divide the GPUs of the job. |
-| `context_parallel` | int | `1` | Context parallelism (strategy: ddp): one sequence is cut into this many pieces over a group of GPUs, so sequences N times longer fit. 1 = off. Must divide the GPUs of the job. See distributed/context_parallel.py. |
+| `expert_parallel` | int | `1` | Expert parallelism (strategy: ddp, mixture-of-experts text and multimodal models, LoRA with frozen experts): the experts of every MoE layer are shared out over groups of this many GPUs, so each GPU holds 1/N of them. 1 = off. Must divide the GPUs of the job. |
+| `context_parallel` | int | `1` | Context parallelism (strategy: ddp or fsdp, so DDP, QLoRA, FSDP2, HSDP and with expert parallelism; not pipeline; text models, dense or mixture-of-experts; needs model.attn_impl: sdpa, no data.runtime_packing and BHASKERA_EXPERIMENTAL=1): one sequence is cut into this many pieces over a group of GPUs, so sequences N times longer fit. 1 = off. Must divide the GPUs of the job. See distributed/context_parallel.py. |
 
 ### training.distributed.fsdp
 

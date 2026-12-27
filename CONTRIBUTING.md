@@ -48,13 +48,15 @@ Run the full suite on a GPU node before asking for a merge. A change to training
 
 ## Make a release
 
-The version stays 1.0.0. A release is a dated build of it, such as `v1.0.0-2026-12-21`.
+A release is a version tag: `v1.0.0` (27 December 2026), then `v1.0.1`. Before v1.0.0, releases were dated builds such as
+`v1.0.0-2026-12-21`.
 
 1. On a branch, run `python scripts/release.py prepare`. It gives the entries under `### Next` today's date. Merge that
    pull request.
 2. Wait for the checks on `main` to pass, about 7 minutes.
-3. On an up-to-date `main`, run `python scripts/release.py check`. It prints the two commands that make the tag and push it.
-4. GitHub checks the tag and publishes the release with its changelog entries.
+3. On an up-to-date `main`, tag the version and push it: `git tag -a v<version> -m "ExaAI <version>"`, then
+   `git push origin v<version>`.
+4. GitHub checks the tag and publishes the release with the newest dated changelog entries.
 5. On a login node with internet, as the owner of the shared install, run `bash scripts/update_central.sh`. It installs the
    newest release, and refuses a version that has not passed every check. A backup is kept, and it prints how to go back.
 
