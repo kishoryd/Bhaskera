@@ -19,6 +19,7 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - Path boxes on the dashboard suggest the shared models and data again when they sit next to the ExaAI install (/home/apps/bhaskera/models and data): only the install folders themselves are left out.
 - Job logs show the ExaAI version for every user of a shared install. Before, git refused a folder owned by someone else and the log said "unknown".
 - Training finds a dataset's pictures again when they sit two folders below the moved data folder (images/vqav2/0001.jpg). The shared multimodal-bench data, moved into data/multimodal, failed on every picture row with file not found.
+- Multimodal data in another layout (LLaVA conversations, question and answer, caption) without data.format now gets an error that names the format to set, not only the missing messages column.
 
 - LoRA on Nemotron-H and other models with Mamba layers: the automatic targets leave out the Mamba out_proj and
   conv1d, which PEFT refuses, so training no longer stops while the adapters are set up.

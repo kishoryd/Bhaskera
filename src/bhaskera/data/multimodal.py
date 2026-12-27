@@ -314,8 +314,13 @@ class MultimodalTokenizerActor:
         if fmt == "chatml":
             field = self.opts.get("messages_field", "messages")
             if field not in batch:
+                cols = set(batch)
+                guess = ("llava" if "conversations" in cols else "vqa" if {"question", "answer"} <= cols
+                         else "caption" if "caption" in cols else "transcription" if {"audio", "text"} <= cols else None)
+                hint = f"; these rows look like the {guess} layout: set data.format: {guess}" if guess else \
+                    f"; or set data.format to one of {', '.join(mm_formats.FORMATS)}"
                 raise KeyError(f"multimodal rows need a '{field}' column (data.format_options.messages_field); "
-                               f"got {sorted(batch)}")
+                               f"got {sorted(batch)}{hint}")
             return list(batch[field])
         try:
             return [mm_formats.row_to_messages(r, fmt, self.opts.get("format_options") or {}) for r in mm_formats.batch_rows(batch)]
