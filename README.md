@@ -166,8 +166,8 @@ editing tasks whose answers repeat much of the question:
 | FSDP2 / HSDP | Only when nothing else fits. Weights cross the network every step |
 
 `./submit.sh recommend <model>` picks one for your GPU. Under DDP, `training.distributed.expert_parallel: N` spreads MoE
-experts over N GPUs (Qwen3-30B-A3B: 34.6 GB instead of 61.6 GB per GPU, twice as fast). Context parallelism is
-experimental (`BHASKERA_EXPERIMENTAL=1`). More in [Choose a parallelism](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/parallelism/) and
+experts over N GPUs (Qwen3-30B-A3B: 34.6 GB instead of 61.6 GB per GPU, twice as fast). Context parallelism splits
+very long sequences over GPUs with every method but Pipeline, for dense and MoE text models; it is still behind `BHASKERA_EXPERIMENTAL=1`. More in [Choose a parallelism](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/parallelism/) and
 [Scale training](https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/scaling/).
 
 ## Data

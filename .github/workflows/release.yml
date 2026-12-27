@@ -1,4 +1,4 @@
-# Publishes a release when a tag such as v1.0.0-2026-12-21 is pushed.
+# Publishes a release when a tag such as v1.0.0 (or a dated build such as v1.0.0-2026-12-21) is pushed.
 # The tagged commit must be on main, must have passed every check there, and must have its entries in CHANGELOG.md.
 name: release
 on:

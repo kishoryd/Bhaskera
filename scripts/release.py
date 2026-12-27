@@ -6,7 +6,8 @@
     python scripts/release.py notes <tag>        # the CHANGELOG entries of a release
     python scripts/release.py bundle             # dist/exaai-<version>-<commit>.tar.gz plus its .sha256 (git archive of HEAD)
 
-A release is the tag ``v<version>-<date>``, for example v1.0.0-2026-12-21; a second one on the same day ends in ``.2``. CONTRIBUTING.md
+A release is the tag ``v<version>``: v1.0.0 (27 December 2026), then v1.0.1. Before v1.0.0, releases were dated builds,
+``v<version>-<date>`` such as v1.0.0-2026-12-21. CONTRIBUTING.md
 has the steps. This script never moves a tag and never pushes: it prints the commands, and a person runs them.
 """
 from __future__ import annotations
@@ -137,8 +138,15 @@ def prepare(root: Path, today: Optional[str] = None) -> str:
 
 
 def notes(root: Path, tag: str) -> str:
-    """The CHANGELOG entries of a release tag."""
+    """The CHANGELOG entries of a release tag: v<version> (from 1.0.0 on) has the newest dated entries of that version,
+    v<version>-<date> (the dated builds before it) the entries of that date."""
     v = project_version(root)
+    if tag == f"v{v}":
+        entries = changelog_entries((root / "CHANGELOG.md").read_text(), v)
+        dated = [k for k in entries if k != "Next" and entries[k]]
+        if not dated:
+            raise SystemExit(f"CHANGELOG.md has no dated entries for {v}: run release.py prepare first")
+        return entries[dated[0]]
     m = re.fullmatch(rf"v{re.escape(v)}-({DATE})", tag)
     if not m:
         raise SystemExit(f"{tag} is not a release of {v}: a release is called v{v}-<date>, for example v{v}-2026-12-21")

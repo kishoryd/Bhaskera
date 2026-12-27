@@ -209,9 +209,9 @@ class DistributedConfig:
     fsdp: FSDPConfig = field(default_factory=FSDPConfig)
     ddp: DDPConfig = field(default_factory=DDPConfig)
     pipeline: PipelineConfig = field(default_factory=PipelineConfig)
-    # Expert parallelism (DDP, MoE, LoRA): experts shared over groups of this many GPUs. 1 = off.
+    # Expert parallelism (DDP, MoE text and multimodal models, LoRA): experts shared over groups of this many GPUs. 1 = off.
     expert_parallel: int = 1
-    # Context parallelism (DDP): each sequence split over this many GPUs. 1 = off.
+    # Context parallelism (ddp or fsdp, not pipeline; text models, dense or MoE): each sequence split over this many GPUs. 1 = off.
     context_parallel: int = 1
 
 
