@@ -88,7 +88,7 @@ export BHASKERA_TIMELINE="${SLURM_SUBMIT_DIR:-.}/logs/timeline_${SLURM_JOB_ID}.t
 tl() { printf '%s\t%s\t%s\n' "$(date +%s.%N | cut -c1-12)" "$1" "${2:-}" >> "$BHASKERA_TIMELINE" 2>/dev/null || true; }
 tl started "$SLURM_NNODES node(s): $SLURM_JOB_NODELIST"
 echo "=== bhaskera: job $SLURM_JOB_ID, $SLURM_NNODES nodes, $WORKERS GPUs, config $CONFIG ==="
-echo "=== bhaskera: $(git -C "$BHASKERA_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown) in $BHASKERA_DIR ==="
+echo "=== bhaskera: $(git -c safe.directory="$BHASKERA_DIR" -C "$BHASKERA_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown) in $BHASKERA_DIR ==="   # safe.directory: a shared install is owned by someone else
 
 NODEMAP="${SLURM_SUBMIT_DIR:-.}/logs/nodes_${SLURM_JOB_ID}.json"
 if [[ "${BHASKERA_NODECHECK:-1}" != "0" ]]; then
