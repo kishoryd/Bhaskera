@@ -164,6 +164,61 @@ def listing(client) -> list[dict]:
     return sorted(out, key=lambda m: m["name"])
 
 
+def _files_under(folder: Path) -> dict[str, str]:
+    """{relative path: text} of the files below a tags/ or aliases/ folder (a tag name with "/" is a sub-folder)."""
+    if not folder.is_dir():
+        return {}
+    out = {}
+    for f in sorted(folder.rglob("*")):
+        if f.is_file():
+            try:
+                out[f.relative_to(folder).as_posix()] = f.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                pass
+    return out
+
+
+def listing_files(store: str | Path) -> list[dict]:
+    """listing() read straight from the files of MLflow's file registry (<store>/models), without loading MLflow: the dashboard
+    lists models often, and importing MLflow costs its page about 120 MB for as long as it runs. Same rows as listing()."""
+    import yaml
+    out = []
+    root = Path(store) / "models"
+    for mdir in sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []:
+        try:
+            meta = yaml.safe_load((mdir / "meta.yaml").read_text()) or {}
+        except (OSError, yaml.YAMLError):
+            continue
+        name = str(meta.get("name") or mdir.name)
+        if _files_under(mdir / "tags").get("mlflow.prompt.is_prompt", "").lower() == "true":     # a prompt, which MLflow lists elsewhere
+            continue
+        by_version: dict[str, list[str]] = {}
+        for alias, ver in _files_under(mdir / "aliases").items():
+            by_version.setdefault(ver.strip(), []).append(alias)
+        rows = []
+        for vdir in (p for p in mdir.glob("version-*") if p.is_dir()):
+            try:
+                v = yaml.safe_load((vdir / "meta.yaml").read_text()) or {}
+            except (OSError, yaml.YAMLError):
+                continue
+            if v.get("current_stage") == "Deleted_Internal":       # MLflow keeps a deleted version's folder
+                continue
+            ver = str(v.get("version") or vdir.name[len("version-"):])
+            rows.append({"version": ver, "run_id": v.get("run_id") or "", "aliases": sorted(by_version.get(ver, [])),
+                         "tags": _files_under(vdir / "tags"), "description": v.get("description") or ""})
+        rows.sort(key=lambda r: int(r["version"]) if r["version"].isdigit() else -1, reverse=True)
+        out.append({"name": name, "versions": rows})
+    return sorted(out, key=lambda m: m["name"])
+
+
+def listing_in_store(store: str) -> list[dict]:
+    """The registry of a store: from its files for a folder (no MLflow loaded), through MLflow for a server or database address."""
+    local = store[len("file://"):] if store.startswith("file://") else store
+    if "://" not in local:
+        return listing_files(local)
+    return listing(make_client(store))
+
+
 def resolve(client, ref: str) -> str:
     """The training run behind ``name``, ``name:version`` or ``name@alias`` (a run id is returned as it is)."""
     if RUN_ID.match(ref or ""):

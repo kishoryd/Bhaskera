@@ -167,3 +167,57 @@ def test_a_benchmark_by_registry_name_is_stored_with_the_run_id(tmp_path, monkey
                            device=None, mlflow=False)
     assert evaluate.cmd_run(args) == 0
     assert stored["run"] == RUN
+
+
+def _real_registry(tmp_path, monkeypatch):
+    """A file store with runs and registered versions made by MLflow itself."""
+    mlflow = pytest.importorskip("mlflow")
+    monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
+    monkeypatch.chdir(tmp_path)
+    store = tmp_path / "store"
+    c = register.make_client(str(store))
+    exp = c.create_experiment("bhaskera")
+    runs = [c.create_run(exp).info.run_id for _ in range(3)]
+    c.create_registered_model("support-bot")
+    c.create_registered_model("a-model", description="first")
+    for i, run in enumerate(runs):
+        c.create_model_version("support-bot", f"runs:/{run}/adapter", run, tags={"framework": "bhaskera", "eval_loss": f"1.{i}", "nested/key": "x"},
+                               description=f"note {i}")
+    c.create_model_version("a-model", f"runs:/{runs[0]}/adapter", runs[0])
+    c.set_registered_model_alias("support-bot", "champion", "2")
+    c.set_registered_model_alias("support-bot", "old", "1")
+    c.set_model_version_tag("support-bot", "3", "bhaskera.hidden", "1")
+    c.delete_model_version("support-bot", "1")                  # MLflow keeps the folder and marks it deleted
+    return mlflow, c, store, runs
+
+
+def test_the_registry_read_from_its_files_matches_mlflow(tmp_path, monkeypatch):
+    _, c, store, _ = _real_registry(tmp_path, monkeypatch)
+    from_files = register.listing_files(store)
+    assert from_files == register.listing(c)
+    assert [v["version"] for v in from_files[1]["versions"]] == ["3", "2"] and from_files[1]["versions"][1]["aliases"] == ["champion"]
+    assert register.listing_in_store(f"file://{store}") == from_files and register.listing_files(tmp_path / "empty") == []
+
+
+def test_a_server_address_is_listed_through_mlflow(monkeypatch):
+    seen = []
+    monkeypatch.setattr(register, "make_client", lambda store: seen.append(store) or "client")
+    monkeypatch.setattr(register, "listing", lambda c: [{"name": c, "versions": []}])
+    assert register.listing_in_store("http://mlflow.example:5000") == [{"name": "client", "versions": []}] and seen == ["http://mlflow.example:5000"]
+
+
+def test_the_page_lists_models_without_loading_mlflow(tmp_path, monkeypatch):
+    """Importing MLflow costs the page server about 120 MB for as long as it runs; it reads the registry from the files instead."""
+    import subprocess
+    import sys
+    _, _, store, _ = _real_registry(tmp_path, monkeypatch)
+    code = ("import sys\nfrom bhaskera.launcher import dashboard, launch, hub_state, ray_hub, register\n"
+            f"rows = register.listing_in_store({str(store)!r})\n"
+            "heavy = sorted({m.split('.')[0] for m in sys.modules} & {'mlflow', 'pandas', 'numpy', 'scipy', 'pyarrow'})\n"
+            "print(len(rows), heavy)")
+    import os
+    from pathlib import Path
+    src = str(Path(register.__file__).resolve().parents[2])
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
+                         env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in (src, os.environ.get("PYTHONPATH", "")) if p)})
+    assert out.stdout.strip() == "2 []", out.stderr[-2000:]

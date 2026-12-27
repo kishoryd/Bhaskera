@@ -383,13 +383,9 @@ def close_orphan_runs(cfg: DashboardConfig) -> int:
     dead = [run for run, job in unfinished if job not in active]
     if not dead:
         return 0
-    try:
-        from mlflow.tracking import MlflowClient
-        os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
-        client = MlflowClient(tracking_uri=f"file://{store.resolve()}")
-        for run in dead:
-            client.set_terminated(run, status="KILLED")
-        return len(dead)
+    try:                     # in a short-lived process: the page itself never loads MLflow (mlflow_child.py)
+        from . import mlflow_child
+        return len(mlflow_child.call(str(store.resolve()), "terminate_runs", runs=dead).get("done", []))
     except Exception as e:  # never block the dashboard over a label
         logging.getLogger(__name__).debug("close_orphan_runs: %s", e)
         return 0
