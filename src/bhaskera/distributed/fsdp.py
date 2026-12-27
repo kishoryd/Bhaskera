@@ -13,9 +13,11 @@ Design notes:
 """
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import os
+import time
 from typing import Optional
 
 import torch
@@ -383,33 +385,13 @@ def _transposed_in_checkpoint(key: str, tensor: torch.Tensor, shapes: dict) -> b
             and s == (tensor.shape[0], tensor.shape[2], tensor.shape[1]))
 
 
-_SAFETENSORS_DTYPES = {"BF16": torch.bfloat16, "F16": torch.float16, "F32": torch.float32, "F64": torch.float64,
-                       "I64": torch.int64, "I32": torch.int32, "I16": torch.int16, "I8": torch.int8, "U8": torch.uint8,
-                       "BOOL": torch.bool}
-
-
 def _read_rows(fname: str, key: str, lo: int, hi: int) -> torch.Tensor:
     """Rows lo:hi (dim 0) of one checkpoint tensor, as stored, read with plain file reads into host RAM.
-    For blocks of stacked experts. safetensors hands out slices as views of the memory-mapped file, and on a Lustre
-    file system page faults on such a view read slowly (a few MB/s) or many times the block when copied in strides
-    (18 GB read for a 192 MB block); one plain read of the block's byte range runs at the disk's speed."""
-    import struct
-    with open(fname, "rb", buffering=0) as f:
-        n = struct.unpack("<Q", f.read(8))[0]
-        meta = json.loads(f.read(n))[key]
-        shape, dtype = meta["shape"], _SAFETENSORS_DTYPES[meta["dtype"]]
-        row = dtype.itemsize
-        for s in shape[1:]:
-            row *= s
-        out = torch.empty((hi - lo) * row, dtype=torch.uint8)
-        f.seek(8 + n + meta["data_offsets"][0] + lo * row)
-        view, got = memoryview(out.numpy()), 0
-        while got < len(view):
-            k = f.readinto(view[got:])
-            if not k:
-                raise EOFError(f"{fname}: {key} ends early")
-            got += k
-    return out.view(dtype).view(hi - lo, *shape[1:])
+    safetensors hands out slices as views of the memory-mapped file, and on a Lustre file system page faults on such a
+    view read slowly (a few MB/s) or many times the block when copied in strides (18 GB read for a 192 MB block); one
+    plain read of the block's byte range runs at the disk's speed."""
+    from bhaskera.models.fast_load import read_rows
+    return read_rows(fname, key, lo, hi)
 
 
 def _native_expert_sources(key: str, tensor: torch.Tensor, weight_map: dict, shapes: dict, ckpt_dir: str):
@@ -530,60 +512,110 @@ def _flush_bucket(bucket: list, pg, bucket_bytes: int) -> None:
     bucket.clear()
 
 
-def _read_shard_from_checkpoint(tensor: torch.Tensor, open_files: dict, fname: str, key: str, device: torch.device,
-                                transposed: bool = False) -> None:
-    """Read just this rank's slice of one tensor straight from the safetensors file into the parameter.
-    transposed: the file holds the tensor with its last two axes swapped; the matching block is read and swapped back."""
-    from safetensors import safe_open
+def _local_part(tensor: torch.Tensor) -> tuple:
+    """(slices of the full tensor this rank holds, the local tensor to write them into)."""
     from torch.distributed.tensor import DTensor
 
-    if isinstance(fname, list):                    # stacked experts: one checkpoint tensor per expert
-        _read_stacked_shard(tensor, open_files, fname, device)
-        return
-    if fname not in open_files:
-        open_files[fname] = safe_open(fname, framework="pt", device="cpu")
     if isinstance(tensor, DTensor):
-        slices, dst = _local_slices(tensor, tensor.shape), tensor.to_local().detach()
-    else:
-        slices, dst = tuple(slice(None) for _ in tensor.shape), tensor.detach()
-    if dst.numel():
-        with torch.no_grad():
-            if transposed:
-                s0 = slices[0]                  # stored [E, in, out]: read the rows, then swap and take the rest
-                rows = _read_rows(fname, key, s0.start or 0, tensor.shape[0] if s0.stop is None else s0.stop)
-                block = rows.transpose(-1, -2)[(slice(None),) + tuple(slices[1:])]
+        return _local_slices(tensor, tensor.shape), tensor.to_local().detach()
+    return tuple(slice(None) for _ in tensor.shape), tensor.detach()
+
+
+def _span(s: slice, n: int) -> tuple[int, int]:
+    return (s.start or 0, n if s.stop is None else s.stop)
+
+
+def _header(fname: str, headers: dict) -> tuple:
+    h = headers.get(fname)
+    if not isinstance(h, tuple):
+        from bhaskera.models.fast_load import read_header
+        h = headers[fname] = read_header(fname)
+    return h
+
+
+def _read_part(fname: str, key: str, slices: tuple, headers: dict) -> torch.Tensor:
+    """Part of one checkpoint tensor: its rows slices[0], read with one plain read, then slices[1:] of them.
+    No slices: the whole tensor."""
+    from bhaskera.models.fast_load import read_rows, read_tensor
+    h = _header(fname, headers)
+    shape = h[1][key]["shape"]
+    if not shape or not slices:
+        return read_tensor(fname, key, h)
+    lo, hi = _span(slices[0], shape[0])
+    return read_rows(fname, key, lo, hi, h)[(slice(None),) + tuple(slices[1:])]
+
+
+def _checkpoint_block(shape, entry, slices: tuple, headers: dict):
+    """slices of one model tensor (full shape `shape`), read from the checkpoint into host RAM, as stored. entry is
+    the tensor's plan entry: (file, key), (file, key, True) when the file holds it with its last two axes swapped, or
+    for stacked experts a list with one (file, key) per expert, or per expert the parts concatenated on dim 0. For
+    stacked experts the result is a list, one tensor per expert in slices[0]."""
+    from bhaskera.models.fast_load import read_rows
+    if isinstance(entry, list):
+        e0, e1 = _span(slices[0], len(entry))
+        out = []
+        for src in entry[e0:e1]:
+            if isinstance(src[0], tuple):
+                out.append(torch.cat([_read_part(f, k, (), headers) for f, k in src], 0)[tuple(slices[1:])])
             else:
-                block = open_files[fname].get_slice(key)[slices]
-            dst.copy_(block.to(device=device, dtype=dst.dtype))
+                out.append(_read_part(src[0], src[1], tuple(slices[1:]), headers))
+        return out
+    fname, key = entry[0], entry[1]
+    if len(entry) > 2:                    # stored [E, in, out]: read the rows, then swap and take the rest
+        lo, hi = _span(slices[0], shape[0])
+        rows = read_rows(fname, key, lo, hi, _header(fname, headers))
+        return rows.transpose(-1, -2)[(slice(None),) + tuple(slices[1:])]
+    return _read_part(fname, key, tuple(slices), headers)
 
 
-def _read_stacked_shard(tensor: torch.Tensor, open_files: dict, sources: list, device: torch.device) -> None:
-    """Stacked experts [E, ...]: read this rank's slice of each expert it holds from that expert's own tensor."""
-    from safetensors import safe_open
-    from torch.distributed.tensor import DTensor
-
-    if isinstance(tensor, DTensor):
-        slices, dst = _local_slices(tensor, tensor.shape), tensor.to_local().detach()
-    else:
-        slices, dst = tuple(slice(None) for _ in tensor.shape), tensor.detach()
-    if not dst.numel():
+def _copy_block(dst: torch.Tensor, block) -> None:
+    if block is None:
         return
-    e0 = slices[0].start or 0
     with torch.no_grad():
-        for j in range(dst.shape[0]):
-            src = sources[e0 + j]
-            if isinstance(src[0], tuple):          # transformers 5 stacked experts: parts concatenated on dim 0
-                parts = []
-                for fname, key in src:
-                    if fname not in open_files:
-                        open_files[fname] = safe_open(fname, framework="pt", device="cpu")
-                    parts.append(open_files[fname].get_tensor(key))
-                dst[j].copy_(torch.cat(parts, 0)[slices[1:]].to(device=device, dtype=dst.dtype))
-                continue
-            fname, key = src
-            if fname not in open_files:
-                open_files[fname] = safe_open(fname, framework="pt", device="cpu")
-            dst[j].copy_(open_files[fname].get_slice(key)[slices[1:]].to(device=device, dtype=dst.dtype))
+        if isinstance(block, list):
+            for j, b in enumerate(block):
+                dst[j].copy_(b)
+        else:
+            dst.copy_(block)
+
+
+def _first_source(entry) -> tuple:
+    src = entry[0] if isinstance(entry, list) else entry
+    if isinstance(src[0], tuple):
+        src = src[0]
+    return src[0], src[1]
+
+
+def _block_reader(items: list, headers: dict):
+    """Read many (local tensor, full shape, plan entry, slices) pieces in background threads, several files at once.
+    Iterate it for (local tensor, block); copy each block with _copy_block."""
+    from bhaskera.models.fast_load import BlockReader
+    jobs = []
+    for dst, shape, entry, slices in items:
+        if not dst.numel():
+            continue
+        fname, key = _first_source(entry)
+        off = _header(fname, headers)[1][key]["data_offsets"][0]
+        jobs.append((dst, fname, off, dst.numel() * dst.element_size(),
+                     functools.partial(_checkpoint_block, tuple(shape), entry, tuple(slices), headers)))
+    return BlockReader(jobs)
+
+
+def _read_shard_from_checkpoint(tensor: torch.Tensor, open_files: dict, fname, key: Optional[str],
+                                device: Optional[torch.device] = None, transposed: bool = False) -> None:
+    """Read just this rank's slice of one tensor straight from the safetensors file into the parameter, with plain
+    reads. fname is a list for stacked experts (one checkpoint tensor per expert). transposed: the file holds the
+    tensor with its last two axes swapped; the matching block is read and swapped back. open_files caches headers."""
+    entry = fname if isinstance(fname, list) else ((fname, key, True) if transposed else (fname, key))
+    slices, dst = _local_part(tensor)
+    if dst.numel():
+        _copy_block(dst, _checkpoint_block(tensor.shape, entry, slices, open_files))
+
+
+def _read_stacked_shard(tensor: torch.Tensor, open_files: dict, sources: list,
+                        device: Optional[torch.device] = None) -> None:
+    """Stacked experts [E, ...]: read this rank's slice of each expert it holds from that expert's own tensor."""
+    _read_shard_from_checkpoint(tensor, open_files, sources, None, device)
 
 
 def _full_tensor_for_broadcast(name: str, tensor: torch.Tensor, rank0_state: dict, rank: int, device: torch.device,
@@ -646,15 +678,19 @@ def _broadcast_pretrained_weights(
         # Left empty on purpose at build time (moe_experts lazy stacking): nothing else could fill them.
         raise RuntimeError(f"{len(empty)} stacked expert tensors could not be read from {ckpt_dir}, e.g. {empty[:2]}. "
                            "Set moe.expert_backend: native in the recipe.")
-    open_files: dict = {}
+    headers: dict = {}
+    reader, t_read = None, time.time()
+    if plan:
+        # Every rank reads its own slices in background threads, several files at once, while the broadcasts run.
+        items = []
+        for name, tensor in named:
+            if name in plan:
+                slices, dst = _local_part(tensor)
+                items.append((dst, tensor.shape, plan[name], slices))
+        reader = _block_reader(items, headers)
 
     for name, tensor in named:
         if name in plan:
-            entry = plan[name]
-            if isinstance(entry, list):
-                _read_shard_from_checkpoint(tensor, open_files, entry, None, device)
-            else:
-                _read_shard_from_checkpoint(tensor, open_files, entry[0], entry[1], device, transposed=len(entry) > 2)
             continue
         full = _full_tensor_for_broadcast(name, tensor, sd, rank, device, missing)
         bucket.append((name, tensor, full))
@@ -664,12 +700,15 @@ def _broadcast_pretrained_weights(
             bucket_size = 0
 
     _flush_bucket(bucket, pg, bucket_bytes)
-    open_files.clear()
+    if reader is not None:
+        for dst, block in reader:
+            _copy_block(dst, block)
 
     if rank == 0 and plan:
         logger.info(
             f"FSDP2 sharded load: {len(plan)} of {len(named)} tensors read per rank "
-            f"from {ckpt_dir}; {len(named) - len(plan)} broadcast from rank 0"
+            f"from {ckpt_dir} ({reader.summary() if reader else ''}, {time.time() - t_read:.1f} s with the broadcasts); "
+            f"{len(named) - len(plan)} broadcast from rank 0"
         )
     if rank == 0 and missing:
         logger.warning(

@@ -204,7 +204,9 @@ class _HFBackend:
             model_kwargs["device_map"] = str(device)
         if cfg.model.attn_impl:
             model_kwargs["attn_implementation"] = cfg.model.attn_impl
-        model = AutoModelForCausalLM.from_pretrained(model_name, **model_kwargs)
+        from bhaskera.models.fast_load import fast_from_pretrained
+        with fast_from_pretrained(model_name, model_kwargs["device_map"]):
+            model = AutoModelForCausalLM.from_pretrained(model_name, **model_kwargs)
         model.eval()
         return model
 

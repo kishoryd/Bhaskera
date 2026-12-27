@@ -430,7 +430,9 @@ def _load_weights(cfg, device: torch.device, rank: int, kwargs: dict, meta_build
             kwargs["device_map"] = {"": device}
         from .compat import grouped_mm_bf16_only
         grouped_mm_bf16_only()              # torch < 2.9 on Hopper: grouped GEMM is bf16 only
-        model = auto_cls.from_pretrained(name, config=build_config, **kwargs)
+        from .fast_load import fast_from_pretrained
+        with fast_from_pretrained(name, kwargs.get("device_map")):   # files read whole, several at once
+            model = auto_cls.from_pretrained(name, config=build_config, **kwargs)
         if quant_cfg is not None and rank == 0:
             from bhaskera.models.quantization import unquantized_expert_bytes
             left = unquantized_expert_bytes(model)
