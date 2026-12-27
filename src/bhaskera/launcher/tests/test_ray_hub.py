@@ -106,6 +106,24 @@ def test_one_port_serves_jobs_charts_mlflow_and_the_list():
             s.shutdown()
 
 
+def test_the_first_visit_to_mlflow_starts_it_and_gets_a_page_that_reloads():
+    class Demand:
+        touched = 0
+
+        def touch(self):
+            self.touched += 1
+    hub = ray_hub.Hub(lambda: [], lambda n: n, lambda h, r, g: [h])
+    srv = ray_hub.serve(hub, ray_hub.free_port())
+    try:
+        assert _get(srv.server_port, "/", host="mlflow.localhost:8265")[0] == 404      # no MLflow and none on demand
+        hub.mlflow_demand = Demand()
+        status, body = _get(srv.server_port, "/", host="mlflow.localhost:8265")
+        assert status == 503 and "http-equiv='refresh'" in body and "MLflow is starting" in body
+        assert hub.mlflow_demand.touched == 1
+    finally:
+        srv.shutdown()
+
+
 def test_proxy_reports_a_dashboard_that_is_not_up_yet():
     jobs = [{"id": "1", "name": "a", "nodes": "x"}]
     hub = ray_hub.Hub(lambda: jobs, lambda n: n, lambda h, r, g: [h], spawn=lambda cmd: _Proc(),

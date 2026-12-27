@@ -271,7 +271,7 @@ def test_the_page_listens_on_the_port_the_typed_command_forwards_to(monkeypatch,
     monkeypatch.setattr(dashboard.os, "getuid", lambda: 80029)
     monkeypatch.setattr(dashboard.ports.paths, "state_dir", lambda: tmp_path)
     monkeypatch.setattr(dashboard, "ensure_mlflow", lambda cfg: None)
-    monkeypatch.setattr(dashboard, "_make_hub", lambda *a, **k: object())
+    monkeypatch.setattr(dashboard, "_make_hub", lambda *a, **k: type("Hub", (), {"mlflow_port": None})())
     monkeypatch.setattr(dashboard, "_watch", lambda *a, **k: None)
     served = []
     monkeypatch.setattr(dashboard.ray_hub, "serve", lambda hub, port: served.append(port) or type("S", (), {"shutdown": lambda self: None})())
@@ -295,33 +295,108 @@ def test_a_port_held_by_someone_else_is_reported_with_the_command_that_fits(monk
     assert "--hub-port 20029" in out.out and "20030" in out.err and "Ctrl-C" in out.err
 
 
-def test_the_page_listens_before_mlflow_is_ready(monkeypatch, capsys, tmp_path):
-    """MLflow's start can take minutes on a busy shared disk. The page must listen first, so an open browser tab never gets
-    'Connection refused' meanwhile; the MLflow link is given to the page once MLflow answers."""
-    import threading
+def test_the_page_starts_without_mlflow_and_starts_it_on_the_first_visit(monkeypatch, capsys, tmp_path):
+    """Most visits never open MLflow, so the page listens at once without it; the first visit to MLflow's pages starts it."""
     import types
     monkeypatch.setattr(dashboard.os, "getuid", lambda: 80029)
     monkeypatch.setattr(dashboard.ports.paths, "state_dir", lambda: tmp_path)
-    gate, order = threading.Event(), []
+    order = []
     hub = types.SimpleNamespace(mlflow_port=None)
 
-    def slow_mlflow(cfg):
-        gate.wait(5)
+    def mlflow(cfg):
         order.append("mlflow")
-        return types.SimpleNamespace(poll=lambda: 0, terminate=lambda: None), "/home/u/.bhaskera/sockets/n-mlflow.sock"
+        return types.SimpleNamespace(poll=lambda: None, terminate=lambda: order.append("stopped")), "/home/u/.bhaskera/sockets/n-mlflow.sock"
 
-    monkeypatch.setattr(dashboard, "start_private_mlflow", slow_mlflow)
+    monkeypatch.setattr(dashboard, "start_private_mlflow", mlflow)
+    monkeypatch.setattr(dashboard, "_warm_mlflow", lambda sock: None)
     monkeypatch.setattr(dashboard, "_make_hub", lambda *a, **k: hub)
-    monkeypatch.setattr(dashboard, "_watch", lambda *a, **k: None)
+
+    def visit(*a, **k):                                              # somebody opens MLflow while the page runs
+        assert order == ["serve"] and hub.mlflow_port is None
+        hub.mlflow_demand.touch()
+        _until(lambda: hub.mlflow_port)
+    monkeypatch.setattr(dashboard, "_watch", visit)
     monkeypatch.setattr(dashboard.ray_hub, "serve", lambda h, port: order.append("serve") or object())
     dashboard.cmd_ray(_cfg(), None)
-    assert order == ["serve"] and hub.mlflow_port is None        # listening while MLflow is still starting
-    gate.set()
-    for _ in range(200):
-        if hub.mlflow_port:
-            break
+    assert order == ["serve", "mlflow", "stopped"]                   # listening first; MLflow on the visit; stopped with the page
+    assert hub.mlflow_port == "/home/u/.bhaskera/sockets/n-mlflow.sock"     # a socket file only you can open
+
+
+class _FakeProc:
+    def __init__(self):
+        self.alive, self.terminated = True, 0
+
+    def poll(self):
+        return None if self.alive else 0
+
+    def terminate(self):
+        self.terminated += 1
+        self.alive = False
+
+
+def _demand(idle_s=60.0):
+    import types
+    now, started = [0.0], []
+
+    def start(cfg):
+        started.append(_FakeProc())
+        return started[-1], f"/s/{len(started)}.sock"
+    hub = types.SimpleNamespace(mlflow_port=None)
+    d = dashboard.MlflowOnDemand(None, hub, idle_s=idle_s, start=start, clock=lambda: now[0], check_every=3600)
+    return d, hub, now, started
+
+
+def _until(cond):
+    import threading
+    for _ in range(300):
+        if cond():
+            return
         threading.Event().wait(0.01)
-    assert order == ["serve", "mlflow"] and hub.mlflow_port == "/home/u/.bhaskera/sockets/n-mlflow.sock"     # a socket file only you can open
+    raise AssertionError("timed out")
+
+
+def test_mlflow_on_demand_starts_once_and_stops_when_idle(monkeypatch):
+    monkeypatch.setattr(dashboard, "_warm_mlflow", lambda sock: None)
+    d, hub, now, started = _demand()
+    for _ in range(5):
+        d.touch()                                    # many requests at once start one MLflow
+    _until(lambda: hub.mlflow_port)
+    assert len(started) == 1 and hub.mlflow_port == "/s/1.sock"
+    now[0] = 59
+    assert d.check_idle() is False and hub.mlflow_port
+    d.touch()                                        # a visit keeps it running
+    now[0] = 100
+    assert d.check_idle() is False
+    now[0] = 160
+    assert d.check_idle() is True and hub.mlflow_port is None and started[0].terminated == 1
+    d.touch()                                        # the next visit starts it again
+    _until(lambda: hub.mlflow_port)
+    assert len(started) == 2 and hub.mlflow_port == "/s/2.sock"
+    started[1].alive = False                         # it ended by itself: the next visit starts a new one
+    d.touch()
+    _until(lambda: hub.mlflow_port == "/s/3.sock")
+    d.stop()
+    assert started[2].terminated == 1
+
+
+def test_mlflow_on_demand_survives_a_failed_start(monkeypatch, capsys):
+    import types
+    hub = types.SimpleNamespace(mlflow_port=None)
+    d = dashboard.MlflowOnDemand(None, hub, idle_s=60, start=lambda cfg: None, check_every=3600)
+    d.touch()
+    _until(lambda: not d.starting)
+    assert hub.mlflow_port is None and "could not be started" in capsys.readouterr().out
+    d.stop()
+
+
+def test_mlflow_runs_as_one_process_when_it_is_in_this_environment(tmp_path):
+    import os
+    import sys
+    exe = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "mlflow")
+    cmd, _ = dashboard.mlflow_ui_command(exe, tmp_path, ["--host", "127.0.0.1"], cached=False)
+    assert cmd[:3] == [sys.executable, "-m", "bhaskera.launcher.mlflow_exec"] and "ui" not in cmd
+    cmd, _ = dashboard.mlflow_ui_command("/elsewhere/bin/mlflow", tmp_path, [], cached=False)
+    assert cmd[:2] == ["/elsewhere/bin/mlflow", "ui"]
 
 
 def test_the_laptop_command_and_the_move_keep_the_run_folder(monkeypatch, tmp_path):

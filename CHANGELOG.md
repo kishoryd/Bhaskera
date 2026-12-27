@@ -4,6 +4,11 @@ What changed for people who use ExaAI. The release of 27 December 2026 is v1.0.0
 
 ## [1.0.0]
 
+### Next
+
+**Changes and fixes**
+- The dashboard uses about 400 MB less memory on the login node. MLflow now runs as one process instead of two. It starts the first time you open it and stops after 20 minutes without use (`BHASKERA_MLFLOW_IDLE_MIN`); the next visit starts it again.
+
 ### 2026-12-27
 
 **Changes and fixes**
