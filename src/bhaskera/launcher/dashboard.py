@@ -47,7 +47,7 @@ import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from bhaskera import downloads
 from bhaskera.launcher import join, launch, ports, ray_hub, share
@@ -645,20 +645,16 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
     if info:
         return
 
-    # Listen first, then start MLflow: MLflow's checks can take minutes on a busy shared disk, and a browser tab that is already open
-    # would meanwhile get 'connection refused' through the tunnel. The page works at once; its MLflow link appears when MLflow is up.
-    built: dict = {}
-    hub_ready = threading.Event()
-    threading.Thread(target=_mlflow_for_hub, args=(cfg, lambda: (hub_ready.wait(), built["hub"])[1]), daemon=True).start()
+    # MLflow starts only when somebody opens its pages, and stops again after a while without use (MlflowOnDemand): most visits
+    # never open it, and it holds about 200 MB on the login node while it runs. The page itself listens at once.
     hub = _make_hub(cfg, job, local_port, None)
+    hub.mlflow_demand = MlflowOnDemand(cfg, hub)
     try:
         server = ray_hub.serve(hub, hub_port())
         ports.remember("hub", hub_port())
     except OSError as e:
         _die(f"cannot listen on the login-node port {hub_port()} ({e}); is another "
              "'bhaskera-dashboard ray' of yours running? Stop it first (Ctrl-C).")
-    built["hub"] = hub
-    hub_ready.set()
     join.announce(hub_port())
     if shared:
         signal.signal(signal.SIGTERM, lambda *_: hub.stopping.set())
@@ -669,6 +665,7 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
         _watch(hub, server, idle_stop=join.IDLE_STOP if shared else None)
     finally:
         join.forget()
+        hub.mlflow_demand.stop()
 
 
 def cmd_join(cfg: DashboardConfig, job: Optional[str], local_port: int, wanted_port: int, wanted_api_port: Optional[int]) -> None:
@@ -717,33 +714,94 @@ def _warm_mlflow(sock: str) -> None:
     threading.Thread(target=go, name="mlflow-warm", daemon=True).start()
 
 
-def _mlflow_for_hub(cfg: DashboardConfig, hub) -> None:
-    """Start the page's own MLflow on a socket file only you can open, and give it to the page (which serves without it until then).
-    MLflow has no login: on a TCP port of a shared login node every user of that node could read your runs and models.
-    `hub` may be a function that returns the hub once it exists: MLflow is then started before the page is built, so its
-    slow start (loading MLflow takes 6 to 30 s on a busy login node) overlaps with building the page."""
-    try:
-        started = start_private_mlflow(cfg)
-        if started is None:
-            raise RuntimeError("it did not answer")
-        proc, sock = started
-        import atexit
-        atexit.register(lambda: proc.poll() is None and proc.terminate())
-        if callable(hub):
-            hub = hub()
-        hub.mlflow_port = sock
+class MlflowOnDemand:
+    """The page's own MLflow, started when somebody first opens its pages and stopped after BHASKERA_MLFLOW_IDLE_MIN minutes
+    (default 20) without a visit; the next visit starts it again. The hub calls touch() on every MLflow request and, while MLflow
+    is starting, answers with a page that reloads by itself."""
+
+    def __init__(self, cfg: DashboardConfig, hub, idle_s: Optional[float] = None, start: Optional[Callable] = None,
+                 clock: Callable[[], float] = time.monotonic, check_every: float = 60.0):
+        self.cfg, self.hub, self.clock, self.check_every = cfg, hub, clock, check_every
+        self.idle_s = idle_s if idle_s is not None else float(os.environ.get("BHASKERA_MLFLOW_IDLE_MIN", "20")) * 60
+        self._start = start or start_private_mlflow
+        self.proc = None
+        self.used = clock()
+        self.starting = False
+        self._lock = threading.Lock()
+        self._watching = False
+
+    def touch(self) -> None:
+        """A visit to MLflow's pages: start MLflow if it is not running or starting."""
+        self.used = self.clock()
+        with self._lock:
+            if self.proc is not None and self.proc.poll() is not None:     # it ended by itself: start it again
+                self.proc, self.hub.mlflow_port = None, None
+            if self.proc is not None or self.starting:
+                return
+            self.starting = True
+            watch, self._watching = not self._watching, True
+        threading.Thread(target=self._run_start, name="mlflow-start", daemon=True).start()
+        if watch:
+            threading.Thread(target=self._watch_idle, name="mlflow-idle", daemon=True).start()
+
+    def _run_start(self) -> None:
+        try:
+            started = self._start(self.cfg)
+            if started is None:
+                raise RuntimeError("it did not answer")
+            proc, sock = started
+        except Exception as e:      # the page keeps working without MLflow; the next visit tries again
+            print(f"MLflow could not be started ({e}); the page works without it.", flush=True)
+            with self._lock:
+                self.starting = False
+            return
+        with self._lock:
+            self.proc, self.hub.mlflow_port, self.starting = proc, sock, False
+            self.used = self.clock()
         _warm_mlflow(sock)
-        print("MLflow is ready; the page links to it.", flush=True)
-    except Exception as e:  # the page keeps working without MLflow
-        print(f"MLflow could not be started ({e}); the page works without it.", flush=True)
+        print("MLflow is ready; it stops by itself when nobody has opened it for a while.", flush=True)
+
+    def check_idle(self) -> bool:
+        """Stop MLflow when it has not been used for idle_s, or forget it when it has ended. True when it was stopped or gone."""
+        with self._lock:
+            proc = self.proc
+            if proc is None or self.starting:
+                return False
+            ended = proc.poll() is not None
+            if not ended and self.clock() - self.used < self.idle_s:
+                return False
+            self.proc = None
+            self.hub.mlflow_port = None
+        if not ended:
+            proc.terminate()                 # the watcher (childwatch.py) stops MLflow and its worker with it
+            print(f"MLflow stopped after {int(self.idle_s // 60)} minutes without use; it starts again when you open it.", flush=True)
+        return True
+
+    def stop(self) -> None:
+        with self._lock:
+            proc, self.proc = self.proc, None
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+
+    def _watch_idle(self) -> None:
+        while True:
+            time.sleep(self.check_every)
+            try:
+                self.check_idle()
+            except Exception:
+                pass
 
 
 def mlflow_ui_command(exe: str, store: Path, net: list, cached: bool = True) -> tuple[list, dict]:
-    """The `mlflow ui` command and its environment. With cached=True MLflow serves the app in mlflow_cache.py, which keeps runs
+    """The `mlflow ui` command and its environment; with MLflow in this environment it runs as one process (mlflow_exec.py). With cached=True MLflow serves the app in mlflow_cache.py, which keeps runs
     it has read, so run lists stay fast on a store with hundreds of runs (BHASKERA_MLFLOW_CACHE=0 turns it off)."""
     from . import mlflow_cache
     env = {**os.environ, "MLFLOW_ALLOW_FILE_STORE": os.environ.get("MLFLOW_ALLOW_FILE_STORE", "true")}
-    cmd = [exe, "ui", "--backend-store-uri", f"file://{store.resolve()}", *net]
+    if os.path.dirname(os.path.abspath(exe)) == os.path.dirname(os.path.abspath(sys.executable)):
+        start = [sys.executable, "-m", "bhaskera.launcher.mlflow_exec"]     # MLflow of this environment: one process (mlflow_exec.py)
+    else:
+        start = [exe, "ui"]
+    cmd = [*start, "--backend-store-uri", f"file://{store.resolve()}", *net]
     if cached and mlflow_cache.enabled():
         env["PYTHONPATH"] = os.pathsep.join(p for p in (str(mlflow_cache.APP_DIR), env.get("PYTHONPATH", "")) if p)
         env.update(BHASKERA_MLFLOW_CACHE_APP="1", BHASKERA_MLFLOW_STORE=str(store.resolve()),

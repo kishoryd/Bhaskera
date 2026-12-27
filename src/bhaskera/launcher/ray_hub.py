@@ -149,6 +149,7 @@ class Hub:
         # accepts a request only with this token (a cookie, set from the one link the portal gives the user), and shows no *.localhost links.
         self.proxy_token: Optional[str] = None
         self.portal_prefix = ""     # the path the portal puts in front of the page ("/rnode/<host>/<port>"); MLflow's own pages need to know it
+        self.mlflow_demand = None   # dashboard.MlflowOnDemand: MLflow starts on the first visit to its pages (None: MLflow_port is all there is)
 
     def about(self) -> dict:
         """For other sessions of this account (see join.py): which dashboard this is and whether somebody uses it."""
@@ -894,6 +895,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             if not hub_guard.method_allowed(kind, self.command):
                 return self._send(405, "The Ray Dashboard is read-only here; use SSH to submit or stop jobs.")
         port, service_port, what = self._upstream(kind, job_id)
+        if port is None and kind == "mlflow" and self.hub.mlflow_demand is not None:
+            return self._mlflow_starting()
         if port is None:
             return self._send(404, f"{what} is not running.")
         if "upgrade" in self.headers.get("Connection", "").lower():
@@ -904,10 +907,20 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         body = self._read(length) if length else None
         self._relay(port, service_port, self.path, body, what, back_link=kind in ("mlflow", "job"))
 
+    def _mlflow_starting(self) -> None:
+        """MLflow was asked for and is starting (MlflowOnDemand): a page that reloads itself until MLflow answers."""
+        if self.command != "GET":
+            return self._send(503, "MLflow is starting; try again in a moment.", "text/plain; charset=utf-8")
+        self._send(503, "<!doctype html><meta charset='utf-8'><meta http-equiv='refresh' content='3'><title>MLflow is starting</title>"
+                        "<body style='font-family:sans-serif;margin:3em'><p>MLflow is starting. This page opens it by itself, usually "
+                        "within half a minute.</p></body>")
+
     def _upstream(self, kind: str, job_id: str) -> tuple[Optional[int], int, str]:
         """(login-node port, port the service believes it has, what to call it in messages)."""
         hub = self.hub
         if kind == "mlflow":      # a socket file (the page's own MLflow) or a port; MLflow checks the Host it is given
+            if hub.mlflow_demand is not None:
+                hub.mlflow_demand.touch()
             return hub.mlflow_port, (5000 if isinstance(hub.mlflow_port, str) else hub.mlflow_port or 0), "MLflow"
         link = hub.link(job_id)
         if link is None:
