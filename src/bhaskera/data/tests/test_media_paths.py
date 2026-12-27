@@ -33,6 +33,15 @@ def test_find_moved_absolute_and_relative(tmp_path):
     assert media_paths.candidates("x/../a.png", [str(root)])[0] == os.path.join(str(root), "x/../a.png")
 
 
+def test_find_media_two_folders_deep_after_the_data_moved(tmp_path):
+    # data/multimodal-bench moved to data/multimodal/multimodal-bench; its rows still name the old place
+    root = tmp_path / "data" / "multimodal" / "multimodal-bench"
+    (root / "images" / "vqav2").mkdir(parents=True)
+    (root / "images" / "vqav2" / "1.jpg").write_bytes(b"\xff\xd8")
+    stale = str(tmp_path / "data" / "multimodal-bench" / "images" / "vqav2" / "1.jpg")
+    assert media_paths.find(stale, [str(root)]) == str(root / "images" / "vqav2" / "1.jpg")
+
+
 def test_search_roots_from_config(tmp_path):
     root = _tree(tmp_path)
     (root / "pics" / "train.jsonl").write_text("")

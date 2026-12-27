@@ -3,8 +3,8 @@
 Rows name their media by path. When the data folder is moved or copied, absolute paths in the rows go stale and
 relative paths depend on where the job runs. ``find`` keeps the path when the file is there, and otherwise looks for
 it next to the data: a relative path inside each search folder, and an absolute one by its last parts (for example
-``images/0001.png`` inside the data folder, or ``pokemon/images/0001.png`` one level up, where several datasets share
-media). Nothing here imports more than the standard library, so login-node tools can use it too.
+``images/0001.png`` or ``images/vqav2/0001.png`` inside the data folder, or ``pokemon/images/0001.png`` one level up,
+where several datasets share media). Nothing here imports more than the standard library, so login-node tools can use it too.
 """
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ def candidates(path: str, roots: Iterable[str]) -> list[str]:
         out = [path]
         if len(parts) >= 2:
             out += [os.path.join(r, *parts[-2:]) for r in roots]
-        if len(parts) >= 3:
+        if len(parts) >= 3:                                        # media one folder deeper (images/vqav2/0001.jpg)
+            out += [os.path.join(r, *parts[-3:]) for r in roots]
             out += [os.path.join(os.path.dirname(r.rstrip("/")), *parts[-3:]) for r in roots]
         return list(dict.fromkeys(out))
     up = [os.path.dirname(r.rstrip("/")) for r in roots]          # a split part in _splits/held or train/: its pictures sit beside the parts
