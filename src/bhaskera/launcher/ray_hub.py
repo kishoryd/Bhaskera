@@ -925,9 +925,9 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
         """MLflow was asked for and is starting (MlflowOnDemand): a page that reloads itself until MLflow answers."""
         if self.command != "GET":
             return self._send(503, "MLflow is starting; try again in a moment.", "text/plain; charset=utf-8")
-        self._send(503, "<!doctype html><meta charset='utf-8'><meta http-equiv='refresh' content='3'><title>MLflow is starting</title>"
-                        "<body style='font-family:sans-serif;margin:3em'><p>MLflow is starting. This page opens it by itself, usually "
-                        "within half a minute.</p></body>")
+        self._send(503, "<!doctype html><meta charset='utf-8'><meta http-equiv='refresh' content='1'><title>MLflow is starting</title>"
+                        "<body style='font-family:sans-serif;margin:3em'><p>MLflow is starting. This page opens it by itself when it is "
+                        "ready, usually within ten seconds.</p></body>")
 
     def _upstream(self, kind: str, job_id: str) -> tuple[Optional[int], int, str]:
         """(login-node port, port the service believes it has, what to call it in messages)."""

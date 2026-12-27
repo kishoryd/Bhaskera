@@ -288,14 +288,31 @@ def _background(cache: RunCache, store_path: str) -> None:
             logger.debug("mlflow cache: check failed: %s", e)
 
 
+_WARMING: Optional[threading.Thread] = None
+
+
+def warm_in_background(cache: Optional[RunCache] = None) -> bool:
+    """Warm the cache in a thread of this process, once. Only the server process does this: mlflow_exec.py calls it when the
+    `mlflow ui` command goes on to serve in the same process."""
+    global _WARMING
+    if cache is None:
+        cache = globals().get("CACHE")
+    store = os.environ.get("BHASKERA_MLFLOW_STORE")
+    if cache is None or not store or _WARMING is not None:
+        return False
+    _WARMING = threading.Thread(target=_background, args=(cache, store), name="mlflow-cache", daemon=True)
+    _WARMING.start()
+    return True
+
+
 def _start() -> RunCache:
     from mlflow.store.tracking.file_store import FileStore
     disk = os.environ.get("BHASKERA_MLFLOW_CACHE_FILE")
     cache = RunCache(FileStore, Path(disk) if disk else None).install()
-    store = os.environ.get("BHASKERA_MLFLOW_STORE")
-    # Only the server process warms the cache. The `mlflow ui` command imports this module too, to look at `app`, and exits.
-    if store and "uvicorn" in (sys.argv[0] if sys.argv else ""):
-        threading.Thread(target=_background, args=(cache, store), name="mlflow-cache", daemon=True).start()
+    # Only the server process warms the cache. The `mlflow ui` command imports this module too, to look at `app`; if it then
+    # serves in the same process (mlflow_exec.py), it starts the warm-up itself.
+    if "uvicorn" in (sys.argv[0] if sys.argv else ""):
+        warm_in_background(cache)
     return cache
 
 

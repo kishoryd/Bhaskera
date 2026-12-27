@@ -839,8 +839,9 @@ def sweep_orphan_mlflow(node: Optional[str] = None, proc_dir: str = "/proc") -> 
             continue
         if g != os.getpgrp() and g > 1:
             groups.add(g)
-    for g in groups:
-        childwatch.stop_group(g, grace=5.0)
+    if groups:      # in the background: the new MLflow uses its own socket, so it need not wait for the old one to finish
+        threading.Thread(target=lambda: [childwatch.stop_group(g, grace=5.0) for g in groups], name="mlflow-sweep",
+                         daemon=True).start()
     return len(groups)
 
 
@@ -885,7 +886,7 @@ def start_private_mlflow(cfg: DashboardConfig, wait_s: float = 240, cached: bool
                 return proc, sock
         except (OSError, Exception):
             pass
-        time.sleep(1)
+        time.sleep(0.25)      # a quarter of a second: the page opens as soon as MLflow answers
     proc.terminate()
     return None
 
