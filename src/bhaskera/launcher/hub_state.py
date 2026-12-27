@@ -581,13 +581,15 @@ class StateBuilder:
         self.hub, self.store, self.user = hub, store, user
         self._list_jobs, self._job_files, self._ray_nodes = list_jobs or squeue_jobs, job_files, ray_nodes
         self._serve_health = serve_health
-        self._list_ended = list_ended or sacct_ended
+        self._list_ended = list_ended or EndedHistory()
         self._bad_nodes = bad_nodes or _load_bad_nodes
         self._partitions = partitions or partition_status
         self.version, self.docs_url, self.ttl, self._clock = version, docs_url, ttl, clock
         self._cache: dict[str, tuple[float, Any]] = {}
         self._shares: dict[str, str] = {}
         self._lock = threading.Lock()
+        self._busy: dict[str, threading.Event] = {}      # lookups under way: a second caller waits for the first instead of asking again
+        self._timing = threading.local()                 # how long each part of the build in this thread took (ms)
 
     def forget(self, *keys: str) -> None:
         """Drop remembered answers (all of them when none is named), so the next refresh reads the store again."""
@@ -596,15 +598,75 @@ class StateBuilder:
                 self._cache.pop(k, None)
 
     def _cached(self, key: str, ttl: float, make: Callable[[], Any]) -> Any:
+        """The remembered answer while it is younger than ttl, else a new one. Requests that arrive while one is being made wait for it
+        rather than asking Slurm or the disk again (the page refreshes every few seconds, and refreshes can overlap)."""
+        while True:
+            now = self._clock()
+            with self._lock:
+                hit = self._cache.get(key)
+                if hit and now - hit[0] < ttl:
+                    return hit[1]
+                busy = self._busy.get(key)
+                if busy is None:
+                    busy = self._busy[key] = threading.Event()
+                    break
+            busy.wait(120)                               # someone else is making it; then read what they made
+        try:
+            value = self._timed(key, make)
+            with self._lock:
+                self._cache[key] = (now, value)
+            return value
+        finally:
+            with self._lock:
+                self._busy.pop(key, None)
+            busy.set()
+
+    def _in_background(self, key: str, ttl: float, make: Callable[[], Any], default: Any, wait: float = 1.0) -> Any:
+        """Like _cached, but never holds up the page: an old answer is returned at once while a new one is made in a thread. With no answer
+        yet, wait up to ``wait`` seconds for the first one, then return ``default`` (the next refresh has it)."""
         now = self._clock()
         with self._lock:
             hit = self._cache.get(key)
-            if hit and now - hit[0] < ttl:
-                return hit[1]
-        value = make()
+            stale = not hit or now - hit[0] >= ttl
+            busy = self._busy.get(key)
+            start = stale and busy is None
+            if start:
+                busy = self._busy[key] = threading.Event()
+        if start:
+            threading.Thread(target=self._fill, args=(key, make, busy), name=f"state-{key}", daemon=True).start()
+        if hit:
+            return hit[1]
+        if busy is not None and wait > 0:
+            busy.wait(wait)
         with self._lock:
-            self._cache[key] = (now, value)
-        return value
+            hit = self._cache.get(key)
+        return hit[1] if hit else default
+
+    def _fill(self, key: str, make: Callable[[], Any], busy: threading.Event) -> None:
+        try:
+            value = self._timed(key, make)
+            with self._lock:
+                self._cache[key] = (self._clock(), value)
+        except Exception:                                # the old answer stays; the next refresh tries again
+            pass
+        finally:
+            with self._lock:
+                self._busy.pop(key, None)
+            busy.set()
+
+    def prefetch(self) -> None:
+        """Start the slow lookups now (when the page starts), so the first visit does not wait for them."""
+        self._in_background("ended", 30.0, self._ended, [], wait=0)
+
+    def _timed(self, key: str, make: Callable[[], Any]) -> Any:
+        t = time.perf_counter()
+        try:
+            return make()
+        finally:
+            parts = getattr(self._timing, "parts", None)
+            if parts is not None:
+                name = key.split(":")[0]
+                parts[name] = parts.get(name, 0.0) + (time.perf_counter() - t) * 1000
 
     def _job_detail(self, job: dict, link) -> dict:
         """Live numbers of one running job: training line from the log, progress, and the load of its nodes."""
@@ -645,6 +707,18 @@ class StateBuilder:
         return self._shares[job_id]
 
     def build(self) -> dict:
+        """Everything the page shows. ``timing`` says how many milliseconds each part took in this build (0 when it was remembered),
+        and the page server sends the same numbers as a Server-Timing header, so a browser's network panel shows them."""
+        self._timing.parts = parts = {}
+        t0 = time.perf_counter()
+        try:
+            out = self._build()
+        finally:
+            self._timing.parts = None
+        out["timing"] = {**{k: round(v, 1) for k, v in parts.items()}, "total": round((time.perf_counter() - t0) * 1000, 1)}
+        return out
+
+    def _build(self) -> dict:
         jobs = self._cached("squeue", 4.0, self._list_jobs)
         links = {l.job_id: l for l in self.hub.links()}
         runs = self._cached("runs", 15.0, lambda: recent_runs(self.store))
@@ -680,13 +754,13 @@ class StateBuilder:
             "now": self._clock(), "user": self.user, "version": self.version,
             "docs_url": self.docs_url or profile.docs_url, "cluster": profile.name, "gpus_per_node": per_node,
             "jobs": out_jobs,
-            "ended": self._cached("ended", 30.0, self._ended),
+            "ended": self._in_background("ended", 30.0, self._ended, []),
             "runs": runs,
             "disk": self._cached("disk", 30.0, lambda: diskguard.run_folder_status(paths.run_folder())),
             "workdir": str(paths.run_folder() or ""),
             "workdirs": [str(p) for p in self._cached("workdirs", 30.0, paths.remembered)],
             "bad_nodes": [{"host": h, "since": t, "reason": why} for h, (t, why) in sorted(bad.items())],
-            "partitions": self._cached("partitions", 30.0, lambda: self._partitions(known)),
+            "partitions": self._in_background("partitions", 30.0, lambda: self._partitions(known), []),
             "credits": self._cached("credits", 300.0, self._credits),
             "totals": {"running": len(running), "queued": sum(1 for j in out_jobs if j["state"] == "PENDING"),
                        "nodes": sum(j["node_count"] for j in running),
@@ -820,17 +894,68 @@ def _history_hours() -> Optional[int]:
 _REASONS: dict = {}      # (log path, size, mtime) -> failure reason: an ended job's log does not change, so it is read once
 
 
-def sacct_ended(hours: Optional[int] = None) -> list[dict]:
-    hours = _history_hours() if hours is None else hours
-    since = f"now-{hours}hours" if hours else "2000-01-01"          # no limit: everything Slurm's accounting still holds
+_SACCT_FIELDS = "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes,Elapsed,Submit,Start"
+
+
+def _sacct_rows(start: str, timeout: float) -> list[dict]:
+    """The ended ExaAI jobs of this user from ``sacct -S <start>``; raises when sacct fails or takes too long. A shared account can have
+    hundreds of thousands of jobs, so the lines are read as they come and only ExaAI's are kept (never the whole answer at once)."""
+    rf = paths.run_folder()
+    keep: list[str] = []
+    with subprocess.Popen(["sacct", "-X", "-n", "-P", "-u", os.environ.get("USER", ""), "-S", start, "-o", _SACCT_FIELDS],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as p:
+        timer = threading.Timer(timeout, p.kill)
+        timer.start()
+        try:
+            for line in p.stdout:                       # cheap test first: most lines of a shared account are other work
+                if "bhaskera-" in line or (rf and str(rf) in line):
+                    keep.append(line)
+        finally:
+            timer.cancel()
+        if p.wait() != 0:
+            raise subprocess.SubprocessError(f"sacct ended with {p.returncode}")
+    return parse_sacct("".join(keep), str(rf) if rf else "")
+
+
+def sacct_ended(hours: Optional[int] = None, since: Optional[str] = None, timeout: float = 30) -> list[dict]:
+    """Ended ExaAI jobs: those that ended after ``since`` (a Slurm time such as 2026-12-27T13:05:00), else in the last ``hours``, else as
+    far back as _history_hours() says (no limit: everything Slurm's accounting still holds). An empty list when sacct fails."""
+    if since is None:
+        hours = _history_hours() if hours is None else hours
+        since = f"now-{hours}hours" if hours else "2000-01-01"
     try:
-        text = subprocess.run(["sacct", "-X", "-n", "-P", "-u", os.environ.get("USER", ""), "-S", since,
-                               "-o", "JobID,JobName,State,ExitCode,End,WorkDir,Partition,NNodes,Elapsed,Submit,Start"],
-                              capture_output=True, text=True, timeout=30).stdout
+        return _sacct_rows(since, timeout)
     except (OSError, subprocess.SubprocessError):
         return []
-    rf = paths.run_folder()
-    return parse_sacct(text, str(rf) if rf else "")
+
+
+class EndedHistory:
+    """Every ended ExaAI job of this user, kept up to date cheaply. The whole history is read once (on a shared account that can be
+    hundreds of thousands of jobs and take ten seconds or more); after that only the jobs that ended since the last look are asked for,
+    which takes a few milliseconds. A job's line never changes once it has ended, so the two together are the whole history."""
+
+    def __init__(self, rows: Optional[Callable[[str, float], list[dict]]] = None, clock: Callable[[], float] = time.time,
+                 margin_s: float = 900.0):
+        self._rows, self._clock, self._margin = rows or _sacct_rows, clock, margin_s
+        self._jobs: Optional[dict[str, dict]] = None
+        self._since = 0.0
+        self._lock = threading.Lock()
+
+    def __call__(self) -> list[dict]:
+        with self._lock:                                 # one look at a time; a second caller gets the answer of the first
+            now = self._clock()
+            try:
+                if self._jobs is None:
+                    hours = _history_hours()
+                    got = self._rows(f"now-{hours}hours" if hours else "2000-01-01", 300.0)
+                    self._jobs = {}
+                else:                                    # a margin, so a job that ended while we last looked is not missed
+                    got = self._rows(time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(self._since - self._margin)), 30.0)
+            except (OSError, subprocess.SubprocessError):
+                return sorted((self._jobs or {}).values(), key=lambda j: int(j["id"]), reverse=True)    # try again next time
+            self._jobs.update((j["id"], j) for j in got)
+            self._since = now
+            return sorted(self._jobs.values(), key=lambda j: int(j["id"]), reverse=True)
 
 
 def ended_log(job: dict) -> Optional[Path]:

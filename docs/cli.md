@@ -1504,6 +1504,7 @@ Set these before `./submit.sh`, `bhaskera-dashboard` or a job script (`export NA
 | `BHASKERA_BAD_NODES` | File where faulty nodes are remembered |
 | `BHASKERA_HUB_LAUNCH=0` | Turn off starting jobs from the dashboard (it then only shows them) |
 | `BHASKERA_MLFLOW_IDLE_MIN` | Minutes without a visit after which the dashboard's MLflow stops (default 20); the next visit starts it again |
+| `BHASKERA_TIMING_LOG` | A file where the dashboard writes one line per request (time, address, status, milliseconds) and per start-up step, for finding lags; every answer also carries a Server-Timing header |
 | `BHASKERA_DOCS_URL` | Address of this manual, for the dashboard's Docs menu |
 | `BHASKERA_VLLM_HOME`, `BHASKERA_VLLM_PYTHON`, `BHASKERA_VLLM_ARGS` | Where vLLM is installed (default `$BHASKERA_HOME/vllm`), the Python to use, extra arguments for the vLLM server |
 | `BHASKERA_CODETEST_ISOLATION=required` | Refuse to run model-written code unless the node can isolate it |

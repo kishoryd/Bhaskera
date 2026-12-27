@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from bhaskera import downloads
-from bhaskera.launcher import join, launch, ports, ray_hub, share
+from bhaskera.launcher import join, launch, ports, ray_hub, share, timing
 
 logger = logging.getLogger("bhaskera.dashboard")
 
@@ -645,9 +645,11 @@ def cmd_ray(cfg: DashboardConfig, job: Optional[str], info: bool = False, local_
     # never open it, and it holds about 200 MB on the login node while it runs. The page itself listens at once.
     hub = _make_hub(cfg, job, local_port, None)
     hub.mlflow_demand = MlflowOnDemand(cfg, hub)
+    timing.startup("page set up")
     try:
         server = ray_hub.serve(hub, hub_port())
         ports.remember("hub", hub_port())
+        timing.startup(f"listening on {hub_port()}")
     except OSError as e:
         _die(f"cannot listen on the login-node port {hub_port()} ({e}); is another "
              "'bhaskera-dashboard ray' of yours running? Stop it first (Ctrl-C).")
@@ -908,6 +910,7 @@ def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow:
         docs_url=os.environ.get("BHASKERA_DOCS_URL", "https://kishoryd.github.io/ParamRudra-20PF-UserManual/bhaskera/"))
     hub.state_provider, hub.log_provider = builder.build, builder.log
     hub.log_file_provider = builder.log_path
+    builder.prefetch()                         # the ended-job history (slow on a shared account) is read now, not on the first visit
     hub.stamp = join.stamp()
     kit = launch.find_kit()
     if kit:
@@ -915,8 +918,8 @@ def _make_hub(cfg: DashboardConfig, job: Optional[str], local_port: int, mlflow:
         paths.remember(kit)                    # the next page, started from anywhere, opens on this folder too
     hub.launcher = launch.Launcher(kit, runs=lambda: hub_state.recent_runs(cfg.store), store=cfg.store, jobs=my_jobs)
     hub.launcher.after_change = lambda: (builder.forget("runs"), hub.launcher.forget_options())
-    # Build the form options now, in the background (this also loads the registry list: importing MLflow takes about 10 s on a busy
-    # login node), so the first dialog opened does not wait for them.
+    # Build the form options now, in the background (recipes, shared models and data, the registry list), so the first dialog opened
+    # does not wait for them.
     threading.Thread(target=_quietly, args=(hub.launcher.options_fast,), daemon=True).start()
     return hub
 
@@ -1229,6 +1232,7 @@ def _run_action(args, cfg: DashboardConfig) -> None:
         print_only = args.info or (args.hub_port is None and not args.here)
         if not print_only:
             hop_to_internet_node(sys.argv[1:])
+            timing.startup("internet check done")
         cmd_ray(cfg, args.job, print_only, args.ray_port, args.node, args.hub_port, args.shared)
         if print_only and not args.info:
             print("Run that command on your laptop: it starts the page and keeps it open. Nothing else needs to run here.")
@@ -1249,6 +1253,7 @@ def main() -> None:
     if args.workdir:
         _use_workdir(args.workdir)
     cfg, learned = _settings_from_command_line(args)
+    timing.startup("settings read")
     if not args.no_save and (args.action == "start" or learned):
         cfg.save()
     _run_action(args, cfg)

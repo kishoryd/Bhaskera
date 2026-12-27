@@ -9,6 +9,8 @@ What changed for people who use ExaAI. The release of 27 December 2026 is v1.0.0
 **Changes and fixes**
 - The dashboard uses about 400 MB less memory on the login node. MLflow now runs as one process instead of two. It starts the first time you open it and stops after 20 minutes without use (`BHASKERA_MLFLOW_IDLE_MIN`); the next visit starts it again.
 - The dashboard's page server uses about 40 MB instead of 150 MB. It reads the model registry straight from MLflow's files instead of loading MLflow, which also makes the model lists on the Start forms quicker to fill. Removing runs or model versions now takes a few seconds, because a short-lived helper process makes those changes.
+- The dashboard no longer freezes for about 10 seconds every half minute on accounts with a long Slurm history. It reads the full list of ended jobs once, in the background, and after that asks Slurm only for jobs that ended since it last looked. Overlapping refreshes now share one lookup instead of each asking Slurm again.
+- Timing for finding lags: every answer from the dashboard says how long it took (Server-Timing, shown in the browser's network panel), the page refresh names its slow parts, and `BHASKERA_TIMING_LOG=<file>` writes one line per request and per start-up step.
 
 ### 2026-12-27
 
