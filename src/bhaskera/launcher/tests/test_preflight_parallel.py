@@ -46,7 +46,13 @@ def test_context_parallel(monkeypatch):
     assert any("multimodal" in f for f in fails(cfg(cp=2), {**DENSE, "vision_config": {}}, 4))
     assert any("divisible" in f for f in fails(cfg(cp=3, seq=4096), DENSE, 6))
     assert any("packing" in f for f in fails(cfg(cp=2, packing=True), DENSE, 4))
-    assert any("together" in f for f in fails(cfg(ep=2, cp=2), MOE, 4))
+    assert fails(cfg(ep=2, cp=2), MOE, 4) == []                                     # together: allowed
+    assert fails(cfg(cp=2, strategy="fsdp"), DENSE, 4) == []
+    assert any("not pipeline" in f for f in fails(cfg(cp=2, strategy="pipeline"), DENSE, 4))
+    assert fails(cfg(cp=2), MOE, gpus=4) == []                                     # MoE text models: allowed
+    with_z = cfg(cp=2)
+    with_z.moe = NS(router_z_loss_weight=0.001)
+    assert fails(with_z, MOE, 4) == []                                             # the router z-loss works too
     monkeypatch.delenv("BHASKERA_EXPERIMENTAL")
     assert any("experimental" in f for f in fails(cfg(cp=2), DENSE, 4))
 

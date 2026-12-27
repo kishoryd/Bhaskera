@@ -406,7 +406,8 @@ def test_data_prepared_with_another_tokenizer_is_refused_when_the_recipe_is_made
 
 
 def test_expert_and_context_parallelism_from_the_form(world):
-    """Both are offered with DDP and a LoRA add-on; context parallelism also gets SDPA attention and no packing, which it needs."""
+    """Expert parallelism with DDP and a LoRA add-on; context parallelism with every method but Pipeline, and with expert parallelism.
+    Context parallelism also gets SDPA attention and no packing, which it needs."""
     work, model, cache = world
     r = recipes.build(form(model, cache, method="ddp", expert_parallel="2"), work)
     assert r["training"]["distributed"]["expert_parallel"] == 2
@@ -414,8 +415,13 @@ def test_expert_and_context_parallelism_from_the_form(world):
     assert r["training"]["distributed"]["context_parallel"] == 2 and r["model"]["attn_impl"] == "sdpa" and r["data"]["runtime_packing"] is False
     with pytest.raises(recipes.RecipeError, match="DDP method"):
         recipes.build(form(model, cache, method="qlora", expert_parallel="2"), work)
-    with pytest.raises(recipes.RecipeError, match="together"):
-        recipes.build(form(model, cache, method="ddp", expert_parallel="2", context_parallel="2"), work)
+    r = recipes.build(form(model, cache, method="ddp", expert_parallel="2", context_parallel="2"), work)
+    assert r["training"]["distributed"]["expert_parallel"] == 2 and r["training"]["distributed"]["context_parallel"] == 2
+    for method in ("qlora", "fsdp", "hsdp"):                                              # context parallelism with every method but Pipeline
+        r = recipes.build(form(model, cache, method=method, context_parallel="2"), work)
+        assert r["training"]["distributed"]["context_parallel"] == 2, method
+    with pytest.raises(recipes.RecipeError, match="Pipeline"):
+        recipes.build(form(model, cache, method="pipeline", context_parallel="2"), work)
 
 
 def test_a_context_parallel_recipe_starts_with_the_experimental_switch(world, monkeypatch):

@@ -379,10 +379,10 @@ def _check_parallelism(key: str, full: bool, multimodal: bool, seq_len: int, exp
     """Expert and context parallelism have several conditions; say which one is not met."""
     if expert <= 1 and context <= 1:
         return
-    if key != "ddp" or full:
-        raise RecipeError("expert and context parallelism work with the DDP method and a LoRA add-on: choose DDP (not QLoRA, FSDP2, HSDP or Pipeline)")
-    if expert > 1 and context > 1:
-        raise RecipeError("expert and context parallelism cannot be used together yet: choose one")
+    if expert > 1 and (key != "ddp" or full):
+        raise RecipeError("expert parallelism works with the DDP method and a LoRA add-on: choose DDP (not QLoRA, FSDP2, HSDP or Pipeline)")
+    if context > 1 and key == "pipeline":
+        raise RecipeError("context parallelism does not work with Pipeline yet: choose DDP, QLoRA + DDP, FSDP2 or HSDP")
     if context > 1 and multimodal:
         raise RecipeError("context parallelism is for text models for now")
     if context > 1 and seq_len % context:

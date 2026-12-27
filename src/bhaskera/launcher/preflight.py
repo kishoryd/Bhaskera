@@ -279,14 +279,14 @@ def _context_parallel_problems(cfg, cp: int, experts: int, multimodal: bool, str
     problems = []
     if os.environ.get("BHASKERA_EXPERIMENTAL") != "1":
         problems.append("context_parallel is experimental: set BHASKERA_EXPERIMENTAL=1 to use it")
-    if strategy != "ddp":
-        problems.append("context_parallel works with strategy: ddp")
+    if strategy not in ("ddp", "fsdp"):
+        problems.append("context_parallel works with strategy: ddp or fsdp (FSDP2 and HSDP), not pipeline")
     if str(getattr(cfg.model, "attn_impl", "") or "").lower() != "sdpa":
         problems.append("context_parallel needs model.attn_impl: sdpa")
     if getattr(cfg.data, "runtime_packing", False):
         problems.append("context_parallel cannot be combined with data.runtime_packing yet")
-    if experts or multimodal:
-        problems.append("context_parallel is for dense text models for now (not mixture-of-experts or multimodal models)")
+    if multimodal:
+        problems.append("context_parallel is for text models for now (not multimodal models)")
     if getattr(cfg.data, "seq_len", 0) and int(cfg.data.seq_len) % cp:
         problems.append(f"context_parallel={cp} needs data.seq_len divisible by {cp}; it is {cfg.data.seq_len}")
     if num_gpus and num_gpus % cp:
@@ -317,8 +317,6 @@ def _check_parallel(cfg, model_cfg: dict, num_gpus: int, rep: _Report) -> None:
         problems += _expert_parallel_problems(cfg, ep, experts, strategy, num_gpus)
     if cp > 1:
         problems += _context_parallel_problems(cfg, cp, experts, multimodal, strategy, num_gpus)
-    if ep > 1 and cp > 1:
-        problems.append("expert_parallel and context_parallel cannot be used together yet")
     if strategy == "pipeline":
         problems += _pipeline_problems(d, num_gpus)
     for problem in problems:

@@ -145,8 +145,6 @@ def test_loader_refuses_unsupported_combinations():
         _share_experts(None, mk(d(), inc=True))
     with pytest.raises(ValueError, match="include_experts"):
         _share_experts(None, mk(d(), lora=False))
-    with pytest.raises(ValueError, match="context_parallel"):
-        _share_experts(None, mk(NS(strategy="ddp", expert_parallel=2, context_parallel=2, pipeline=NS())))
 
 
 def test_context_parallel_settings_are_checked_and_labels_shifted(monkeypatch):
@@ -163,11 +161,14 @@ def test_context_parallel_settings_are_checked_and_labels_shifted(monkeypatch):
     monkeypatch.setenv("BHASKERA_EXPERIMENTAL", "1")
     cpx.validate(cfg())
     cpx.validate(cfg(dist={"context_parallel": 1}, attn="eager"))                    # off: nothing is checked
-    for kw, word in (({"dist": {"strategy": "fsdp"}}, "strategy: ddp"), ({"attn": "flash_attention_2"}, "sdpa"), ({"pack": True}, "runtime_packing"),
-                     ({"dist": {"expert_parallel": 2}}, "expert_parallel"), ({"seq": 4097}, "divisible by 2")):
+    cpx.validate(cfg(dist={"strategy": "fsdp"}))                                    # FSDP2 / HSDP: allowed
+    cpx.validate(cfg(dist={"expert_parallel": 2}))                                  # with expert parallelism: allowed
+    for kw, word in (({"dist": {"strategy": "pipeline"}}, "not pipeline"), ({"attn": "flash_attention_2"}, "sdpa"), ({"pack": True}, "runtime_packing"),
+                     ({"seq": 4097}, "divisible by 2")):
         with pytest.raises(ValueError, match=word):
             cpx.validate(cfg(**kw))
-    with pytest.raises(ValueError, match="dense text"):
-        cpx.validate(cfg(), NS(is_moe=True, is_multimodal=False))
+    with pytest.raises(ValueError, match="multimodal"):
+        cpx.validate(cfg(), NS(is_moe=False, is_multimodal=True))
+    cpx.validate(cfg(), NS(is_moe=True, is_multimodal=False))                       # MoE text models are allowed
     labels = torch.tensor([[5, 6, 7, -100]])
     assert cpx.shifted_labels(labels).tolist() == [[6, 7, -100, -100]]

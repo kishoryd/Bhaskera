@@ -9,10 +9,8 @@ function formData(action) {
     f.model_kind = r.kind;
     if (r.kind === "multimodal") f.modalities = r.mods;
     f.settings = r.settings;
-    if (r.method === "ddp" && r.tuning !== "full") {
-      if (r.ep && r.ep !== "1") f.expert_parallel = r.ep;
-      if (r.cp && r.cp !== "1") f.context_parallel = r.cp;
-    }
+    if (offersExpertParallel(r) && r.ep && r.ep !== "1") f.expert_parallel = r.ep;
+    if (offersContextParallel(r) && r.cp && r.cp !== "1") f.context_parallel = r.cp;
     if (r.method === "custom") {
       f.yaml = r.yaml;
       f.copy = r.copy;

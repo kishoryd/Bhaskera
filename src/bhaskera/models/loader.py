@@ -319,8 +319,6 @@ def _check_expert_parallel(cfg) -> None:
         raise ValueError("expert_parallel needs the experts in 16-bit: it cannot be combined with QLoRA")
     if not cfg.lora.enabled or getattr(cfg.lora, "include_experts", False):
         raise ValueError("expert_parallel keeps the experts frozen: it needs lora.enabled and lora.include_experts: false")
-    if int(getattr(d, "context_parallel", 1) or 1) > 1:
-        raise ValueError("expert_parallel and context_parallel cannot be used together yet")
 
 
 def _share_experts(model, cfg) -> None:

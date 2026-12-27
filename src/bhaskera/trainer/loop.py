@@ -619,7 +619,7 @@ def _forward_backward(model, batches, s: _Settings, cp, timer, profile, step, de
         last = micro_step == len(mbs) - 1
 
         if cp is not None:
-            _forward_backward_cp(model, batch, cp, s, timer, last, window, device)
+            _forward_backward_cp(model, batch, cp, s, timer, last, window, device, profile)
             continue
 
         _set_grad_sync(model, enabled=last)        # exchange gradients only on the last batch of the step
@@ -739,17 +739,36 @@ def _model_inputs(batch, s: _Settings, profile, router_logits: bool = True) -> d
     return inputs
 
 
-def _forward_backward_cp(model, batch, cp, s: _Settings, timer, last: bool, window: _Window, device) -> None:
+def _forward_backward_cp(model, batch, cp, s: _Settings, timer, last: bool, window: _Window, device, profile=None) -> None:
     """Context parallelism: the group takes turns on each member's batch, each rank holding a piece of the sequence."""
     from bhaskera.distributed import context_parallel as cpx
     for turn in range(cp.size):
         ids, labels = cpx.share_batch(batch, cp, turn, device)
+        moe = _cp_balance(model, batch, cp, turn, s, device, profile)
         _set_grad_sync(model, enabled=last and turn == cp.size - 1)
         timer.compute_start()
         with _autocast(s.autocast, s.autocast_dtype), nvtx_range("forward_backward_cp"):
-            part = cpx.forward_loss(model, ids, labels, cp, scale=1.0 / s.grad_accum)
+            part = cpx.forward_loss(model, ids, labels, cp, scale=1.0 / s.grad_accum, moe=moe)
         timer.compute_end()
         window.losses.append(cpx.reduce_part(part, cp))
+        if moe is not None:
+            window.aux_losses.append(cpx.reduce_part(moe.part.detach(), cp))
+            if moe.z_part is not None:
+                window.z_losses.append(cpx.reduce_part(moe.z_part.detach(), cp))
+            window.last_output = SimpleNamespace(router_logits=moe.last_logits)
+
+
+def _cp_balance(model, batch, cp, turn: int, s: _Settings, device, profile):
+    """The balance-loss settings for one context-parallel turn of a mixture-of-experts model (None for dense models)."""
+    if profile is None or not profile.is_moe:
+        return None
+    from bhaskera.distributed import context_parallel as cpx
+    cap = _router_capture(model, profile)
+    if cap is None:
+        raise RuntimeError("context_parallel on a mixture-of-experts model needs router modules it can hook, and this model "
+                           "has none that give router logits; train it without context_parallel")
+    mask = cpx.share_mask(batch, cp, turn, device)
+    return cpx.MoEBalance(cap, profile.num_experts, profile.experts_per_token, s.aux_loss_weight, mask, z_weight=s.z_loss_weight)
 
 
 def _clip_gradients(model, max_norm: float) -> float:

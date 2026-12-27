@@ -676,17 +676,7 @@ function recipeForm(o) {
             : "Each one holds only the trained add-on and its optimizer state (about 1 GB for a 14B model).") +
           " (0 keeps all.) Home folders fill up fast on a cluster: give a folder on a large disk (for example under /scratch) in Save them in. The recipe gets its own folder inside it, and Check first tells you whether there is room.") +
       "</div></div>" +
-      (r.method === "ddp" && r.tuning !== "full"
-        ? '<div class="srow"><label class="lbl">Parallelism extras</label><div class="chips">' +
-          '<label class="muted">Expert parallelism: share the experts over <input id="f-rep" type="number" min="1" value="' +
-          esc(r.ep) +
-          '" placeholder="1" style="width:70px"> GPUs</label>' +
-          '<label class="muted">Context parallelism <span class="chip">experimental</span>: cut each sequence over <input id="f-rcp" type="number" min="1" value="' +
-          esc(r.cp) +
-          '" placeholder="1" style="width:70px"> GPUs</label></div>' +
-          '<div class="sub"><b>Expert parallelism</b> is for mixture-of-experts models (Qwen3-30B-A3B, for example): each GPU of a group holds part of the experts. Measured on Qwen3-30B-A3B on two A100s: 34.6 GB per GPU instead of 61.6 GB, steps about twice as fast, the same loss. ' +
-          "<b>Context parallelism</b> is for very long sequences of dense text models that do not fit otherwise: it saves memory (Qwen3-14B at 8,192 tokens: 41 GB per GPU instead of 55 GB) but is slower. Use one of the two, not both; the number must divide the GPUs of the job. Leave 1 for neither.</div></div>"
-        : "") +
+      parallelismExtras(r) +
       det(
         r,
         "more",
@@ -739,4 +729,49 @@ function recipeForm(o) {
       allSettings(o, r),
     );
   return h;
+}
+
+// Expert parallelism: DDP with a LoRA add-on only (the experts stay frozen and 16-bit).
+function offersExpertParallel(r) {
+  return r.method === "ddp" && r.tuning !== "full";
+}
+
+// Context parallelism: every method but Pipeline, for text models.
+function offersContextParallel(r) {
+  return ["ddp", "qlora", "fsdp", "hsdp"].indexOf(r.method) >= 0 && r.kind !== "multimodal";
+}
+
+// The "Parallelism extras" row of Create recipe: the fields the chosen method can use, or nothing.
+function parallelismExtras(r) {
+  const ep = offersExpertParallel(r);
+  const cp = offersContextParallel(r);
+  if (!ep && !cp) return "";
+  let fields = "";
+  let help = "";
+  if (ep) {
+    fields +=
+      '<label class="muted">Expert parallelism: share the experts over <input id="f-rep" type="number" min="1" value="' +
+      esc(r.ep) +
+      '" placeholder="1" style="width:70px"> GPUs</label>';
+    help +=
+      "<b>Expert parallelism</b> is for mixture-of-experts models (Qwen3-30B-A3B, for example): each GPU of a group holds part of the experts. Measured on Qwen3-30B-A3B on two A100s: 34.6 GB per GPU instead of 61.6 GB, steps about twice as fast, the same loss. ";
+  }
+  if (cp) {
+    fields +=
+      '<label class="muted">Context parallelism <span class="chip">experimental</span>: cut each sequence over <input id="f-rcp" type="number" min="1" value="' +
+      esc(r.cp) +
+      '" placeholder="1" style="width:70px"> GPUs</label>';
+    help +=
+      "<b>Context parallelism</b> is for very long sequences of text models (dense or mixture-of-experts) that do not fit otherwise: it saves memory (Qwen3-14B at 8,192 tokens: 41 GB per GPU instead of 55 GB) but is slower. ";
+  }
+  help +=
+    (ep && cp ? "The two can be used together. " : "") +
+    "The number must divide the GPUs of the job. Leave 1 for none.";
+  return (
+    '<div class="srow"><label class="lbl">Parallelism extras</label><div class="chips">' +
+    fields +
+    '</div><div class="sub">' +
+    help +
+    "</div></div>"
+  );
 }
