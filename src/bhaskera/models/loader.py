@@ -359,13 +359,14 @@ def _expert_parallel(cfg) -> bool:
     return int(getattr(cfg.training.distributed, "expert_parallel", 1) or 1) > 1
 
 
-def _ep_checkpoint_dir(cfg, model_kind: str, trust_remote_code: bool) -> Optional[str]:
+def _ep_checkpoint_dir(cfg, trust_remote_code: bool) -> Optional[str]:
     """The safetensors folder an expert-parallel rank can read its own experts from, or None for the old way (the
-    whole model on the CPU first). Text models in transformers' own code only; BHASKERA_EP_STREAMED_LOAD=0 turns it off."""
+    whole model on the CPU first). Text and multimodal models in transformers' own code (not remote code);
+    BHASKERA_EP_STREAMED_LOAD=0 turns it off."""
     if not _expert_parallel(cfg) or os.environ.get("BHASKERA_EP_STREAMED_LOAD", "1") == "0":
         return None
     d = cfg.model.name
-    if trust_remote_code or model_kind == "multimodal" or not d or not os.path.isdir(d):
+    if trust_remote_code or not d or not os.path.isdir(d):
         return None
     if not any(os.path.exists(os.path.join(d, f)) for f in ("model.safetensors.index.json", "model.safetensors")):
         return None
@@ -393,7 +394,7 @@ def _load_weights(cfg, device: torch.device, rank: int, kwargs: dict, meta_build
         logger.info(f"Model kind: {model_kind} ({auto_cls.__name__})")
     # max_position_embeddings and output_router_logits are deliberately not set here: the tokenizer truncates to
     # seq_len, and the training loop asks for router logits per forward when the MoE aux loss needs them.
-    ep_dir = None if meta_build else _ep_checkpoint_dir(cfg, model_kind, trust_remote_code)
+    ep_dir = None if meta_build else _ep_checkpoint_dir(cfg, trust_remote_code)
     model = None
     if meta_build or ep_dir:
         # Same arguments as rank 0's from_pretrained, so the module trees match for fully_shard.
