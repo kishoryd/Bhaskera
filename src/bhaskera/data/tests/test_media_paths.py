@@ -60,3 +60,17 @@ def test_normalize_messages_uses_search(tmp_path):
     assert media == [{"type": "image", "path": str(root / "pics" / "images" / "a.png")}]
     _m, media = normalize_messages(json.dumps(msgs), None)                     # no search folders: as before
     assert media[0]["path"] == "/gone/samples/pics/images/a.png"
+
+
+def test_missing_messages_column_names_the_layout():
+    # rows in another layout without data.format: the error says which format to set
+    import pytest
+    from bhaskera.data.multimodal import MultimodalTokenizerActor
+    actor = object.__new__(MultimodalTokenizerActor)                       # no model needed for this check
+    actor.opts = {}
+    with pytest.raises(KeyError, match="set data.format: llava"):
+        actor._messages_of({"image": ["a.jpg"], "conversations": [[]]})
+    with pytest.raises(KeyError, match="set data.format: vqa"):
+        actor._messages_of({"image": ["a.jpg"], "question": ["q"], "answer": ["a"]})
+    with pytest.raises(KeyError, match="one of chatml, llava"):
+        actor._messages_of({"foo": [1]})
