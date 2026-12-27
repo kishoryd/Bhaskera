@@ -17,6 +17,7 @@ What changed for people who use ExaAI. The version stays 1.0.0, and each release
 - Context parallelism works with mixture-of-experts models (the router balance loss is computed over the whole sequence) and with every method but Pipeline: QLoRA + DDP, FSDP2, HSDP and expert parallelism.
 - Expert parallelism reads the checkpoint the same way for multimodal MoE models (Qwen3-VL-30B-A3B and the larger Qwen3-VL MoE models), which before ran out of host memory with EP 2 and 4. Their experts are stored with two axes swapped, and the sharded load now turns them round as it reads them, as transformers does. Blocks of stacked experts are read with plain file reads rather than through the memory map, which on a Lustre file system takes one GPU's share of Qwen3-VL-30B from over 40 minutes to about 2.
 - Path boxes on the dashboard suggest the shared models and data again when they sit next to the ExaAI install (/home/apps/bhaskera/models and data): only the install folders themselves are left out.
+- Job logs show the ExaAI version for every user of a shared install. Before, git refused a folder owned by someone else and the log said "unknown".
 
 - LoRA on Nemotron-H and other models with Mamba layers: the automatic targets leave out the Mamba out_proj and
   conv1d, which PEFT refuses, so training no longer stops while the adapters are set up.
