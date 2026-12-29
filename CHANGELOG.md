@@ -11,6 +11,8 @@ What changed for people who use ExaAI.
   whole, several at once (Qwen4-35B-A3B: weights in 59 s instead of 156 to 211 s). `BHASKERA_FAST_LOAD=0` turns it off.
 - Registered and downloaded data no longer disappears from the page when the first job started from it creates the
   run folder's settings folder: what `~/.bhaskera` holds is brought in at that moment, not only when the dashboard starts.
+- Tokenised data now shows in the data list: a finished tokenize job registers its cache as
+  <source>-<model>-<sequence length>. Before, it only printed the cache path.
 
 ### 2026-12-27
 
