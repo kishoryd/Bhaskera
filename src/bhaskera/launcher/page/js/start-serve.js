@@ -217,7 +217,8 @@ function gpuPlan(o, sv) {
   var eng = sv.engine || "ray",
     most = Math.max(1, parseInt(o.gpus_per_node, 10) || 8),
     nodes = Math.max(1, parseInt(sv.nodes, 10) || 1);
-  var split = eng === "transformers" || (nodes > 1 && eng === "vllm"),
+  var spread = nodes > 1 && eng === "vllm" && sv.spread === "copies" /* vLLM copies on every node, one address */,
+    split = eng === "transformers" || (nodes > 1 && eng === "vllm" && !spread),
     def = eng === "transformers" ? 1 : most; /* Ray Serve and vLLM: a copy on every GPU of the node */
   var g = Math.min(most, parseInt(sv.gpus, 10) || Math.max(def, parseInt(sv.tp, 10) || 1)),
     per = split ? g : parseInt(sv.tp, 10) || 1;
@@ -230,7 +231,7 @@ function gpuPlan(o, sv) {
     def: def,
     g: g,
     per: per,
-    copies: split ? 1 : (g / per) * (eng === "ray" ? nodes : 1),
+    copies: split ? 1 : (g / per) * (eng === "ray" || spread ? nodes : 1),
   };
 }
 function gpuSay(p) {
@@ -544,9 +545,10 @@ function serveRows(o, ckpt) {
       "Nodes",
       numIn("f-snodes", sv.nodes, "1", 1, 64),
       big
-        ? "Number of nodes. More than one splits the model over them."
+        ? "Number of nodes. More than one splits the model over them, or puts a copy on each."
         : "Number of nodes. More than one spreads the copies over them.",
     ) +
+    spreadRow(sv, row) +
     serveGpuRow(o, sv) +
     vllmRows(sv) +
     placementRows(o) +
@@ -625,6 +627,24 @@ function serveRows(o, ckpt) {
   );
 }
 /* the switches only vLLM has; a model split over several nodes cannot use them */
+/* vLLM on several nodes: one copy split over them, or copies on every node behind one address */
+function spreadRow(sv, row) {
+  if (sv.engine !== "vllm" || !(parseInt(sv.nodes, 10) > 1)) return "";
+  var copies = sv.spread === "copies";
+  return row(
+    "f-spread",
+    "Use of the nodes",
+    '<select id="f-spread" class="svin">' +
+      '<option value="split"' +
+      (copies ? "" : " selected") +
+      ">One copy split over the nodes</option>" +
+      '<option value="copies"' +
+      (copies ? " selected" : "") +
+      ">A copy on every node, one address</option></select>",
+    "Split one copy for a model too large for one node. Copies on every node answer more people at the same time; " +
+      "each copy must fit on one node.",
+  );
+}
 function vllmRows(sv) {
   if (sv.engine !== "vllm" || parseInt(sv.nodes, 10) > 1) return "";
   return (
@@ -683,6 +703,7 @@ function svRead(el) {
   var k = {
     "f-engine": "engine",
     "f-snodes": "nodes",
+    "f-spread": "spread",
     "f-gpus": "gpus",
     "f-tp": "tp",
     "f-dtype": "dtype",

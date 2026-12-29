@@ -7,6 +7,8 @@ What changed for people who use ExaAI.
 ### Next
 
 **Fixes**
+- vLLM can put copies of a model on several nodes behind one address: `--copies-over-nodes` with `--nodes`, or "A copy
+  on every node, one address" in the serve form. vLLM places the copies over the job's Ray cluster.
 - Sarvam-105B serves on vLLM 0.36: its rope, named "deepseek_yarn" in the checkpoint, is passed to vLLM as "yarn", the name
   transformers' DeepSeek-V3 code knows (it stopped with KeyError 'deepseek_yarn'). 8-bit on one node: ready in 6.5 min.
 - Long documents in chat: the chat window attaches text files (txt, md, csv, json, code, logs) and shows about how many
