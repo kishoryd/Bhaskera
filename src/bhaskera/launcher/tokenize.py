@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import re
 import sys
 from typing import List
 
@@ -219,6 +220,7 @@ def main() -> None:
     import ray
     ray.shutdown()
     _print_result_box(cache_paths, dataset_name, cfg)
+    register_caches(cache_paths, cfg)
 
 
 def _resolve_splits(arg_split: str, cfg) -> List[str | None]:
@@ -294,6 +296,41 @@ def _print_result_box(cache_paths: dict[str, str], dataset_name: str, cfg) -> No
         padding = _BOX_WIDTH - len(line) - 1
         print(f"║ {line}{' ' * max(padding, 0)}║")
     print(f"╚{border}╝\n")
+
+
+NAME_LIMIT = 64          # dataversions.NAME allows at most 64 characters
+MODEL_PART = 24          # characters of the model folder name kept in a cache name
+
+
+def cache_name(cfg, split: str) -> str:
+    """The data list name of a tokenised cache: <source>-<model>-<seq_len>, plus -val for the validation part."""
+    source = getattr(cfg.data, "val_path" if split == "val" else "train_path", None) or ""
+    from bhaskera import dataversions
+    known = dataversions.for_path(source, fresh=False) if source else None
+    if known:
+        base = known["name"]
+    elif source:
+        base = os.path.splitext(os.path.basename(source.rstrip("/")))[0]
+    else:
+        base = cfg.data.name
+    model = os.path.basename(str(cfg.model.name).rstrip("/")).lower()[:MODEL_PART]
+    tail = f"-{model}-{cfg.data.seq_len}" + ("-val" if split == "val" else "")
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", base)[:NAME_LIMIT - len(tail)] + tail
+    return re.sub(r"^[^A-Za-z0-9]+", "", name) or "tokenized" + tail
+
+
+def register_caches(cache_paths: dict[str, str], cfg) -> None:
+    """Put each tokenised cache in the data list, so the page shows it. A failure is a warning: the cache itself is fine."""
+    from bhaskera import dataversions
+    for split, path in cache_paths.items():
+        try:
+            name = cache_name(cfg, split)
+            note = f"Tokenised for {cfg.model.name}, sequence length {cfg.data.seq_len}"
+            v = dataversions.add(name, path, note, {"type": "tokenize"})
+            print(f"registered as {name} v{v['version']}" + ("" if v.get("new", True) else " (the same rows as before)"))
+        except Exception as e:  # noqa: BLE001 — registering is a convenience; the job has done its work
+            print(f"warning: the tokenised data in {path} was not added to the data list ({e}). "
+                  f"Add it on the Data page, or: python -m bhaskera.dataversions add --name <name> --path {path}")
 
 
 def _parse_args() -> argparse.Namespace:
