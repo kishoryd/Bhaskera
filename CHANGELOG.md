@@ -4,6 +4,12 @@ What changed for people who use ExaAI.
 
 ## [1.0.0]
 
+### Next
+
+**Fixes**
+- vLLM loads models about three times faster from a parallel file system: a vLLM plugin reads the checkpoint files
+  whole, several at once (Qwen4-35B-A3B: weights in 59 s instead of 156 to 211 s). `BHASKERA_FAST_LOAD=0` turns it off.
+
 ### 2026-12-27
 
 First release of ExaAI, built on [Bhaskera](https://github.com/dcll-iiitd/Bhaskera).
