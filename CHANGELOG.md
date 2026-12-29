@@ -9,6 +9,8 @@ What changed for people who use ExaAI.
 **Fixes**
 - vLLM loads models about three times faster from a parallel file system: a vLLM plugin reads the checkpoint files
   whole, several at once (Qwen4-35B-A3B: weights in 59 s instead of 156 to 211 s). `BHASKERA_FAST_LOAD=0` turns it off.
+- Registered and downloaded data no longer disappears from the page when the first job started from it creates the
+  run folder's settings folder: what `~/.bhaskera` holds is brought in at that moment, not only when the dashboard starts.
 
 ### 2026-12-27
 

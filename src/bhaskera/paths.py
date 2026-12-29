@@ -269,7 +269,18 @@ def merge_old_state(env: Optional[dict] = None, cwd: Optional[Path] = None) -> l
 
 def state_dir(env: Optional[dict] = None, cwd: Optional[Path] = None) -> Path:
     """Small settings and training logs: <run folder>/.bhaskera."""
-    return _pick(".bhaskera", Path.home() / ".bhaskera", env, cwd)
+    folder = _pick(".bhaskera", Path.home() / ".bhaskera", env, cwd)
+    if _needs_merge(folder):
+        merge_old_state(env, cwd)     # it appeared while the page was running (a job started): keep registered data in view
+    return folder
+
+
+def _needs_merge(folder: Path) -> bool:
+    """True for a run folder's .bhaskera that has not yet taken in what ~/.bhaskera holds."""
+    legacy = Path.home() / ".bhaskera"
+    if folder == legacy or not legacy.is_dir() or (folder / ".merged-home").exists():
+        return False
+    return folder.is_dir()
 
 
 def mlflow_store(env: Optional[dict] = None, cwd: Optional[Path] = None) -> str:

@@ -36,3 +36,22 @@ def test_nothing_to_do_without_a_new_folder(tmp_path, monkeypatch):
     old, new = _setup(tmp_path, monkeypatch)
     new.rmdir()
     assert paths.merge_old_state() == []
+
+
+def test_folder_made_while_the_page_runs_keeps_registered_data(tmp_path, monkeypatch):
+    """A job started from the page makes <run folder>/.bhaskera (launched.json) after the page started: the data list stays."""
+    old, new = _setup(tmp_path, monkeypatch)
+    new.rmdir()
+    (old / "datasets.json").write_text(json.dumps({"openhermes": {"versions": [{"version": 1, "hash": "h", "path": "/d/o"}]}}))
+    assert paths.state_dir() == old
+    new.mkdir()
+    (new / "launched.json").write_text("{}")
+    assert paths.state_dir() == new
+    assert set(json.loads((new / "datasets.json").read_text())) == {"openhermes"}
+    assert (new / ".merged-home").is_file()
+
+
+def test_home_folder_itself_is_never_merged(tmp_path, monkeypatch):
+    old, new = _setup(tmp_path, monkeypatch)
+    new.rmdir()
+    assert paths.state_dir() == old and not (old / ".merged-home").exists()
