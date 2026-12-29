@@ -131,6 +131,7 @@ function formData(action) {
       f.four_bit = !!sv.four;
       if (f.engine === "vllm" && sv.fp8 && !sv.four) f.fp8 = true;
       if (parseInt(sv.nodes, 10) > 1) f.nodes = sv.nodes;
+      if (f.engine === "vllm" && parseInt(sv.nodes, 10) > 1 && sv.spread === "copies") f.spread = true;
       if (f.engine !== "auto" && (sv.gpus || sv.tp)) {
         var gp = gpuPlan(launchForm.opts, sv);
         f.gpus = gp.g;

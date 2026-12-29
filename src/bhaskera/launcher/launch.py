@@ -1580,6 +1580,8 @@ class Launcher:
         nodes = _int(form.get("nodes"), "nodes", 1, 64, required=False)
         if nodes and nodes > 1:
             args += ["--nodes", str(nodes)]
+        if form.get("spread") is True and engine == "vllm" and nodes and nodes > 1:
+            args.append("--copies-over-nodes")              # copies on every node behind one address, not one copy split
         copies = _int(form.get("replicas"), "copies", 1, 256, required=False)
         if copies and engine == "transformers" and copies > 1:
             raise LaunchError("the Transformers engine runs one replica; choose Ray Serve for several replicas of the same model")

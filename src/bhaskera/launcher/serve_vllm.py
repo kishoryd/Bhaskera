@@ -312,14 +312,22 @@ def config_overrides(model: str, max_model_len: int) -> Optional[dict]:
     return stretch or rope_rename_overrides(model)
 
 
+def copies_over_nodes(replicas: int, nodes: int) -> list[str]:
+    """vLLM options for copies on several nodes behind one address: vLLM's Ray backend places them over the Ray cluster
+    the job started, so only this node runs vLLM. This node holds its share of the copies; Ray places the others."""
+    per_node = -(-replicas // nodes)
+    return ["--data-parallel-size-local", str(per_node), "--data-parallel-backend", "ray"]
+
+
 def build_command(python: str, model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, max_model_len: int = 0,
                   dtype: str = "bfloat16", gpu_memory: float = 0.90, trust_remote_code: bool = False, extra: Optional[list] = None,
                   pipeline_parallel: int = 1, media: Optional[list] = None, four_bit: bool = False, replicas: int = 0,
-                  reasoning_parser: Optional[str] = None, speculative=False, cpu_cache: int = 0, fp8: bool = False) -> list[str]:
+                  reasoning_parser: Optional[str] = None, speculative=False, cpu_cache: int = 0, fp8: bool = False,
+                  copies_nodes: int = 1) -> list[str]:
     """The vLLM server command: the base model under the name ``base`` and, with an adapter, the adapter as ``tuned``."""
     if tensor_parallel < 1:
         raise VllmError("--tensor-parallel must be at least 1")
-    if pipeline_parallel > 1 and (speculative or cpu_cache):
+    if (pipeline_parallel > 1 or copies_nodes > 1) and (speculative or cpu_cache):
         raise VllmError("--speculative and --cpu-cache work for a model on one node; leave them out, or use --nodes 1")
     cmd = [python, "-m", "vllm.entrypoints.cli.main", "serve", model, "--served-model-name", BASE_NAME,
            "--host", "127.0.0.1", "--port", str(port), "--dtype", dtype, "--tensor-parallel-size", str(tensor_parallel),
@@ -335,6 +343,8 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
         cmd += ["--quantization", "bitsandbytes"]
     if replicas and replicas > 1:                  # data parallel copies of the model on this node
         cmd += ["--data-parallel-size", str(replicas)]
+    if replicas and replicas > 1 and copies_nodes > 1:
+        cmd += copies_over_nodes(replicas, copies_nodes)
     if adapter:
         cmd += ["--enable-lora", "--lora-modules", f"{TUNED_NAME}={adapter}", "--max-lora-rank", str(max(8, adapter_rank(adapter)))]
     if trust_remote_code:
@@ -558,7 +568,7 @@ def compiler_env(python: str, env: Optional[dict] = None, system_headers: Option
 def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, pipeline_parallel: int = 1, max_model_len: int = 0, dtype: str = "bfloat16",
         gpu_memory: float = 0.90, trust_remote_code: bool = False, cap: Optional[int] = None, label: Optional[str] = None, four_bit: bool = False, replicas: int = 0,
         tool_parser: str = "auto", reasoning_parser: str = "auto", speculative=False, cpu_cache: Optional[int] = None,
-        fp8: bool = False, env: Optional[dict] = None, spawn: Callable = subprocess.Popen) -> int:
+        fp8: bool = False, env: Optional[dict] = None, spawn: Callable = subprocess.Popen, copies_nodes: int = 1) -> int:
     from . import openai_api
     from . import serve as serve_mod
     python = vllm_python(env)
@@ -581,7 +591,7 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
         cmd = build_command(python, model, adapter, backend_port, tensor_parallel=tensor_parallel, pipeline_parallel=pipeline_parallel, max_model_len=max_model_len, dtype=dtype,
                             gpu_memory=gpu_memory, trust_remote_code=trust_remote_code, extra=extra, media=media,
                             four_bit=four_bit, replicas=replicas, reasoning_parser=thinking, speculative=speculative,
-                            cpu_cache=cpu_cache_gib(cpu_cache, replicas), fp8=fp8)
+                            cpu_cache=cpu_cache_gib(cpu_cache, replicas), fp8=fp8, copies_nodes=copies_nodes)
     except VllmError as e:
         print(f"error: {e}")
         return 1
@@ -615,7 +625,7 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
         return 1
     host = VllmHost(f"http://127.0.0.1:{backend_port}", bool(adapter), media=media)
     info = {"model": os.path.basename(model.rstrip("/")), "adapter": serve_mod.adapter_label(adapter), "host": socket.gethostname(),
-            "modalities": ["text"] + media, "engine": "vllm", "nodes": pipeline_parallel, "copies": max(1, replicas), "thinking": bool(thinking)}
+            "modalities": ["text"] + media, "engine": "vllm", "nodes": max(pipeline_parallel, copies_nodes), "copies": max(1, replicas), "thinking": bool(thinking)}
     host.key = key
     host.switch = openai_api.thinking_switch(model)
     if thinking:

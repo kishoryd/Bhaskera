@@ -834,6 +834,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--speculative", nargs="?", const="ngram", default=None, choices=("ngram", "mtp"),
                    help="vllm: guess several words at a time. ngram (the default) guesses from the conversation: faster when answers repeat it, as in "
                         "editing code or summarising. mtp uses the model's own extra prediction layers, for models that ship them")
+    p.add_argument("--copies-over-nodes", action="store_true", dest="spread",
+                   help="vllm with --nodes: a copy of the model on the GPUs of every node, all behind one address, "
+                        "instead of one copy split over the nodes")
     p.add_argument("--fp8", action="store_true", help="vllm: keep the weights in 8 bits (made while loading): half the memory, so fewer GPUs, about the same answers")
     p.add_argument("--cpu-cache", type=int, nargs="?", const=0, default=None, metavar="GIB", help="vllm: keep earlier conversations in this much CPU memory, so that long ones continue faster (without a number: a quarter of the node's memory)")
     return p
@@ -886,11 +889,11 @@ def _attention_heads(model: str) -> int:
         return 0
 
 
-def _check_gpu_split(model: str, tp: int, nodes: int) -> None:
+def _check_gpu_split(model: str, tp: int, nodes: int, spread: bool = False) -> None:
     """vLLM splits the attention heads over GPUs: refuse a GPU count that does not divide them, or a model that cannot be split."""
     from . import serve_pick
     from .openai_api import _model_type
-    per_copy = tp or (_gpus_on_node() if nodes > 1 else 1)
+    per_copy = tp or (_gpus_on_node() if nodes > 1 and not spread else 1)
     problem = serve_pick.split_problem(_attention_heads(model), per_copy) or serve_pick.one_gpu_problem(_model_type(model), per_copy)
     if problem:
         raise _UsageError(problem)
@@ -904,20 +907,41 @@ def _run_ray(args, model, adapter, port, tp) -> int:
 
 def _run_vllm(args, model, adapter, port, tp, nodes) -> int:
     from . import serve_vllm
-    gpus_per_copy = (tp or _gpus_on_node()) if nodes > 1 else (tp or 1)
-    _check_replicas(args.replicas, gpus_per_copy, nodes)
-    return serve_vllm.run(model, adapter, port, tensor_parallel=gpus_per_copy, pipeline_parallel=nodes,
+    spread = bool(getattr(args, "spread", False)) and nodes > 1               # copies over the nodes, not one copy split over them
+    gpus_per_copy = (tp or _gpus_on_node()) if nodes > 1 and not spread else (tp or 1)
+    if spread:
+        _check_spread_copies(args, gpus_per_copy, nodes)
+    else:
+        _check_replicas(args.replicas, gpus_per_copy, nodes)
+    return serve_vllm.run(model, adapter, port, tensor_parallel=gpus_per_copy, pipeline_parallel=1 if spread else nodes,
+                          copies_nodes=nodes if spread else 1,
                           max_model_len=args.max_len, dtype=args.dtype, trust_remote_code=args.trust, cap=args.cap,
                           four_bit=args.four_bit, replicas=args.replicas, tool_parser=args.tool_parser,
                           reasoning_parser=args.reasoning_parser, speculative=args.speculative or False, cpu_cache=args.cpu_cache,
                           fp8=args.fp8)
 
 
+def _check_spread_copies(args, gpus_per_copy: int, nodes: int) -> None:
+    """--copies-over-nodes: every copy fits on one node, and there are copies on more than one node."""
+    have = _gpus_on_node()
+    if not args.replicas or args.replicas < 2:
+        raise _UsageError("--copies-over-nodes needs at least 2 copies: give --replicas, or --gpus for each node")
+    if args.speculative or args.cpu_cache is not None:
+        raise _UsageError("--speculative and --cpu-cache work for copies on one node; leave them out, or use --nodes 1")
+    if have and gpus_per_copy > have:
+        raise _UsageError(f"one copy uses {gpus_per_copy} GPUs, but a node has {have}: leave out --copies-over-nodes "
+                          "to split one copy over the nodes")
+    if have and args.replicas * gpus_per_copy > have * nodes:
+        raise _UsageError(f"{args.replicas} copies of {gpus_per_copy} GPU each need {args.replicas * gpus_per_copy} GPUs; "
+                          f"{nodes} nodes have {have * nodes}")
+
+
 def _check_replicas(replicas: int, gpus_per_copy: int, nodes: int) -> None:
     """vLLM runs replicas as data parallel copies on one node: they must fit on its GPUs."""
     if replicas and replicas > 1:
         if nodes > 1:
-            raise _UsageError("replicas with vLLM run on one node; use --nodes 1, or Ray Serve to spread replicas over nodes")
+            raise _UsageError("replicas with vLLM run on one node unless you add --copies-over-nodes (one address for all), "
+                              "or use Ray Serve")
         have = _gpus_on_node()
         if have and replicas * gpus_per_copy > have:
             raise _UsageError(f"{replicas} replicas of {gpus_per_copy} GPU each need {replicas * gpus_per_copy} GPUs; this node has {have}")
@@ -932,6 +956,8 @@ def _use_gpus(args) -> None:
         have = _gpus_on_node() if os.environ.get("SLURM_GPUS_ON_NODE") else 0
         if args.engine == "vllm" and args.nodes == 1 and not args.replicas and have >= 2 * per_copy:
             args.replicas = have // per_copy
+        elif _spreads(args) and not args.replicas and have >= per_copy:
+            args.replicas = have // per_copy * args.nodes      # copies on every GPU of every node
         return
     if args.replicas:
         raise _UsageError("give --gpus or --replicas, not both: --gpus works out the copies")
@@ -940,7 +966,7 @@ def _use_gpus(args) -> None:
     have = _gpus_on_node() if os.environ.get("SLURM_GPUS_ON_NODE") else 0
     if have and args.gpus > have:
         raise _UsageError(f"--gpus {args.gpus}: this node has {have}")
-    if args.engine == "transformers" or (args.nodes > 1 and args.engine == "vllm"):
+    if args.engine == "transformers" or (args.nodes > 1 and args.engine == "vllm" and not _spreads(args)):
         if args.tp and args.tp != args.gpus:              # one copy, on all of them
             raise _UsageError("here one copy of the model uses all the GPUs; leave out --tensor-parallel")
         args.tp = args.gpus
@@ -948,7 +974,13 @@ def _use_gpus(args) -> None:
     per_copy = args.tp or 1
     if args.gpus % per_copy:
         raise _UsageError(f"{args.gpus} GPUs cannot be shared out as {per_copy} per copy")
-    args.tp, args.replicas = per_copy, args.gpus // per_copy * (args.nodes if args.engine == "ray" else 1)
+    over_nodes = args.engine == "ray" or _spreads(args)
+    args.tp, args.replicas = per_copy, args.gpus // per_copy * (args.nodes if over_nodes else 1)
+
+
+def _spreads(args) -> bool:
+    """True for vLLM copies on several nodes behind one address (--copies-over-nodes)."""
+    return bool(getattr(args, "spread", False)) and args.engine == "vllm" and args.nodes > 1
 
 
 def _run_plain_server(args, model, adapter, port) -> int:
@@ -986,6 +1018,8 @@ def _serve(args) -> int:
         raise _UsageError("--speculative, --cpu-cache and --fp8 need --engine vllm")
     if args.fp8 and args.four_bit:
         raise _UsageError("choose --fp8 or --4bit, not both")
+    if getattr(args, "spread", False) and engine != "vllm":
+        raise _UsageError("--copies-over-nodes is for --engine vllm (Ray Serve spreads its copies over the nodes already)")
     if args.speculative == "mtp":
         from .serve_vllm import has_mtp
         if not has_mtp(model):
@@ -995,7 +1029,7 @@ def _serve(args) -> int:
         problem = model_problem(model)
         if problem:
             raise _UsageError(problem + ("; it cannot be shared with API keys. You can chat with it yourself with --engine ray" if SHARE_AS else "; use --engine ray"))
-        _check_gpu_split(model, tp, nodes)
+        _check_gpu_split(model, tp, nodes, bool(getattr(args, "spread", False)))
     if engine == "ray":
         return _run_ray(args, model, adapter, port, tp)
     if engine == "vllm":
