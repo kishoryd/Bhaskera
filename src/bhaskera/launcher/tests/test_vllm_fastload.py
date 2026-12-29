@@ -4,8 +4,10 @@ import types
 from pathlib import Path
 
 import pytest
-import torch
-from safetensors.torch import load_file, save_file
+
+torch = pytest.importorskip("torch")            # the launcher-only test job has no torch; the full one runs these
+safetensors_torch = pytest.importorskip("safetensors.torch")
+load_file, save_file = safetensors_torch.load_file, safetensors_torch.save_file
 
 PLUGIN = Path(__file__).resolve().parents[4] / "slurm" / "vllm-plugins" / "fastload"
 sys.path.insert(0, str(PLUGIN))
