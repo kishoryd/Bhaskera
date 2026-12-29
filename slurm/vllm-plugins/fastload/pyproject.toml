@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "exaai-vllm-fastload"
+version = "0.1.0"
+description = "Load safetensors checkpoints in vLLM with plain whole-file reads, several files at once"
+requires-python = ">=3.10"
+
+[project.entry-points."vllm.general_plugins"]
+fastload = "fastload_vllm:register"
+
+[tool.setuptools]
+packages = ["fastload_vllm"]
