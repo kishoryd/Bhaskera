@@ -127,14 +127,18 @@ function renderChat() {
     return m !== "text";
   });
   $("#chat-thinkrow").hidden = !cur.serve.thinking;
-  $("#chat-attachbtn").hidden = !chat.media.length;
-  $("#chat-file").accept = chat.media
-    .map(function (m) {
-      return m + "/*";
-    })
+  $("#chat-file").accept = ["text/*", ".md,.csv,.tsv,.json,.jsonl,.log,.py,.yaml,.yml,.toml,.tex"]
+    .concat(
+      chat.media.map(function (m) {
+        return m + "/*";
+      }),
+    )
     .join(",");
-  if (!chat.media.length && chat.pending.length) {
-    chat.pending = [];
+  var kept = chat.pending.filter(function (a) {
+    return a.kind === "text" || chat.media.indexOf(a.kind) >= 0;
+  });
+  if (kept.length !== chat.pending.length) {
+    chat.pending = kept;
     renderAttached();
   }
   var others = ready.filter(function (j) {
@@ -496,13 +500,17 @@ function ask(text) {
   var files = chat.pending;
   chat.pending = [];
   renderAttached();
-  var content = files.length
-    ? [{ type: "text", text: text }].concat(
-        files.map(function (a) {
+  var media = files.filter(function (a) {
+      return a.kind !== "text";
+    }),
+    full = withTextFiles(text, files);
+  var content = media.length
+    ? [{ type: "text", text: full }].concat(
+        media.map(function (a) {
           return { type: a.kind, data: a.data };
         }),
       )
-    : text;
+    : full;
   var history = chat.messages.concat([{ role: "user", content: content }]);
   addUser(text, files);
   var done,

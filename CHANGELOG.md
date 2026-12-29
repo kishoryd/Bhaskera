@@ -7,6 +7,9 @@ What changed for people who use ExaAI.
 ### Next
 
 **Fixes**
+- Long documents in chat: the chat window attaches text files (txt, md, csv, json, code, logs) and shows about how many
+  tokens each is; the chat server's text limit follows the model's context length instead of 20,000 characters; a max
+  context length longer than the model was trained for turns on YaRN (at most 4 times, for example Qwen3-14B at 128k).
 - vLLM loads models about three times faster from a parallel file system: a vLLM plugin reads the checkpoint files
   whole, several at once (Qwen4-35B-A3B: weights in 59 s instead of 156 to 211 s). `BHASKERA_FAST_LOAD=0` turns it off.
 - Registered and downloaded data no longer disappears from the page when the first job started from it creates the

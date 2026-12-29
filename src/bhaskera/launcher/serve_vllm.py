@@ -265,6 +265,35 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+YARN_MAX_FACTOR = 4.0   # how far models publish YaRN stretching (Qwen: 4x); further than that answers get worse
+
+
+def own_length(config: dict) -> tuple[int, float]:
+    """(trained context length, rope theta) of a text model's config; (0, 0) when it is already stretched or not plain RoPE."""
+    rope = config.get("rope_parameters") or config.get("rope_scaling") or {}
+    if config.get("text_config") or rope.get("rope_type", rope.get("type", "default")) != "default":
+        return 0, 0.0
+    theta = config.get("rope_theta") or rope.get("rope_theta") or 0
+    return int(config.get("max_position_embeddings") or 0), float(theta)
+
+
+def stretch_overrides(model: str, max_model_len: int) -> Optional[dict]:
+    """vLLM ``--hf-overrides`` that stretch a model to ``max_model_len`` with YaRN when that is longer than it was trained for, else None.
+    vLLM's YaRN takes max_position_embeddings as already stretched, so both are set."""
+    try:
+        native, theta = own_length(json.loads((Path(model) / "config.json").read_text()))
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not native or not theta or max_model_len <= native:
+        return None
+    factor = round(max_model_len / native, 3)
+    if factor > YARN_MAX_FACTOR:
+        raise VllmError(f"--max-model-len {max_model_len} is more than {YARN_MAX_FACTOR:g} times what this model was trained for "
+                        f"({native}): choose at most {int(native * YARN_MAX_FACTOR)}")
+    rope = {"rope_type": "yarn", "factor": factor, "original_max_position_embeddings": native, "rope_theta": theta}
+    return {"rope_parameters": rope, "max_position_embeddings": max_model_len}
+
+
 def build_command(python: str, model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, max_model_len: int = 0,
                   dtype: str = "bfloat16", gpu_memory: float = 0.90, trust_remote_code: bool = False, extra: Optional[list] = None,
                   pipeline_parallel: int = 1, media: Optional[list] = None, four_bit: bool = False, replicas: int = 0,
@@ -281,6 +310,9 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
         cmd += ["--pipeline-parallel-size", str(pipeline_parallel), "--distributed-executor-backend", "ray"]
     if max_model_len:
         cmd += ["--max-model-len", "auto" if max_model_len == AUTO_LEN else str(max_model_len)]
+    stretch = stretch_overrides(model, max_model_len) if max_model_len > 0 and "--hf-overrides" not in (extra or []) else None
+    if stretch:                                    # longer than the model was trained for: YaRN, so long documents fit
+        cmd += ["--hf-overrides", json.dumps(stretch)]
     if four_bit:                                   # 4-bit weights loaded with bitsandbytes, as the other engines do
         cmd += ["--quantization", "bitsandbytes"]
     if replicas and replicas > 1:                  # data parallel copies of the model on this node
@@ -570,8 +602,9 @@ def run(model: str, adapter: Optional[str], port: int, *, tensor_parallel: int =
     host.switch = openai_api.thinking_switch(model)
     if thinking:
         host.room = min(THINKING_ROOM, (host.context() or 0) // 2)
+    info["context"] = host.context()          # the chat window and the request check use it: long documents up to this length
     if serve_mod.SHARE_AS:
-        host.openai, host.tools, info["context"] = True, bool(parser), host.context()
+        host.openai, host.tools = True, bool(parser)
     srv = serve_mod.serve(host, info, port, cap)
     print(f"=== serving on {socket.gethostname()}:{port} (vLLM) ===", flush=True)
     try:
