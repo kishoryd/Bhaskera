@@ -11,6 +11,7 @@ function render() {
   renderRuns();
   renderCompare();
   renderModels();
+  renderDataJobs();
   renderSide();
   renderChat();
   if ($("#foot"))
@@ -122,6 +123,9 @@ function jobsEnded(s) {
       }
       renderMenus();
       renderData();
+      gone.forEach(function (id) {
+        dataTaskEnded(id, o.datasets);
+      });
       gone.forEach(function (id) {
         if (/tokeniz/i.test(prev[id]))
           toast(

@@ -13,6 +13,8 @@ What changed for people who use ExaAI.
   run folder's settings folder: what `~/.bhaskera` holds is brought in at that moment, not only when the dashboard starts.
 - Tokenised data now shows in the data list: a finished tokenize job registers its cache as
   <source>-<model>-<sequence length>. Before, it only printed the cache path.
+- The Data page shows clean, split and tokenize jobs at the top while they wait or run, and says when one finishes
+  whether its data is in the list.
 
 ### 2026-12-27
 
