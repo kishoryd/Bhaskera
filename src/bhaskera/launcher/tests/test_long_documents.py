@@ -77,3 +77,24 @@ def test_too_far_says_how_far(tmp_path):
     model = write_config(tmp_path, max_position_embeddings=32768, rope_theta=1e6)
     with pytest.raises(serve_vllm.VllmError, match="at most 131072"):
         serve_vllm.build_command("py", model, None, 1, max_model_len=262144)
+
+
+SARVAM_ROPE = {"rope_type": "deepseek_yarn", "type": "deepseek_yarn", "factor": 40.0, "mscale": 1.0, "mscale_all_dim": 1.0,
+               "original_max_position_embeddings": 4096, "rope_theta": 10000.0}
+
+
+def test_a_deepseek_yarn_rope_is_passed_as_yarn(tmp_path):
+    import json
+    from bhaskera.launcher import serve_vllm
+    model = write_config(tmp_path, max_position_embeddings=163840, rope_parameters=SARVAM_ROPE)
+    cmd = serve_vllm.build_command("py", model, None, 1, max_model_len=8192)
+    rope = json.loads(cmd[cmd.index("--hf-overrides") + 1])["rope_parameters"]
+    assert rope["rope_type"] == rope["type"] == "yarn"
+    assert rope["factor"] == 40.0 and rope["mscale_all_dim"] == 1.0      # the rest is kept as the checkpoint has it
+
+
+def test_own_overrides_win(tmp_path):
+    from bhaskera.launcher import serve_vllm
+    model = write_config(tmp_path, max_position_embeddings=163840, rope_parameters=SARVAM_ROPE)
+    cmd = serve_vllm.build_command("py", model, None, 1, extra=["--hf-overrides", "{}"])
+    assert cmd.count("--hf-overrides") == 1

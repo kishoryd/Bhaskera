@@ -7,6 +7,8 @@ What changed for people who use ExaAI.
 ### Next
 
 **Fixes**
+- Sarvam-105B serves on vLLM 0.36: its rope, named "deepseek_yarn" in the checkpoint, is passed to vLLM as "yarn", the name
+  transformers' DeepSeek-V3 code knows (it stopped with KeyError 'deepseek_yarn'). 8-bit on one node: ready in 6.5 min.
 - Long documents in chat: the chat window attaches text files (txt, md, csv, json, code, logs) and shows about how many
   tokens each is; the chat server's text limit follows the model's context length instead of 20,000 characters; a max
   context length longer than the model was trained for turns on YaRN (at most 4 times, for example Qwen3-14B at 128k).
