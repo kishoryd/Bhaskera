@@ -425,6 +425,14 @@ h2 .count {
 .dlprog {
   margin: 10px 0 2px;
 }
+.datajobs {
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+.datajobs-head {
+  font-weight: 600;
+  font-size: 14px;
+}
 .dlprog .row {
   display: flex;
   justify-content: space-between;

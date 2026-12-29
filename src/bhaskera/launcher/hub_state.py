@@ -155,6 +155,41 @@ def parse_squeue(text: str) -> list[dict]:
     return jobs
 
 
+DATA_JOB_PREFIXES = ("bhaskera-tool-data_tools", "bhaskera-tokenize")
+DATA_ACTIONS = {"clean": "Cleaning", "split": "Splitting", "tokenize": "Tokenizing"}
+
+
+def _option(args: list, flag: str) -> str:
+    """The value after ``flag`` in a command's arguments, or ""."""
+    if flag in args and args.index(flag) + 1 < len(args):
+        return str(args[args.index(flag) + 1])
+    return ""
+
+
+def data_task(args: list) -> Optional[dict]:
+    """What a data job started from the page does, from its submit.sh arguments: action, source file and the name it registers."""
+    if len(args) >= 2 and args[0] == "tokenize":
+        return {"action": "tokenize", "label": DATA_ACTIONS["tokenize"], "source": os.path.basename(str(args[1])), "name": ""}
+    if len(args) >= 4 and args[0] == "tool" and args[1] == "data_tools":
+        action = str(args[2])
+        return {"action": action, "label": DATA_ACTIONS.get(action, "Preparing"), "source": os.path.basename(str(args[3]).rstrip("/")),
+                "name": _option(args, "--register")}
+    return None
+
+
+def launched_jobs(folder: Optional[Path]) -> dict:
+    """{job id: submit.sh arguments} of the jobs the page started in this run folder."""
+    if folder is None:
+        return {}
+    try:
+        data = json.loads((Path(folder) / ".bhaskera" / "launched.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v.get("args") or [] for k, v in data.items() if isinstance(v, dict)}
+
+
 def share_name(job_id: str, runner=subprocess.run) -> Optional[str]:
     """The name a chat server was started under for people with an API key ("" for one without), from the command that submitted the job.
     None when Slurm cannot say yet. Known while the model still loads, before the server announces itself to the gateway."""
@@ -735,6 +770,9 @@ class StateBuilder:
             item["run"] = by_job.get(job["id"])
             if job.get("kind") == "serve":
                 item["share"] = self._share_of(job["id"])
+            if job["name"].startswith(DATA_JOB_PREFIXES):
+                started = self._cached("launched", 4.0, lambda: launched_jobs(paths.run_folder()))
+                item["data_task"] = data_task(started.get(job["id"], []))
             if job["state"] in ("RUNNING", "COMPLETING") and job.get("kind") == "serve":
                 health = self._cached(f"serve:{job['id']}", self.ttl, lambda port=link.serve_port: self._serve_health(port)) if link and link.serve_port else None
                 item["serve"] = {"ready": bool(health), **(health or {})}
