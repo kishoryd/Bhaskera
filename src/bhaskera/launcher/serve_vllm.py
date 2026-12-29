@@ -294,6 +294,24 @@ def stretch_overrides(model: str, max_model_len: int) -> Optional[dict]:
     return {"rope_parameters": rope, "max_position_embeddings": max_model_len}
 
 
+def rope_rename_overrides(model: str) -> Optional[dict]:
+    """vLLM ``--hf-overrides`` for a checkpoint that names its rope "deepseek_yarn" (Sarvam-105B), else None. vLLM runs such
+    models with transformers' DeepSeek-V3 code, which knows the same rope only as "yarn" (KeyError 'deepseek_yarn' otherwise)."""
+    try:
+        rope = json.loads((Path(model) / "config.json").read_text()).get("rope_parameters") or {}
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(rope, dict) or rope.get("rope_type", rope.get("type")) != "deepseek_yarn":
+        return None
+    return {"rope_parameters": {**rope, "rope_type": "yarn", "type": "yarn"}}
+
+
+def config_overrides(model: str, max_model_len: int) -> Optional[dict]:
+    """The config changes vLLM needs for this model and length, or None: YaRN past the trained length, or a rope renamed."""
+    stretch = stretch_overrides(model, max_model_len) if max_model_len > 0 else None
+    return stretch or rope_rename_overrides(model)
+
+
 def build_command(python: str, model: str, adapter: Optional[str], port: int, *, tensor_parallel: int = 1, max_model_len: int = 0,
                   dtype: str = "bfloat16", gpu_memory: float = 0.90, trust_remote_code: bool = False, extra: Optional[list] = None,
                   pipeline_parallel: int = 1, media: Optional[list] = None, four_bit: bool = False, replicas: int = 0,
@@ -310,9 +328,9 @@ def build_command(python: str, model: str, adapter: Optional[str], port: int, *,
         cmd += ["--pipeline-parallel-size", str(pipeline_parallel), "--distributed-executor-backend", "ray"]
     if max_model_len:
         cmd += ["--max-model-len", "auto" if max_model_len == AUTO_LEN else str(max_model_len)]
-    stretch = stretch_overrides(model, max_model_len) if max_model_len > 0 and "--hf-overrides" not in (extra or []) else None
-    if stretch:                                    # longer than the model was trained for: YaRN, so long documents fit
-        cmd += ["--hf-overrides", json.dumps(stretch)]
+    overrides = None if "--hf-overrides" in (extra or []) else config_overrides(model, max_model_len)
+    if overrides:                                  # YaRN for long documents, or a rope name vLLM's model code does not know
+        cmd += ["--hf-overrides", json.dumps(overrides)]
     if four_bit:                                   # 4-bit weights loaded with bitsandbytes, as the other engines do
         cmd += ["--quantization", "bitsandbytes"]
     if replicas and replicas > 1:                  # data parallel copies of the model on this node
