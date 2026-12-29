@@ -53,7 +53,9 @@ MAX_MESSAGES = 50
 MAX_MEDIA_ITEMS = 8
 MAX_MEDIA_BYTES = {"image": 12 << 20, "audio": 25 << 20, "video": 48 << 20}      # decoded size of one file
 MAX_MEDIA_TOTAL = 56 << 20
-MAX_CONTENT_CHARS = 20000
+MAX_CONTENT_CHARS = 20000                   # text of one message when the model's context length is not known
+CHARS_PER_TOKEN = 4                         # about this many characters of text per token, for a limit set before tokenizing
+MAX_DOC_CHARS = 4_000_000                   # text of one conversation at most, about 1M tokens (well under MAX_BODY)
 MAX_NEW_TOKENS_CAP = 1024
 
 
@@ -144,21 +146,45 @@ def unsupported(body: dict) -> list[str]:
     return [k for k, asks in UNSUPPORTED.items() if k in body and asks(body[k])]
 
 
-def parse_request(body: dict, cap: Optional[int] = None) -> dict:
-    """Check a chat request and fill in defaults."""
+def text_limit(context: Optional[int]) -> Optional[int]:
+    """Characters of text one conversation may hold, from the model's context length; None when it is not known."""
+    if not context:
+        return None
+    return max(MAX_CONTENT_CHARS, min(MAX_DOC_CHARS, int(context) * CHARS_PER_TOKEN))
+
+
+def check_text(text: str, so_far: int, max_chars: Optional[int]) -> int:
+    """The conversation's text length with this text added; refuses text longer than the model reads."""
+    if max_chars is None:
+        if len(text) > MAX_CONTENT_CHARS:
+            raise RequestError(f"a message is longer than {MAX_CONTENT_CHARS} characters")
+        return so_far + len(text)
+    if so_far + len(text) > max_chars:
+        raise RequestError(too_long(max_chars))
+    return so_far + len(text)
+
+
+def too_long(max_chars: int) -> str:
+    """What to tell someone whose text is longer than the model reads."""
+    return (f"the text is longer than this model reads (about {max_chars // CHARS_PER_TOKEN:,} tokens, {max_chars:,} characters): "
+            "send a shorter part, or serve the model with a longer context length")
+
+
+def parse_request(body: dict, cap: Optional[int] = None, max_chars: Optional[int] = None) -> dict:
+    """Check a chat request and fill in defaults. ``max_chars``: the text the whole conversation may hold (text_limit);
+    None keeps the older rule of MAX_CONTENT_CHARS per message."""
     messages = body.get("messages")
     if not isinstance(messages, list) or not messages:
         raise RequestError("messages must be a non-empty list")
     if len(messages) > MAX_MESSAGES:
         raise RequestError(f"at most {MAX_MESSAGES} messages")
-    clean, kinds, total = [], set(), 0
+    clean, kinds, total, text_total = [], set(), 0, 0
     for m in messages:
         if not isinstance(m, dict) or m.get("role") not in ("system", "user", "assistant"):
             raise RequestError("each message needs a role (system, user or assistant) and a content")
         content = m.get("content")
         if isinstance(content, str):
-            if len(content) > MAX_CONTENT_CHARS:
-                raise RequestError(f"a message is longer than {MAX_CONTENT_CHARS} characters")
+            text_total = check_text(content, text_total, max_chars)
             clean.append({"role": m["role"], "content": content})
             continue
         if not isinstance(content, list) or not content:
@@ -168,8 +194,9 @@ def parse_request(body: dict, cap: Optional[int] = None) -> dict:
             kind = part.get("type") if isinstance(part, dict) else None
             if kind == "text":
                 text = part.get("text")
-                if not isinstance(text, str) or len(text) > MAX_CONTENT_CHARS:
-                    raise RequestError(f"text parts are text of at most {MAX_CONTENT_CHARS} characters")
+                if not isinstance(text, str):
+                    raise RequestError("a text part needs its text")
+                text_total = check_text(text, text_total, max_chars)
                 parts.append({"type": "text", "text": text})
             elif kind in MAX_MEDIA_BYTES:
                 if m["role"] != "user":
@@ -463,6 +490,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
     host = None
     info: dict = {}
     cap: Optional[int] = None           # the longest answer; without it 1024 tokens here and 16384 through the gateway
+    max_chars: Optional[int] = None     # text of one conversation, from the model's context length (text_limit)
     stats: Optional[Stats] = None
     peer_check = None
     token = ""                         # set in shared mode: requests from the gateway carry it
@@ -552,7 +580,7 @@ class ChatRequestHandler(http.server.BaseHTTPRequestHandler):
             if asked:
                 raise RequestError(f"this server does not support {', '.join(asked)}: serve the model with --engine vllm to use "
                                    + ("them" if len(asked) > 1 else "it"))
-            return parse_request(body, self.cap)
+            return parse_request(body, self.cap, self.max_chars)
         except (ValueError, RequestError) as e:
             self._json(400, {"error": str(e)})
             return None
@@ -728,6 +756,7 @@ class _SharedServer(_Server):
 
 def serve(host, info: dict, port: int, cap: Optional[int] = None, peer_check=hub_guard.same_user_peer) -> http.server.ThreadingHTTPServer:
     handler = make_handler(host, info, cap, peer_check)
+    handler.max_chars = text_limit(info.get("context"))
     if SHARE_AS:
         handler.token = secrets.token_urlsafe(32)
         handler.timeout = 60                                   # a silent connection does not hold a thread

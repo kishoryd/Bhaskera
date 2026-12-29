@@ -22,11 +22,27 @@ function stopAll() {
   });
   chat.ctrls = [];
 }
-var MEDIA_LIMIT = { image: 12, audio: 25, video: 48 },
-  MEDIA_TOTAL = 56; // MB, as the chat server checks them
+var MEDIA_LIMIT = { image: 12, audio: 25, video: 48, text: 4 },
+  MEDIA_TOTAL = 56, // MB, as the chat server checks them
+  CHARS_PER_TOKEN = 4, // about this many characters per token, as the chat server counts them
+  TEXT_FILE =
+    /\.(txt|md|markdown|csv|tsv|json|jsonl|log|py|js|ts|c|h|cpp|java|go|rs|sh|ya?ml|toml|xml|html|css|sql|tex|rst|ini|cfg)$/i;
 function mediaKind(f) {
   var t = (f.type || "").split("/")[0];
-  return t === "image" || t === "video" || t === "audio" ? t : "";
+  if (t === "image" || t === "video" || t === "audio") return t;
+  return t === "text" || f.type === "application/json" || TEXT_FILE.test(f.name) ? "text" : "";
+}
+function aboutTokens(chars) {
+  return Math.ceil(chars / CHARS_PER_TOKEN);
+}
+function textRoom() {
+  /* characters of text the served model reads in one conversation; 0 when its context length is not known */
+  var j = chat.job && chat.job.serve;
+  return j && j.context ? j.context * CHARS_PER_TOKEN : 0;
+}
+function attachLabel(a) {
+  if (a.kind !== "text") return esc(a.kind) + ": " + esc(a.name);
+  return esc(a.name) + " · about " + aboutTokens(a.data.length).toLocaleString() + " tokens";
 }
 function renderAttached() {
   var box = $("#chat-files");
@@ -36,15 +52,52 @@ function renderAttached() {
       return (
         '<span class="att">' +
         (a.kind === "image" ? '<img src="' + esc(a.data) + '" alt="">' : "") +
-        esc(a.kind) +
-        ": " +
-        esc(a.name) +
+        attachLabel(a) +
         ' <button type="button" data-rm="' +
         i +
         '" aria-label="Remove">&times;</button></span>'
       );
     })
     .join("");
+}
+function fileProblem(f, kind, total) {
+  /* why a file cannot be attached, or "" */
+  if (!kind || (kind !== "text" && chat.media.indexOf(kind) < 0))
+    return f.name + ": this model reads " + ["text files"].concat(chat.media).join(", ");
+  if (f.size > MEDIA_LIMIT[kind] * 1048576) return f.name + " is larger than " + MEDIA_LIMIT[kind] + " MB";
+  if (total > MEDIA_TOTAL * 1048576) return "the files add up to more than " + MEDIA_TOTAL + " MB";
+  return "";
+}
+function readFile(f, kind) {
+  return new Promise(function (ok) {
+    var r = new FileReader();
+    r.onload = function () {
+      ok({ kind: kind, name: f.name, size: f.size, data: r.result });
+    };
+    r.onerror = function () {
+      ok(null);
+    };
+    if (kind === "text") r.readAsText(f);
+    else r.readAsDataURL(f);
+  });
+}
+function pendingText() {
+  return chat.pending.reduce(function (sum, a) {
+    return sum + (a.kind === "text" ? a.data.length : 0);
+  }, 0);
+}
+function tooLongNote(a) {
+  /* a text file that does not fit in what the model reads, with the numbers */
+  var room = textRoom();
+  if (!room || a.kind !== "text" || pendingText() + a.data.length <= room) return "";
+  return (
+    a.name +
+    " is about " +
+    aboutTokens(a.data.length).toLocaleString() +
+    " tokens; this model reads about " +
+    aboutTokens(room).toLocaleString() +
+    " tokens in one conversation"
+  );
 }
 function attachFiles(files) {
   var total = chat.pending.reduce(function (s, a) {
@@ -53,38 +106,34 @@ function attachFiles(files) {
     errs = [];
   var reads = Array.prototype.map
     .call(files, function (f) {
-      var kind = mediaKind(f);
-      if (!kind || chat.media.indexOf(kind) < 0) {
-        errs.push(f.name + ": this model reads " + (chat.media.join(", ") || "text only"));
-        return null;
-      }
-      if (f.size > MEDIA_LIMIT[kind] * 1048576) {
-        errs.push(f.name + " is larger than " + MEDIA_LIMIT[kind] + " MB");
-        return null;
-      }
-      if ((total += f.size) > MEDIA_TOTAL * 1048576) {
-        errs.push("the files add up to more than " + MEDIA_TOTAL + " MB");
-        return null;
-      }
-      return new Promise(function (ok) {
-        var r = new FileReader();
-        r.onload = function () {
-          ok({ kind: kind, name: f.name, size: f.size, data: r.result });
-        };
-        r.onerror = function () {
-          ok(null);
-        };
-        r.readAsDataURL(f);
-      });
+      var kind = mediaKind(f),
+        problem = fileProblem(f, kind, (total += f.size));
+      if (problem) errs.push(problem);
+      return problem ? null : readFile(f, kind);
     })
     .filter(Boolean);
   Promise.all(reads).then(function (got) {
     got.forEach(function (a) {
-      if (a) chat.pending.push(a);
+      var note = a ? tooLongNote(a) : "";
+      if (note) errs.push(note);
+      else if (a) chat.pending.push(a);
     });
     renderAttached();
     if (errs.length) toast(errs.join(". "));
   });
+}
+function withTextFiles(text, files) {
+  /* the question with each attached text file put in front of it, named */
+  var docs = files.filter(function (a) {
+    return a.kind === "text";
+  });
+  return (
+    docs
+      .map(function (a) {
+        return "File " + a.name + ":\n" + a.data + "\n\n";
+      })
+      .join("") + text
+  );
 }
 function chatJobs() {
   return serveJobs().filter(function (j) {
