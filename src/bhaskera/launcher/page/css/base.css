@@ -2465,15 +2465,47 @@ textarea:focus-visible {
   outline-offset: -2px;
 }
 
-/* Data page: a dataset made from another sits under it, with one guide line per level */
-td.dkid {
-  padding-left: calc(16px + 24px * var(--lv));
-  background-image: repeating-linear-gradient(to right, var(--border-strong) 0 1px, transparent 1px 24px);
-  background-size: calc(24px * var(--lv)) 100%;
-  background-position: 16px 0;
-  background-repeat: no-repeat;
+/* Data page: a dataset made from another sits under it, joined by tree lines (data-lineage.js) */
+.dslot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  vertical-align: middle;
 }
-.dlin {
-  display: block;
-  margin-top: 4px;
+button.dtog {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+button.dtog:hover {
+  background: var(--surface-2);
+}
+button.dtog:focus-visible {
+  box-shadow: var(--ring);
+}
+.dslot .ic {
+  width: 16px;
+  height: 16px;
+}
+.delbow {
+  display: inline-block;
+  width: 17px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 1px solid var(--border-strong);
+}
+.dpath {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.dstep {
+  margin-left: 6px;
+  font-size: 13px;
+  color: var(--muted);
 }
