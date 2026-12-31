@@ -184,6 +184,27 @@ function stepLabel(d) {
   if (type === "cleaned") return "cleaned";
   return "";
 }
+function shortName(name, parent) {
+  /* the name without its parent's name in front: the tree already says what it was made from */
+  var cut = parent ? name.slice(0, parent.length + 1) : "";
+  var rest = name.slice(parent ? parent.length + 1 : 0);
+  var joined = cut === parent + "-" || cut === parent + "_";
+  return joined && rest ? rest : name;
+}
+function unsaid(label, shown) {
+  /* the parts of a step label the shown name does not already say */
+  var lower = shown.toLowerCase();
+  return label
+    .split(", ")
+    .filter(function (part) {
+      return part && lower.indexOf(String(part).toLowerCase()) < 0;
+    })
+    .join(", ");
+}
+function nameHtml(name, shown) {
+  /* a dataset name, cut with … when long; the full name on hover */
+  return '<b class="dname" title="' + esc(name) + '">' + esc(shown) + "</b>";
+}
 function chevronSlot(d, lin, fold) {
   /* an original with made-from datasets gets the open/close chevron; others keep the space so names line up */
   var count = madeFromCount(d.name, lin);
@@ -210,12 +231,12 @@ function lineageTd(d, lin, fold, first, goesOn) {
   if (level) {
     var open = '<td class="dkid"' + treeStyle(level, goesOn, first) + ">";
     if (!first) return open;
-    var step = stepLabel(d);
+    var shown = shortName(d.name, lin.parent[d.name]),
+      step = unsaid(stepLabel(d), shown);
     return (
       open +
-      '<span class="delbow"></span><b>' +
-      esc(d.name) +
-      "</b>" +
+      '<span class="delbow"></span>' +
+      nameHtml(d.name, shown) +
       (step ? ' <span class="dstep">' + step + "</span>" : "")
     );
   }
@@ -227,9 +248,7 @@ function lineageTd(d, lin, fold, first, goesOn) {
     joint +
     ">" +
     chevronSlot(d, lin, fold) +
-    "<b>" +
-    esc(d.name) +
-    "</b>" +
+    nameHtml(d.name, d.name) +
     (count ? ' <span class="dstep">' + count + " made from it</span>" : "")
   );
 }

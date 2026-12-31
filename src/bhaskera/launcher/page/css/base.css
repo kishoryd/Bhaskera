@@ -2499,6 +2499,13 @@ button.dtog:focus-visible {
   vertical-align: middle;
   border-top: 1px solid var(--border-strong);
 }
+.dname {
+  display: inline-block;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
 .dpath {
   margin-top: 2px;
   font-size: 13px;
