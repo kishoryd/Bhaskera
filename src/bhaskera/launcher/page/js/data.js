@@ -566,8 +566,9 @@ function dataRows() {
         hits.push({ d: d, v: v, i: i });
     });
   });
-  var prevD = null;
-  pageOf("d", hits).forEach(function (h) {
+  var prevD = null,
+    arranged = arrangeDataHits(hits, ds);
+  pageOf("d", arranged.hits).forEach(function (h) {
     var d = h.d,
       v = h.v,
       i = h.i,
@@ -612,8 +613,8 @@ function dataRows() {
         esc(d.name) +
         "|" +
         v.version +
-        '"><td>' +
-        (first ? "<b>" + esc(d.name) + "</b>" : "") +
+        '">' +
+        lineageTd(d, arranged.lin, arranged.fold, first) +
         "</td><td>v" +
         v.version +
         (v.label ? " <b>" + esc(v.label) + "</b>" : "") +

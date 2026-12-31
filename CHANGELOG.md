@@ -7,6 +7,8 @@ What changed for people who use ExaAI.
 ### Next
 
 **Fixes**
+- Data page: a cleaned, split or tokenized dataset is listed under the one it was made from, behind "N made
+  from it", instead of as separate rows; tokenizing now records the data it read.
 - Data and Models pages: an upload shows as a row with its progress, as a download does; Download buttons save a dataset
   version or a model folder to your computer; Add dataset has "Add tokenized data"; the split choice is a switch, and
   validation and test from other folders sit behind their own switch; shorter empty-list texts.

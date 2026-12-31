@@ -2464,3 +2464,16 @@ textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* Data page: a dataset made from another sits under it, with one guide line per level */
+td.dkid {
+  padding-left: calc(16px + 24px * var(--lv));
+  background-image: repeating-linear-gradient(to right, var(--border-strong) 0 1px, transparent 1px 24px);
+  background-size: calc(24px * var(--lv)) 100%;
+  background-position: 16px 0;
+  background-repeat: no-repeat;
+}
+.dlin {
+  display: block;
+  margin-top: 4px;
+}

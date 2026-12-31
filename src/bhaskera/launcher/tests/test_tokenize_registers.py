@@ -66,6 +66,14 @@ def test_finished_cache_shows_in_the_data_list(world, capsys):
     assert "(the same rows as before)" in capsys.readouterr().out
 
 
+def test_records_the_data_it_was_made_from(world):
+    """The page lists a tokenized cache under the dataset it came from, by this path."""
+    tmp, raw = world
+    tokenize.register_caches({"train": fake_cache(tmp / "cache" / "local_train_src")}, recipe(raw))
+    listed = {d["name"]: d["versions"][0] for d in dv.listing()}
+    assert listed["openhermes-cleaned-qwen2.5-72b-instruct-4096"]["source"]["from"] == str(raw)
+
+
 def test_a_failure_is_only_a_warning(world, capsys):
     tmp, raw = world
     tokenize.register_caches({"train": str(tmp / "missing")}, recipe(raw))
