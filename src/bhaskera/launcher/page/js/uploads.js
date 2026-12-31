@@ -3,6 +3,18 @@
 var UP = null,
   UP_BIG = 10 * 2 ** 30,
   UP_PART = /^[A-Za-z0-9][A-Za-z0-9 _.+()=,@-]{0,199}$/;
+function switchHtml(id, on, label) {
+  /* an on/off switch with its label, in the look of the serve form's switches */
+  return (
+    '<label class="tgl"><input id="' +
+    id +
+    '" type="checkbox" role="switch"' +
+    (on ? " checked" : "") +
+    '><span class="tgl-t" aria-hidden="true"></span><span>' +
+    label +
+    "</span></label>"
+  );
+}
 function upName(t) {
   return (
     String(t || "")
@@ -80,7 +92,8 @@ function openUpload(kind) {
         "</div>" +
         '<div class="sub">Row files (JSONL, JSON, CSV, Parquet) or pictures in one folder per class, such as EuroSAT/AnnualCrop/*.jpg. Thousands of pictures go quickest as one .zip or .tar file, unpacked on the cluster. One set: files or folders named train, validation (or val, dev) and test are kept apart as they are, and the rest can be split for you. Separate: put each part in its own box.</div></div>' +
         '<div id="up-zones"></div>' +
-        '<div class="srow" id="up-hold"><label><input id="up-holdon" type="checkbox"> Hold out a validation and a test part</label>' +
+        '<div class="srow" id="up-hold">' +
+        switchHtml("up-holdon", false, "Split into training, validation and test") +
         '<div class="chips" id="up-holdpct" style="display:none;margin-top:8px"><input id="up-hval" type="number" min="0" max="49" step="0.5" value="2" style="width:80px"><span class="muted">% validation</span>' +
         '<input id="up-htest" type="number" min="0" max="49" step="0.5" value="2" style="width:80px;margin-left:12px"><span class="muted">% test</span></div>' +
         '<div class="sub">Only the parts the files do not have already are made, from the training rows, the same way every time. Works on row files and on pictures in class folders, split class by class; pictures are listed, not copied.</div></div>') +
@@ -140,7 +153,7 @@ function upZones() {
       );
     })
     .join("");
-  $("#up-hold").style.display = UPS.mode === "parts" && UPS.p.val && UPS.p.test ? "none" : "";
+  $("#up-hold").style.display = UPS.mode === "parts" ? "none" : ""; /* separate parts given: nothing to split */
 }
 function upMerged() {
   if (UPS.mode === "one") return UPS.p.all || null;
@@ -711,18 +724,8 @@ function upCancel() {
   postLaunch({ kind: "upload", action: "cancel", id: id }).catch(function () {});
   toast("Upload cancelled. Nothing was kept.");
 }
-function upTray() {
-  var t = $("#uptray");
-  if (!UP) {
-    if (t) t.remove();
-    return;
-  }
-  if (!t) {
-    t = document.createElement("div");
-    t.id = "uptray";
-    t.setAttribute("role", "status");
-    document.body.appendChild(t);
-  }
+function upProgress() {
+  /* how far the upload is: percent and one line of bytes, speed and time left (the box and the table row share it) */
   var done = UP.done ? UP.total : upDoneBytes(),
     pct = UP.total ? Math.min(100, Math.floor((100 * done) / UP.total)) : 100,
     secs = (Date.now() - UP.t0) / 1000,
@@ -745,6 +748,23 @@ function upTray() {
                 : left + " s") +
             " left"
           : "");
+  return { pct: pct, line: UP.err || UP.note || line };
+}
+function upTray() {
+  var t = $("#uptray");
+  upRows();
+  if (!UP) {
+    if (t) t.remove();
+    return;
+  }
+  if (!t) {
+    t = document.createElement("div");
+    t.id = "uptray";
+    t.setAttribute("role", "status");
+    document.body.appendChild(t);
+  }
+  var pr = upProgress(),
+    pct = pr.pct;
   t.classList.toggle("done", !!UP.done);
   t.innerHTML =
     '<div class="r"><b>' +
@@ -760,7 +780,7 @@ function upTray() {
     '<div class="' +
     (UP.err ? "err" : "m") +
     '">' +
-    esc(UP.err || UP.note || line) +
+    esc(pr.line) +
     "</div>" +
     (UP.done
       ? ""
@@ -771,8 +791,65 @@ function upTray() {
           : '<button class="btn small" type="button" id="up-cancel">Cancel</button>') +
         "</div>");
 }
+function upBar(pct) {
+  return (
+    '<span class="dlcell"><span class="dlspin" aria-hidden="true"></span><span class="dlbar sm"><i style="width:' +
+    pct +
+    '%"></i></span><span class="dlpct">' +
+    pct +
+    "%</span></span>"
+  );
+}
+function upRowAction() {
+  if (UP.paused) return '<button class="btn small" type="button" data-upact="retry">Retry</button>';
+  if (UP.over) return "";
+  return '<button class="btn small" type="button" data-upact="cancel">Cancel</button>';
+}
+function upDataRow(pr) {
+  /* the upload as a row on top of the Datasets table, as a download is shown */
+  return (
+    '<tr class="dlrowt"><td><b>' +
+    esc(UP.name) +
+    '</b></td><td class="muted">' +
+    (UP.done ? "Uploaded" : "Uploading") +
+    "</td><td>" +
+    upBar(pr.pct) +
+    ' <span class="muted" style="margin-left:8px">' +
+    esc(pr.line) +
+    '</span></td><td class="muted">From this computer</td><td><div class="runact">' +
+    upRowAction() +
+    "</div></td></tr>"
+  );
+}
+function upModelRow(pr) {
+  /* the upload as a row on top of the Models table: name, state, source, size, progress, action */
+  return (
+    '<tr class="dlrowt"><td><b>' +
+    esc(UP.name) +
+    '</b></td><td class="muted">' +
+    (UP.done ? "Uploaded" : "Uploading") +
+    '</td><td class="muted">From this computer</td><td></td><td class="num muted">' +
+    formatBytes(UP.total) +
+    '</td><td style="padding-left:24px" title="' +
+    esc(pr.line) +
+    '">' +
+    upBar(pr.pct) +
+    '</td><td></td><td><div class="runact">' +
+    upRowAction() +
+    "</div></td></tr>"
+  );
+}
+function upRows() {
+  /* fill the upload row of the Datasets and Models tables, or empty them when nothing is uploading */
+  var dataBody = $("#dataup"),
+    modelBody = $("#modelup");
+  var pr = UP ? upProgress() : null;
+  if (dataBody) dataBody.innerHTML = UP && UP.kind === "data" ? upDataRow(pr) : "";
+  if (modelBody) modelBody.innerHTML = UP && UP.kind === "model" ? upModelRow(pr) : "";
+}
 document.addEventListener("click", function (e) {
-  var id = e.target && e.target.id;
+  var act = e.target && e.target.getAttribute ? e.target.getAttribute("data-upact") : "",
+    id = act ? "up-" + act : e.target && e.target.id; /* the table row's buttons do what the box's do */
   if (id === "up-cancel") upCancel();
   else if (id === "up-retry" && UP) {
     UP.paused = false;
@@ -1136,7 +1213,10 @@ function renderModels() {
                       riaBtn("eval", "Benchmark it", 'data-start="eval" data-run="' + esc(x.run) + '"'),
                     ]
                   : x.path
-                    ? [riaBtn("deploy", "Start inference", 'data-dep-path="' + esc(x.path) + '"')]
+                    ? [
+                        riaBtn("deploy", "Start inference", 'data-dep-path="' + esc(x.path) + '"'),
+                        riaBtn("down", "Download to this computer", 'data-mdown="' + esc(x.path) + '"'),
+                      ]
                     : [],
               ),
               "",

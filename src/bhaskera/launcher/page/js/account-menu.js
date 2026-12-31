@@ -409,7 +409,7 @@ function renderMenus() {
         })
         .join("") +
       "</ul>"
-    : '<div class="xempty"><b>No runs yet</b>Use New training job on the Training page to start one.</div>';
+    : '<div class="xempty"><b>No runs yet</b></div>';
   // recently added models and datasets, newest first
   var added = [];
   ((pathOpts && pathOpts.model_dirs) || []).forEach(function (m) {
@@ -467,7 +467,7 @@ function renderMenus() {
         .join("") +
       "</ul>"
     : pathOpts
-      ? '<div class="xempty"><b>No models or datasets yet</b>Add them on the Models and Datasets pages.</div>'
+      ? '<div class="xempty"><b>No models or datasets yet</b></div>'
       : /* still asking: rows of the list's own height, so the card does not grow when they arrive */
         '<ul class="hlist" aria-busy="true">' +
         new Array(6).join('<li class="hph"><div class="hm"><b>&nbsp;</b><span>&nbsp;</span></div></li>') +
@@ -556,6 +556,10 @@ document.addEventListener("click", function (e) {
   }
   if (act === "data-register") {
     openData();
+    return;
+  }
+  if (act === "data-register-tok") {
+    openData("", "", true);
     return;
   }
   if (act === "model-add") {

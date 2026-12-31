@@ -402,10 +402,7 @@
               </div>
             </section>
             <section class="dt" aria-labelledby="dt-h">
-              <div class="dth"
-                ><h2 id="dt-h">All jobs</h2
-                ><span>Data, training, evaluation and endpoints, running now and ended</span></div
-              >
+              <div class="dth"><h2 id="dt-h">All jobs</h2><span>Data, training, evaluation and endpoints</span></div>
               <div class="tb">
                 <label class="sbox"
                   ><svg class="ic"><use href="#i-search" /></svg><span class="vh">Filter jobs</span
@@ -1104,6 +1101,7 @@
                           ><th><span class="vh">Actions</span></th></tr
                         ></thead
                       >
+                      <tbody id="modelup"></tbody>
                       <tbody id="modeldl"></tbody>
                       <tbody id="models"></tbody> </table></div
                   ><div id="pg-mt"></div
@@ -1159,6 +1157,7 @@
                           >Dataset<svg class="ic sa"><use href="#i-sort" /></svg></th
                         ><th>Version</th><th>Content</th><th>Source</th><th></th></tr
                     ></thead>
+                    <tbody id="dataup"></tbody>
                     <tbody id="datadl"></tbody>
                     <tbody id="datarows"></tbody> </table
                 ></div>
@@ -1286,7 +1285,7 @@
     </dialog>
     <dialog id="databox" class="small">
       <div class="dlg-head"
-        ><b>Add a dataset folder</b><span class="spacer" style="flex: 1"></span
+        ><b id="databox-title">Add a dataset folder</b><span class="spacer" style="flex: 1"></span
         ><button class="xbtn ghost dlg-x" id="dataclose" type="button" aria-label="Close" title="Close"
           ><svg class="ic"><use href="#i-close" /></svg></button
       ></div>

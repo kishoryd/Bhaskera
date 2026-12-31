@@ -397,6 +397,12 @@ function offer() {
     d: "Give files on the cluster a name and a version",
     attrs: 'data-act="data-register"',
   };
+  offers.datatok = {
+    ic: "folder",
+    t: "Add tokenized data",
+    d: "A folder that Tokenize wrote, ready for training",
+    attrs: 'data-act="data-register-tok"',
+  };
   offers.bench = {
     ic: "bench",
     t: "Benchmark",

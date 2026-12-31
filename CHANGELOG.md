@@ -7,6 +7,9 @@ What changed for people who use ExaAI.
 ### Next
 
 **Fixes**
+- Data and Models pages: an upload shows as a row with its progress, as a download does; Download buttons save a dataset
+  version or a model folder to your computer; Add dataset has "Add tokenized data"; the split choice is a switch, and
+  validation and test from other folders sit behind their own switch; shorter empty-list texts.
 - vLLM can put copies of a model on several nodes behind one address: `--copies-over-nodes` with `--nodes`, or "A copy
   on every node, one address" in the serve form. vLLM places the copies over the job's Ray cluster.
 - Sarvam-105B serves on vLLM 0.36: its rope, named "deepseek_yarn" in the checkpoint, is passed to vLLM as "yarn", the name
