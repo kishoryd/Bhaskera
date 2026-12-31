@@ -170,6 +170,14 @@ def _vllm_ready(env) -> bool:
     return serve_vllm.available(env)
 
 
+def _check_tokenized_cache(root: str) -> None:
+    """Refuse "Add tokenized data" for a folder that is not a tokenized cache, so it is not listed as one by mistake."""
+    from . import recipes
+    if not Path(root).is_dir() or recipes.cache_info(Path(root)) is None:
+        raise LaunchError(f"{root} is not a tokenized cache: it needs metadata.json and .parquet files, as Tokenize "
+                          "writes them. For raw data use Add a folder.")
+
+
 def _context_parallel(recipe: Path) -> int:
     try:
         import yaml
@@ -540,6 +548,25 @@ class Launcher:
         finally:
             self._lock.release()
 
+    def download_target(self, form: dict) -> dict:
+        """{"path", "name"} of a folder the page lists, for "Download": a dataset version or a model folder. Raises
+        LaunchError for anything else, so a ticket never names a path the user did not see on the page."""
+        what = form.get("what")
+        if what == "data":
+            name, version = str(form.get("name") or ""), str(form.get("version") or "")
+            for d in self._datasets():
+                for v in d["versions"]:
+                    if d["name"] == name and str(v["version"]) == version and os.path.exists(v["path"]):
+                        return {"path": v["path"], "name": f"{name}-v{version}"}
+            raise LaunchError("that dataset version is not on the list, or its files are gone")
+        if what == "model":
+            path = str(form.get("path") or "")
+            for m in self._model_dirs():
+                if m["path"] == path and os.path.isdir(path):
+                    return {"path": path, "name": m["name"]}
+            raise LaunchError("that model folder is not on the list, or it is gone")
+        raise LaunchError("download a dataset version or a model folder")
+
     def _datasets(self) -> list[dict]:
         try:
             out = dataversions.listing()
@@ -603,6 +630,8 @@ class Launcher:
             if action == "add":
                 dataversions._check_name(form.get("name"))
                 root = str(dataversions._folder(form.get("path")))
+                if form.get("tokenized") is True:
+                    _check_tokenized_cache(root)
                 parts, warn = self._data_parts(root, form)
                 return {"ok": True, "task": self.downloads.hash_dataset(form.get("name"), root, form.get("note") or "", parts=parts),
                         "parts": parts, "warning": warn}

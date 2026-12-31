@@ -145,6 +145,8 @@ class Hub:
         self.log_file_provider: Optional[Callable[[str], Optional[Path]]] = None   # the whole log file of a job, for "View full log"
         self.stamp = ""          # the version of the code that is running (see join.stamp)
         self.launcher = None   # launch.Launcher: the Start buttons
+        from .file_download import Tickets
+        self.file_tickets = Tickets()   # one-time tickets for Download (file_download.py)
         # Behind a web portal (Open OnDemand and the like) the hub is reached over the network, through the portal's own sign-in. It then
         # accepts a request only with this token (a cookie, set from the one link the portal gives the user), and shows no *.localhost links.
         self.proxy_token: Optional[str] = None
@@ -544,6 +546,8 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             return self._api_flow(query)
         if path == "/api/media" and hub.launcher is not None:
             return self._api_media(query)
+        if path == "/api/files" and hub.launcher is not None:
+            return self._api_files(query)
         self._send(404, "Open the list of jobs at http://localhost first.")
 
     def _api_paths(self, query: str) -> None:
@@ -787,6 +791,46 @@ class HubRequestHandler(http.server.BaseHTTPRequestHandler):
             self._json(self.hub.launcher.resume_info(_query_args(query).get("run", "")))
         except launch.LaunchError as e:
             self._json({"error": str(e)}, 400)
+
+    def _api_files(self, query: str) -> None:
+        """POST /api/files {what, name, version | path}: a ticket for one listed folder. GET /api/files?t=: the download."""
+        if self.command == "POST":
+            if not self._comes_from_our_page():
+                return self._json({"error": "this request does not come from the ExaAI page"}, 403)
+            try:
+                form = json.loads(self._read(min(self._body_length(), 4096)) or b"{}")
+                got = self.hub.launcher.download_target(form if isinstance(form, dict) else {})
+            except Exception as e:                 # LaunchError and bad JSON: a short message, never a crash
+                return self._json({"error": str(e)[:300] or "that cannot be downloaded"}, 400)
+            return self._json({"ok": True, "url": "api/files?t=" + self.hub.file_tickets.issue(got["path"], got["name"])})
+        got = self.hub.file_tickets.take(_query_args(query).get("t", ""))
+        if got is None:
+            return self._send(404, "This download link has run out. Press Download on the page again.", "text/plain; charset=utf-8")
+        self._send_download(*got)
+
+    def _send_download(self, path: str, name: str) -> None:
+        """Send a folder as a .tar (length not known ahead: the connection closes at the end) or a file as it is."""
+        from . import file_download
+        is_folder = os.path.isdir(path)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-tar" if is_folder else "application/octet-stream")
+        self.send_header("Content-Disposition", f'attachment; filename="{file_download.file_name(name, path)}"')
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if is_folder:
+            self.send_header("Connection", "close")
+            self.close_connection = True
+        else:
+            self.send_header("Content-Length", str(os.path.getsize(path)))
+        self.end_headers()
+        try:
+            if is_folder:
+                file_download.write_tar(path, self.wfile)
+            else:
+                file_download.write_file(path, self.wfile)
+        except (BrokenPipeError, ConnectionResetError):
+            pass                                   # the browser stopped the download
+        except OSError:
+            self.close_connection = True           # a file could not be read: the browser sees the download fail
 
     def _api_media(self, query: str) -> None:
         """/api/media?name=&version=&row=&col=: a picture, sound or video of a dataset row, for previewing on the page."""

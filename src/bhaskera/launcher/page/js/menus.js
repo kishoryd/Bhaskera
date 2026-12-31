@@ -302,7 +302,7 @@ function pageMenu(name) {
     P = PLANNED;
   return (
     {
-      "data-add": popGroup("", [DL.updata, DL.data, o.dataadd]),
+      "data-add": popGroup("", [DL.updata, DL.data, o.dataadd, o.datatok]),
       "data-process": popGroup("", [o.clean, o.split, o.prep]),
       "train-new": popGroup("Fine-tune", [o.text, o.image]) + "<hr>" + popGroup("", [o.train, o.sweep]),
       "train-more": popGroup("", [o.resume, o.recommend]),

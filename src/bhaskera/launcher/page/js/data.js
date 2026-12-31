@@ -223,7 +223,7 @@ function hfAccessPage() {
     ? ""
     : '<div class="hfhow"><h4>Get a key</h4><ol><li>Open <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens' +
       ic("ext") +
-      "</a></li><li>Create a token with <b>Read</b> access</li><li>Paste it above and sign in</li></ol></div>";
+      "</a></li><li>Create a token with <b>Read</b> access (Write works too, but Read is all ExaAI needs)</li><li>Paste it above and sign in</li></ol></div>";
   return (
     '<div class="hfpage">' +
     head +
@@ -641,6 +641,11 @@ function dataRows() {
             ' aria-label="View rows" title="View rows">' +
             ic("eye") +
             "</button>" +
+            '<button type="button" class="ria" data-dv="download"' +
+            a +
+            ' aria-label="Download to this computer" title="Download to this computer">' +
+            ic("down") +
+            "</button>" +
             '<button type="button" class="ria" data-dv="edit"' +
             a +
             ' aria-label="Edit" title="Edit">' +
@@ -695,11 +700,12 @@ function dataRows() {
   if (!rows.length && n) return emptyRow(5, "No datasets match", "Clear the filter to see all of them.");
   return rows.length
     ? rows.join("")
-    : TASKS.some(function (t) {
+    : (UP && UP.kind === "data") ||
+        TASKS.some(function (t) {
           return t.kind === "download" && t.what === "dataset" && live(t);
         })
       ? ""
-      : emptyRow(5, "No datasets yet", "Use Add dataset to download, upload or add a folder of examples.");
+      : emptyRow(5, "No datasets yet");
 }
 function renderData() {
   $("#datarows").innerHTML = dataRows();
@@ -707,49 +713,110 @@ function renderData() {
   showTask();
   sideMark();
 }
-function renderDataDlg() {
-  var names = ((pathOpts && pathOpts.datasets) || []).map(function (d) {
-    return d.name;
-  });
-  $("#databody").innerHTML =
-    '<div class="dlrow"><label for="dv-path">Folder or file</label><input id="dv-path" type="text" data-path="data" value="' +
+function dataPathRow(tok) {
+  /* the folder to register: a tokenized cache, or raw data (which may hold its own train / validation / test parts) */
+  var sub = tok
+    ? "A folder that Tokenize wrote: metadata.json and .parquet files. Its rows, sequence length and tokenizer are read from it."
+    : "Your raw data, or a tokenized cache folder. Every file is read once to fingerprint it, in the background. Files or folders named train, validation (val, dev) and test inside it are kept apart as those parts.";
+  return (
+    '<div class="dlrow"><label for="dv-path">' +
+    (tok ? "Tokenized cache folder" : "Folder or file") +
+    '</label><input id="dv-path" type="text" data-path="data" value="' +
     esc(datasetDraft.path) +
-    '" placeholder="/scratch/<project>/<you>/data/train.jsonl" spellcheck="false" autocomplete="off"><div class="sub">A tokenized cache folder, or your raw data. Every file is read once to fingerprint it, in the background. Files or folders named train, validation (val, dev) and test inside it are kept apart as those parts.</div></div>' +
-    '<div class="dlrow"><label for="dv-val">Validation (optional)</label><input id="dv-val" type="text" data-path="data" value="' +
-    esc(datasetDraft.val || "") +
-    '" placeholder="when it is not inside the folder above" spellcheck="false" autocomplete="off"></div>' +
-    '<div class="dlrow"><label for="dv-test">Test (optional)</label><input id="dv-test" type="text" data-path="data" value="' +
-    esc(datasetDraft.test || "") +
-    '" placeholder="when it is not inside the folder above" spellcheck="false" autocomplete="off"><div class="sub">Held out: training never reads it. Score the finished model on it under Evaluation.</div></div>' +
-    '<div class="dlrow"><label class="dlchk"><input id="dv-holdon" type="checkbox"' +
-    (datasetDraft.hold ? " checked" : "") +
-    "> Hold out the missing parts from the training rows</label>" +
+    '" placeholder="' +
+    (tok ? "/scratch/<project>/<you>/data/cache/mydata-qwen3-4096" : "/scratch/<project>/<you>/data/train.jsonl") +
+    '" spellcheck="false" autocomplete="off"><div class="sub">' +
+    sub +
+    "</div></div>"
+  );
+}
+function dataOtherRows() {
+  /* validation and test from other folders, behind a switch: most data has them inside its own folder or has none */
+  var on = !!datasetDraft.other;
+  var box = function (id, label, value) {
+    return (
+      '<label for="' +
+      id +
+      '">' +
+      label +
+      '</label><input id="' +
+      id +
+      '" type="text" data-path="data" value="' +
+      esc(value || "") +
+      '" placeholder="when it is not inside the folder above" spellcheck="false" autocomplete="off">'
+    );
+  };
+  return (
+    '<div class="dlrow">' +
+    switchHtml("dv-otheron", on, "Validation and test are in other folders") +
+    "</div>" +
+    '<div class="dlrow" id="dv-other"' +
+    (on ? "" : " hidden") +
+    ">" +
+    box("dv-val", "Validation (optional)", datasetDraft.val) +
+    box("dv-test", '<span style="display:block;margin-top:8px">Test (optional)</span>', datasetDraft.test) +
+    '<div class="sub">Held out: training never reads the test part. Score the finished model on it under Evaluation.</div></div>'
+  );
+}
+function dataSplitRow() {
+  /* make the missing parts from the training rows; hidden when the parts come from other folders */
+  var on = !!datasetDraft.hold,
+    pct = function (id, value, label, gap) {
+      return (
+        '<input id="' +
+        id +
+        '" type="number" min="0" max="49" step="0.5" value="' +
+        esc(value != null ? value : 2) +
+        '" style="width:80px' +
+        (gap ? ";margin-left:12px" : "") +
+        '"><span class="muted">% ' +
+        label +
+        "</span>"
+      );
+    };
+  return (
+    '<div class="dlrow" id="dv-hold"' +
+    (datasetDraft.other ? " hidden" : "") +
+    ">" +
+    switchHtml("dv-holdon", on, "Split into training, validation and test") +
     '<div class="chips" style="' +
-    (datasetDraft.hold ? "" : "display:none;") +
-    'margin-top:8px" id="dv-holdpct"><input id="dv-hval" type="number" min="0" max="49" step="0.5" value="' +
-    esc(datasetDraft.hval != null ? datasetDraft.hval : 2) +
-    '" style="width:80px"><span class="muted">% validation</span><input id="dv-htest" type="number" min="0" max="49" step="0.5" value="' +
-    esc(datasetDraft.htest != null ? datasetDraft.htest : 2) +
-    '" style="width:80px;margin-left:12px"><span class="muted">% test</span></div>' +
-    '<div class="sub">Only the parts the data does not have yet are made, the same way every time, into _splits/held next to it. Works on row files up to 4 GB and on pictures in class folders; for bigger data use More, Split data.</div></div>' +
+    (on ? "" : "display:none;") +
+    'margin-top:8px" id="dv-holdpct">' +
+    pct("dv-hval", datasetDraft.hval, "validation", false) +
+    pct("dv-htest", datasetDraft.htest, "test", true) +
+    "</div>" +
+    '<div class="sub">Only the parts the data does not have yet are made, the same way every time, into _splits/held next to it. Works on row files up to 4 GB and on pictures in class folders; for bigger data use More, Split data.</div></div>'
+  );
+}
+function dataNameRows() {
+  /* name (an existing one adds a version) and note */
+  var names = ((pathOpts && pathOpts.datasets) || []).map(function (d) {
+    return '<option value="' + esc(d.name) + '">';
+  });
+  return (
     '<div class="dlrow"><label for="dv-name">Name</label><input id="dv-name" type="text" list="dv-names" value="' +
     esc(datasetDraft.name) +
     '" placeholder="Filled in from the folder" spellcheck="false" autocomplete="off"><datalist id="dv-names">' +
-    names
-      .map(function (n) {
-        return '<option value="' + esc(n) + '">';
-      })
-      .join("") +
+    names.join("") +
     '</datalist><div class="sub">Letters, digits, . _ - . Pick an existing name from the list to add a new version of it.</div></div>' +
     '<div class="dlrow"><label for="dv-note">Note (optional)</label><textarea id="dv-note" rows="2" maxlength="2000" placeholder="What changed in this version">' +
     esc(datasetDraft.note) +
-    "</textarea></div>" +
+    "</textarea></div>"
+  );
+}
+function renderDataDlg() {
+  var tok = !!datasetDraft.tokenized;
+  $("#databox-title").textContent = tok ? "Add tokenized data" : "Add a dataset folder";
+  $("#databody").innerHTML =
+    dataPathRow(tok) +
+    (tok ? "" : dataOtherRows() + dataSplitRow()) +
+    dataNameRows() +
     (datasetDraft.msg ? '<div style="color:var(--bad)">' + esc(datasetDraft.msg) + "</div>" : "");
   tipify($("#databody"));
   $("#datago").disabled = false;
 }
-function openData(name, path) {
-  datasetDraft = { name: name || "", path: path || "", note: "", msg: "", named: !!name };
+function openData(name, path, tokenized) {
+  datasetDraft = { name: name || "", path: path || "", note: "", msg: "", named: !!name, tokenized: !!tokenized };
   renderDataDlg();
   $("#databox").showModal();
 }
@@ -783,19 +850,27 @@ $("#databody").addEventListener("input", function (e) {
   else if (id === "dv-htest") datasetDraft.htest = e.target.value;
 });
 $("#databody").addEventListener("change", function (e) {
+  if (e.target.id === "dv-otheron") showOtherFolders(e.target.checked);
   if (e.target.id === "dv-holdon") {
     datasetDraft.hold = e.target.checked;
     $("#dv-holdpct").style.display = e.target.checked ? "" : "none";
   }
 });
+function showOtherFolders(on) {
+  /* parts in other folders: show their boxes and hide the split, which would only make parts that are given */
+  datasetDraft.other = on;
+  $("#dv-other").hidden = !on;
+  $("#dv-hold").hidden = on;
+}
 $("#datago").addEventListener("click", function () {
   $("#datago").disabled = true;
   datasetDraft.msg = "";
   var D = datasetDraft,
     f = { kind: "dataset", action: "add", name: D.name.trim(), path: D.path.trim(), note: D.note };
-  if ((D.val || "").trim()) f.val_path = D.val.trim();
-  if ((D.test || "").trim()) f.test_path = D.test.trim();
-  if (D.hold) {
+  if (D.tokenized) f.tokenized = true;
+  if (D.other && (D.val || "").trim()) f.val_path = D.val.trim();
+  if (D.other && (D.test || "").trim()) f.test_path = D.test.trim();
+  if (D.hold && !D.other) {
     f.hold_val = D.hval != null ? D.hval : 2;
     f.hold_test = D.htest != null ? D.htest : 2;
   }
@@ -882,11 +957,42 @@ document.addEventListener("click", function (e) {
       $("#nv-msg").textContent = "The page could not reach the hub.";
     });
 });
+function downloadFiles(form, label) {
+  /* ask the hub for a one-time link to the folder, then let the browser save it (a folder comes as one .tar file) */
+  api("api/files", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Requested-With": "bhaskera" },
+    body: JSON.stringify(form),
+  })
+    .then(function (r) {
+      if (!(r.j && r.j.url)) return toast((r.j && r.j.error) || "That cannot be downloaded.");
+      var link = document.createElement("a");
+      link.href = r.j.url;
+      link.download = "";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast("Downloading " + label + " to this computer. Your browser shows how far it is.");
+    })
+    .catch(function () {
+      toast("The page could not reach the hub.");
+    });
+}
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("button[data-mdown]");
+  if (!b) return;
+  var path = b.getAttribute("data-mdown");
+  downloadFiles({ what: "model", path: path }, path.split("/").filter(Boolean).pop());
+});
 function dataAct(e) {
   var t = e.target.closest("button[data-dv]");
   if (!t) return;
   var a = t.getAttribute("data-dv"),
     n = t.getAttribute("data-n");
+  if (a === "download") {
+    downloadFiles({ what: "data", name: n, version: t.getAttribute("data-v") }, n + " v" + t.getAttribute("data-v"));
+    return;
+  }
   if (a === "new") {
     closeRowMenus();
     newVersion(n, t.getAttribute("data-v"), t.getAttribute("data-p"));

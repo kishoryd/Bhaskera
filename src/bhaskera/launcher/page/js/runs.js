@@ -101,7 +101,7 @@ function renderRuns() {
         .join("")
     : all.length
       ? emptyRow(9, "No runs match", "Clear the filter to see all of them.")
-      : emptyRow(9, "No runs yet", "Use New training job to start one.");
+      : emptyRow(9, "No runs yet");
   runFoot(rows, all);
   sideMark();
   if (RS && RS.key.indexOf("run|") === 0) sideRefresh();
