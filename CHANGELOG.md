@@ -7,6 +7,9 @@ What changed for people who use ExaAI.
 ### Next
 
 **Fixes**
+- Data page: a cleaned, split or tokenized dataset sits under the one it was made from, in a tree that opens with a
+  chevron; each says how it was made (split shares and seed, model and length)
+  under a short name (full name on hover); uploads say so in Source.
 - Data and Models pages: an upload shows as a row with its progress, as a download does; Download buttons save a dataset
   version or a model folder to your computer; Add dataset has "Add tokenized data"; the split choice is a switch, and
   validation and test from other folders sit behind their own switch; shorter empty-list texts.

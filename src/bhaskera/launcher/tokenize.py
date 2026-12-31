@@ -326,7 +326,11 @@ def register_caches(cache_paths: dict[str, str], cfg) -> None:
         try:
             name = cache_name(cfg, split)
             note = f"Tokenised for {cfg.model.name}, sequence length {cfg.data.seq_len}"
-            v = dataversions.add(name, path, note, {"type": "tokenize"})
+            source = {"type": "tokenize"}
+            raw = getattr(cfg.data, "val_path" if split == "val" else "train_path", None)
+            if raw:
+                source["from"] = str(raw)      # the data it was made from: the page lists it under that dataset
+            v = dataversions.add(name, path, note, source)
             print(f"registered as {name} v{v['version']}" + ("" if v.get("new", True) else " (the same rows as before)"))
         except Exception as e:  # noqa: BLE001 — registering is a convenience; the job has done its work
             print(f"warning: the tokenised data in {path} was not added to the data list ({e}). "

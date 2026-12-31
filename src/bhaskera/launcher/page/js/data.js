@@ -534,6 +534,21 @@ $("#dlbody").addEventListener("click", function (e) {
 });
 
 var datasetDraft = { name: "", path: "", note: "", msg: "" };
+function dataPathText(v) {
+  /* the last two parts of a version's folder or file, with the full path on hover */
+  var tail = (v.path || "").split("/").filter(Boolean).slice(-2).join("/");
+  return '<span class="mono" title="' + esc(v.path) + '">' + esc(tail) + "</span>";
+}
+function dataSourceCell(v) {
+  /* where a version came from, then where its files are; what it was made from shows in the name tree */
+  var type = v.source && v.source.type;
+  if (type === "huggingface") {
+    var rev = v.source.revision && v.source.revision !== "main" ? " @ " + esc(v.source.revision) : "";
+    return "Hugging Face " + esc(v.source.repo) + rev;
+  }
+  if (type === "upload") return 'Uploaded from this computer<div class="dpath">' + dataPathText(v) + "</div>";
+  return dataPathText(v);
+}
 function dataRows() {
   var ds = (pathOpts && pathOpts.datasets) || [],
     rows = [],
@@ -566,42 +581,25 @@ function dataRows() {
         hits.push({ d: d, v: v, i: i });
     });
   });
-  var prevD = null;
-  pageOf("d", hits).forEach(function (h) {
+  var prevD = null,
+    arranged = arrangeDataHits(hits, ds);
+  arranged.hits.forEach(function (h, at) {
+    h.links = arranged.links[at];
+  });
+  pageOf("d", arranged.hits).forEach(function (h) {
     var d = h.d,
       v = h.v,
       i = h.i,
       first = prevD !== d;
     prevD = d;
-    var src =
-      v.source && v.source.type === "huggingface"
-        ? "Hugging Face " +
-          esc(v.source.repo) +
-          (v.source.revision && v.source.revision !== "main" ? " @ " + esc(v.source.revision) : "")
-        : '<span class="mono" title="' +
-          esc(v.path) +
-          '">' +
-          esc((v.path || "").split("/").slice(-2).join("/")) +
-          "</span>";
+    var src = dataSourceCell(v);
     var cleaned = (v.source && v.source.type === "cleaned") || /^Cleaned from /.test(v.note || "");
-    if (cleaned)
-      src =
-        'Cleaned from <span class="mono" title="' +
-        esc((v.source && v.source.from) || v.note) +
-        '">' +
-        esc(
-          ((v.source && v.source.from) || (v.note || "").replace(/^Cleaned from (\S+).*/, "$1") || "")
-            .split("/")
-            .filter(Boolean)
-            .slice(-1)[0] || "",
-        ) +
-        "</span>";
     var content = [
       v.kind === "tokenized" ? "tokenized" : cleaned ? "cleaned" : "raw",
       v.layout || "",
       v.rows != null ? Number(v.rows).toLocaleString() + " rows" : "",
       v.seq_len ? "seq " + v.seq_len : "",
-      v.tokenizer || "",
+      modelName(v.tokenizer),
       formatBytes(v.bytes),
       partsLine(v.parts),
     ]
@@ -612,8 +610,8 @@ function dataRows() {
         esc(d.name) +
         "|" +
         v.version +
-        '"><td>' +
-        (first ? "<b>" + esc(d.name) + "</b>" : "") +
+        '">' +
+        lineageTd(d, arranged.lin, arranged.fold, first, h.links) +
         "</td><td>v" +
         v.version +
         (v.label ? " <b>" + esc(v.label) + "</b>" : "") +
