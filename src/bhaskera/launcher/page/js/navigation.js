@@ -229,9 +229,6 @@ document.addEventListener("click", function (e) {
   e.preventDefault();
   go(XFROM(a.getAttribute("href").slice(2)));
 });
-window.addEventListener("xroute", function () {
-  if (routeName() === "overview") setTimeout(drawHomeCharts, 0);
-}); /* charts measure their card: draw when Home is shown */
 
 /* ---- what the menus and the page cards offer: one definition for both ---- */
 var MENU_ICONS = {
