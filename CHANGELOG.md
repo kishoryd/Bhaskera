@@ -7,6 +7,7 @@ What changed for people who use ExaAI.
 ### Next
 
 **Fixes**
+- Home page: the Training activity and Eval loss charts and the Charts switch (also in the account menu) are gone.
 - Data page: a cleaned, split or tokenized dataset sits under the one it was made from, in a tree that opens with a
   chevron; each says how it was made (split shares and seed, model and length)
   under a short name (full name on hover); uploads say so in Source.

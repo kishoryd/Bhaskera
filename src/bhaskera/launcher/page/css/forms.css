@@ -138,12 +138,10 @@ dialog .chips label.muted > input {
   flex: 1;
   min-width: 0;
 }
-/* Home fits the screen: compact top row, charts take the rest of the height */
+/* Home: one compact row of cards, as tall as its content */
 .view[data-view="overview"]:not([hidden]) {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 49px - 48px);
-  min-height: 600px;
 }
 .view[data-view="overview"] .phead {
   margin-bottom: 16px;
@@ -189,27 +187,6 @@ dialog .chips label.muted > input {
 }
 .view[data-view="overview"] .hcard .pg {
   height: 48px;
-}
-.view[data-view="overview"] .hgrid.h2c {
-  flex: 1;
-  min-height: 0;
-  margin-top: 16px;
-  grid-template-rows: minmax(0, 1fr);
-  align-items: stretch;
-}
-.view[data-view="overview"] .vcard {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  position: relative;
-}
-.view[data-view="overview"] .vbody {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-.view[data-view="overview"] .vbody .empty {
-  height: 100%;
 }
 .tgl {
   display: inline-flex;
@@ -307,9 +284,6 @@ html.calm *::after {
 .tgl input:focus-visible + .tgl-t {
   outline: 2px solid var(--focus, #0f62fe);
   outline-offset: 2px;
-}
-#home-vis[hidden] {
-  display: none !important;
 }
 .holdb {
   position: relative;
@@ -628,11 +602,6 @@ odo-s > i {
     transition: none;
     transform: none !important;
   }
-}
-.vhead {
-  display: flex;
-  align-items: center;
-  gap: 16px;
 }
 .vsel {
   height: 32px;

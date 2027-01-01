@@ -98,25 +98,6 @@ var HOLD_SEL =
     }
   });
 })();
-(function () {
-  var c = document.getElementById("home-charts"),
-    g = document.getElementById("home-vis");
-  if (!c || !g) return;
-  var off = false;
-  try {
-    off = localStorage.getItem("exaai.homeCharts") === "off";
-  } catch (e) {}
-  function apply() {
-    g.hidden = !c.checked;
-    try {
-      localStorage.setItem("exaai.homeCharts", c.checked ? "on" : "off");
-    } catch (e) {}
-    if (c.checked) window.dispatchEvent(new Event("resize"));
-  }
-  c.checked = !off;
-  apply();
-  c.addEventListener("change", apply);
-})();
 function jselect(id, keepTab) {
   if (!keepTab) JS.ptab = "Summary";
   JS.sel = id;

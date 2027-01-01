@@ -2,10 +2,6 @@
 function setOn(k) {
   try {
     if (k === "dark") return isDark();
-    if (k === "charts") {
-      var c = document.getElementById("home-charts");
-      return !c || c.checked;
-    }
     if (k === "notify")
       return (
         localStorage.getItem("exaai.notify") !== "off" &&
@@ -34,7 +30,6 @@ function settingsHtml() {
   return (
     '<div class="pmh">Settings</div><div class="psets">' +
     row("dark", "Dark theme", "Switch between the light and dark look") +
-    row("charts", "Charts on Home", "Show the two charts on the Home page") +
     row(
       "notify",
       "Alert when a job ends",
@@ -63,12 +58,6 @@ document.addEventListener("change", function (e) {
         } finally {
           window.KEEP_POP = 0;
         }
-      }
-    } else if (k === "charts") {
-      var c = document.getElementById("home-charts");
-      if (c && c.checked !== v) {
-        c.checked = v;
-        c.dispatchEvent(new Event("change"));
       }
     } else if (k === "calm") {
       localStorage.setItem("exaai.calm", v ? "1" : "0");
@@ -457,7 +446,6 @@ function renderMenus() {
   added.sort(function (a, b) {
     return b.t - a.t;
   });
-  drawHomeCharts();
   $("#home-new").innerHTML = added.length
     ? '<ul class="hlist">' +
       pageOf("ha", added)
